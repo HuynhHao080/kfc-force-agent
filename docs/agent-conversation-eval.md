@@ -1,6 +1,6 @@
 # Đo agent bằng hội thoại nhiều lượt
 
-Trạng thái: **implemented + tested offline; lượt 1 chạy với Haiku 4.5 thật ngày 18/11/2026 (code chưa deploy).**
+Trạng thái: **implemented + tested offline; lượt 1–8 chạy local với Haiku 4.5 thật (18/11 và 02/12/2026), tốt nhất 42/43 lượt; code chưa deploy lên AgentCore.**
 
 ## Mục đích
 
@@ -173,3 +173,49 @@ Còn trượt:
 | 3 | 38/43 | 21/25 | 93 |
 | 4 | 39/43 | 22/25 | 91 |
 | 5 | 39/43 | 22/25 | 90 |
+
+### Sửa sau lượt 5 (đo lại ở lượt 6)
+
+- CV-02#3: đề xuất bị chặn ở lần gọi sau làm agent bỏ đề xuất cũ giống server (`proposal`, `proposalPending`, `proposalItems`). Câu dự phòng không còn mô tả đề xuất đã huỷ; câu nhắc bấm nút khi không còn đề xuất bị guard chặn. Kết quả `blocked` có thêm `note` báo model rằng không còn gì để khách xác nhận.
+- CV-20, CV-24: kết quả `search_menu` có món `exact` kèm `note`: khách muốn đặt thì đề xuất luôn với số lượng khách nói, không hỏi thêm combo; số đầu tên món ("1 Bánh Trứng", "4 Bánh Trứng") là số miếng trong một phần.
+- Test 34–35 (`test:tool-agent` 33/33 sau khi gộp với giai đoạn 5). Tắt bản sửa CV-02#3 → test 34 fail. Hai lỗi hỏi lại vốn không ổn định, chỉ đo lại mới biết có tác dụng.
+
+## Lượt 6–8 (02/12/2026, Haiku 4.5, chạy local, `TOOL_AGENT_DEBUG=1`)
+
+Duyệt tối đa 3 lượt đo, 360 lượt gọi; đã dùng 273. Code: `main` + bản sửa sau lượt 5 (PR #24), rồi các bản sửa dưới đây.
+
+| Lượt | Lượt khách đạt | Hội thoại đạt | Lượt gọi | Báo cáo |
+|---|---|---|---|---|
+| 6 | 38/43 | 21/25 | 88 | `output/evaluation/conversations-2026-12-02T04-41-09-615Z.json` |
+| 7 | 41/43 | 23/25 | 91 | `output/evaluation/conversations-2026-12-02T04-52-22-770Z.json` |
+| 8 | **42/43** | **24/25** | 94 | `output/evaluation/conversations-2026-12-02T04-58-43-394Z.json` |
+
+### Lỗi của lượt 6 và cách sửa
+
+| Lượt | Hiện tượng | Sửa |
+|---|---|---|
+| CV-01#1 | **Tổng sai**: ba món cộng lại 223.000 ₫ ghi "Tổng: 190.000 ₫" trong ngân sách 200k (phương án 2: 248.000 ₫ ghi 195.000 ₫). Bộ chấm không bắt; khách chọn theo số sai và lượt sau đề xuất vượt ngân sách | Guard (luật 10): dòng "Tổng" phải bằng tổng các dòng món ngay phía trên (dòng "2 × món: giá" chấp nhận cả hai cách đọc giá đơn vị/thành tiền; "khoảng" cho lệch 5%). Chỉ kiểm khi mọi dòng trong khối đều là món thật có giá |
+| CV-01#4 | Câu dự phòng: guard chặn nhầm "- Hay giảm Combo Cơm Gà Rán Solo từ 2 xuống 1", "(tiết kiệm 56k, còn 167k)" | Từ chỉ thao tác (lấy, giảm, tăng, bớt, từ, xuống, số lượng) và "tiết kiệm" không bị coi là tên món lạ |
+| CV-02#3, CV-22 | Không gọi công cụ nào mà nói "burger tôm không có" (món đang bán) hoặc hỏi "burger loại nào?" không kèm lựa chọn | Guard (luật 11): trong lượt chưa gọi công cụ, câu "không có/không tìm thấy/không bán" hoặc "loại nào/cỡ nào" bị trả lại để model tra `search_menu` trước. "Không có gì", "không có quyền" không tính |
+| CV-20 | "hai cái bánh trứng": cả "1 Bánh Trứng" và "4 Bánh Trứng" cùng `exact`, model hỏi lại | Khách nói số lượng trước tên món thì chỉ phần khớp còn `exact` (2 → "1 Bánh Trứng", 4 → "4 Bánh Trứng") |
+
+Phát lại 213 câu trả lời thật của lượt 1–6 qua guard mới: chặn thêm đúng 4 câu, đều là lỗi thật (CV-01#1, CV-02#3, CV-22 lượt 6; CV-17 lượt 5 hỏi "loại nào?" không tra món), không câu nào bị chặn nhầm.
+
+### Lỗi của lượt 7 và cách sửa
+
+| Lượt | Hiện tượng | Sửa |
+|---|---|---|
+| CV-20 | Kết quả chỉ còn "1 Bánh Trứng" là `exact`, model vẫn hỏi "lẻ hay combo?" (lượt 5, 6, 7) | Khách **đặt** món (lấy/cho/thêm…, không phải câu hỏi) kèm số lượng thì món trong kết quả có `ordered_quantity`; guard (luật 12) trả lại câu chỉ hỏi lại khi chưa gọi `propose_cart_change` |
+| CV-02#3 | Giỏ trống nhưng đề xuất "Xoá toàn bộ giỏ" + món sai | `propose_cart_change` bỏ lệnh xoá giỏ khi giỏ trống và báo model: đề xuất chưa xác nhận không nằm trong giỏ, đề xuất mới tự thay đề xuất cũ |
+
+Prompt thêm hai dòng: tra `search_menu` trong lượt trước khi nói món không có hoặc hỏi loại nào; cộng đúng từng món và chỉ đưa phương án trong ngân sách.
+
+Test 36–39 (`test:tool-agent` 37/37). Tắt từng bản sửa → test tương ứng fail (8 trường hợp).
+
+### Còn lại sau lượt 8
+
+| Lượt | Hiện tượng | Ghi chú |
+|---|---|---|
+| CV-02#3 | Đề xuất chỉ có Burger Tôm, thiếu Mì Ý Gà Viên | Model **bịa `item_id`** cho Mì Ý Gà Viên (danh sách mì ý có ở lượt trước nhưng mã món không nằm trong lịch sử). Server chặn đúng và báo mã sai; model tra lại nhưng đã hết 4 lượt gọi, khách nhận tóm tắt đề xuất thật (thiếu món nhưng trung thực). Lượt trượt cả 8 lần đo; hướng sửa có thể là cho thêm một lượt gọi khi đề xuất bị chặn vì mã sai (tăng chi phí) |
+
+Lượt 8 đạt 42/43 nhưng mới một lần; ngưỡng đặt ra là hai lượt liên tiếp ≥42/43, chưa đạt vì đã dùng hết số lượt đo được duyệt. Đây vẫn là **bộ phát triển** do người làm agent viết; số liệu đánh giá cuối phải lấy từ bộ độc lập.

@@ -3,7 +3,7 @@ import type { ConversationTurn } from "@/lib/types/agent";
 import { checkReply, type Evidence } from "./reply-guard";
 import {
   TOOL_DEFINITIONS, officialInputSchema, proposeInputSchema, searchInputSchema,
-  type ProposalResult, type ToolAgentDeps,
+  type ProposalResult, type SearchResult, type ToolAgentDeps,
 } from "./tools";
 
 export const TOOL_AGENT_PROMPT = `Bạn là nhân viên tư vấn đặt món của KFC Việt Nam, nói chuyện bằng tiếng Việt tự nhiên như người thật, xưng "mình", gọi khách là "bạn".
@@ -16,8 +16,9 @@ Dữ liệu:
 - Giỏ hàng: view_cart.
 - Đơn cũ của khách ("như lần trước", "đặt lại", "món tôi hay gọi"): get_recent_orders. Chỉ dùng giá hiện tại trong kết quả, không nhắc giá cũ; price_changed thì nói giá đã thay đổi. Món sold_out/discontinued: nói rõ, muốn gợi ý thay thế thì search_menu theo category của món đó. Khách muốn đặt lại thì propose_cart_change các món available (số lượng như đơn cũ trừ khi khách nói khác); không có đơn nào thì nói thật.
 - Dị ứng, giờ mở cửa, địa chỉ nhà hàng: official_info; không tự suy đoán.
+- Trước khi nói món không có, hoặc hỏi khách chọn loại nào, phải gọi search_menu trong lượt đó (kể cả khi lượt trước đã tra), để chỉ đưa lựa chọn có thật.
 - Món không có trong thực đơn (không có kết quả, notOnMenu) hoặc tạm hết (soldOut): nói thật; muốn gợi ý thay thế thì gọi search_menu lần nữa (thường theo category) rồi gợi ý từ kết quả đó.
-- Nhu cầu theo ngân sách, số người, khẩu vị: tự chọn 1–2 phương án hợp lý từ dữ liệu, tính tổng, nói còn dư hay thiếu.
+- Nhu cầu theo ngân sách, số người, khẩu vị: tự chọn 1–2 phương án hợp lý từ dữ liệu, cộng đúng từng món (số lượng × giá) ra tổng, chỉ đưa phương án có tổng trong ngân sách, nói còn dư hay thiếu.
 
 Giỏ hàng:
 - Khách muốn thêm món và chỉ một món khớp rõ (kể cả cỡ/loại khách nói): gọi propose_cart_change luôn, không hỏi lại. Nhiều món khớp: hỏi lại kèm lựa chọn có thật, ưu tiên món đúng cỡ/loại khách đã nói ("lon", "vừa"). Nếu totalMatches lớn hơn số món nhận được, tra lại cụ thể hơn thay vì đoán.
@@ -73,6 +74,7 @@ export class ToolAgent {
       catalog: await deps.catalog(),
       proposalPending: await deps.hasPendingProposal(),
       cartItems: (await deps.viewCart()).lines.map((line) => line.name),
+      lookedUp: false,
     };
     // When the model cannot finish its reply but a proposal exists, tell the customer what the
     // server prepared (its own summary) instead of a vague apology next to a confirm button.
@@ -106,10 +108,22 @@ export class ToolAgent {
       messages.push({ role: "assistant", content: content as Record<string, unknown>[] });
 
       if (toolUses.length) {
+        evidence.lookedUp = true;
         const results: Record<string, unknown>[] = [];
         for (const use of toolUses) {
           trace.toolCalls.push(use.name);
-          const output = await this.runTool(use.name, use.input, deps, (value) => { proposal = value; evidence.proposalPending = true; evidence.proposalItems = value.items; });
+          // Mirror the server: a later proposal in the same turn replaces the earlier one, and a blocked
+          // one leaves nothing to confirm (the server cleared it). Reply checks and the fallback follow.
+          const output = await this.runTool(use.name, use.input, deps, (value) => {
+            proposal = value;
+            evidence.proposalPending = !!value;
+            evidence.proposalItems = value?.items;
+          });
+          if (use.name === "propose_cart_change") evidence.proposedThisTurn = true;
+          // Items the customer ordered by name and count: a reply that only asks again is sent back.
+          if (use.name === "search_menu" && !output.error)
+            for (const item of (output.data as SearchResult).items ?? [])
+              if (item.ordered_quantity) evidence.orderedItems = [...new Set([...(evidence.orderedItems ?? []), `${item.ordered_quantity} × ${item.name}`])];
           results.push({ type: "tool_result", tool_use_id: use.id, content: json(output.data), ...(output.error ? { is_error: true } : {}) });
         }
         messages.push({ role: "user", content: results });
@@ -139,7 +153,7 @@ export class ToolAgent {
     name: string,
     input: unknown,
     deps: ToolAgentDeps,
-    setProposal: (value: ProposalResult) => void,
+    setProposal: (value: ProposalResult | null) => void,
   ): Promise<{ data: unknown; error?: boolean }> {
     try {
       if (name === "search_menu") {
@@ -158,7 +172,7 @@ export class ToolAgent {
         const parsed = proposeInputSchema.safeParse(input);
         if (!parsed.success) return { data: { error: "Tham số propose_cart_change không hợp lệ: " + parsed.error.issues.map((i) => i.message).join("; ") }, error: true };
         const result = await deps.proposeChanges(parsed.data.changes);
-        if (result.status === "awaiting_customer_confirmation") setProposal(result);
+        setProposal(result.status === "awaiting_customer_confirmation" ? result : null);
         // Local diagnosis (TOOL_AGENT_DEBUG=1): outcome and server reasons only, no customer text.
         if (process.env.TOOL_AGENT_DEBUG === "1")
           console.info("tool_agent_proposal", JSON.stringify({ actions: parsed.data.changes.map((c) => c.action), status: result.status, blocked: result.blocked }));

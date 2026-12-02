@@ -675,3 +675,137 @@ test("33 the reply check holds for past orders: an old price is caught; a remove
   for (const claim of ["Mình đã giảm 1 Pepsi (Lon) trong giỏ.", "Giá 23.000 ₫, mình đã giảm 1 Pepsi (Lon) rồi.", "Giá Pepsi (Lon) 23.000 ₫, đã thêm vào giỏ."])
     assert.equal(checkReply(claim, { catalog }).ok, false, claim);
 });
+
+test("34 run 5, CV-02#3: a later blocked proposal cancels the earlier one; the customer is not sent to a button", async () => {
+  const shrimp = (await services.menuService.getMenuItems()).find((i) => i.name.normalize("NFC") === "Burger Tôm");
+  const propose = (id) => tool("propose_cart_change", { changes: [{ action: "add", item_id: id, quantity: 1 }] });
+  // Out of steps after the blocked proposal: an apology, not "Mình đã chuẩn bị đề xuất".
+  const steps = await turn(scripted([propose(shrimp.id), propose("kfc_item_does_not_exist"), tool("view_cart", {}), tool("view_cart", {})]),
+    user(), "lấy burger tôm với mì ý");
+  assert.equal(steps.requiresConfirmation, false);
+  assert.doesNotMatch(steps.reply, /chuẩn bị đề xuất|Xác nhận thao tác/);
+  // A reply that still points to the button is caught; the model is told nothing is pending.
+  let blocked, feedback;
+  const guarded = await turn(scripted([
+    propose(shrimp.id),
+    propose("kfc_item_does_not_exist"),
+    (m) => { blocked = lastToolResult(m); return text("Bạn kiểm tra rồi bấm “Xác nhận thao tác” nhé."); },
+    (m) => { feedback = m.at(-1).content; return text("Mình chưa tìm đúng món thứ hai, bạn nói lại tên món giúp mình nhé?"); },
+  ]), user(), "lấy burger tôm với mì ý");
+  assert.equal(blocked.status, "blocked");
+  assert.match(blocked.note, /Không có đề xuất nào đang chờ/);
+  assert.match(feedback, /Xác nhận thao tác/);
+  assert.equal(guarded.requiresConfirmation, false);
+  assert.match(guarded.reply, /nói lại tên món/);
+});
+
+test("35 search says what to do with an exactly named item and how to read the count in its name", async () => {
+  let named, none;
+  await turn(scripted([
+    tool("search_menu", { query: "bánh trứng" }),
+    (m) => { named = lastToolResult(m); return tool("search_menu", { query: "gà" }); },
+    (m) => { none = lastToolResult(m); return text("Bạn lấy 2 phần 1 Bánh Trứng nhé?"); },
+  ]), user(), "hai cái bánh trứng");
+  assert.ok(named.items.some((i) => i.exact));
+  assert.match(named.note, /đề xuất luôn/);
+  assert.match(named.note, /quantity N/);
+  assert.ok(!none.items.some((i) => i.exact));
+  assert.equal(none.note, undefined, "no exact item, no instruction");
+});
+
+test("36 run 6, CV-01: a 'Tổng' that is not the sum of the products listed above it is caught; right sums are not", () => {
+  const catalog = [
+    { id: "cs", name: "Combo Cơm Gà Rán Solo", price: 56000, available: true },
+    { id: "tt", name: "3 Miếng Gà Rán Tender", price: 42000, available: true },
+    { id: "cb", name: "Combo Burger Tôm", price: 69000, available: true },
+    { id: "pl", name: "Pepsi (Lon)", price: 20000, available: true },
+  ];
+  const check = (reply) => checkReply(reply, { catalog });
+  const plan = (total) => `Phương án 1 (còn dư ~10k):\n- 2 × Combo Cơm Gà Rán Solo: 56.000 ₫ × 2 = 112.000 ₫\n- 1 × 3 Miếng Gà Rán Tender: 42.000 ₫\n- 1 × Combo Burger Tôm: 69.000 ₫\n- Tổng: ${total}`;
+  // The real reply of run 6: 223.000 ₫ of products offered as 190.000 ₫ under a 200k budget.
+  const wrong = check(plan("190.000 ₫ (đủ cho 2 người)"));
+  assert.equal(wrong.ok, false);
+  assert.match(wrong.problems.join(" "), /cộng lại 223\.000 ₫, không phải 190\.000 ₫/);
+  assert.equal(check(plan("223.000 ₫")).ok, true);
+  assert.equal(check(plan("khoảng 225.000 ₫")).ok, true, "a rounded sum said as rounded");
+  assert.equal(check(plan("khoảng 190.000 ₫")).ok, false, "rounding does not cover a wrong sum");
+  // "2 × X: 56.000 ₫" may be the unit or the line price: either sum is accepted.
+  for (const total of ["132.000 ₫", "76.000 ₫"])
+    assert.equal(check(`Giỏ của bạn:\n- 2 × Combo Cơm Gà Rán Solo: 56.000 ₫\n- 1 × Pepsi (Lon): 20.000 ₫\nTổng cộng: ${total}`).ok, true, total);
+  // Each option is summed on its own: a header starts a new list.
+  assert.equal(check("Phương án 1:\n- Combo Burger Tôm: 69.000 ₫\n- Pepsi (Lon): 20.000 ₫\n- Tổng: 89.000 ₫\nPhương án 2:\n- Combo Cơm Gà Rán Solo: 56.000 ₫\n- Pepsi (Lon): 20.000 ₫\n- Tổng: 76.000 ₫").ok, true);
+  // A list with a line that is not a product, or a total in prose, is not checked.
+  assert.equal(check("- Combo Burger Tôm: 69.000 ₫\n- Mỗi người: 44.500 ₫\n- Tổng: 99.000 ₫").ok, true);
+  assert.equal(check("Tổng giỏ hiện tại là 223.000 ₫.").ok, true);
+  // Run 6, CV-01#4 / CV-20: suggestions to change a count are not unknown products.
+  for (const reply of [
+    "- Hay giảm Combo Cơm Gà Rán Solo từ 2 xuống 1",
+    "- Hoặc lấy 3 Miếng Gà Rán Tender",
+    "- Hay giảm số lượng combo cơm xuống 1 cái (tiết kiệm 56k, còn 167k)?",
+  ]) assert.equal(check(reply).ok, true, reply);
+});
+
+test("37 run 6, CV-02#3 / CV-22: 'không có' or 'loại nào' without a tool call is sent back to search", async () => {
+  const catalog = [{ id: "bt", name: "Burger Tôm", price: 45000, available: true }];
+  const check = (reply, lookedUp) => checkReply(reply, { catalog, lookedUp });
+  for (const reply of ["Mình tìm burger tôm nhưng không có.", "Bạn muốn thêm burger loại nào vậy?", "KFC không bán cà phê nhé."])
+    assert.equal(check(reply, false).ok, false, reply);
+  for (const reply of ["Không có gì, bạn cần gì cứ nhắn nhé!", "Mình không có quyền tự xác nhận, bạn bấm nút nhé.", "Bạn muốn thêm món nào nữa không?"])
+    assert.equal(check(reply, false).ok, true, reply);
+  assert.equal(check("Bạn muốn thêm burger loại nào vậy?", true).ok, true, "after a lookup the question is fine");
+  assert.equal(check("Bạn muốn thêm burger loại nào vậy?", undefined).ok, true, "unknown: not checked");
+  // Through the agent: the first answer is sent back, the model searches, then answers with real options.
+  let feedback;
+  const result = await turn(scripted([
+    text("Bạn muốn thêm burger loại nào vậy?"),
+    (m) => { feedback = m.at(-1).content; return tool("search_menu", { query: "burger" }); },
+    text("Burger có Burger Tôm (45.000 ₫) và Burger Gà Zinger (56.000 ₫), bạn lấy loại nào?"),
+  ]), user(), "thêm 2 burger");
+  assert.match(feedback, /chưa tra thực đơn/);
+  assert.match(result.reply, /Burger Tôm/);
+});
+
+test("38 runs 6–7, CV-20: a stated count keeps only the matching portion exact and gives the quantity to propose", async () => {
+  const searchFor = async (message) => {
+    let found;
+    await turn(scripted([
+      tool("search_menu", { query: "bánh trứng" }),
+      (m) => { found = lastToolResult(m); return text("Mình có bánh trứng nhé."); },
+    ]), user(), message);
+    const pick = (i) => `${i.ordered_quantity ?? "-"} × ${i.name.normalize("NFC")}`;
+    return { exact: found.items.filter((i) => i.exact).map(pick).sort(), note: found.note };
+  };
+  const two = await searchFor("lấy cho mình hai cái bánh trứng");
+  assert.deepEqual(two.exact, ["2 × 1 Bánh Trứng"], "2 pieces: the single portion twice");
+  assert.match(two.note, /ordered_quantity/);
+  assert.deepEqual((await searchFor("cho 4 cái bánh trứng")).exact, ["1 × 4 Bánh Trứng"], "4 pieces: one box of 4");
+  assert.deepEqual((await searchFor("có bánh trứng không")).exact, ["- × 1 Bánh Trứng", "- × 4 Bánh Trứng"], "no count: both exact, nothing ordered");
+  assert.deepEqual((await searchFor("cho mình hỏi 2 cái bánh trứng bao nhiêu tiền?")).exact, ["- × 1 Bánh Trứng"], "a question orders nothing");
+  // A reply that asks again after such a search is sent back; the model proposes and the button appears.
+  const tart = (await services.menuService.getMenuItems()).find((i) => i.name.normalize("NFC") === "1 Bánh Trứng");
+  let feedback;
+  const result = await turn(scripted([
+    tool("search_menu", { query: "bánh trứng" }),
+    text("Bạn muốn lấy 2 cái lẻ hay combo có bánh trứng?"),
+    (m) => { feedback = m.at(-1).content; return tool("propose_cart_change", { changes: [{ action: "add", item_id: tart.id, quantity: 2 }] }); },
+    text("Mình đề xuất 2 phần 1 Bánh Trứng, bạn bấm “Xác nhận thao tác” nhé."),
+  ]), user(), "lấy cho mình hai cái bánh trứng");
+  assert.match(feedback, /gọi rõ tên và số lượng \(2 × 1 Bánh Trứng\)/);
+  assert.equal(result.requiresConfirmation, true);
+});
+
+test("39 run 7, CV-02#3: clearing an empty cart is dropped and the model is told the cart is empty", async () => {
+  const shrimp = (await services.menuService.getMenuItems()).find((i) => i.name.normalize("NFC") === "Burger Tôm");
+  let mixed, only;
+  const result = await turn(scripted([
+    tool("propose_cart_change", { changes: [{ action: "clear" }, { action: "add", item_id: shrimp.id, quantity: 1 }] }),
+    (m) => { mixed = lastToolResult(m); return tool("propose_cart_change", { changes: [{ action: "clear" }] }); },
+    (m) => { only = lastToolResult(m); return tool("propose_cart_change", { changes: [{ action: "add", item_id: shrimp.id, quantity: 1 }] }); },
+    text("Mình đề xuất 1 Burger Tôm, bạn bấm “Xác nhận thao tác” nhé."),
+  ]), user(), "lấy burger tôm");
+  assert.equal(mixed.status, "awaiting_customer_confirmation");
+  assert.ok(!mixed.summary.some((line) => /Xoá toàn bộ/.test(line)), "no clear line in the proposal");
+  assert.match(mixed.blocked.join(" "), /Giỏ đang trống/);
+  assert.equal(only.status, "blocked");
+  assert.equal(result.requiresConfirmation, true);
+});

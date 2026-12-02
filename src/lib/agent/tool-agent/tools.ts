@@ -104,8 +104,9 @@ export type OfficialTopic = z.infer<typeof officialInputSchema>["topic"];
 export type SearchInput = z.infer<typeof searchInputSchema>;
 export type CartChange = z.infer<typeof changeSchema>;
 
-/** `exact`: the item's name is exactly what the customer asked for (leading count aside). */
-export interface MenuHit { id: string; name: string; price: number; category?: string; description?: string; exact?: boolean }
+/** `exact`: the item's name is exactly what the customer asked for (leading count aside).
+ *  `ordered_quantity`: the customer ordered this item with a count ("hai cái bánh trứng"); propose that quantity. */
+export interface MenuHit { id: string; name: string; price: number; category?: string; description?: string; exact?: boolean; ordered_quantity?: number }
 export interface SearchResult {
   items: MenuHit[]; totalMatches: number; notOnMenu: string[]; soldOut: string[];
   /** Items KFC has removed from the menu that match the query. */
@@ -116,7 +117,7 @@ export interface SearchResult {
 }
 export interface CartResult { lines: { item_id: string; name: string; quantity: number; unit_price: number; subtotal: number }[]; total: number }
 /** `items`: product names the pending proposal touches. */
-export interface ProposalResult { status: "awaiting_customer_confirmation" | "blocked"; summary: string[]; items: string[]; blocked: string[] }
+export interface ProposalResult { status: "awaiting_customer_confirmation" | "blocked"; summary: string[]; items: string[]; blocked: string[]; note?: string }
 
 /**
  * A past order line as it stands now. `price` is today's price (the only price the model may quote);
