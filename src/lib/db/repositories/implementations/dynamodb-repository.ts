@@ -34,7 +34,7 @@ import { IMenuRepository } from "../interfaces/menu-repository.interface";
 import { CartRepository } from "../interfaces/cart-repository.interface";
 import { OrderRepository } from "../interfaces/order-repository.interface";
 import type { ChannelRepository } from "../interfaces/channel-repository.interface";
-import type { ChannelId, ConversationState } from "@/lib/channels/types";
+import type { ChannelId, ComplianceEvent, ConversationState } from "@/lib/channels/types";
 
 /**
  * Lazily resolves the document client so that importing this module in mock
@@ -66,6 +66,7 @@ const TABLE = () => process.env.DYNAMODB_TABLE_NAME || "KfcForceAgent";
  *   order events   PK = ORDER#<orderId>        SK = EVENT#<eventId>
  *   channel state  PK = CHANNEL#<channel>#<customerId> SK = STATE
  *   channel list   PK = CHANNEL_INDEX#<channel>    SK = <customerId> (copy of the state, same transaction)
+ *   compliance log PK = COMPLIANCE#<channel>#<customerId> SK = EVENT#<at>#<eventId> (append only, no personal data)
  */
 
 type Keyed = { PK: string; SK: string };
@@ -507,6 +508,25 @@ export class DynamoDBChannelRepository implements ChannelRepository {
       start = page.LastEvaluatedKey as Record<string, unknown> | undefined;
     } while (start && states.length < 1000);
     return states.sort((a, b) => b.lastInboundAt.localeCompare(a.lastInboundAt)).slice(0, limit);
+  }
+
+  async appendComplianceEvent(event: ComplianceEvent): Promise<void> {
+    await getClient().send(new PutCommand({
+      TableName: TABLE(),
+      Item: withKeys(event, { PK: `COMPLIANCE#${event.channel}#${event.customerId}`, SK: `EVENT#${event.at}#${event.id}` }),
+      ConditionExpression: "attribute_not_exists(PK)",
+    }));
+  }
+
+  async listComplianceEvents(channel: ChannelId, customerId: string, limit: number): Promise<ComplianceEvent[]> {
+    const page = await getClient().send(new QueryCommand({
+      TableName: TABLE(),
+      KeyConditionExpression: "PK = :pk AND begins_with(SK, :event)",
+      ExpressionAttributeValues: { ":pk": `COMPLIANCE#${channel}#${customerId}`, ":event": "EVENT#" },
+      ScanIndexForward: false,
+      Limit: limit,
+    }));
+    return stripKeysList<ComplianceEvent>(page.Items, ["PK", "SK"]);
   }
 }
 

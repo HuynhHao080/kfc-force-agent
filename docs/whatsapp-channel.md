@@ -103,8 +103,44 @@ Admin → tab **09 Hội thoại**: 50 hội thoại có tin gần nhất, lịc
 - Số WhatsApp là dữ liệu liên hệ. `userId` nội bộ là `wa_` + HMAC-SHA256 (khoá `CHANNEL_ID_SECRET`, tối thiểu 32 ký tự) nên không chứa số. Khoá này bắt buộc, vì không có khoá thì từ mã băm dò ngược ra số điện thoại được.
 - Số chỉ được lưu trong trạng thái hội thoại (`externalUserId`, cần để trả lời) và trong body tin SQS. Khi deploy, SQS và DynamoDB phải bật mã hoá. Khoá DynamoDB (`CHANNEL#whatsapp#<mã khách>`) và `MessageGroupId` SQS chỉ dùng mã băm.
 - Màn Hội thoại và API admin chỉ hiện số đã che; tên hiển thị WhatsApp và nội dung chat chỉ dành cho nhân viên đã đăng nhập (`private, no-store`).
-- Log chỉ ghi loại tin, kết quả, mã lỗi số và số đã che (`84******001`). Log không ghi token, App Secret, nội dung tin hay body phản hồi của Meta.
+- Log chỉ ghi loại tin, kết quả, mã lỗi số và số đã che (`+84******001`, `src/lib/privacy`). Log không ghi token, App Secret, nội dung tin hay body phản hồi của Meta.
 - Số Việt Nam (`84` + 9 số) được đổi sang `0…` để đặt đơn. Với số nước ngoài, checkout trong chat sẽ hỏi số (giai đoạn 4).
+- Khách ẩn số (chỉ có BSUID, ví dụ `VN.1349…`) được định danh bằng BSUID: mã khách là HMAC của BSUID với tiền tố riêng, và tin trả lời gửi bằng trường `recipient`. Khi chốt đơn, khách này phải nhập số điện thoại.
+
+## Tuân thủ: Compliance Gate và Outbound Guard (kế hoạch v2)
+
+Quy tắc đầy đủ và hiện trạng từng mã ở [tuân thủ](compliance.md). Hai điểm chặn bắt buộc:
+
+**Compliance Gate** (`compliance-gate.ts`, gọi trong `worker.ts`). Chạy cho mỗi lượt tin, trước agent, theo thứ tự:
+1. Che dữ liệu nhạy cảm (số thẻ/CCCD 12–19 chữ số; giá trị sau "STK", "OTP", "mật khẩu", "CCCD"…) thành `[đã che]`, trước khi lưu, ghi lịch sử hay gửi cho LLM. Khách nhận lời nhắc; ghi `SENSITIVE_DATA_REDACTED` (C-DP-4).
+2. "dừng"/"stop"/"hủy nhận tin"/"unsubscribe": ghi `optedOutAt`, gửi đúng một tin xác nhận cuối, ghi `OPT_OUT` (C-WA-3).
+3. Đang opt-out: chỉ nhận "bắt đầu"/"start" (ghi `OPT_IN_AGAIN`); tin khác bị bỏ qua, không lưu.
+4. "gặp nhân viên"/"nhân viên"/"người thật"/"human"/"agent": ghi `humanRequestedAt` và `HUMAN_REQUESTED`, báo khách, hiện badge trên tab Hội thoại. Bot không tự đặt món cho tới khi khách gõ "tiếp tục với bot" hoặc nhân viên bấm "Trả lại AI". Trong lúc chờ, khách được nhắc cách quay lại bot (C-WA-6).
+5. Mode HUMAN: như giai đoạn 6.
+6. Khách mới: gửi `GREETING_NOTICE` (danh tính "Force Agent Demo", không phải kênh chính thức của KFC Việt Nam, dữ liệu đi qua Meta và AWS, lưu 90 ngày, cách gặp nhân viên, cách dừng, cách xoá dữ liệu) trước phản hồi đầu tiên; ghi `NOTICE_SHOWN` (C-DP-1, C-BR-3, C-WA-7).
+
+Từ khoá chỉ khớp khi cả tin nhắn là từ khoá (cho phép vài từ đệm như "cho mình … nhé"). Không khớp chuỗi con, vì "dung" (dừng, gõ không dấu) trùng với "dùng", và "nhân viên ơi cho 2 gà" vẫn là gọi món. Xoá dữ liệu (C-DP-3) làm ở PR sau.
+
+**Outbound Guard** (`outbound-guard.ts`). Là điểm duy nhất gọi Graph API. Worker, báo trạng thái đơn và tin của nhân viên đều đi qua guard. ESLint chặn import sender ở nơi khác (C-WA-9). Guard chặn tin khi:
+
+| Mã | Điều kiện chặn |
+|---|---|
+| C-WA-1 | Khách chưa từng nhắn |
+| C-WA-2 | Ngoài allowlist khi `WHATSAPP_ENV=test` (mặc định); allowlist rỗng thì không gửi cho ai |
+| C-WA-3 | Khách đã opt-out (trừ tin xác nhận cuối) |
+| C-WA-4 | Đã đủ 24 giờ kể từ tin gần nhất của khách |
+| C-WA-5 | Template, trừ khi `WHATSAPP_ALLOW_TEMPLATES=1` |
+| C-WA-9 | Tin thứ 6 trong một lượt |
+| C-DP-4 | Tin hỏi số thẻ, tài khoản, CCCD, mật khẩu hay OTP mà không phải câu phủ định |
+
+Tin bị chặn được ghi `OUTBOUND_BLOCKED` kèm mã quy tắc. Nhật ký tuân thủ (`ComplianceEvent`) lưu riêng: local và mock dùng map `complianceEvents`; DynamoDB dùng `PK = COMPLIANCE#<kênh>#<mã khách>`, `SK = EVENT#<thời điểm>#<id>`. Nhật ký không chứa số điện thoại hay nội dung chat.
+
+**Biến môi trường mới:**
+- `WHATSAPP_ENV`: `test` (mặc định) hoặc `live` (cần người dùng duyệt).
+- `WHATSAPP_TEST_RECIPIENT_ALLOWLIST`: số WhatsApp hoặc mã `wa_…`, phân tách bằng dấu phẩy; chỉ thêm sau khi người tham gia đồng ý bằng văn bản (C-DP-7).
+- `WHATSAPP_ALLOW_TEMPLATES`: mặc định `0`.
+
+Lỗi 190 của Graph API (token hết hạn hoặc bị thu hồi) không được thử lại và log báo cần tạo System User token mới (C-SEC-3). Secret scan của `npm run team:check` bắt thêm token Meta (`EAA…`) và số di động Việt Nam thật; số giả cho test dùng dải `+84900000xxx` (C-SEC-1, C-DP-8).
 
 ## Giới hạn đã biết
 
@@ -119,4 +155,4 @@ Admin → tab **09 Hội thoại**: 50 hội thoại có tin gần nhất, lịc
 
 ## Kiểm tra
 
-`npm run test:whatsapp-channel`, `npm run test:channel-queue`, `npm run test:whatsapp-checkout` và `npm run test:staff-takeover`, đều đã có trong `npm run check`. Test dùng payload mẫu (số và mã giả), AI mock, thực đơn demo, Graph API giả, SQS giả và AgentCore giả; không gọi mạng.
+`npm run test:whatsapp-channel`, `npm run test:channel-queue`, `npm run test:whatsapp-checkout`, `npm run test:staff-takeover` và `npm run test:compliance` (test mang mã C-*), đều đã có trong `npm run check`. Test dùng payload mẫu (số và mã giả), AI mock, thực đơn demo, Graph API giả, SQS giả và AgentCore giả; không gọi mạng.

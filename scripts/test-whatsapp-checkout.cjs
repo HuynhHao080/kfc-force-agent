@@ -8,7 +8,9 @@ Object.assign(process.env, {
   SESSION_SECRET: "synthetic-whatsapp-checkout-signing-secret-2026",
   WHATSAPP_VERIFY_TOKEN: "verify-me", WHATSAPP_APP_SECRET: "synthetic-app-secret-for-offline-tests",
   WHATSAPP_ACCESS_TOKEN: "synthetic-access-token-do-not-log", WHATSAPP_PHONE_NUMBER_ID: "200000000000001", WHATSAPP_GRAPH_VERSION: "v21.0",
-  CHANNEL_ID_SECRET: "synthetic-channel-id-secret-32-chars-min", CHANNEL_QUEUE_DRIVER: "local", CHANNEL_DEBOUNCE_MS: "20",
+  CHANNEL_ID_SECRET: "synthetic-channel-id-secret-32-chars-min", CHANNEL_QUEUE_DRIVER: "local",
+  // Functional tests send to many synthetic numbers; the test-number allowlist (C-WA-2) is tested in test-compliance.cjs.
+  WHATSAPP_ENV: "live", CHANNEL_DEBOUNCE_MS: "20",
 });
 require("./register-typescript.cjs");
 const { test } = require("node:test");

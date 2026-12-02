@@ -9,6 +9,13 @@ const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.slice(0, max) : undefined);
 /** waId: số quốc tế, chỉ gồm chữ số (E.164 không có dấu +). */
 export const isWaId = (value: unknown): value is string => typeof value === "string" && /^\d{6,15}$/.test(value);
+/**
+ * BSUID (business-scoped user ID): mã nước 2 chữ hoa, dấu chấm, tối đa 128 chữ/số ("US.13491208655302741918").
+ * Meta gửi ở `from_user_id`/`contacts[].user_id`; khách dùng username có thể chỉ có BSUID, không có số điện thoại.
+ */
+export const isBsuid = (value: unknown): value is string => typeof value === "string" && /^[A-Z]{2}\.[A-Za-z0-9]{1,128}$/.test(value);
+/** Mã khách của kênh WhatsApp: số điện thoại khi Meta gửi kèm, không thì BSUID. */
+export const isWhatsAppUserId = (value: unknown): value is string => isWaId(value) || isBsuid(value);
 
 /**
  * Payload webhook của Meta → danh sách tin đã chuẩn hoá. Một webhook có thể chứa nhiều entry,
@@ -25,9 +32,11 @@ export function normalizeWebhook(payload: unknown): InboundMessage[] {
       if (!isRecord(change) || change.field !== "messages" || !isRecord(change.value)) continue;
       const names = new Map<string, string>();
       for (const contact of list(change.value.contacts)) {
-        if (!isRecord(contact) || !isWaId(contact.wa_id)) continue;
+        if (!isRecord(contact)) continue;
         const name = isRecord(contact.profile) ? text(contact.profile.name, 100)?.trim() : undefined;
-        if (name) names.set(contact.wa_id, name);
+        if (!name) continue;
+        if (isWaId(contact.wa_id)) names.set(contact.wa_id, name);
+        if (isBsuid(contact.user_id)) names.set(contact.user_id, name);
       }
       for (const raw of list(change.value.messages)) {
         const message = normalizeMessage(raw, names);
@@ -39,14 +48,17 @@ export function normalizeWebhook(payload: unknown): InboundMessage[] {
 }
 
 function normalizeMessage(raw: unknown, names: Map<string, string>): InboundMessage | null {
-  if (!isRecord(raw) || !isWaId(raw.from) || typeof raw.id !== "string" || !raw.id || raw.id.length > 256) return null;
+  if (!isRecord(raw) || typeof raw.id !== "string" || !raw.id || raw.id.length > 256) return null;
+  // Số điện thoại khi có (giữ đúng mã khách cũ); khách ẩn số chỉ có BSUID.
+  const from = isWaId(raw.from) ? raw.from : isBsuid(raw.from_user_id) ? raw.from_user_id : null;
+  if (!from) return null;
   const seconds = Number(raw.timestamp);
   const base = {
     channel: "whatsapp" as const,
-    externalUserId: raw.from,
+    externalUserId: from,
     externalMessageId: raw.id,
     receivedAt: new Date(Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : Date.now()).toISOString(),
-    ...(names.has(raw.from) ? { profileName: names.get(raw.from) } : {}),
+    ...(names.has(from) ? { profileName: names.get(from) } : {}),
   };
   if (raw.type === "text" && isRecord(raw.text) && typeof raw.text.body === "string")
     return { ...base, kind: "text", text: raw.text.body.slice(0, MAX_TEXT_LENGTH) };

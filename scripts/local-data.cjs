@@ -24,7 +24,8 @@ const FIELDS = {
   cartRepository: ["carts", "cartItems"],
   orderRepository: ["orders", "orderItems", "orderEvents"],
   // Trạng thái hội thoại theo kênh (WhatsApp, #16). Snapshot tạo trước khi có repository này vẫn hợp lệ.
-  channelRepository: ["conversationStates"],
+  // complianceEvents: nhật ký tuân thủ (docs/compliance.md); snapshot cũ không có map này vẫn hợp lệ.
+  channelRepository: ["conversationStates", "complianceEvents"],
 };
 const OPTIONAL_REPOSITORIES = new Set(["channelRepository"]);
 const hash = (data) => crypto.createHash("sha256").update(data).digest("hex");
@@ -68,7 +69,7 @@ function validateSnapshot(data) {
     if (
       FIELDS[repository].some(
         (name) =>
-          !["catalogAudit", "promotions", "shopSettings"].includes(name) &&
+          !["catalogAudit", "promotions", "shopSettings", "complianceEvents"].includes(name) &&
           !Object.hasOwn(fields, name),
       )
     )
