@@ -5,7 +5,7 @@ import type { TranscriptPort } from "./transcript";
 import { cancelCheckout, checkoutText, chooseFulfillment, placeOrder, startCheckout, useProfileName, type FlowContext, type FlowResult } from "./checkout-flow";
 import { parseButton, proposalMessage, withCheckoutButton } from "./messages";
 import { gateKeyword, redactTurn } from "./compliance-gate";
-import { GREETING_NOTICE, HUMAN_HANDOFF, HUMAN_WAITING, OPT_OUT_CONFIRM, SENSITIVE_DATA_WARNING } from "./notices";
+import { GREETING_NOTICE, HUMAN_HANDOFF, HUMAN_OFFER, HUMAN_WAITING, OPT_OUT_CONFIRM, SENSITIVE_DATA_WARNING } from "./notices";
 import { createOutboundGuard, type ChannelTransport, type OutboundGuard } from "./outbound-guard";
 import type { OutboundPolicy } from "./whatsapp/config";
 import { maskWaId } from "./whatsapp/identity";
@@ -29,6 +29,10 @@ export interface ChannelChatPort {
   chat(input: { userId: string; message: string; confirm?: boolean; confirmationId?: string }): Promise<{
     reply: string;
     pendingConfirmation?: { id: string; summary: string[] } | null;
+    /** Off-topic request answered with the fixed OFF_TOPIC sentence (C-AI-2). */
+    declined?: "off_topic";
+    /** No usable answer this turn (C-WA-6b). */
+    unresolved?: boolean;
   }>;
 }
 
@@ -98,9 +102,10 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
     try {
       const result = await deps.agent.chat({ userId, ...input });
       if (!result.reply.trim()) return { reply: AGENT_ERROR_REPLY, outcome: "agent_error" as const };
-      if (result.pendingConfirmation) return { reply: proposalMessage(result.reply, result.pendingConfirmation), outcome: "replied" as const };
+      const flags = { declined: result.declined, unresolved: result.unresolved === true };
+      if (result.pendingConfirmation) return { reply: proposalMessage(result.reply, result.pendingConfirmation), outcome: "replied" as const, ...flags };
       const cart = await deps.commerce.cart(userId);
-      return { reply: cart ? withCheckoutButton(result.reply) : { kind: "text" as const, text: result.reply }, outcome: "replied" as const };
+      return { reply: cart ? withCheckoutButton(result.reply) : { kind: "text" as const, text: result.reply }, outcome: "replied" as const, ...flags };
     } catch (error) {
       console.error("channel_agent_failed", error instanceof Error ? error.name : "unknown");
       return { reply: AGENT_ERROR_REPLY, outcome: "agent_error" as const };
@@ -223,6 +228,12 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
               const turn = await agentTurn(userId, { message: text });
               replies.push(turn.reply);
               outcome = turn.outcome;
+              if ("declined" in turn && turn.declined) await event("OFF_TOPIC_DECLINED");
+              // C-WA-6b: after two turns in a row without a usable answer, offer a person.
+              const failed = turn.outcome === "agent_error" || ("unresolved" in turn && turn.unresolved);
+              const streak = failed ? (state.failedTurns ?? 0) + 1 : 0;
+              if (streak >= 2) replies.push({ kind: "text", text: HUMAN_OFFER });
+              if (streak !== (state.failedTurns ?? 0)) await change(() => ({ failedTurns: streak >= 2 || streak === 0 ? undefined : streak }));
             }
           }
           // Nút bấm sau cùng của lượt (debounce gửi nút ngay, nên thường chỉ có một).

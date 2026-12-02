@@ -4,7 +4,7 @@ import type { ChannelRepository } from "@/lib/db/repositories/interfaces/channel
 import type { ChannelId, ComplianceEvent, ConversationState } from "./types";
 
 /** Trường worker được đổi: bước chốt đơn và các mốc tuân thủ (docs/compliance.md). */
-export type StateChangeField = "checkout" | "lastOrder" | "noticeShownAt" | "optedOutAt" | "humanRequestedAt";
+export type StateChangeField = "checkout" | "lastOrder" | "noticeShownAt" | "optedOutAt" | "humanRequestedAt" | "failedTurns";
 
 export class ChannelStateService {
   constructor(private repository: ChannelRepository, private now: () => Date = () => new Date()) {}

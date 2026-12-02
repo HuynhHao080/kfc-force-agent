@@ -4,6 +4,9 @@ import type { OutboundMessage } from "./types";
 export const money = (value: number) =>
   new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 }).format(value);
 
+/** Ghi ở mọi bản xem trước đề xuất và đơn (C-BR-5, docs/compliance.md). */
+export const DEMO_PRICE_NOTE = "Giá demo, chưa thanh toán.";
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Id của nút. Server chỉ tin id đã kiểm tra hình dạng; quyền thực thi vẫn do luồng xác nhận/checkout quyết định. */
@@ -45,12 +48,13 @@ export function parseButton(replyId: string | undefined): ButtonAction | null {
 
 /**
  * Đề xuất thay đổi giỏ kèm nút. Nội dung nút luôn có tóm tắt của server (nguồn đúng về món, số lượng, giá);
- * câu của agent đứng trước nếu chưa chứa đủ tóm tắt đó.
+ * câu của agent đứng trước nếu chưa chứa đủ tóm tắt đó. Luôn kèm dòng "Giá demo, chưa thanh toán." (C-BR-5).
  */
 export function proposalMessage(reply: string, pending: { id: string; summary: string[] }): OutboundMessage {
   const summary = pending.summary.map((line) => "- " + line).join("\n");
   const covered = pending.summary.every((line) => reply.includes(line));
-  const text = covered ? reply : `${reply.trim()}\n\nĐề xuất đang chờ bạn xác nhận:\n${summary}`.trim();
+  const body = covered ? reply.trim() : `${reply.trim()}\n\nĐề xuất đang chờ bạn xác nhận:\n${summary}`.trim();
+  const text = `${body}\n${DEMO_PRICE_NOTE}`;
   return {
     kind: "buttons",
     text,

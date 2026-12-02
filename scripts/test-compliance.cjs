@@ -348,3 +348,47 @@ test("BSUID: khách ẩn số được định danh bằng BSUID, nhận trả l
   assert.equal(out.to, undefined);
   assert.equal(toGraphPayloads("84900000050", { kind: "text", text: "Chào bạn" })[0].to, "84900000050");
 });
+
+// ---- Agent results on the channel (PR feat/compliance-agent) ----
+
+test("C-AI-2: lời từ chối ngoài phạm vi tới khách đúng câu cố định và ghi OFF_TOPIC_DECLINED", async () => {
+  const h = harness();
+  h.deps.agent.chat = async () => ({ reply: notices.OFF_TOPIC, declined: "off_topic" });
+  const waId = "84900000060";
+  assert.equal(await h.turn(waId, "viết code python giúp mình"), "replied");
+  assert.deepEqual(h.texts(), [notices.GREETING_NOTICE, notices.OFF_TOPIC]);
+  assert.ok((await h.events(waId)).includes("OFF_TOPIC_DECLINED"));
+});
+
+test("C-WA-6b: 2 lần liên tiếp không trả lời được → đề nghị gặp nhân viên; trả lời được thì đếm lại", async () => {
+  const h = harness();
+  let unresolved = true;
+  h.deps.agent.chat = async () => (unresolved ? { reply: "Xin lỗi, mình chưa trả lời chắc chắn được.", unresolved: true } : { reply: "Có Burger Tôm nhé." });
+  const waId = "84900000061";
+  await h.turn(waId, "abc xyz");
+  assert.ok(!h.texts().includes(notices.HUMAN_OFFER), "one failure is not enough");
+  assert.equal((await h.state(waId)).failedTurns, 1);
+  await h.turn(waId, "xyz abc");
+  assert.equal(h.texts().at(-1), notices.HUMAN_OFFER, "the second failure in a row offers a person");
+  assert.equal((await h.state(waId)).failedTurns, undefined, "the count starts again after the offer");
+  await h.turn(waId, "lại không hiểu");
+  unresolved = false;
+  await h.turn(waId, "burger tôm");
+  assert.equal((await h.state(waId)).failedTurns, undefined, "an answered turn resets the count");
+  assert.equal(h.texts().filter((t) => t === notices.HUMAN_OFFER).length, 1);
+  // An agent error counts as a failed turn too.
+  const e = harness();
+  e.deps.agent.chat = async () => { throw new Error("bedrock down"); };
+  await captureLogs(async () => { await e.turn("84900000062", "a"); await e.turn("84900000062", "b"); });
+  assert.equal(e.texts().at(-1), notices.HUMAN_OFFER);
+});
+
+test("C-BR-5: preview đề xuất và bản xem lại đơn có cụm \"chưa thanh toán\"", () => {
+  const { proposalMessage, DEMO_PRICE_NOTE } = require("../src/lib/channels/messages.ts");
+  assert.equal(DEMO_PRICE_NOTE, "Giá demo, chưa thanh toán.");
+  const id = crypto.randomUUID();
+  for (const reply of ["Mình đề xuất thêm Pepsi.", "Thêm 1 × Pepsi: 17.000 ₫"])
+    assert.match(proposalMessage(reply, { id, summary: ["Thêm 1 × Pepsi: 17.000 ₫"] }).text, /chưa thanh toán/);
+  const flow = require("node:fs").readFileSync(path.resolve(__dirname, "../src/lib/channels/checkout-flow.ts"), "utf8");
+  assert.match(flow.slice(flow.indexOf("function reviewText"), flow.indexOf("function reviewText") + 800), /DEMO_PRICE_NOTE/, "the order review lists the demo price note");
+});

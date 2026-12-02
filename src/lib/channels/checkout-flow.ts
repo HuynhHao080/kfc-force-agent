@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { DomainError } from "@/lib/domain-error";
 import type { ChannelCommercePort, ChannelQuote } from "./commerce";
-import { BUTTON, CANCEL_CHECKOUT_BUTTON, money, withCheckoutButton } from "./messages";
+import { BUTTON, CANCEL_CHECKOUT_BUTTON, DEMO_PRICE_NOTE, money, withCheckoutButton } from "./messages";
 import type { CheckoutDraft, ConversationState, OutboundMessage } from "./types";
 import { vietnamPhoneFromWaId } from "./whatsapp/identity";
 
@@ -54,6 +54,7 @@ function reviewText(draft: CheckoutDraft, quote: ChannelQuote): string {
     `Tạm tính: ${money(quote.subtotal)}`,
     ...(draft.fulfillment === "delivery" ? [`Phí giao: ${money(quote.deliveryFee)}`] : []),
     `Tổng: ${money(quote.total)} (thanh toán khi nhận món)`,
+    DEMO_PRICE_NOTE,
     draft.fulfillment === "delivery" ? `Giao tới: ${draft.address}` : "Nhận tại quán",
     `Người nhận: ${draft.customerName} · ${draft.phone}`,
     "Bấm “Đặt đơn” để gửi đơn tới cửa hàng.",

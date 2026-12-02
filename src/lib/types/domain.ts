@@ -91,4 +91,8 @@ export interface ChatResponse {
   execution: ActionExecutionResult[];
   /** Populated instead of `reply` when the request is a controlled failure. */
   error?: string;
+  /** Off-topic request answered with the fixed OFF_TOPIC sentence (C-AI-2, docs/compliance.md). */
+  declined?: "off_topic";
+  /** The agent could not give a usable answer this turn (C-WA-6b). */
+  unresolved?: boolean;
 }

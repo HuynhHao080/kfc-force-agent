@@ -25,6 +25,11 @@ export const HUMAN_HANDOFF = "Mình đã báo nhân viên. Bạn chờ một ch�
 export const SENSITIVE_DATA_WARNING = "Bạn vừa gửi thông tin có vẻ nhạy cảm, mình đã che lại và không lưu. Dịch vụ demo này không cần số thẻ, tài khoản, CCCD hay OTP.";
 
 /**
+ * Bổ sung ngoài mục 6.6, cần người dùng duyệt: bot không trả lời được hai lượt liên tiếp thì tự đề nghị gặp nhân viên (C-WA-6b).
+ */
+export const HUMAN_OFFER = "Mình chưa hiểu ý bạn. Bạn muốn nói chuyện với người thật thì gõ \"gặp nhân viên\" nhé.";
+
+/**
  * Bổ sung ngoài mục 6.6, cần người dùng duyệt trong PR: khách đã yêu cầu nhân viên nhưng chưa ai tiếp quản
  * mà vẫn nhắn tiếp. Không có câu này thì khách bị im lặng và không biết cách quay lại với bot (C-WA-6).
  */

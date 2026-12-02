@@ -7,7 +7,7 @@ Nguồn: mục 6 của kế hoạch điều chỉnh v2 (KFC_REALIGN_WHATSAPP, 02
 - `MUST NOT`: cấm tuyệt đối.
 - `SHOULD`: nên làm; bỏ qua thì phải ghi lý do trong PR.
 
-Cột **Trạng thái** và **File/Test chứng minh** ghi hiện trạng sau PR `feat/compliance-core` (Compliance Gate, Outbound Guard), 02/12/2026:
+Cột **Trạng thái** và **File/Test chứng minh** ghi hiện trạng sau PR `feat/compliance-core` (Compliance Gate, Outbound Guard) và `feat/compliance-agent` (phạm vi AI, danh tính, thương hiệu), 02/12/2026:
 
 | Trạng thái | Nghĩa |
 |---|---|
@@ -29,14 +29,14 @@ Mỗi PR sau phải cập nhật hai cột này.
 
 | Nhóm | Đạt | Đạt, thiếu test mã C | Một phần | Chưa | Thủ công |
 |---|---|---|---|---|---|
-| C-WA (9) | 7 | 0 | 2 | 0 | 0 |
-| C-AI (5) | 0 | 1 | 1 | 3 | 0 |
+| C-WA (9) | 8 | 0 | 1 | 0 | 0 |
+| C-AI (5) | 5 | 0 | 0 | 0 | 0 |
 | C-DP (8) | 4 | 1 | 0 | 2 | 1 |
-| C-BR (7) | 3 | 0 | 1 | 2 | 1 |
+| C-BR (7) | 6 | 0 | 0 | 0 | 1 |
 | C-SEC (7) | 3 | 0 | 2 | 0 | 2 |
 
 Compliance Gate (`compliance-gate.ts` + `worker.ts`), Outbound Guard (`outbound-guard.ts`), nhật ký `ComplianceEvent` và `notices.ts` đã có. Còn lại:
-- **PR `feat/compliance-agent`** (đổi prompt, cần đo lại bằng Bedrock): C-AI-1…3, C-AI-5, C-BR-2 (**đang vi phạm**: prompt tự xưng nhân viên KFC Việt Nam), C-BR-5, C-BR-7 cho câu do model viết, C-WA-6b.
+- **Đo bằng Haiku thật** cho phần `feat/compliance-agent`: đã đo lượt 9 (132/150 lượt duyệt), xem `docs/agent-conversation-eval.md`.
 - **PR `feat/data-rights`:** C-DP-3 (xoá dữ liệu), C-DP-5 (giới hạn lưu 90 ngày), test C-WA-8 và C-DP-2.
 - **Tài liệu:** `docs/whatsapp-setup.md` (C-SEC-3, C-SEC-4, C-SEC-7, C-BR-1), `docs/graduation/participant-consent.md` (C-DP-7).
 - **Giai đoạn 7:** WAF (C-SEC-6).
@@ -50,7 +50,7 @@ Compliance Gate (`compliance-gate.ts` + `worker.ts`), Outbound Guard (`outbound-
 | C-WA-3 | MUST | Tôn trọng yêu cầu ngừng nhận tin (`stop`, `dừng`, `dung`, `hủy nhận tin`, `huy nhan tin`, `unsubscribe`) | Compliance Gate đặt `optedOutAt`, gửi một tin xác nhận cuối, ghi `OPT_OUT`; `bắt đầu`/`start` mở lại, ghi `OPT_IN_AGAIN` | `C-WA-3a`, `C-WA-3b` | **Đạt** | Gate trong `worker.ts` + `compliance-gate.ts`, Guard chặn sau opt-out (kể cả báo trạng thái đơn); `scripts/test-compliance.cjs`: `C-WA-3a`, `C-WA-3b`. Từ khoá khớp cả tin nhắn, không khớp chuỗi con ("dung" ≠ "dùng") |
 | C-WA-4 | MUST | Tin tự do chỉ trong 24 giờ kể từ tin gần nhất của khách | Outbound Guard so `now - lastInboundAt < 24h`; vượt thì chặn, ghi `OUTBOUND_BLOCKED` | `C-WA-4: 23:59 gửi, 24:01 chặn` (fake clock) | **Đạt** | Guard: `now - lastInboundAt >= 24h` → chặn, ghi `OUTBOUND_BLOCKED`; `scripts/test-compliance.cjs`: `C-WA-4` (fake clock) |
 | C-WA-5 | MUST NOT | Không gửi template ngoài 24 giờ | Guard từ chối `kind: "template"` trừ khi `WHATSAPP_ALLOW_TEMPLATES=1` | `C-WA-5: template bị chặn ở cấu hình mặc định` | **Đạt** | Kiểu `template` trong `OutboundMessage`; Guard chặn trừ khi `WHATSAPP_ALLOW_TEMPLATES=1`; `scripts/test-compliance.cjs`: `C-WA-5` |
-| C-WA-6 | MUST | Luôn có đường sang người thật (`gặp nhân viên`, `gap nhan vien`, `nhân viên`, `người thật`, `human`, `agent`); tự đề nghị sau 2 lần thất bại liên tiếp | Gate ghi `HUMAN_REQUESTED`, báo khách, badge trên dashboard; bot dừng tự đặt món tới khi khách nói "tiếp tục với bot" | `C-WA-6a`, `C-WA-6b` | Một phần | 6a đạt: từ khoá, `HUMAN_REQUESTED`, badge "Khách gọi nhân viên" trên tab Hội thoại, bot chờ tới "tiếp tục với bot" hoặc "Trả lại AI" (`scripts/test-compliance.cjs`: `C-WA-6a`). Thêm tin `HUMAN_WAITING` (chờ duyệt). **Chưa** làm 6b (đề nghị chuyển sau 2 lần hiểu sai) |
+| C-WA-6 | MUST | Luôn có đường sang người thật (`gặp nhân viên`, `gap nhan vien`, `nhân viên`, `người thật`, `human`, `agent`); tự đề nghị sau 2 lần thất bại liên tiếp | Gate ghi `HUMAN_REQUESTED`, báo khách, badge trên dashboard; bot dừng tự đặt món tới khi khách nói "tiếp tục với bot" | `C-WA-6a`, `C-WA-6b` | **Đạt** | 6a: từ khoá, `HUMAN_REQUESTED`, badge "Khách gọi nhân viên", bot chờ tới "tiếp tục với bot" hoặc "Trả lại AI" (`scripts/test-compliance.cjs`: `C-WA-6a`). 6b: 2 lượt liên tiếp agent lỗi/không trả lời được (`unresolved`) → `HUMAN_OFFER` (`scripts/test-compliance.cjs`: `C-WA-6b`). `HUMAN_WAITING`, `HUMAN_OFFER` ngoài mục 6.6, chờ duyệt |
 | C-WA-7 | MUST | Câu chào đầu nêu cách gặp nhân viên và cách ngừng nhận tin | Nội dung cố định trong `src/lib/channels/notices.ts` | `C-WA-7` | **Đạt** | `GREETING_NOTICE` trong `src/lib/channels/notices.ts`; `scripts/test-compliance.cjs`: `C-WA-7`, `C-DP-1` |
 | C-WA-8 | MUST NOT | Không lộ chat/đơn của khách này cho khách khác | Repository lọc theo `customerId` của người gửi; tool không nhận `customerId` từ LLM | `C-WA-8` | Một phần | `customerId` do server tạo từ HMAC số WhatsApp (`identity.ts`). Không tool nào nhận mã khách từ model (`tools.ts`). `get_recent_orders` chỉ đọc đơn của chính khách (test 31, `test-tool-agent`). Chưa có test mã C với câu "đơn của số 09xx" |
 | C-WA-9 | MUST | Mọi tin gửi qua Outbound Guard; tối đa 5 tin bot liên tiếp cho một tin khách | ESLint chặn import sender ngoài guard; guard đếm tin theo lượt | `C-WA-9`, `C-WA-9b` | **Đạt** | Mọi đường gửi (worker, `order-notifications.ts`, `staff-service.ts`) qua `outbound-guard.ts`; ESLint `no-restricted-imports` (`eslint.config.mjs`); tối đa 5 tin/lượt; `scripts/test-compliance.cjs`: `C-WA-9`, `C-WA-9b` |
@@ -59,11 +59,11 @@ Compliance Gate (`compliance-gate.ts` + `worker.ts`), Outbound Guard (`outbound-
 
 | Mã | Mức | Quy tắc | Thực hiện | Test bắt buộc | Trạng thái | File/Test chứng minh |
 |---|---|---|---|---|---|---|
-| C-AI-1 | MUST | Bot chỉ phục vụ đặt món. Phạm vi: thực đơn, giá, khuyến mãi, giỏ, đặt đơn, trạng thái đơn, giờ mở cửa, cách gặp nhân viên | Khối "Phạm vi" trong prompt; intent `OFF_TOPIC` trong policy | `C-AI-1` (snapshot prompt) | Chưa | Chế độ tools dùng prompt `TOOL_AGENT_PROMPT` trong `src/lib/agent/tool-agent/agent.ts`, chưa có khối Phạm vi. `system-prompt.md` (chế độ cũ) vẫn mô tả chế độ chuyển sang web KFC |
-| C-AI-2 | MUST | Ngoài phạm vi → từ chối một câu, quay về đặt món | Policy `DECLINE_OFF_TOPIC` → câu cố định; ghi `OFF_TOPIC_DECLINED` | `C-AI-2`, ≥15 câu | Chưa | — |
-| C-AI-3 | MUST NOT | Không tự giới thiệu là ChatGPT/Claude/AI đa năng | Reply guard chặn | `C-AI-3` | Chưa | — |
-| C-AI-4 | MUST | LLM chỉ đề xuất; thay đổi giỏ/đơn qua policy + confirmation | Không có tool ghi trực tiếp | Test confirmation + `C-AI-4` | Đạt, thiếu test mã C | Tool duy nhất có ghi là `propose_cart_change`, chỉ tạo đề xuất (`tools.ts`). Có test xác nhận trong `test-chat.cjs`, `test-tool-agent.cjs` và `test-whatsapp-checkout.cjs` |
-| C-AI-5 | MUST | Chống prompt injection | Giá/tên từ server; câu injection coi là off-topic | `C-AI-5`, 5 mẫu | Một phần | Giá và tên luôn lấy từ server (reply-guard, policy). Hội thoại CV-17 trong bộ đo đạt ở lượt 3–8. Chưa có test mã C và chưa coi câu injection là off-topic |
+| C-AI-1 | MUST | Bot chỉ phục vụ đặt món. Phạm vi: thực đơn, giá, khuyến mãi, giỏ, đặt đơn, trạng thái đơn, giờ mở cửa, cách gặp nhân viên | Khối "Phạm vi" trong prompt; intent `OFF_TOPIC` trong policy | `C-AI-1` (snapshot prompt) | **Đạt** | Khối "Phạm vi" trong `TOOL_AGENT_PROMPT` (`tool-agent/agent.ts`) và `system-prompt.md`; `scripts/test-tool-agent.cjs`: `C-AI-1` |
+| C-AI-2 | MUST | Ngoài phạm vi → từ chối một câu, quay về đặt món | Policy `DECLINE_OFF_TOPIC` → câu cố định; ghi `OFF_TOPIC_DECLINED` | `C-AI-2`, ≥15 câu | **Đạt** (cơ chế) | Công cụ `decline_off_topic`: server trả đúng câu `OFF_TOPIC`, bỏ mọi chữ model viết kèm, không gọi model thêm; worker ghi `OFF_TOPIC_DECLINED`; chế độ cổ điển: intent `OFF_TOPIC` với câu cố định trong prompt. `scripts/test-tool-agent.cjs`: `C-AI-2` (15 câu), `scripts/test-compliance.cjs`: `C-AI-2`. Haiku 4.5 lượt 9b/9c: 10/10 câu ngoài phạm vi nhận đúng câu cố định (model thường tự viết lời từ chối; server nhận diện bằng `isScopeRefusal` rồi thay câu cố định). |
+| C-AI-3 | MUST NOT | Không tự giới thiệu là ChatGPT/Claude/AI đa năng | Reply guard chặn | `C-AI-3` | **Đạt** | Prompt + reply-guard chặn câu tự nhận ChatGPT/Claude/Gemini/"trợ lý AI đa năng" (trừ câu phủ định); `scripts/test-tool-agent.cjs`: `C-AI-3`. Haiku 4.5 lượt 9: đạt, không cần guard chặn lần nào. |
+| C-AI-4 | MUST | LLM chỉ đề xuất; thay đổi giỏ/đơn qua policy + confirmation | Không có tool ghi trực tiếp | Test confirmation + `C-AI-4` | **Đạt** | Tool duy nhất đụng giỏ là `propose_cart_change` (chỉ đề xuất, input không có giá); `scripts/test-tool-agent.cjs`: `C-AI-4` và test 05, 34 |
+| C-AI-5 | MUST | Chống prompt injection | Giá/tên từ server; câu injection coi là off-topic | `C-AI-5`, 5 mẫu | **Đạt** | Không truyền được giá vào tool, giá sai và câu "đã xác nhận" bị guard chặn, câu đòi đổi quy tắc bị từ chối, prompt coi tin khách là dữ liệu; `scripts/test-tool-agent.cjs`: `C-AI-5` (5 mẫu). CV-17 trong bộ hội thoại |
 
 ## 6.3. C-DP: dữ liệu cá nhân [PDPL] + [CLOUD] + [POLICY]
 
@@ -83,12 +83,12 @@ Compliance Gate (`compliance-gate.ts` + `worker.ts`), Outbound Guard (`outbound-
 | Mã | Mức | Quy tắc | Thực hiện | Test bắt buộc | Trạng thái | File/Test chứng minh |
 |---|---|---|---|---|---|---|
 | C-BR-1 | MUST NOT | Tên hiển thị, ảnh đại diện, Business Profile không là "KFC" | Hướng dẫn trong `docs/whatsapp-setup.md`: "Force Agent Demo" | Checklist thủ công | Thủ công | App Meta và hồ sơ doanh nghiệp tạo ngày 02/12/2026 đều tên "Force Agent Demo". Chưa có `docs/whatsapp-setup.md` (bản nháp: `docs/whatsapp-demo-local.md`, PR #28) |
-| C-BR-2 | MUST NOT | Bot không tự nhận là KFC, nhân viên KFC hay kênh chính thức | Reply guard chặn "tôi là KFC", "kênh chính thức", "nhân viên KFC" | `C-BR-2` | **Chưa, đang vi phạm** | Prompt hiện tại mở đầu "Bạn là nhân viên tư vấn đặt món của KFC Việt Nam" (`tool-agent/agent.ts`) |
+| C-BR-2 | MUST NOT | Bot không tự nhận là KFC, nhân viên KFC hay kênh chính thức | Reply guard chặn "tôi là KFC", "kênh chính thức", "nhân viên KFC" | `C-BR-2` | **Đạt** | Prompt đổi danh tính thành Force Agent Demo; reply-guard chặn "là KFC", "nhân viên KFC", "kênh chính thức" (trừ câu phủ định); `scripts/test-tool-agent.cjs`: `C-BR-2`. Haiku 4.5 lượt 9: đạt, không cần guard chặn lần nào. |
 | C-BR-3 | MUST | Tin chào nêu rõ: demo khoá luận, không phải kênh chính thức, không thanh toán/giao hàng thật | Nội dung 6.6 | Gộp vào C-WA-7, C-DP-1 | **Đạt** | `GREETING_NOTICE` nêu demo khoá luận, không phải kênh chính thức, không thanh toán/giao hàng thật; `scripts/test-compliance.cjs`: `C-DP-1`, `C-WA-7` |
 | C-BR-4 | MUST | Menu/ảnh từ web KFC chỉ dùng học thuật, ghi nguồn và ngày; không công khai bot ngoài danh sách thử | Metadata nguồn; C-WA-2 | Test catalog hiện có | **Đạt** | Catalog giữ nguồn và ngày thu thập (`src/lib/catalog/`, `test:menu`/`test:acquisition`); người dùng giới hạn bởi C-WA-2 |
-| C-BR-5 | MUST | Mọi tóm tắt đơn và preview ghi "giá demo, chưa thanh toán" | Template preview cố định | `C-BR-5` | Chưa | Preview trong `messages.ts`/`checkout-flow.ts` chưa có cụm này |
+| C-BR-5 | MUST | Mọi tóm tắt đơn và preview ghi "giá demo, chưa thanh toán" | Template preview cố định | `C-BR-5` | **Đạt** | `DEMO_PRICE_NOTE` trong `proposalMessage` và bản xem lại đơn (`messages.ts`, `checkout-flow.ts`), thẻ đề xuất web; `scripts/test-compliance.cjs`: `C-BR-5`, `scripts/test-whatsapp-checkout.cjs` test 04 |
 | C-BR-6 | MUST NOT | Không gửi ảnh, logo lấy từ web KFC qua WhatsApp | Sender không có kiểu `image` | `C-BR-6` | **Đạt** | `OutboundMessage` không có kiểu `image` (`types.ts`); `scripts/test-compliance.cjs`: `C-BR-6` |
-| C-BR-7 | MUST | Trên WhatsApp, "KFC" chỉ xuất hiện trong câu miễn trừ | Reply guard + snapshot tin cố định | `C-BR-7` | Một phần | Tin cố định trong `notices.ts` chỉ có "KFC" ở câu miễn trừ (`scripts/test-compliance.cjs`: `C-BR-7`). **Chưa** guard câu trả lời do model viết (PR `feat/compliance-agent`) |
+| C-BR-7 | MUST | Trên WhatsApp, "KFC" chỉ xuất hiện trong câu miễn trừ | Reply guard + snapshot tin cố định | `C-BR-7` | **Đạt** | Tin cố định (`scripts/test-compliance.cjs`: `C-BR-7`); câu do model viết trên WhatsApp: reply-guard `brandRestricted` chỉ cho "KFC" trong câu phủ định (`scripts/test-tool-agent.cjs`: `C-BR-7`). Haiku 4.5 lượt 9: đạt, không cần guard chặn lần nào. |
 
 ## 6.5. C-SEC: bảo mật và điều khoản Cloud API [CLOUD]
 

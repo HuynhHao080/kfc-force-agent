@@ -60,11 +60,15 @@ export function agentCoreChatPort(invoke: AgentCoreInvoke): ChannelChatPort {
   return {
     async chat({ userId, message, confirm, confirmationId }) {
       const body = await invoke({ userId, message, platform: "whatsapp", ...(confirm ? { confirm: true as const, confirmationId } : {}) }) as
-        { status?: unknown; reply?: unknown; pendingConfirmation?: unknown } | null;
+        { status?: unknown; reply?: unknown; pendingConfirmation?: unknown; declined?: unknown; unresolved?: unknown } | null;
       if (body?.status !== "success" || typeof body.reply !== "string") throw new Error("AGENTCORE_ERROR");
       const pending = body.pendingConfirmation as { id?: unknown; summary?: unknown } | null | undefined;
       const valid = pending && typeof pending.id === "string" && Array.isArray(pending.summary) && pending.summary.every((line) => typeof line === "string");
-      return { reply: body.reply, pendingConfirmation: valid ? { id: pending.id as string, summary: pending.summary as string[] } : null };
+      return {
+        reply: body.reply, pendingConfirmation: valid ? { id: pending.id as string, summary: pending.summary as string[] } : null,
+        ...(body.declined === "off_topic" ? { declined: "off_topic" as const } : {}),
+        ...(body.unresolved === true ? { unresolved: true } : {}),
+      };
     },
   };
 }

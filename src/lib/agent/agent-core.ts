@@ -44,7 +44,7 @@ import { catalogContext } from "./catalog-context";
 import { resolveMenuMention } from "./understanding/menu-resolver";
 import { groundedReply } from "./understanding/grounded-reply";
 import { rankMenuCandidates } from "./understanding/menu-resolver";
-import { ToolAgent } from "./tool-agent/agent";
+import { ToolAgent, unresolvedOutcome } from "./tool-agent/agent";
 import { officialKfcSources } from "@/lib/catalog/official-sources";
 import type { CartChange, ToolAgentDeps } from "./tool-agent/tools";
 import { officialAnswer } from "./official-answer";
@@ -80,6 +80,10 @@ export interface AgentCoreResult {
   ai?: ReadOnlyTrace;
   /** Catalog items the reply refers to, for product cards (tool agent). */
   productIds?: string[];
+  /** Off-topic request answered with the fixed OFF_TOPIC sentence (C-AI-2). */
+  declined?: "off_topic";
+  /** No usable answer this turn (C-WA-6b counts these). */
+  unresolved?: boolean;
 }
 
 export class ServiceContainer {
@@ -337,7 +341,7 @@ export async function agentCore(
       return result;
     }
     if (services.toolAgent && !request.selectedProduct)
-      return runToolAgent(services.toolAgent, request.message, conversation, request.userId, sessionId);
+      return runToolAgent(services.toolAgent, request.message, conversation, request.userId, sessionId, request.platform === "whatsapp" ? "whatsapp" : "web");
     // The full catalog (including sold-out items) lets the context say "tạm hết"
     // instead of letting the model guess a substitute; candidates stay orderable only.
     const [menu, catalogItems, categories, basket] = await Promise.all([
@@ -662,6 +666,7 @@ async function runToolAgent(
   conversation: ConversationTurn[],
   userId: string,
   sessionId: string,
+  channel: "web" | "whatsapp" = "web",
 ): Promise<AgentCoreResult> {
   const [catalogItems, categories] = await Promise.all([
     services.menuService.getMenuItems(),
@@ -673,6 +678,7 @@ async function runToolAgent(
   let proposedActions: ProposedAction[] = [];
   let proposalExecution: ActionExecutionResult[] = [];
   const deps: ToolAgentDeps = {
+    channel,
     async searchMenu(input) {
       const query = input.query?.trim() ?? "";
       const wanted = input.category ? normalizeVietnamese(input.category) : "";
@@ -869,6 +875,8 @@ async function runToolAgent(
       pendingConfirmation,
       execution: proposalExecution,
       productIds: result.referencedIds,
+      ...(result.declined ? { declined: result.declined } : {}),
+      ...(unresolvedOutcome(result.trace.outcome) ? { unresolved: true } : {}),
     };
   } catch (error) {
     const trace = (error as { trace?: unknown }).trace;

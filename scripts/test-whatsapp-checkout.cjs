@@ -138,6 +138,7 @@ test("04 checkout (pickup, Vietnamese number): one order on the kitchen board; p
   assert.match(text, /Nhận tại quán/);
   assert.match(text, /Người nhận: Khách Test · 0900000104/, "phone taken from the WhatsApp number");
   assert.doesNotMatch(text, /Phí giao/);
+  assert.match(text, /Giá demo, chưa thanh toán\./, "C-BR-5: the order review says the price is a demo and nothing is paid");
   const order = button(review, "order:");
   assert.equal(order.title, "Đặt đơn");
   const item = await pepsi();
@@ -281,7 +282,7 @@ test("10 buttons, the purchase-assistant mode, checkout expiry and the AgentCore
     assert.equal(parseButton(bad), null, String(bad));
   const message = proposalMessage("Mình đề xuất thêm Pepsi.", { id, summary: ["Thêm 1 × Pepsi: 17.000 ₫"] });
   assert.match(message.text, /Đề xuất đang chờ bạn xác nhận:\n- Thêm 1 × Pepsi: 17\.000 ₫/);
-  assert.equal(proposalMessage("Thêm 1 × Pepsi: 17.000 ₫", { id, summary: ["Thêm 1 × Pepsi: 17.000 ₫"] }).text, "Thêm 1 × Pepsi: 17.000 ₫", "no duplicate summary");
+  assert.equal(proposalMessage("Thêm 1 × Pepsi: 17.000 ₫", { id, summary: ["Thêm 1 × Pepsi: 17.000 ₫"] }).text, "Thêm 1 × Pepsi: 17.000 ₫\nGiá demo, chưa thanh toán.", "no duplicate summary; the demo price note is always there (C-BR-5)");
 
   const commerce = { orderingEnabled: () => false, cart: async () => ({ lines: [], subtotal: 1 }) };
   const state = { externalUserId: "84900000111", profileName: "A" };

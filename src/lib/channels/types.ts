@@ -63,6 +63,8 @@ export interface ConversationState {
   optedOutAt?: string;
   /** Khách yêu cầu gặp nhân viên (C-WA-6): bot không tự đặt món cho tới khi khách nói "tiếp tục với bot" hoặc nhân viên trả lại AI. */
   humanRequestedAt?: string;
+  /** Lượt liên tiếp bot không trả lời được (C-WA-6b); tới 2 thì đề nghị gặp nhân viên rồi đếm lại. */
+  failedTurns?: number;
   createdAt: string;
   updatedAt: string;
   /** Đổi ở mỗi lần ghi; ghi kèm revision cũ (compare-and-set) để hai lần ghi đồng thời không đè nhau. */
