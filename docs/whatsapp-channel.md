@@ -1,0 +1,122 @@
+# Kênh WhatsApp
+
+Issue #16. Giai đoạn 2 làm webhook, chuẩn hoá tin và gửi tin. Giai đoạn 3 làm hàng đợi, worker và định danh khách. Giai đoạn 4 làm nút xác nhận, chốt đơn trong chat và báo trạng thái đơn. Giai đoạn 6 làm phần nhân viên tiếp quản hội thoại.
+
+| Phần | Trạng thái |
+|---|---|
+| Kiểm chữ ký `X-Hub-Signature-256`, xác minh webhook (GET) | Đã code, đã test offline |
+| Chuẩn hoá payload Meta thành `InboundMessage` (chữ, nút, danh sách, loại chưa hỗ trợ; bỏ status callback) | Đã code, đã test offline |
+| Gửi tin qua Graph API (chữ, nút, danh sách), thử lại có giới hạn | Đã code, đã test với Graph API giả |
+| Định danh khách: `wa_` + HMAC của số WhatsApp; trạng thái hội thoại (local, mock, DynamoDB) ghi compare-and-set | Đã code, đã test offline (mock + local); **DynamoDB chưa chạy thật** |
+| Hàng đợi local: tuần tự theo khách, song song giữa khách, chống trùng `wamid` | Đã code, đã test offline |
+| Gộp tin liên tiếp của một khách thành một lượt | Đã code, đã test offline |
+| Worker: ghi trạng thái → gọi agent (cùng pipeline với web) → gửi trả lời; nhân viên tiếp quản thì AI im lặng | Đã code, đã test end-to-end local với AI mock và Graph API giả |
+| Driver SQS FIFO, Lambda worker (partial batch), cổng gọi AgentCore | Đã code, đã test với SQS/AgentCore giả; **chưa deploy, chưa nối SDK thật** |
+| Cổng Next.js `/api/channels/whatsapp/webhook`, adapter Lambda cho API Gateway | Đã code, đã test offline; Lambda **chưa deploy** |
+| Nút "Xác nhận thao tác"/"Bỏ qua" cho đề xuất giỏ, đi qua luồng xác nhận hiện có | Đã code, đã test end-to-end local (AI mock, thực đơn demo) |
+| Chốt đơn trong chat → đơn CONFIRMED trên kitchen board, idempotent | Đã code, đã test end-to-end local |
+| Báo trạng thái đơn khi admin chuyển trạng thái (trong 24 giờ) | Đã code, đã test local; trên AWS **chưa làm** (Step Functions, giai đoạn 7) |
+| Nhân viên tiếp quản / trả lại AI, nhắn khách, tab "Hội thoại" trong admin | Service đã test end-to-end local; route admin và giao diện **chưa có test tự động** (cần phiên đăng nhập admin); danh sách trên DynamoDB **chưa chạy thật** |
+| Thử với Meta thật và điện thoại thật | **Chưa làm** |
+
+## Luồng
+
+```text
+Meta → webhook (kiểm chữ ký, chuẩn hoá) → hàng đợi → gộp tin theo khách → worker → ChatService/AgentCore → gửi trả lời
+```
+
+1. Meta gửi `POST` tới webhook. Cổng đọc **raw body**, kiểm HMAC-SHA256 bằng `WHATSAPP_APP_SECRET`, so sánh constant-time.
+2. Sai hoặc thiếu chữ ký thì trả 401 và không đọc nội dung. Thiếu cấu hình (App Secret, cấu hình gửi tin, `CHANNEL_ID_SECRET`) thì trả 503 (fail closed), không nhận tin rồi im lặng. Body quá 1 MB thì trả 413.
+3. Payload được chuẩn hoá. Một webhook có thể có nhiều tin. Tin sai cấu trúc bị bỏ qua; ảnh, sticker và các loại khác thành `unsupported`.
+4. Tin được đưa vào hàng đợi, cổng trả 200 ngay. Hàng đợi lỗi thì trả 500 để Meta gửi lại; tin trùng `wamid` bị bỏ.
+5. Tin chữ liên tiếp của một khách được gộp thành một lượt (xuống dòng giữa các tin), ví dụ "cho 2 gà" / "à 3 đi" / "thêm pepsi" thành một lượt agent. Nút bấm và loại khác được gửi đi ngay.
+6. Worker ghi nhận trạng thái hội thoại (tạo ở tin đầu, cập nhật thời điểm tin gần nhất cho cửa sổ 24 giờ, tên hiển thị) rồi:
+   - mode `HUMAN` (nhân viên tiếp quản): không gọi agent, không trả lời;
+   - có tin chữ: gọi agent với `platform: "whatsapp"`, phiên `chat_<userId>`, và gửi câu trả lời. Agent lỗi thì gửi câu xin lỗi, không để khách chờ;
+   - chỉ có loại chưa hỗ trợ: gửi câu hướng dẫn nhắn bằng chữ.
+
+## Xác nhận và chốt đơn (giai đoạn 4)
+
+**Đề xuất thay đổi giỏ.** Khi agent tạo đề xuất, khách nhận tin có tóm tắt của server (món, số lượng, giá) và hai nút:
+
+- "Xác nhận thao tác" (`confirm:<id>`): gọi đúng luồng xác nhận của web (`confirm: true` + `confirmationId`). Luồng này kiểm id, hạn 15 phút, chữ ký giỏ và giá rồi mới thực thi qua policy.
+  - Nút của đề xuất cũ thì server gửi lại đề xuất mới nhất kèm nút của nó.
+  - Giỏ đổi ở nơi khác thì từ chối.
+  - Bấm lại sau khi đã thực thi thì không lặp.
+- "Bỏ qua" (`skip:<id>`): như `DELETE /api/chat`, chỉ bỏ đúng đề xuất khách đang thấy.
+
+Gõ chữ "xác nhận" hay "ok" **không thực thi**: tin chữ không bao giờ thành `confirm`.
+
+**Chốt đơn.** Đây là luồng cố định, không qua LLM, vì liên quan tiền và đơn hàng. Khi giỏ có món và không có đề xuất chờ, câu trả lời kèm nút "Chốt đơn". Các bước:
+
+1. Hình thức nhận: nhận tại quán hoặc giao hàng. Server kiểm điều kiện cửa hàng (đang mở, hình thức đang bật, tiền tối thiểu).
+2. Tên người nhận: dùng tên hiển thị WhatsApp hoặc khách nhắn tên khác.
+3. Số điện thoại: tự lấy từ số WhatsApp Việt Nam; số nước ngoài thì hỏi.
+4. Địa chỉ (chỉ khi giao hàng).
+5. Xem lại: món, tạm tính, phí giao, tổng, người nhận, kèm nút "Đặt đơn" có khoá idempotency riêng của lần xem lại này.
+
+Khi bấm "Đặt đơn", server gọi `checkoutService.checkout` với cùng schema như `POST /api/orders`, dùng khoá đó làm idempotency key, nên đơn lên kitchen board ở trạng thái CONFIRMED.
+
+- **Bấm hai lần** (kể cả hai lần tới cùng lúc) chỉ có một đơn; lần sau nhận lại mã đơn đã đặt.
+- **Giỏ, giá hoặc điều kiện cửa hàng đổi sau khi xem lại:** đơn bị từ chối, khách nhận bản xem lại mới với khoá mới. Nút "Đặt đơn" cũ không đặt được.
+- **Tin chữ trong lúc chốt đơn:** chỉ bước tên, số điện thoại, địa chỉ nhận tin chữ. Ở các bước khác, tin chữ vẫn đi tới agent.
+- "Huỷ chốt đơn" giữ nguyên giỏ. Bản nháp chốt đơn hết hạn sau 30 phút.
+- Chế độ `KFC_PURCHASE_ASSISTANT=1` (chuyển sang website KFC) không nhận đặt đơn qua WhatsApp.
+
+**Báo trạng thái đơn.** Khi admin chuyển đơn sang PREPARING, READY, DELIVERING, COMPLETED hoặc CANCELLED (kèm lý do), khách WhatsApp được nhắn nếu còn trong 24 giờ kể từ tin gần nhất. Ngoài 24 giờ, WhatsApp chỉ cho gửi template đã duyệt, nên hệ thống không gửi. Việc báo chạy nền sau khi chuyển trạng thái thành công và không bao giờ làm hỏng việc chuyển trạng thái. Hiện việc này chỉ nối ở route admin của bản local; trên AWS dự kiến dùng Step Functions (giai đoạn 7).
+
+| | Local (Next.js) | AWS |
+|---|---|---|
+| Cổng | `src/app/api/channels/whatsapp/webhook/route.ts` | `src/channels/lambda/whatsapp-webhook.ts` sau API Gateway |
+| Hàng đợi | Trong tiến trình (`queue.ts`) | SQS FIFO (`sqs-queue.ts`): group = mã khách, dedup = SHA-256 của `wamid` |
+| Gộp tin | Hẹn giờ `CHANNEL_DEBOUNCE_MS` (mặc định 2,5 s, tối đa chờ 8 s) | Tin cùng khách trong một lô SQS; độ trễ gom tin đặt ở cấu hình queue khi deploy |
+| Khoá theo khách | `withUserLock`, như route web | SQS FIFO tuần tự theo group |
+| Agent | `ChatService.processChat` | AgentCore Runtime (`agentCoreChatPort`) |
+| Worker | `local-runtime.ts` | `src/channels/lambda/channel-worker.ts`: lỗi của một khách chỉ trả lại tin của khách đó (partial batch) |
+
+SQS và AgentCore được truyền vào dưới dạng cổng (`SqsSendPort`, `AgentCoreInvoke`). Repo chưa thêm dependency `@aws-sdk/client-sqs` hay `@aws-sdk/client-bedrock-agentcore`. Việc thêm hai dependency này và nối SDK thật cần nhóm thống nhất khi làm phần deploy (giai đoạn 7).
+
+## Nhân viên tiếp quản (giai đoạn 6)
+
+Admin → tab **09 Hội thoại**: 50 hội thoại có tin gần nhất, lịch sử từng hội thoại, nút "Tiếp quản" / "Trả lại AI", ô nhắn khách. Màn hình đồng bộ 10 giây. API: `GET/PATCH/POST /api/admin/conversations`, đăng nhập admin, cùng kiểm tra origin như các API admin khác.
+
+**Tiếp quản** (`mode: HUMAN`):
+- AI không trả lời khách; nút bấm của khách (xác nhận, chốt đơn) không có tác dụng.
+- Đề xuất giỏ AI đang chờ bị vô hiệu (`invalidateProposal`), bước chốt đơn dở dang bị huỷ.
+- Tin của khách vẫn được lưu vào cùng phiên chat để nhân viên đọc. Nút khách bấm được ghi thành dòng mô tả.
+
+**Nhắn khách:** chỉ nhân viên đang giữ hội thoại, chỉ trong 24 giờ kể từ tin gần nhất của khách (quy định của WhatsApp với tin thường). Tin chỉ được lưu sau khi Meta nhận. Tin đã gửi cũng vào ngữ cảnh hội thoại, nên khi trả lại, AI biết nhân viên đã nói gì.
+
+**Trả lại AI** (`mode: AI`): chỉ nhân viên đang giữ hội thoại mới trả lại được.
+
+**Cạnh tranh:**
+- Mọi thao tác gửi kèm `revision` màn hình đang thấy, và repository ghi compare-and-set. Hai nhân viên bấm "Tiếp quản" cùng lúc thì một người thắng, người kia nhận lỗi 409 và màn hình tải lại.
+- Route khoá theo khách như worker, nên tiếp quản không chen giữa một lượt AI đang xử lý.
+- Mỗi lần tiếp quản hoặc trả lại được ghi vào `handoffEvents` (ai, lúc nào; giữ 20 sự kiện gần nhất).
+
+**Mã nhân viên:** repo có một tài khoản quản trị, nên mã nhân viên là `admin`. Service đã nhận mã nhân viên bất kỳ và có test hai nhân viên, nên khi có tài khoản nhân viên riêng chỉ cần truyền mã thật.
+
+**DynamoDB:** mỗi lần ghi trạng thái, một bản sao `PK = CHANNEL_INDEX#<kênh>`, `SK = <mã khách>` được ghi trong cùng giao dịch, để liệt kê không cần quét bảng. Danh sách đọc tối đa 1.000 hội thoại rồi sắp theo tin gần nhất. Phần này chưa chạy với DynamoDB thật.
+
+## Dữ liệu cá nhân
+
+- Số WhatsApp là dữ liệu liên hệ. `userId` nội bộ là `wa_` + HMAC-SHA256 (khoá `CHANNEL_ID_SECRET`, tối thiểu 32 ký tự) nên không chứa số. Khoá này bắt buộc, vì không có khoá thì từ mã băm dò ngược ra số điện thoại được.
+- Số chỉ được lưu trong trạng thái hội thoại (`externalUserId`, cần để trả lời) và trong body tin SQS. Khi deploy, SQS và DynamoDB phải bật mã hoá. Khoá DynamoDB (`CHANNEL#whatsapp#<mã khách>`) và `MessageGroupId` SQS chỉ dùng mã băm.
+- Màn Hội thoại và API admin chỉ hiện số đã che; tên hiển thị WhatsApp và nội dung chat chỉ dành cho nhân viên đã đăng nhập (`private, no-store`).
+- Log chỉ ghi loại tin, kết quả, mã lỗi số và số đã che (`84******001`). Log không ghi token, App Secret, nội dung tin hay body phản hồi của Meta.
+- Số Việt Nam (`84` + 9 số) được đổi sang `0…` để đặt đơn. Với số nước ngoài, checkout trong chat sẽ hỏi số (giai đoạn 4).
+
+## Giới hạn đã biết
+
+- Hàng đợi và bộ gộp tin local chỉ chạy trong một tiến trình, giống local JSON và budget Bedrock. Tắt tiến trình khi còn tin chờ gộp thì mất các tin đó; Meta không gửi lại vì đã nhận 200. Chạy thật dùng SQS.
+- Giống SQS FIFO, một tin bị lỗi khi xử lý thì lần Meta gửi lại cũng bị coi là trùng. Vì vậy worker luôn trả lời khách (xin lỗi) khi agent lỗi.
+- Gộp tin giữ các tin mới nhất trong giới hạn 1000 ký tự của chat; tin cũ hơn trong cùng cụm bị bỏ.
+- Thử lại sau lỗi mạng có thể làm khách nhận trùng một tin, nếu thực ra Meta đã nhận tin trước đó.
+- Nút có tiêu đề tối đa 20 ký tự; nhãn "Xác nhận thao tác" có 17 ký tự nên vừa.
+- Ở bước nhập tên, số điện thoại hoặc địa chỉ, tin chữ được hiểu là dữ liệu của bước đó. Khách muốn sửa giỏ giữa chừng thì bấm "Huỷ chốt đơn" trước. Trước khi đặt, khách luôn thấy bản xem lại.
+- Prompt của agent vẫn ghi "Thanh toán, giao hàng: hướng dẫn khách dùng giao diện"; trên WhatsApp, giao diện đó là nút "Chốt đơn". Chưa đổi prompt vì đổi prompt cần đo lại bằng Bedrock thật (tốn phí).
+- Chưa hỗ trợ mã giảm giá và ghi chú đơn trong chat.
+
+## Kiểm tra
+
+`npm run test:whatsapp-channel`, `npm run test:channel-queue`, `npm run test:whatsapp-checkout` và `npm run test:staff-takeover`, đều đã có trong `npm run check`. Test dùng payload mẫu (số và mã giả), AI mock, thực đơn demo, Graph API giả, SQS giả và AgentCore giả; không gọi mạng.

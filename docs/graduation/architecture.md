@@ -26,7 +26,7 @@ flowchart LR
 
 Monolith chia lớp giữ đường đi giao dịch dễ kiểm chứng trong một đồ án. Provider và persistence có abstraction riêng để thay đổi hạ tầng mà không đưa AWS vào kiểm thử local.
 
-## Kênh WhatsApp (kế hoạch, issue #16; chưa có code)
+## Kênh WhatsApp (issue #16; đã code và test offline, chưa deploy AWS)
 
 Kênh chính của khách là WhatsApp. Kênh này là một adapter mới gọi vào `ChatService` hiện có, đi qua cùng agent, policy, xác nhận, tool và service như web. Phần lõi không viết lại.
 

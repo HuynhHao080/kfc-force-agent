@@ -33,6 +33,8 @@ import { SessionRepository } from "../interfaces/session-repository.interface";
 import { IMenuRepository } from "../interfaces/menu-repository.interface";
 import { CartRepository } from "../interfaces/cart-repository.interface";
 import { OrderRepository } from "../interfaces/order-repository.interface";
+import type { ChannelRepository } from "../interfaces/channel-repository.interface";
+import type { ChannelId, ConversationState } from "@/lib/channels/types";
 
 /**
  * Lazily resolves the document client so that importing this module in mock
@@ -62,6 +64,8 @@ const TABLE = () => process.env.DYNAMODB_TABLE_NAME || "KfcForceAgent";
  *   order lookup   PK = USER#<userId>          SK = ORDER#<orderId>
  *   order items    PK = ORDER#<orderId>        SK = ITEM#<orderItemId>
  *   order events   PK = ORDER#<orderId>        SK = EVENT#<eventId>
+ *   channel state  PK = CHANNEL#<channel>#<customerId> SK = STATE
+ *   channel list   PK = CHANNEL_INDEX#<channel>    SK = <customerId> (copy of the state, same transaction)
  */
 
 type Keyed = { PK: string; SK: string };
@@ -450,6 +454,59 @@ export class DynamoDBSessionRepository implements SessionRepository {
       }),
     });
     await getClient().send(command);
+  }
+}
+
+/** Trạng thái hội thoại theo kênh: PK = CHANNEL#<channel>#<customerId>, SK = STATE. customerId là mã băm, không phải số điện thoại. */
+export class DynamoDBChannelRepository implements ChannelRepository {
+  async getConversationState(channel: ChannelId, customerId: string): Promise<ConversationState | null> {
+    const response = await getClient().send(new GetCommand({
+      TableName: TABLE(),
+      Key: { PK: `CHANNEL#${channel}#${customerId}`, SK: "STATE" },
+      ConsistentRead: true,
+    }));
+    return stripKeys<ConversationState>(response.Item, ["PK", "SK"]);
+  }
+
+  async saveConversationState(state: ConversationState, expectedRevision: string | null): Promise<void> {
+    try {
+      // The state and its list entry (CHANNEL_INDEX#<channel>, for the staff list) commit together.
+      await getClient().send(new TransactWriteCommand({
+        TransactItems: [
+          {
+            Put: {
+              TableName: TABLE(),
+              Item: withKeys(state, { PK: `CHANNEL#${state.channel}#${state.customerId}`, SK: "STATE" }),
+              ...(expectedRevision === null
+                ? { ConditionExpression: "attribute_not_exists(PK)" }
+                : { ConditionExpression: "#revision = :expected", ExpressionAttributeNames: { "#revision": "revision" }, ExpressionAttributeValues: { ":expected": expectedRevision } }),
+            },
+          },
+          { Put: { TableName: TABLE(), Item: withKeys(state, { PK: `CHANNEL_INDEX#${state.channel}`, SK: state.customerId }) } },
+        ],
+      }));
+    } catch (error) {
+      if (error instanceof Error && (error.name === "ConditionalCheckFailedException" || error.name === "TransactionCanceledException"))
+        throw new DomainError("CHANNEL_STATE_CHANGED", "Trạng thái hội thoại vừa thay đổi. Vui lòng thử lại.", 409);
+      throw error;
+    }
+  }
+
+  async listConversationStates(channel: ChannelId, limit: number): Promise<ConversationState[]> {
+    // One partition per channel; read at most 1 000 entries, then sort by the latest customer message.
+    const states: ConversationState[] = [];
+    let start: Record<string, unknown> | undefined;
+    do {
+      const page = await getClient().send(new QueryCommand({
+        TableName: TABLE(),
+        KeyConditionExpression: "PK = :pk",
+        ExpressionAttributeValues: { ":pk": `CHANNEL_INDEX#${channel}` },
+        ...(start ? { ExclusiveStartKey: start } : {}),
+      }));
+      states.push(...stripKeysList<ConversationState>(page.Items, ["PK", "SK"]));
+      start = page.LastEvaluatedKey as Record<string, unknown> | undefined;
+    } while (start && states.length < 1000);
+    return states.sort((a, b) => b.lastInboundAt.localeCompare(a.lastInboundAt)).slice(0, limit);
   }
 }
 
@@ -1256,6 +1313,7 @@ export const dynamodbRepositories = {
   accountRepository: new DynamoDBAccountRepository(),
   userRepository: new DynamoDBUserRepository(),
   sessionRepository: new DynamoDBSessionRepository(),
+  channelRepository: new DynamoDBChannelRepository(),
   menuRepository: new DynamoDBMenuRepository(),
   cartRepository: new DynamoDBCartRepository(),
   orderRepository: new DynamoDBOrderRepository(),

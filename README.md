@@ -6,7 +6,7 @@ Khách đặt món ngay trong khung chat, không cần cài app hay tạo tài k
 
 | Thành phần | Vai trò | Trạng thái |
 |---|---|---|
-| WhatsApp (WhatsApp Cloud API) | Kênh chính của khách: chat, nút xác nhận, đặt đơn | **Kế hoạch, chưa có code** |
+| WhatsApp (WhatsApp Cloud API) | Kênh chính của khách: chat, nút xác nhận, đặt đơn | Đã code và test offline (webhook, hàng đợi, nút xác nhận, chốt đơn, nhân viên tiếp quản; xem [kênh WhatsApp](docs/whatsapp-channel.md)). **Chưa deploy AWS, chưa thử với Meta thật** |
 | Web `/chat` và storefront | Kênh phụ để demo và test | Đã có |
 | Admin, kitchen board | Nhân viên xử lý đơn, quản lý món, xem báo cáo | Đã có |
 | Đặt đơn → CONFIRMED → kitchen board | Đầu ra chính | Đã có; là cấu hình mặc định trong `.env.example` |
