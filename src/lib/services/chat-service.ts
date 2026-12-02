@@ -74,6 +74,8 @@ export class ChatService {
       pendingConfirmation: agentResult.pendingConfirmation ?? null,
       execution: agentResult.execution,
       ai: agentResult.ai,
+      ...(agentResult.declined ? { declined: agentResult.declined } : {}),
+      ...(agentResult.unresolved ? { unresolved: true } : {}),
     };
   }
 }

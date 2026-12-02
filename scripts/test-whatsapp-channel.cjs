@@ -156,7 +156,7 @@ test("07 identity: stable pseudonymous id without the number; masking; Vietnames
   assert.ok(!id.includes("900000001"));
   assert.throws(() => channelUserId("84900000001", "short"), /32/);
   assert.throws(() => channelUserId("+84 900", secret), /không hợp lệ/);
-  assert.equal(maskWaId("84900000001"), "84******001");
+  assert.equal(maskWaId("84900000001"), "+84******001", "masked as +84******123 (C-DP-6)");
   assert.equal(vietnamPhoneFromWaId("84900000001"), "0900000001");
   assert.equal(vietnamPhoneFromWaId("15550000000"), null, "foreign number: ask the customer at checkout");
   assert.equal(vietnamPhoneFromWaId("849000000012"), null);

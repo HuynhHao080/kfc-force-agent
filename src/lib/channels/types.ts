@@ -22,12 +22,17 @@ export interface InboundMessage {
   replyId?: string;
 }
 
-/** Phản hồi đã chuẩn hoá; adapter tự dịch sang định dạng của kênh. */
+/**
+ * Phản hồi đã chuẩn hoá; adapter tự dịch sang định dạng của kênh. Không có kiểu ảnh: trên WhatsApp chỉ gửi chữ (C-BR-6).
+ * Mọi tin đi ra phải qua Outbound Guard (outbound-guard.ts, C-WA-9).
+ */
 export type OutboundMessage =
   | { kind: "text"; text: string }
   /** WhatsApp: tối đa 3 nút, tiêu đề ≤ 20 ký tự. */
   | { kind: "buttons"; text: string; buttons: { id: string; title: string }[] }
-  | { kind: "list"; text: string; buttonLabel: string; rows: { id: string; title: string; description?: string }[] };
+  | { kind: "list"; text: string; buttonLabel: string; rows: { id: string; title: string; description?: string }[] }
+  /** Chỉ dùng ngoài cửa sổ 24 giờ; Outbound Guard chặn ở cấu hình mặc định (C-WA-5). */
+  | { kind: "template"; name: string; language: string; params: string[] };
 
 /**
  * Trạng thái hội thoại của một khách trên một kênh (tạo tự động ở tin đầu tiên).
@@ -52,10 +57,35 @@ export interface ConversationState {
   lastOrder?: { token: string; orderId: string; total: number; placedAt: string } | null;
   /** Ai tiếp quản / trả lại AI và lúc nào (giai đoạn 6); giữ 20 sự kiện gần nhất. */
   handoffEvents?: HandoffEvent[];
+  /** Đã gửi thông báo dữ liệu và danh tính demo (GREETING_NOTICE) lúc nào (C-DP-1, C-BR-3, C-WA-7). */
+  noticeShownAt?: string;
+  /** Khách yêu cầu ngừng nhận tin (C-WA-3): Outbound Guard chặn mọi tin cho tới khi khách nhắn "bắt đầu". */
+  optedOutAt?: string;
+  /** Khách yêu cầu gặp nhân viên (C-WA-6): bot không tự đặt món cho tới khi khách nói "tiếp tục với bot" hoặc nhân viên trả lại AI. */
+  humanRequestedAt?: string;
+  /** Lượt liên tiếp bot không trả lời được (C-WA-6b); tới 2 thì đề nghị gặp nhân viên rồi đếm lại. */
+  failedTurns?: number;
   createdAt: string;
   updatedAt: string;
   /** Đổi ở mỗi lần ghi; ghi kèm revision cũ (compare-and-set) để hai lần ghi đồng thời không đè nhau. */
   revision: string;
+}
+
+/**
+ * Nhật ký tuân thủ: bằng chứng cho báo cáo (docs/compliance.md). Lưu riêng với trạng thái hội thoại.
+ * `detail` chỉ chứa mã lý do (ví dụ "C-WA-4"), không bao giờ chứa số điện thoại, nội dung chat hay dữ liệu nhạy cảm.
+ */
+export interface ComplianceEvent {
+  id: string;
+  at: string;
+  channel: ChannelId;
+  customerId: string;
+  type:
+    | "NOTICE_SHOWN" | "OPT_OUT" | "OPT_IN_AGAIN"
+    | "ERASURE_REQUESTED" | "ERASURE_COMPLETED"
+    | "HUMAN_REQUESTED" | "TAKEOVER" | "RELEASE"
+    | "OUTBOUND_BLOCKED" | "OFF_TOPIC_DECLINED" | "SENSITIVE_DATA_REDACTED";
+  detail?: string;
 }
 
 export interface HandoffEvent {

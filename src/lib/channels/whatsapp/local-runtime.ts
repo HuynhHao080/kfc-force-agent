@@ -1,11 +1,11 @@
 import { createLocalInboundQueue, type LocalInboundQueue } from "../queue";
 import { createTurnDebouncer } from "../debounce";
-import { createChannelWorker, type ChannelSenderPort, type ChannelWorkerDeps } from "../worker";
+import { createChannelWorker, type ChannelWorkerDeps } from "../worker";
 import { servicesCommercePort } from "../commerce";
 import { servicesTranscript } from "../transcript";
 import { notifyOrderStatus, type OrderStatusUpdate } from "../order-notifications";
 import { channelUserId } from "./identity";
-import { createWhatsAppSender } from "./sender";
+import { createOutboundGuard, createWhatsAppTransport, type OutboundGuard } from "../outbound-guard";
 import type { WhatsAppConfig } from "./config";
 
 export interface LocalWhatsAppRuntime {
@@ -14,8 +14,8 @@ export interface LocalWhatsAppRuntime {
   drain(): Promise<void>;
   /** Báo khách WhatsApp khi đơn đổi trạng thái (gọi sau khi admin chuyển trạng thái thành công). */
   notifyOrder(order: OrderStatusUpdate): Promise<string>;
-  /** Gửi tin qua Graph API (nhân viên nhắn khách khi tiếp quản). */
-  sender: ChannelSenderPort;
+  /** Gửi tin qua Outbound Guard (nhân viên nhắn khách khi tiếp quản). Không có đường gửi nào bỏ qua guard. */
+  outbound: OutboundGuard;
 }
 
 const shared = globalThis as typeof globalThis & { kfcWhatsAppLocalRuntime?: LocalWhatsAppRuntime };
@@ -34,7 +34,7 @@ export function localWhatsAppRuntime(
   if (shared.kfcWhatsAppLocalRuntime) return shared.kfcWhatsAppLocalRuntime;
   const secret = env.CHANNEL_ID_SECRET?.trim();
   if (!secret || secret.length < 32 || !config.accessToken || !config.phoneNumberId || !config.graphVersion) return null;
-  const sender: ChannelSenderPort = createWhatsAppSender({ accessToken: config.accessToken, phoneNumberId: config.phoneNumberId, graphVersion: config.graphVersion });
+  const transport = createWhatsAppTransport(config);
   const debounceMs = Number(env.CHANNEL_DEBOUNCE_MS ?? 2500);
 
   const deps: ChannelWorkerDeps = {
@@ -43,6 +43,7 @@ export function localWhatsAppRuntime(
     states: {
       recordInbound: async (input) => (await services()).channelStateService.recordInbound(input),
       update: async (channel, customerId, change) => (await services()).channelStateService.update(channel, customerId, change),
+      recordEvent: async (event) => (await services()).channelStateService.recordEvent(event),
     },
     agent: {
       async chat({ userId, message, confirm, confirmationId }) {
@@ -57,7 +58,8 @@ export function localWhatsAppRuntime(
     },
     commerce: servicesCommercePort(),
     transcript: servicesTranscript(),
-    sender,
+    sender: transport,
+    outbound: config.outbound,
     lock: async (key, run) => (await import("@/lib/server/user-lock")).withUserLock(key, run),
   };
   const worker = createChannelWorker(deps);
@@ -67,13 +69,13 @@ export function localWhatsAppRuntime(
   const queue = createLocalInboundQueue(async (message) => debouncer.push(message));
   shared.kfcWhatsAppLocalRuntime = {
     queue,
-    sender,
+    outbound: createOutboundGuard({ transport, policy: config.outbound, events: { record: (event) => deps.states.recordEvent(event) } }),
     async drain() {
       await queue.idle();
       await debouncer.flushAll();
     },
     async notifyOrder(order) {
-      return notifyOrderStatus({ states: (await services()).channelStateService, sender }, order);
+      return notifyOrderStatus({ states: (await services()).channelStateService, sender: transport, policy: config.outbound }, order);
     },
   };
   return shared.kfcWhatsAppLocalRuntime;

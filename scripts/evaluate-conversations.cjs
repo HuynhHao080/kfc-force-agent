@@ -93,9 +93,9 @@ async function main() {
       try {
         response = turn.confirm
           ? pending
-            ? await services.chatService.processChat({ platform: "web", userId, sessionId, message: "Xác nhận", confirm: true, confirmationId: pending.id })
+            ? await services.chatService.processChat({ platform: cv.platform ?? "web", userId, sessionId, message: "Xác nhận", confirm: true, confirmationId: pending.id })
             : { error: "không có đề xuất để xác nhận" }
-          : await services.chatService.processChat({ platform: "web", userId, sessionId, message: turn.user });
+          : await services.chatService.processChat({ platform: cv.platform ?? "web", userId, sessionId, message: turn.user });
       } catch (failure) {
         response = { error: failure instanceof Error ? `${failure.name}: ${failure.message}` : "unknown" };
       }

@@ -1,4 +1,4 @@
-import type { ChannelId, ConversationState } from "@/lib/channels/types";
+import type { ChannelId, ComplianceEvent, ConversationState } from "@/lib/channels/types";
 
 export interface ChannelRepository {
   getConversationState(channel: ChannelId, customerId: string): Promise<ConversationState | null>;
@@ -9,4 +9,8 @@ export interface ChannelRepository {
   saveConversationState(state: ConversationState, expectedRevision: string | null): Promise<void>;
   /** Hội thoại của một kênh, tin gần nhất trước (màn Hội thoại của nhân viên). */
   listConversationStates(channel: ChannelId, limit: number): Promise<ConversationState[]>;
+  /** Nhật ký tuân thủ (docs/compliance.md): chỉ thêm, không sửa. Không chứa dữ liệu cá nhân thô. */
+  appendComplianceEvent(event: ComplianceEvent): Promise<void>;
+  /** Sự kiện của một khách, mới nhất trước. */
+  listComplianceEvents(channel: ChannelId, customerId: string, limit: number): Promise<ComplianceEvent[]>;
 }

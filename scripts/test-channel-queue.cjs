@@ -7,7 +7,9 @@ Object.assign(process.env, {
   SESSION_SECRET: "synthetic-channel-queue-signing-secret-2026-x",
   WHATSAPP_VERIFY_TOKEN: "verify-me", WHATSAPP_APP_SECRET: "synthetic-app-secret-for-offline-tests",
   WHATSAPP_ACCESS_TOKEN: "synthetic-access-token-do-not-log", WHATSAPP_PHONE_NUMBER_ID: "200000000000001", WHATSAPP_GRAPH_VERSION: "v21.0",
-  CHANNEL_ID_SECRET: "synthetic-channel-id-secret-32-chars-min", CHANNEL_QUEUE_DRIVER: "local", CHANNEL_DEBOUNCE_MS: "60",
+  CHANNEL_ID_SECRET: "synthetic-channel-id-secret-32-chars-min", CHANNEL_QUEUE_DRIVER: "local",
+  // Functional tests send to many synthetic numbers; the test-number allowlist (C-WA-2) is tested in test-compliance.cjs.
+  WHATSAPP_ENV: "live", CHANNEL_DEBOUNCE_MS: "60",
 });
 require("./register-typescript.cjs");
 const { test } = require("node:test");
@@ -22,6 +24,7 @@ const { createSqsInboundQueue, parseInboundMessage } = require("../src/lib/chann
 const { createChannelWorkerHandler, agentCoreChatPort } = require("../src/channels/lambda/channel-worker.ts");
 const { channelUserId } = require("../src/lib/channels/whatsapp/identity.ts");
 const { UNSUPPORTED_REPLY } = require("../src/lib/channels/whatsapp/replies.ts");
+const { GREETING_NOTICE } = require("../src/lib/channels/notices.ts");
 const { invocationSchema } = require("../src/agentcore/invocation.ts");
 
 const SECRET = process.env.WHATSAPP_APP_SECRET, ID_SECRET = process.env.CHANNEL_ID_SECRET;
@@ -32,7 +35,8 @@ const message = (waId, text, extra = {}) => ({ channel: "whatsapp", externalUser
 const webhook = (waId, text, wamid, name = "Khách Test") => JSON.stringify({ object: "whatsapp_business_account", entry: [{ id: "1", changes: [{ field: "messages", value: {
   messaging_product: "whatsapp", metadata: { display_phone_number: "15550000000", phone_number_id: "200000000000001" },
   contacts: [{ profile: { name }, wa_id: waId }],
-  messages: [{ from: waId, id: wamid, timestamp: String(1763780000 + (++seq)), type: "text", text: { body: text } }] } }] }] });
+  // Meta timestamps are current: replies are only allowed within 24 hours of the customer's message (C-WA-4).
+  messages: [{ from: waId, id: wamid, timestamp: String(Math.floor(Date.now() / 1000) + (++seq)), type: "text", text: { body: text } }] } }] }] });
 async function captureLogs(run) {
   const lines = [], saved = { error: console.error, info: console.info, log: console.log, warn: console.warn };
   for (const name of Object.keys(saved)) console[name] = (...args) => lines.push(args.join(" "));
@@ -48,7 +52,10 @@ function fakes({ agent } = {}) {
       customerId: (waId) => channelUserId(waId, ID_SECRET),
       states: new ChannelStateService(new MockChannelRepository()),
       agent: { chat: agent ?? (async ({ userId, message }) => { asked.push({ userId, message }); return { reply: "Mình đã hiểu: " + message.replace(/\n/g, " | ") }; }) },
-      sender: { send: async (to, out) => { sent.push({ to, out }); return { ok: true }; } },
+      // The first-contact notice (C-DP-1) is asserted in test-compliance.cjs; here only the turn's own replies are kept.
+      sender: { send: async (to, out) => { if (out.text !== GREETING_NOTICE) sent.push({ to, out }); return { ok: true }; } },
+      // Fixed clock a few minutes after the synthetic messages, inside the 24-hour window (C-WA-4).
+      now: () => new Date(Date.UTC(2026, 10, 22, 3, 5)),
       // Phase 4 port: an empty cart and no pending proposal, so replies stay plain text as in phase 3.
       commerce: { cart: async () => null, pendingConfirmation: async () => null, skipProposal: async () => "none",
         quote: async () => { throw new Error("not used"); }, placeOrder: async () => { throw new Error("not used"); }, orderingEnabled: () => true },
@@ -108,10 +115,12 @@ test("02 end to end (local): 'cho 2 gà' / 'à 3 đi' / 'thêm pepsi' sent quick
       assert.equal((await post(raw)).status, 200);
     await localWhatsAppRuntime(readWhatsAppConfig()).drain();
   });
-  assert.equal(graph.length, 1, "three quick messages and a resend give one reply");
-  assert.equal(graph[0].body.to, waId);
-  assert.equal(graph[0].body.type, "text");
-  assert.ok(graph[0].body.text.body.length > 0);
+  // A new customer first gets the data notice (C-DP-1), then the one reply to the merged turn.
+  assert.equal(graph.length, 2, "three quick messages and a resend give the notice and one reply");
+  assert.equal(graph[0].body.text.body, GREETING_NOTICE);
+  assert.equal(graph[1].body.to, waId);
+  assert.equal(graph[1].body.type, "text");
+  assert.ok(graph[1].body.text.body.length > 0);
   const userId = channelUserId(waId, ID_SECRET);
   const session = await services.sessionService.getActiveSession(userId);
   assert.equal(session.platform, "whatsapp");

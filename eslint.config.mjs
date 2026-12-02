@@ -15,6 +15,21 @@ const eslintConfig = defineConfig([
     // AgentCore direct-code deployment bundle (npm run agentcore:build).
     "dist/**",
   ]),
+  // C-WA-9 (docs/compliance.md): every outbound message goes through the Outbound Guard.
+  // Only outbound-guard.ts may create the WhatsApp sender; everything else sends through the guard.
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/lib/channels/outbound-guard.ts"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [{
+          group: ["**/whatsapp/sender", "./sender", "@/lib/channels/whatsapp/sender"],
+          importNames: ["createWhatsAppSender"],
+          message: "C-WA-9: gửi tin qua Outbound Guard (src/lib/channels/outbound-guard.ts), không gọi sender trực tiếp.",
+        }],
+      }],
+    },
+  },
 ]);
 
 export default eslintConfig;

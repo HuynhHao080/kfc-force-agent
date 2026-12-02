@@ -7,7 +7,9 @@ Object.assign(process.env, {
   SESSION_SECRET: "synthetic-staff-takeover-signing-secret-2026-x",
   WHATSAPP_VERIFY_TOKEN: "verify-me", WHATSAPP_APP_SECRET: "synthetic-app-secret-for-offline-tests",
   WHATSAPP_ACCESS_TOKEN: "synthetic-access-token-do-not-log", WHATSAPP_PHONE_NUMBER_ID: "200000000000001", WHATSAPP_GRAPH_VERSION: "v21.0",
-  CHANNEL_ID_SECRET: "synthetic-channel-id-secret-32-chars-min", CHANNEL_QUEUE_DRIVER: "local", CHANNEL_DEBOUNCE_MS: "20",
+  CHANNEL_ID_SECRET: "synthetic-channel-id-secret-32-chars-min", CHANNEL_QUEUE_DRIVER: "local",
+  // Functional tests send to many synthetic numbers; the test-number allowlist (C-WA-2) is tested in test-compliance.cjs.
+  WHATSAPP_ENV: "live", CHANNEL_DEBOUNCE_MS: "20",
 });
 require("./register-typescript.cjs");
 const { test } = require("node:test");
@@ -26,6 +28,7 @@ const { readWhatsAppConfig } = require("../src/lib/channels/whatsapp/config.ts")
 const { channelUserId } = require("../src/lib/channels/whatsapp/identity.ts");
 const { BUTTON } = require("../src/lib/channels/messages.ts");
 const { ChannelStaffService } = require("../src/lib/channels/staff-service.ts");
+const { createOutboundGuard } = require("../src/lib/channels/outbound-guard.ts");
 
 const runtime = localWhatsAppRuntime(readWhatsAppConfig());
 const staff = services.channelStaffService;
@@ -85,25 +88,26 @@ test("02 staff messages: only by the staff member holding the conversation, only
   const waId = "84900000202";
   await say(waId, "menu có gì");
   const id = userOf(waId);
-  await assert.rejects(staff.send(id, "staff-a", "Chào bạn", runtime.sender), (e) => e.code === "NOT_TAKEN_OVER");
+  await assert.rejects(staff.send(id, "staff-a", "Chào bạn", runtime.outbound), (e) => e.code === "NOT_TAKEN_OVER");
   await staff.takeOver(id, "staff-a", await revisionOf(waId));
-  await assert.rejects(staff.send(id, "staff-b", "Chào bạn", runtime.sender), (e) => e.code === "NOT_TAKEN_OVER", "another staff member cannot write");
-  await assert.rejects(staff.send(id, "staff-a", "   ", runtime.sender), (e) => e.code === "INVALID_MESSAGE");
+  await assert.rejects(staff.send(id, "staff-b", "Chào bạn", runtime.outbound), (e) => e.code === "NOT_TAKEN_OVER", "another staff member cannot write");
+  await assert.rejects(staff.send(id, "staff-a", "   ", runtime.outbound), (e) => e.code === "INVALID_MESSAGE");
   await assert.rejects(staff.send(id, "staff-a", "Chào bạn", null), (e) => e.code === "CHANNEL_UNAVAILABLE");
 
-  await staff.send(id, "staff-a", "Chào bạn, mình là nhân viên cửa hàng.", runtime.sender);
+  await staff.send(id, "staff-a", "Chào bạn, mình là nhân viên cửa hàng.", runtime.outbound);
   const [out] = graph.splice(0);
   assert.equal(out.to, waId);
   assert.equal(out.text.body, "Chào bạn, mình là nhân viên cửa hàng.");
   const history = (await staff.detail(id)).messages;
   assert.deepEqual(history.at(-1), { ...history.at(-1), role: "assistant", sender: "staff", content: "Chào bạn, mình là nhân viên cửa hàng." });
 
-  const failing = { send: async () => ({ ok: false }) };
+  // Staff messages go through the Outbound Guard (C-WA-9); a transport that fails still gives SEND_FAILED.
+  const failing = createOutboundGuard({ transport: { send: async () => ({ ok: false }) } });
   await assert.rejects(staff.send(id, "staff-a", "Tin không tới", failing), (e) => e.code === "SEND_FAILED");
   assert.ok(!(await staff.detail(id)).messages.some((m) => m.content === "Tin không tới"), "an undelivered message is not recorded as sent");
 
   const later = new ChannelStaffService(staff.repository, { ...staff.deps, now: () => new Date(Date.now() + 25 * 60 * 60 * 1000) });
-  await assert.rejects(later.send(id, "staff-a", "Chào bạn", runtime.sender), (e) => e.code === "OUTSIDE_WINDOW");
+  await assert.rejects(later.send(id, "staff-a", "Chào bạn", runtime.outbound), (e) => e.code === "OUTSIDE_WINDOW");
   assert.equal((await later.detail(id)).conversation.withinWindow, false);
 });
 
@@ -112,7 +116,7 @@ test("03 release: the AI answers again and knows what staff said", async () => {
   await say(waId, "xin chào");
   const id = userOf(waId);
   await staff.takeOver(id, "staff-a", await revisionOf(waId));
-  await staff.send(id, "staff-a", "Mình đã kiểm tra, cửa hàng mở đến 22 giờ.", runtime.sender);
+  await staff.send(id, "staff-a", "Mình đã kiểm tra, cửa hàng mở đến 22 giờ.", runtime.outbound);
   graph.splice(0);
   await assert.rejects(staff.release(id, "staff-b", await revisionOf(waId)), (e) => e.code === "ALREADY_TAKEN_OVER", "only the holder releases");
   const released = await staff.release(id, "staff-a", await revisionOf(waId));
@@ -152,7 +156,7 @@ test("05 the list: latest customer message first, numbers masked, no full number
   const list = await staff.list(50);
   assert.equal(list[0].customerId, userOf("84900000206"));
   assert.equal(list[0].profileName, "Khách Mới");
-  assert.equal(list[0].contact, "84******206");
+  assert.equal(list[0].contact, "+84******206", "masked as +84******123 (C-DP-6)");
   assert.equal(list[0].withinWindow, true);
   assert.doesNotMatch(JSON.stringify(list), /849000002\d\d/, "only masked numbers");
   assert.ok(list.every((item, i) => i === 0 || list[i - 1].lastInboundAt >= item.lastInboundAt));

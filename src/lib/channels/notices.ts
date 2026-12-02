@@ -1,0 +1,36 @@
+/**
+ * Nội dung thông báo cố định của kênh WhatsApp (docs/compliance.md mục 6.6). Chỉ sửa qua PR có người dùng duyệt.
+ * Chữ "KFC" chỉ được xuất hiện trong câu miễn trừ của GREETING_NOTICE (C-BR-7).
+ */
+
+/** Gửi một lần cho khách mới, trước phản hồi đầu tiên (C-DP-1, C-BR-3, C-WA-7). */
+export const GREETING_NOTICE = [
+  "Xin chào! Mình là Force Agent Demo, trợ lý đặt món thử nghiệm của một dự án khóa luận.",
+  "• Đây KHÔNG phải kênh chính thức của KFC Việt Nam. Thực đơn và giá tham khảo từ website công khai; không thanh toán và không giao hàng thật.",
+  "• Tin nhắn và số điện thoại của bạn đi qua WhatsApp (Meta) và máy chủ AWS, chỉ dùng để xử lý đơn thử nghiệm và nghiên cứu, lưu tối đa 90 ngày.",
+  "• Gõ \"gặp nhân viên\" để nói chuyện với người thật, \"dừng\" để ngừng nhận tin, \"xóa dữ liệu\" để xóa thông tin của bạn.",
+  "Vui lòng không gửi số thẻ, số tài khoản, CCCD hay mã OTP.",
+].join("\n");
+
+/** Tin cuối cùng sau khi khách gõ "dừng" (C-WA-3). */
+export const OPT_OUT_CONFIRM = "Bạn sẽ không nhận thêm tin nhắn nào. Gõ \"bắt đầu\" nếu muốn dùng lại.";
+
+/** Từ chối yêu cầu ngoài phạm vi đặt món (C-AI-2). */
+export const OFF_TOPIC = "Mình chỉ hỗ trợ đặt món thôi nhé. Bạn muốn xem thực đơn hay gọi món gì?";
+
+/** Khách yêu cầu gặp nhân viên (C-WA-6). */
+export const HUMAN_HANDOFF = "Mình đã báo nhân viên. Bạn chờ một chút nhé; nhân viên sẽ trả lời trong cuộc trò chuyện này.";
+
+/** Khách gửi dữ liệu nhạy cảm; nội dung đã được che trước khi lưu và trước khi gửi cho AI (C-DP-4). */
+export const SENSITIVE_DATA_WARNING = "Bạn vừa gửi thông tin có vẻ nhạy cảm, mình đã che lại và không lưu. Dịch vụ demo này không cần số thẻ, tài khoản, CCCD hay OTP.";
+
+/**
+ * Bổ sung ngoài mục 6.6, cần người dùng duyệt: bot không trả lời được hai lượt liên tiếp thì tự đề nghị gặp nhân viên (C-WA-6b).
+ */
+export const HUMAN_OFFER = "Mình chưa hiểu ý bạn. Bạn muốn nói chuyện với người thật thì gõ \"gặp nhân viên\" nhé.";
+
+/**
+ * Bổ sung ngoài mục 6.6, cần người dùng duyệt trong PR: khách đã yêu cầu nhân viên nhưng chưa ai tiếp quản
+ * mà vẫn nhắn tiếp. Không có câu này thì khách bị im lặng và không biết cách quay lại với bot (C-WA-6).
+ */
+export const HUMAN_WAITING = "Bạn đang chờ nhân viên trả lời. Nếu muốn mình tiếp tục hỗ trợ đặt món, gõ \"tiếp tục với bot\".";
