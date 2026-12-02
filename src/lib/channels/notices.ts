@@ -34,3 +34,13 @@ export const HUMAN_OFFER = "Mình chưa hiểu ý bạn. Bạn muốn nói chuy�
  * mà vẫn nhắn tiếp. Không có câu này thì khách bị im lặng và không biết cách quay lại với bot (C-WA-6).
  */
 export const HUMAN_WAITING = "Bạn đang chờ nhân viên trả lời. Nếu muốn mình tiếp tục hỗ trợ đặt món, gõ \"tiếp tục với bot\".";
+
+/*
+ * Quyền xoá dữ liệu (C-DP-3). Bổ sung ngoài mục 6.6 (mục này chỉ nêu từ khoá và cách xử lý), cần người dùng duyệt.
+ */
+export const ERASURE_CONFIRM = "Bạn muốn xóa dữ liệu của mình? Lịch sử chat, thông tin nhận hàng và gợi ý từ đơn cũ sẽ bị xóa; đơn đã đặt chỉ còn món và tổng tiền, không còn tên hay số điện thoại. Việc này không hoàn tác được.";
+export const ERASURE_DONE = "Đã xóa dữ liệu của bạn. Nếu nhắn tiếp, bạn sẽ được xem như khách mới.";
+export const ERASURE_KEPT = "Đã giữ nguyên dữ liệu của bạn.";
+export const ERASURE_EXPIRED = "Yêu cầu xóa này đã hết hạn. Gõ \"xóa dữ liệu\" nếu bạn vẫn muốn xóa.";
+/** Bếp còn cần tên, số điện thoại, địa chỉ để giao hoặc nhận món: không xoá khi còn đơn đang xử lý. */
+export const ERASURE_BLOCKED_ACTIVE = "Bạn còn đơn đang xử lý nên mình chưa xóa được (quán cần thông tin để giao hoặc nhận món). Khi đơn hoàn tất, bạn gõ \"xóa dữ liệu\" lần nữa nhé.";

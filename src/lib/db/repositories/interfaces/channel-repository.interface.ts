@@ -13,4 +13,6 @@ export interface ChannelRepository {
   appendComplianceEvent(event: ComplianceEvent): Promise<void>;
   /** Sự kiện của một khách, mới nhất trước. */
   listComplianceEvents(channel: ChannelId, customerId: string, limit: number): Promise<ComplianceEvent[]>;
+  /** Quyền xoá dữ liệu (C-DP-3, C-DP-5): xoá trạng thái hội thoại (kể cả số WhatsApp). Nhật ký tuân thủ được giữ (chỉ có mã băm). */
+  removeConversationState(channel: ChannelId, customerId: string): Promise<void>;
 }

@@ -35,6 +35,7 @@ import { CartRepository } from "../interfaces/cart-repository.interface";
 import { OrderRepository } from "../interfaces/order-repository.interface";
 import type { ChannelRepository } from "../interfaces/channel-repository.interface";
 import type { ChannelId, ComplianceEvent, ConversationState } from "@/lib/channels/types";
+import { erasedOrder } from "@/lib/privacy/erasure";
 
 /**
  * Lazily resolves the document client so that importing this module in mock
@@ -96,6 +97,27 @@ function stripKeysList<T>(
   return items
     .map((item) => stripKeys<T>(item, keys))
     .filter((item): item is T => item !== null);
+}
+
+/** Every item of a partition (optionally with an SK prefix), all pages. Used by data erasure (C-DP-3). */
+async function queryAll(values: { ":pk": string; ":sk"?: string }): Promise<Record<string, unknown>[]> {
+  const items: Record<string, unknown>[] = [];
+  let start: Record<string, unknown> | undefined;
+  do {
+    const page = await getClient().send(new QueryCommand({
+      TableName: TABLE(),
+      KeyConditionExpression: values[":sk"] ? "PK = :pk AND begins_with(SK, :sk)" : "PK = :pk",
+      ExpressionAttributeValues: values,
+      ...(start ? { ExclusiveStartKey: start } : {}),
+    }));
+    items.push(...(page.Items ?? []));
+    start = page.LastEvaluatedKey as Record<string, unknown> | undefined;
+  } while (start);
+  return items;
+}
+
+async function deleteKeys(keys: Keyed[]): Promise<void> {
+  for (const Key of keys) await getClient().send(new DeleteCommand({ TableName: TABLE(), Key }));
 }
 
 export class DynamoDBAccountRepository implements AccountRepository {
@@ -456,6 +478,17 @@ export class DynamoDBSessionRepository implements SessionRepository {
     });
     await getClient().send(command);
   }
+
+  /** Xoá mọi item SESSION#<id> (METADATA, CONTEXT, MESSAGE#…) và con trỏ USER#<userId>/SESSION#<id>. */
+  async removeUserSessions(userId: string): Promise<number> {
+    const pointers = await queryAll({ ":pk": `USER#${userId}`, ":sk": "SESSION#" });
+    for (const pointer of pointers) {
+      const sessionId = String(pointer.SK).slice("SESSION#".length);
+      const items = await queryAll({ ":pk": `SESSION#${sessionId}` });
+      await deleteKeys([...items, pointer].map((item) => ({ PK: String(item.PK), SK: String(item.SK) })));
+    }
+    return pointers.length;
+  }
 }
 
 /** Trạng thái hội thoại theo kênh: PK = CHANNEL#<channel>#<customerId>, SK = STATE. customerId là mã băm, không phải số điện thoại. */
@@ -516,6 +549,13 @@ export class DynamoDBChannelRepository implements ChannelRepository {
       Item: withKeys(event, { PK: `COMPLIANCE#${event.channel}#${event.customerId}`, SK: `EVENT#${event.at}#${event.id}` }),
       ConditionExpression: "attribute_not_exists(PK)",
     }));
+  }
+
+  async removeConversationState(channel: ChannelId, customerId: string): Promise<void> {
+    await deleteKeys([
+      { PK: `CHANNEL#${channel}#${customerId}`, SK: "STATE" },
+      { PK: `CHANNEL_INDEX#${channel}`, SK: customerId },
+    ]);
   }
 
   async listComplianceEvents(channel: ChannelId, customerId: string, limit: number): Promise<ComplianceEvent[]> {
@@ -1279,6 +1319,16 @@ export class DynamoDBOrderRepository implements OrderRepository {
     });
     const response = await getClient().send(command);
     return stripKeys<Order>(response.Item, ["PK", "SK"]);
+  }
+
+  /** Ghi lại METADATA của từng đơn đã ẩn danh và xoá con trỏ USER#<userId>/ORDER#<id>. Dòng đơn và sự kiện giữ nguyên. */
+  async updateOrdersForErasure(userId: string, anonymousUserId: string): Promise<number> {
+    const orders = await this.getUserOrders(userId);
+    for (const order of orders) {
+      await getClient().send(new PutCommand({ TableName: TABLE(), Item: withKeys(erasedOrder(order, anonymousUserId), { PK: `ORDER#${order.id}`, SK: "METADATA" }) }));
+      await getClient().send(new DeleteCommand({ TableName: TABLE(), Key: { PK: `USER#${userId}`, SK: `ORDER#${order.id}` } }));
+    }
+    return orders.length;
   }
 
   async getUserOrders(userId: string): Promise<Order[]> {

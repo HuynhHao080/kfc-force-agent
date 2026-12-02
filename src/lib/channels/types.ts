@@ -65,6 +65,8 @@ export interface ConversationState {
   humanRequestedAt?: string;
   /** Lượt liên tiếp bot không trả lời được (C-WA-6b); tới 2 thì đề nghị gặp nhân viên rồi đếm lại. */
   failedTurns?: number;
+  /** Khách đã gõ "xóa dữ liệu" và đang chờ bấm nút xác nhận (C-DP-3); mã của nút xác nhận và lúc yêu cầu. */
+  erasure?: { token: string; requestedAt: string };
   createdAt: string;
   updatedAt: string;
   /** Đổi ở mỗi lần ghi; ghi kèm revision cũ (compare-and-set) để hai lần ghi đồng thời không đè nhau. */

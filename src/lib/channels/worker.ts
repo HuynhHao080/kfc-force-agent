@@ -1,18 +1,25 @@
+import { randomUUID } from "node:crypto";
 import type { ChannelStateService } from "./state-service";
 import type { ConversationState, InboundMessage, OutboundMessage } from "./types";
 import type { ChannelCommercePort } from "./commerce";
 import type { TranscriptPort } from "./transcript";
 import { cancelCheckout, checkoutText, chooseFulfillment, placeOrder, startCheckout, useProfileName, type FlowContext, type FlowResult } from "./checkout-flow";
-import { parseButton, proposalMessage, withCheckoutButton } from "./messages";
+import { BUTTON, parseButton, proposalMessage, withCheckoutButton } from "./messages";
 import { gateKeyword, redactTurn } from "./compliance-gate";
-import { GREETING_NOTICE, HUMAN_HANDOFF, HUMAN_OFFER, HUMAN_WAITING, OPT_OUT_CONFIRM, SENSITIVE_DATA_WARNING } from "./notices";
-import { createOutboundGuard, type ChannelTransport, type OutboundGuard } from "./outbound-guard";
+import {
+  ERASURE_BLOCKED_ACTIVE, ERASURE_CONFIRM, ERASURE_DONE, ERASURE_EXPIRED, ERASURE_KEPT,
+  GREETING_NOTICE, HUMAN_HANDOFF, HUMAN_OFFER, HUMAN_WAITING, OPT_OUT_CONFIRM, SENSITIVE_DATA_WARNING,
+} from "./notices";
+import { createOutboundGuard, type ChannelTransport, type OutboundGuard, type SendOptions } from "./outbound-guard";
 import type { OutboundPolicy } from "./whatsapp/config";
 import { maskWaId } from "./whatsapp/identity";
 import { UNSUPPORTED_REPLY } from "./whatsapp/replies";
 
 /** Giới hạn tin nhắn của ChatService (chatRequestSchema). */
 export const MAX_TURN_TEXT = 1000;
+
+/** Nút "Xóa dữ liệu" có hiệu lực 30 phút kể từ lúc khách yêu cầu (C-DP-3). */
+export const ERASURE_CONFIRM_TTL_MS = 30 * 60 * 1000;
 
 export const AGENT_ERROR_REPLY: OutboundMessage = {
   kind: "text",
@@ -44,7 +51,11 @@ export type TurnOutcome =
   /** C-WA-3: khách vừa gõ "dừng" hoặc đang opt-out. */
   | "opted_out"
   /** C-WA-6: khách đã yêu cầu gặp nhân viên, bot không tự đặt món. */
-  | "human_requested";
+  | "human_requested"
+  /** C-DP-3: khách vừa yêu cầu xoá, huỷ yêu cầu, hoặc yêu cầu bị từ chối vì còn đơn đang xử lý. */
+  | "erasure"
+  /** C-DP-3: dữ liệu của khách đã bị xoá. */
+  | "erased";
 
 export interface ChannelWorkerDeps {
   /** externalUserId → userId nội bộ (identity.ts). */
@@ -56,6 +67,11 @@ export interface ChannelWorkerDeps {
   sender: ChannelSenderPort;
   /** Chính sách Outbound Guard (allowlist số test, template). Mặc định không kiểm allowlist (test offline). */
   outbound?: OutboundPolicy;
+  /** Quyền xoá dữ liệu (C-DP-3). Không có thì "xóa dữ liệu" đi tới agent như tin thường (test cũ). */
+  erasure?: {
+    activeOrders(userId: string): Promise<number>;
+    erase(channel: ConversationState["channel"], customerId: string): Promise<unknown>;
+  };
   /** Khoá theo khách (local: withUserLock, như route web). Trên AWS, SQS FIFO đã tuần tự theo khách. */
   lock?: <T>(key: string, run: () => Promise<T>) => Promise<T>;
   /** Lưu tin của khách khi nhân viên đang tiếp quản (agent không chạy nên ChatService không lưu). */
@@ -132,7 +148,7 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
         const change = async (patch: Parameters<ChannelStateService["update"]>[2]) => { state = await deps.states.update(channel, userId, patch); };
         // Một bộ gửi cho cả lượt: tối đa 5 tin (C-WA-9). Trả false nếu tin không tới được khách.
         const turnGuard = guard.turn();
-        const deliver = async (list: OutboundMessage[], options?: { purpose?: "opt_out_confirm" }): Promise<boolean> => {
+        const deliver = async (list: OutboundMessage[], options?: SendOptions): Promise<boolean> => {
           for (const reply of list) {
             let result: Awaited<ReturnType<OutboundGuard["send"]>> = { ok: false };
             try {
@@ -172,6 +188,38 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
           await change(() => ({ optedOutAt: now().toISOString(), checkout: null }));
           await event("OPT_OUT");
           return (await deliver([{ kind: "text", text: OPT_OUT_CONFIRM }], { purpose: "opt_out_confirm" })) ? "opted_out" : "send_failed";
+        }
+        // 6. Quyền xoá dữ liệu (C-DP-3). Xử lý trước bước opt-out: khách rút lại đồng ý bằng "dừng" rồi "xóa dữ liệu" (C-DP-7)
+        // vẫn phải xoá được. Hỏi lại bằng nút; còn đơn đang xử lý thì không xoá (bếp cần thông tin giao/nhận món).
+        const pressedErase = [...turnMessages].reverse().map((message) => message.kind === "button_reply" ? parseButton(message.replyId) : null)
+          .find((action) => action?.kind === "erase" || action?.kind === "keepData");
+        if (deps.erasure && (keyword === "erase" || pressedErase)) {
+          const rights: SendOptions = { purpose: "data_rights" };
+          const text = (value: string): OutboundMessage => ({ kind: "text", text: value });
+          if (keyword === "erase") {
+            const token = randomUUID();
+            await change(() => ({ erasure: { token, requestedAt: now().toISOString() } }));
+            await event("ERASURE_REQUESTED");
+            const ask: OutboundMessage = { kind: "buttons", text: ERASURE_CONFIRM, buttons: [{ id: BUTTON.erase(token), title: "Xóa dữ liệu" }, { id: BUTTON.keepData, title: "Giữ lại" }] };
+            return (await deliver([ask], rights)) ? "erasure" : "send_failed";
+          }
+          if (pressedErase?.kind === "keepData") {
+            if (state.erasure) await change(() => ({ erasure: undefined }));
+            return (await deliver([text(ERASURE_KEPT)], rights)) ? "erasure" : "send_failed";
+          }
+          const pending = state.erasure;
+          const valid = pending && pressedErase?.kind === "erase" && pending.token === pressedErase.token
+            && now().getTime() - Date.parse(pending.requestedAt) <= ERASURE_CONFIRM_TTL_MS;
+          if (!valid) return (await deliver([text(ERASURE_EXPIRED)], rights)) ? "erasure" : "send_failed";
+          if (await deps.erasure.activeOrders(userId)) {
+            await change(() => ({ erasure: undefined }));
+            await event("ERASURE_REQUESTED", "blocked_active_order");
+            return (await deliver([text(ERASURE_BLOCKED_ACTIVE)], rights)) ? "erasure" : "send_failed";
+          }
+          // The confirmation goes out first: after erasure there is no state (and no number) left to send to.
+          const delivered = await deliver([text(ERASURE_DONE)], rights);
+          await deps.erasure.erase(channel, userId);
+          return delivered ? "erased" : "send_failed";
         }
         // 5. Đang opt-out: chỉ nhận "bắt đầu", còn lại im lặng, không xử lý, không lưu.
         if (state.optedOutAt) {

@@ -119,7 +119,18 @@ Quy tắc đầy đủ và hiện trạng từng mã ở [tuân thủ](complianc
 5. Mode HUMAN: như giai đoạn 6.
 6. Khách mới: gửi `GREETING_NOTICE` (danh tính "Force Agent Demo", không phải kênh chính thức của KFC Việt Nam, dữ liệu đi qua Meta và AWS, lưu 90 ngày, cách gặp nhân viên, cách dừng, cách xoá dữ liệu) trước phản hồi đầu tiên; ghi `NOTICE_SHOWN` (C-DP-1, C-BR-3, C-WA-7).
 
-Từ khoá chỉ khớp khi cả tin nhắn là từ khoá (cho phép vài từ đệm như "cho mình … nhé"). Không khớp chuỗi con, vì "dung" (dừng, gõ không dấu) trùng với "dùng", và "nhân viên ơi cho 2 gà" vẫn là gọi món. Xoá dữ liệu (C-DP-3) làm ở PR sau.
+Từ khoá chỉ khớp khi cả tin nhắn là từ khoá (cho phép vài từ đệm như "cho mình … nhé"). Không khớp chuỗi con, vì "dung" (dừng, gõ không dấu) trùng với "dùng", và "nhân viên ơi cho 2 gà" vẫn là gọi món.
+
+**Xoá dữ liệu (C-DP-3).** Khách gõ "xóa dữ liệu" / "xóa thông tin của tôi" / "delete my data" thì nhận nút **Xóa dữ liệu** / **Giữ lại** (nút có hiệu lực 30 phút; ghi `ERASURE_REQUESTED`). Bấm Xóa:
+- Khách còn đơn chưa hoàn tất hoặc chưa huỷ: không xoá, báo khách gõ lại sau khi đơn xong, vì bếp còn cần tên, số điện thoại, địa chỉ.
+- Không còn đơn đang xử lý: gửi câu "Đã xóa dữ liệu…" trước, rồi `CustomerErasureService` (`erasure-service.ts`):
+  - xoá trạng thái hội thoại (có số WhatsApp), mọi phiên/tin nhắn/ngữ cảnh chat và món trong giỏ;
+  - chuyển các đơn đã đặt sang mã `erased_…`, bỏ tên, số điện thoại, địa chỉ, ghi chú, đánh giá (chỉ còn món, tiền, trạng thái), nên "đặt lại như lần trước" không còn thấy đơn cũ;
+  - ghi `ERASURE_COMPLETED`. Nhật ký tuân thủ được giữ vì chỉ có mã băm.
+
+Yêu cầu xoá được xử lý trước bước opt-out, để khách đã "dừng" rồi "xóa dữ liệu" (rút lại đồng ý, C-DP-7) vẫn nhận được nút và kết quả. Các tin khác của khách đã opt-out vẫn bị im lặng.
+
+**Giới hạn lưu 90 ngày (C-DP-5).** `npm run channel:purge` liệt kê hội thoại không có tin mới quá 90 ngày; thêm `-- --apply` mới xoá (cùng cách xoá như trên, `ERASURE_COMPLETED` với `retention_90d`). Khách còn đơn đang xử lý được giữ tới lần chạy sau. Script dùng driver theo `PERSISTENCE_DRIVER`; chạy `--apply` với DynamoDB là ghi lên AWS, cần duyệt. Lịch chạy tự động và TTL DynamoDB làm ở giai đoạn 7.
 
 **Outbound Guard** (`outbound-guard.ts`). Là điểm duy nhất gọi Graph API. Worker, báo trạng thái đơn và tin của nhân viên đều đi qua guard. ESLint chặn import sender ở nơi khác (C-WA-9). Guard chặn tin khi:
 
