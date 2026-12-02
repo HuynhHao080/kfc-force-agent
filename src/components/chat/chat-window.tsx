@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChatInput } from "./chat-input";
 import { ChatMessage } from "./chat-message";
 import type { ChatTurn } from "@/lib/storefront-types";
@@ -12,6 +12,10 @@ interface ChatWindowProps {
   isLoading: boolean;
   disabled?: boolean;
   readOnlyLlm?: boolean;
+  /** Cards shown at the end of the conversation (pending proposal, order status). */
+  children?: ReactNode;
+  /** Shown between the conversation and the message box (cart summary). */
+  beforeInput?: ReactNode;
 }
 export function ChatWindow({
   inputId,
@@ -22,12 +26,14 @@ export function ChatWindow({
   onChooseProduct,
   onViewProduct,
   readOnlyLlm = false,
+  children,
+  beforeInput,
 }: ChatWindowProps) {
   const [input, setInput] = useState("");
   const log = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [messages, isLoading]);
+  }, [messages, isLoading, children]);
   return (
     <div className="chat-window">
       <div
@@ -47,12 +53,14 @@ export function ChatWindow({
             onViewProduct={onViewProduct}
           />
         ))}
+        {children}
         {isLoading && (
           <p className="typing-status" role="status">
             Trợ lý đang trả lời<span aria-hidden="true"> ···</span>
           </p>
         )}
       </div>
+      {beforeInput}
       <ChatInput
         id={inputId}
         value={input}

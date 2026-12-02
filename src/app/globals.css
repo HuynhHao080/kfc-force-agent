@@ -3547,3 +3547,186 @@ dialog::backdrop {
 .conversation-detail form { display: grid; gap: 10px; }
 .conversation-detail textarea { width: 100%; min-height: 80px; border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
 @media(max-width:700px) { .conversations-layout { grid-template-columns: minmax(0,1fr); } }
+
+/* #25 Đặt món qua màn hội thoại: chat là màn chính, giỏ và chốt đơn ngay dưới hội thoại. */
+.conversation-view {
+  padding: 0;
+  overflow: hidden;
+  max-width: 880px;
+  margin: 0 auto 32px;
+  display: flex;
+  flex-direction: column;
+}
+.conversation-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.conversation-heading h1 {
+  font-size: 20px;
+  letter-spacing: -0.5px;
+}
+.conversation-heading p {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.conversation-heading > .text-button {
+  margin-left: auto;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.closed-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--red);
+}
+.conversation-view .chat-window {
+  display: flex;
+  flex-direction: column;
+}
+.conversation-view .chat-log {
+  max-height: none;
+  height: clamp(260px, calc(100dvh - 430px), 920px);
+  padding: 20px;
+  gap: 12px;
+}
+.conversation-view .chat-message {
+  font-size: 15px;
+  line-height: 1.6;
+  max-width: min(78%, 620px);
+  border-radius: 14px;
+  padding: 10px 14px;
+}
+.conversation-view .chat-turn.assistant .chat-message {
+  border-bottom-left-radius: 4px;
+}
+.conversation-view .chat-turn.user .chat-message {
+  border-bottom-right-radius: 4px;
+}
+.conversation-view .chat-turn.user {
+  max-width: min(78%, 620px);
+}
+.conversation-view .chat-turn.user .chat-message {
+  max-width: 100%;
+}
+.conversation-view .typing-status {
+  font-size: 13px;
+}
+.conversation-card {
+  align-self: flex-start;
+  width: min(100%, 460px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px 16px;
+  margin: 0;
+}
+.conversation-view .pending-action.conversation-card {
+  background: #fbefde;
+  border-color: #efd3a6;
+}
+.conversation-view .pending-action p {
+  font-size: 14px;
+}
+.conversation-view .pending-action ul {
+  font-size: 14px;
+  line-height: 1.7;
+  margin-bottom: 8px;
+}
+.conversation-view .pending-action .button {
+  font-size: 14px;
+  min-height: 40px;
+  padding: 8px 16px;
+}
+.order-status-card {
+  background: #fffdf9;
+}
+.order-status-card > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 15px;
+}
+.order-status-card p {
+  margin: 6px 0 8px;
+}
+.conversation-cart {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+  background: #fffaf2;
+}
+.conversation-cart-summary {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+  font-size: 14px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.conversation-cart-summary strong {
+  color: var(--red);
+}
+.conversation-cart .button {
+  min-height: 44px;
+  padding: 8px 18px;
+  font-size: 14px;
+}
+.conversation-view .chat-input {
+  margin: 10px 14px 12px;
+  border-radius: 12px;
+  padding: 6px;
+}
+.conversation-view .chat-input input {
+  font-size: 15px;
+  padding: 9px;
+}
+.conversation-view .chat-input button {
+  height: 40px;
+  width: 40px;
+  border-radius: 9px;
+}
+.conversation-view .quick-prompts {
+  flex-wrap: wrap;
+  padding: 0 14px 14px;
+}
+.conversation-view .quick-prompts button {
+  font-size: 13px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  color: var(--ink);
+  background: white;
+}
+@media (max-width: 800px) {
+  .conversation-view {
+    margin: 0 -16px;
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+  }
+  .conversation-view .chat-log {
+    height: calc(100dvh - 380px);
+    min-height: 260px;
+    padding: 14px;
+  }
+  .conversation-view .chat-message {
+    max-width: 88%;
+  }
+  .conversation-heading {
+    padding: 12px 14px;
+  }
+}
