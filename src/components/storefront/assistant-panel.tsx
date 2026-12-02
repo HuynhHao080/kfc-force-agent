@@ -3,6 +3,7 @@
 import type { PendingConfirmation } from "@/lib/agent/confirmation";
 import type { ChatTurn } from "@/lib/storefront-types";
 import { ChatWindow } from "@/components/chat/chat-window";
+import { ProposalCard } from "@/components/chat/proposal-card";
 
 export function AssistantPanel({
   id,
@@ -71,40 +72,7 @@ export function AssistantPanel({
         onViewProduct={onViewProduct}
         readOnlyLlm={readOnlyLlm}
       />
-      {pending && (
-        <div className="pending-action">
-          <p>Thay đổi đang chờ bạn xác nhận</p>
-          <ul>
-            {pending.summary.map((line, index) => (
-              <li key={index}>{line}</li>
-            ))}
-          </ul>
-          <p className="small muted">
-            Có hiệu lực đến{" "}
-            {new Intl.DateTimeFormat("vi-VN", {
-              hour: "2-digit",
-              minute: "2-digit",
-              timeZone: "Asia/Ho_Chi_Minh",
-            }).format(new Date(pending.expiresAt))}
-          </p>
-          <div>
-            <button
-              className="button primary"
-              disabled={disabled}
-              onClick={onConfirm}
-            >
-              Xác nhận thao tác
-            </button>
-            <button
-              className="text-button"
-              disabled={disabled}
-              onClick={onDismiss}
-            >
-              Bỏ qua
-            </button>
-          </div>
-        </div>
-      )}
+      {pending && <ProposalCard pending={pending} disabled={disabled} onConfirm={onConfirm} onDismiss={onDismiss} />}
       <div className="quick-prompts">
         <button
           disabled={disabled}

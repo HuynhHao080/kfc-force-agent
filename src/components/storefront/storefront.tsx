@@ -36,6 +36,7 @@ import type { FeedbackView, OrderFeedback } from "@/lib/types/feedback";
 import { ReorderDialog } from "./reorder-dialog";
 import type { ReorderPreview } from "@/lib/types/reorder";
 import { AssistantPanel } from "./assistant-panel";
+import { ConversationView, activeOrders } from "@/components/chat/conversation-view";
 import { matchesMenuQuery } from "@/lib/menu-search";
 import type { FavoritesView } from "@/lib/types/favorites";
 import { CatalogFreshness } from "./catalog-freshness";
@@ -94,7 +95,8 @@ export function Storefront() {
   const [reorderError, setReorderError] = useState("");
   const [category, setCategory] = useState("all");
   const [query, setQuery] = useState("");
-  const [tab, setTab] = useState<"menu" | "orders">("menu");
+  // #25: the conversation is the main screen; the menu and order history are secondary views.
+  const [tab, setTab] = useState<"chat" | "menu" | "orders">("chat");
   const [cartOpen, setCartOpen] = useState(false);
   const [mobileAssistantOpen, setMobileAssistantOpen] = useState(false);
   const [cancelId, setCancelId] = useState<string | null>(null);
@@ -223,7 +225,7 @@ export function Storefront() {
     setOrders([]);
     setMessages([welcome]);
     setPending(null);
-    setTab("menu");
+    setTab("chat");
     setReady(false);
   }, []);
   const refresh = useCallback(async () => {
@@ -354,6 +356,16 @@ export function Storefront() {
     return () => { active = false; controller?.abort(); window.clearInterval(timer); channel?.close();
       window.removeEventListener("focus", wake); document.removeEventListener("visibilitychange", wake); };
   }, [purchaseMode]);
+  // #25: while an order is with the kitchen, the conversation shows its status; refresh it while visible.
+  const hasActiveOrder = activeOrders(orders).length > 0;
+  useEffect(() => {
+    if (!ready || tab !== "chat" || !hasActiveOrder) return;
+    const timer = window.setInterval(() => {
+      if (document.hidden || working.current || checkoutOpen || reorder || feedbackDraft || accountOpen || settingsOpen || addressesOpen) return;
+      refresh().catch(() => {});
+    }, 20000);
+    return () => window.clearInterval(timer);
+  }, [ready, tab, hasActiveOrder, refresh, checkoutOpen, reorder, feedbackDraft, accountOpen, settingsOpen, addressesOpen]);
   const customerRequest = <T,>(url: string, options?: RequestInit) => {
     const headers = new Headers(options?.headers);
     if (owner.current) headers.set("X-KFC-Owner", owner.current);
@@ -570,8 +582,9 @@ export function Storefront() {
     setCheckoutOpen(false);
     setCheckoutError("");
     setPending(null);
-    setTab("orders");
-    requestAnimationFrame(() => document.getElementById("orders-title")?.focus());
+    // Ordered from the conversation: stay there, the order's status card appears in it.
+    setTab((current) => current === "chat" ? "chat" : "orders");
+    requestAnimationFrame(() => (document.getElementById("orders-title") ?? document.getElementById("conversation-message"))?.focus());
     setNotice(recovered
       ? "Đã tìm thấy đơn từ yêu cầu vừa gửi. Hãy kiểm tra thông tin đã lưu trong chi tiết đơn."
       : "Đã ghi nhận đơn demo của bạn. Bạn có thể xem lại thông tin bên dưới.");
@@ -697,7 +710,7 @@ export function Storefront() {
     }
   };
   useEffect(() => {
-    if (!ready || tab !== "menu") return;
+    if (!ready || tab === "orders") return;
 
     const elements = document.querySelectorAll<HTMLElement>(".storefront .scroll-reveal");
     if (!("IntersectionObserver" in window)) {
@@ -813,6 +826,16 @@ export function Storefront() {
       });
     };
   }, [ready]);
+  const openOrder = (id: string) =>
+    run(async () => {
+      const order = await customerRequest<OrderDetail>(`/api/orders?orderId=${encodeURIComponent(id)}`);
+      selectedId.current = order.id;
+      setSelected(order);
+      setTab("orders");
+    });
+  const checkoutUnavailable = !purchaseAssistant && (!shop || (!shop.availability.canPickup && !shop.availability.canDelivery));
+  // Purchase-assistant mode has its own menu-first layout and no in-app checkout.
+  const view = purchaseAssistant && tab === "chat" ? "menu" : tab;
   const dismissPending = () => run(async () => {
     if (!pending) return;
     await customerRequest(`/api/chat?confirmationId=${encodeURIComponent(pending.id)}`, { method: "DELETE" });
@@ -840,17 +863,25 @@ export function Storefront() {
             </strong>
           </Link>
           <nav aria-label="Điều hướng chính">
+            {!purchaseAssistant && <button
+              className={view === "chat" ? "active" : ""}
+              aria-current={view === "chat" ? "page" : undefined}
+              onClick={() => setTab("chat")}
+            >
+              <span className="nav-icon" aria-hidden="true">✦</span> Trò chuyện
+              {pending && <span className="nav-count" aria-label="Có đề xuất chờ xác nhận">1</span>}
+            </button>}
             <button
-              className={tab === "menu" ? "active" : ""}
-              aria-current={tab === "menu" ? "page" : undefined}
+              className={view === "menu" ? "active" : ""}
+              aria-current={view === "menu" ? "page" : undefined}
               onClick={() => setTab("menu")}
             >
               <span className="nav-icon" aria-hidden="true">☷</span> Thực đơn
             </button>
             {purchaseAssistant && <button type="button" onClick={openAssistant}>Trợ lý chọn món</button>}
             {!purchaseAssistant && <button
-              className={tab === "orders" ? "active" : ""}
-              aria-current={tab === "orders" ? "page" : undefined}
+              className={view === "orders" ? "active" : ""}
+              aria-current={view === "orders" ? "page" : undefined}
               onClick={() => setTab("orders")}
             >
               <span className="nav-icon" aria-hidden="true">▤</span> Đơn của tôi{" "}
@@ -987,6 +1018,7 @@ export function Storefront() {
             </Link>}
           </div>
         </div>
+        {view !== "chat" && <>
         <section className={purchaseAssistant ? "hero hero-purchase" : "hero"}>
           <div className="hero-copy">
             <span className="eyebrow light">{purchaseAssistant ? "Thực đơn KFC Việt Nam" : "GIÒN TỪ MIẾNG ĐẦU · NGON ĐẾN MIẾNG CUỐI"}</span>
@@ -1044,6 +1076,7 @@ export function Storefront() {
           <span>{purchaseAssistant ? "Hoàn tất đặt hàng trên kfcvietnam.com.vn" : "Chưa gửi nhà hàng · Chưa thu tiền"}</span>
           </>}
         </div>
+        </>}
         {error && (
           <div role="alert" className="error-box page-alert scroll-reveal">
             <span>{error}</span>
@@ -1101,9 +1134,34 @@ export function Storefront() {
             </button>
           </div>
         )}
+        {view === "chat" ? (
+          <ConversationView
+            key={conversationOwner ?? "loading"}
+            messages={messages}
+            pending={pending}
+            busy={chatBusy}
+            disabled={disabled || !!clearCartDraft}
+            readOnlyLlm={readOnlyLlm}
+            shopMessage={shop?.availability.message}
+            shopOpen={!checkoutUnavailable}
+            cartCount={count}
+            cartTotal={basket.cart?.total ?? 0}
+            orders={orders}
+            checkoutDisabled={checkoutUnavailable}
+            onSend={sendMessage}
+            onConfirm={() => sendMessage("Xác nhận", pending ?? undefined)}
+            onDismiss={dismissPending}
+            onChooseProduct={id => { const item = items.find(item => item.id === id); if (item) sendMessage(`Thêm 1 ${item.name}`, undefined, { itemId: id, quantity: 1 }); }}
+            onViewProduct={id => { const item = items.find(item => item.id === id); if (item) setProduct(item); }}
+            onOpenCart={() => { setCartOpen(true); requestAnimationFrame(() => cartTriggerRef.current?.focus()); }}
+            onCheckout={() => { setCheckoutError(""); setCheckoutOpen(true); }}
+            onOpenOrder={openOrder}
+            onOpenMenu={() => setTab("menu")}
+          />
+        ) : (
         <div className="content-grid">
           <div className="catalog-column">
-            {tab === "menu" ? (
+            {view === "menu" ? (
               <section aria-labelledby="menu-title">
                 <div className="section-heading catalog-heading scroll-reveal">
                   <div>
@@ -1327,7 +1385,8 @@ export function Storefront() {
               onDismiss={dismissPending} />
           </aside>
         </div>
-        <footer className="site-footer scroll-reveal">
+        )}
+        {view !== "chat" && <footer className="site-footer scroll-reveal">
           <strong>IT’S FINGER LICKIN’ GOOD.</strong>
           <p>{purchaseAssistant ? "KFC Force Agent · Trợ lý lựa chọn món độc lập · Đặt hàng tại KFC Việt Nam" : "Project học tập KFC Force Agent · Giá và thực đơn minh hoạ"}</p>
           <span className="brand-stripes" aria-hidden="true">
@@ -1335,7 +1394,7 @@ export function Storefront() {
             <i />
             <i />
           </span>
-        </footer>
+        </footer>}
       </main>
       {addressesOpen && profile && addressBook && (
         <AddressBookDialog
