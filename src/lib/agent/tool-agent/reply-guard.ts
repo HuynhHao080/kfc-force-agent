@@ -3,10 +3,10 @@ import { normalizeVietnamese } from "@/lib/menu-search";
 /**
  * Fact check of a model-written reply before a customer sees it.
  *
- * Principle: check facts, not phrasing or arithmetic. The model may word the
- * answer freely, compare, add up, compute what is left of a budget or split it
- * per person (the server recomputes every real total when a change is proposed
- * or confirmed). It may NOT:
+ * Principle: check facts, not phrasing. The model may word the answer freely,
+ * compare, compute what is left of a budget or split it per person (the server
+ * recomputes every real total when a change is proposed or confirmed); only a
+ * plain "Tổng" under a list of products is checked (10). It may NOT:
  *   1. attach a wrong price to a real product ("Burger Tôm 40.000 ₫");
  *   2. offer a sold-out or retired product without saying it is unavailable;
  *   3. claim that a cart change, order or payment has happened (it can only
@@ -20,7 +20,11 @@ import { normalizeVietnamese } from "@/lib/menu-search";
  *   7. open with "Xong" before the customer has confirmed anything;
  *   8. tell the customer to press “Xác nhận thao tác” when no proposal is waiting;
  *   9. after proposing, name a product that is neither in the proposal nor in the cart
- *      (the text would describe a different change from the one the button confirms).
+ *      (the text would describe a different change from the one the button confirms);
+ *  10. state a "Tổng" that is not the sum of the product lines listed right above it
+ *      (the customer decides on a budget from that number);
+ *  11. say something is not on the menu, or ask "loại nào?", in a turn with no tool call;
+ *  12. only ask again when the customer ordered an item by its exact name and a count.
  */
 /** `retired`: no longer on the KFC menu at all (not just sold out right now). */
 export interface CatalogFact { id: string; name: string; price: number; available: boolean; retired?: boolean; category?: string }
@@ -32,6 +36,12 @@ export interface Evidence {
   proposalItems?: string[];
   /** Products already in the customer's cart (a reply may describe the cart after the change). */
   cartItems?: string[];
+  /** Whether any tool was called in this turn. Unknown when omitted. */
+  lookedUp?: boolean;
+  /** Whether propose_cart_change was called in this turn (accepted or blocked). */
+  proposedThisTurn?: boolean;
+  /** "2 × 1 Bánh Trứng": items the customer ordered by name and count, found by search_menu in this turn. */
+  orderedItems?: string[];
 }
 
 export interface GuardResult {
@@ -56,9 +66,16 @@ const MAX_REPLY_CHARS = 1500;
  *  ("- Đổi Pepsi (Vừa) thành 2 phần", "- Xoá Burger Tôm khỏi giỏ hàng" describe a proposal). */
 const LIST_WORDS = new Set(("cac loai mon phan va hoac hay voi kem them co cho ban minh nguoi size cai ly lon chai " +
   "mot hai ba bon nam x khac do nhe nua gi nao the la cung nhieu thuong " +
-  "doi xoa thanh khoi gio hang toan bo").split(" "));
+  "doi xoa thanh khoi gio hang toan bo " +
+  // Run 6: "- Hay giảm Combo Cơm Gà Rán Solo từ 2 xuống 1", "- Hoặc lấy …" suggest a change, not a product.
+  "lay giam tang bot tu xuong len so luong").split(" "));
 /** A bullet with an amount but no product is fine only when it is arithmetic over the customer's own choice. */
-const TOTAL_WORDS = /\b(?:tong|cong|con du|con lai|du|thieu|moi nguoi|chia|ngan sach|tat ca)\b/;
+const TOTAL_WORDS = /\b(?:tong|cong|con du|con lai|du|thieu|moi nguoi|chia|ngan sach|tat ca|tiet kiem)\b/;
+/** "không có/không tìm thấy/không bán …", "loại nào/cỡ nào" (folded). "không có gì" (politeness), "không có quyền"
+ *  (refusing an injected order) and "món nào nữa" (a normal closing question) do not count. */
+const NEEDS_LOOKUP = / (?:khong (?:co(?! (?:gi|quyen) )|tim thay|thay|ban)|(?:loai|vi|kieu|size|co|phan) nao) /;
+/** A stated sum may be rounded only when the reply says so ("khoảng 225.000 ₫"). */
+const APPROXIMATE = /\b(?:khoang|tam|gan|hon|xap xi|chung)\b|~/;
 const BULLET = /^\s*(?:[-•*+]|\d+[.)])\s+(.+)$/;
 
 /** Money written in folded text: "45 000", "45000", "45k", "1tr2". Returns value and position. */
@@ -83,6 +100,23 @@ function bulletHead(body: string): string {
   return body.replace(/^\d+\s*[x×]\s*|^\d+\s+/i, "").split(/\s[-–—]\s|:|\(|\s\d/)[0];
 }
 
+type NamedItem = CatalogFact & { key: string };
+/** Catalog names in a folded, space-padded clause, longest first, each position counted once, in reading order. */
+function findHits(original: string, names: NamedItem[]): { item: NamedItem; at: number; end: number }[] {
+  let folded = original;
+  const hits: { item: NamedItem; at: number; end: number }[] = [];
+  for (const item of names) {
+    let at = folded.indexOf(` ${item.key} `);
+    while (at >= 0) {
+      hits.push({ item, at, end: at + item.key.length + 1 });
+      // Blank the match so a shorter name inside it ("Pepsi (Lon)" in "Pepsi Không Đường (Lon)") is not counted twice.
+      folded = folded.slice(0, at + 1) + "#".repeat(item.key.length) + folded.slice(at + 1 + item.key.length);
+      at = folded.indexOf(` ${item.key} `, at + 1);
+    }
+  }
+  return hits.sort((a, b) => a.at - b.at);
+}
+
 export function checkReply(reply: string, evidence: Evidence): GuardResult {
   const problems: string[] = [];
   const text = reply.normalize("NFC").trim();
@@ -98,6 +132,13 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
     .some((sentence) => sentence.includes("xac nhan thao tac") && !/ (?:khong|chua|chi|sau khi|neu|khi nao) /.test(sentence));
   if (evidence.proposalPending === false && pressNow)
     problems.push("Chưa có đề xuất nào chờ khách xác nhận: muốn thêm/đổi/xoá thì gọi propose_cart_change trước, nếu không thì đừng nhắc nút “Xác nhận thao tác”.");
+  // Run 6 (CV-02#3, CV-22): with no tool call the model said "Burger Tôm" was not on the menu and asked
+  // "burger loại nào?" without real options. Saying something is missing, or asking which kind, needs data.
+  if (evidence.lookedUp === false && NEEDS_LOOKUP.test(` ${normalizeVietnamese(text)} `))
+    problems.push("Lượt này chưa tra thực đơn: gọi search_menu trước khi nói món không có hoặc hỏi khách chọn loại nào, rồi đưa lựa chọn có thật từ kết quả (hoặc đề xuất luôn nếu có món exact).");
+  // Runs 2–7 (CV-20): "hai cái bánh trứng" found exactly, then "lẻ hay combo?" instead of a proposal.
+  if (evidence.orderedItems?.length && !evidence.proposedThisTurn && text.includes("?"))
+    problems.push(`Khách đã gọi rõ tên và số lượng (${evidence.orderedItems.join(", ")}): gọi propose_cart_change luôn với đúng số lượng đó rồi nhắc khách bấm nút, không hỏi lại.`);
   for (const url of text.match(/https?:\/\/\S+/gi) ?? [])
     if (!/^https:\/\/kfcvietnam\.com\.vn(?:\/|$)/i.test(url)) problems.push("Chỉ được dẫn link kfcvietnam.com.vn.");
 
@@ -146,21 +187,40 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
     }
   }
 
+  // A stated total must be the sum of the product lines listed right above it. Run 6 (CV-01): three lines
+  // adding up to 223.000 ₫ were offered as "Tổng: 190.000 ₫" against a 200k budget. Only a plain block is
+  // checked: consecutive bullets that each name a real product and carry an amount, then a "Tổng" line.
+  let block: number[][] | null = [];
+  for (const line of text.split("\n")) {
+    const bullet = BULLET.exec(line);
+    const body = bullet?.[1] ?? line;
+    const original = ` ${normalizeVietnamese(separateNumbers(body))} `;
+    const money = amounts(original);
+    if (/^ (?:tong|tong cong|tong tien)\b/.test(original) && money.length) {
+      const sums = (block ?? []).reduce((acc, options) => acc.flatMap((sum) => options.map((value) => sum + value)), [0]);
+      const stated = money[0].value;
+      const close = (sum: number) => sum === stated || (APPROXIMATE.test(original) && Math.abs(sum - stated) <= sum * 0.05);
+      if (block && block.length >= 2 && !sums.some(close))
+        problems.push(`"${line.trim()}": các món liệt kê ngay trên cộng lại ${[...new Set(sums)].map((sum) => sum.toLocaleString("vi-VN") + " ₫").join(" hoặc ")}, không phải ${stated.toLocaleString("vi-VN")} ₫. Tính lại tổng (và còn dư/thiếu so với ngân sách) rồi viết lại.`);
+      block = [];
+      continue;
+    }
+    if (!bullet) { block = []; continue; }
+    if (!block) continue;
+    const hits = findHits(original, names);
+    const own = money.filter((m) => !hits.some((hit) => m.at > hit.at && m.at < hit.end));
+    if (!hits.length || !own.length) { block = null; continue; }
+    // "2 × Combo …: 56.000 ₫ × 2 = 112.000 ₫" → the last amount is the line total; a single unit price after
+    // "2 ×" may mean either, so both readings are allowed.
+    const count = Number(/^\s*(\d+)\s*[x×]?\s/i.exec(body)?.[1] ?? 1);
+    const last = own[own.length - 1].value;
+    block.push(own.length === 1 && hits.length === 1 && count > 1 && last === hits[0].item.price ? [last, last * count] : [last]);
+  }
+
   // Check each clause separately: a price belongs to the product named just before it.
   for (const clause of text.split(/\n|;|\s\/\s/)) {
     const original = ` ${normalizeVietnamese(separateNumbers(clause))} `;
-    let folded = original;
-    const hits: { item: (typeof names)[number]; at: number; end: number }[] = [];
-    for (const item of names) {
-      let at = folded.indexOf(` ${item.key} `);
-      while (at >= 0) {
-        hits.push({ item, at, end: at + item.key.length + 1 });
-        // Blank the match so a shorter name inside it ("Pepsi (Lon)" in "Pepsi Không Đường (Lon)") is not counted twice.
-        folded = folded.slice(0, at + 1) + "#".repeat(item.key.length) + folded.slice(at + 1 + item.key.length);
-        at = folded.indexOf(` ${item.key} `, at + 1);
-      }
-    }
-    hits.sort((a, b) => a.at - b.at);
+    const hits = findHits(original, names);
     // A size or variant line under a product ("- Vừa: 17.000 ₫" after "Pepsi") is fine when a real
     // item whose name holds those words costs exactly that; "- Gà rán – từ 25–50 nghìn" is not.
     const bulletBody = BULLET.exec(clause)?.[1];
