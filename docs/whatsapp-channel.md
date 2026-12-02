@@ -17,7 +17,7 @@ Issue #16. Giai đoạn 2 làm webhook, chuẩn hoá tin và gửi tin. Giai đo
 | Chốt đơn trong chat → đơn CONFIRMED trên kitchen board, idempotent | Đã code, đã test end-to-end local |
 | Báo trạng thái đơn khi admin chuyển trạng thái (trong 24 giờ) | Đã code, đã test local; trên AWS **chưa làm** (Step Functions, giai đoạn 7) |
 | Nhân viên tiếp quản / trả lại AI, nhắn khách, tab "Hội thoại" trong admin | Service đã test end-to-end local; route admin và giao diện **chưa có test tự động** (cần phiên đăng nhập admin); danh sách trên DynamoDB **chưa chạy thật** |
-| Thử với Meta thật và điện thoại thật | **Chưa làm** |
+| Thử với Meta thật và điện thoại thật | **Chưa làm**; các bước chạy local qua tunnel ở [demo WhatsApp local](whatsapp-demo-local.md) |
 
 ## Luồng
 

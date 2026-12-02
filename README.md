@@ -1,6 +1,6 @@
 # KFC Force Agent — trợ lý hỗ trợ mua hàng KFC
 
-Website hỗ trợ người dùng xem thực đơn KFC, tìm món, lọc giá, so sánh và chuẩn bị danh sách mua bằng giao diện hoặc AI. Bản ngày 15/11/2026 dùng 101 món thuộc chín nhóm được TinyFish thu thập từ KFC Việt Nam, có ảnh, giá và nguồn. Ngôn ngữ và công nghệ gồm Next.js 16.4.5, React 19, TypeScript, Tailwind CSS 4 và Bedrock Haiku 5.5.
+Website hỗ trợ người dùng xem thực đơn KFC, tìm món, lọc giá, so sánh và chuẩn bị danh sách mua bằng giao diện hoặc AI. Bản ngày 15/11/2026 dùng 101 món thuộc chín nhóm được TinyFish thu thập từ KFC Việt Nam, có ảnh, giá và nguồn. Ngôn ngữ và công nghệ gồm Next.js 16.4.5, React 19, TypeScript, Tailwind CSS 4 và Bedrock Claude Haiku. Agent hiện dùng Haiku 4.5 vì tài khoản AWS chưa có thoả thuận dùng Haiku 5.5 (xem [AgentCore runtime](docs/agentcore-runtime.md)).
 
 **Trợ lý lựa chọn món độc lập. Người dùng hoàn tất đặt hàng và thanh toán trên website KFC Việt Nam.**
 
@@ -101,7 +101,7 @@ Bộ hiểu câu offline hỗ trợ các mẫu trên và cách nói “Cho mình
 | `LOCAL_DATA_DIR`      | `.local`         | Thư mục ghi dữ liệu local và secret phiên                         |
 | `SESSION_SECRET`      | Tạo và lưu local | Chuỗi riêng tư tối thiểu 32 ký tự; cần giữ ổn định khi triển khai |
 | `AWS_REGION`          | `ap-southeast-1` | Chỉ dùng khi tích hợp AWS                                         |
-| `BEDROCK_MODEL_ID`    | Cần cấu hình khi dùng Bedrock | `global.anthropic.claude-haiku-5-5`, vùng gọi `ap-southeast-1` |
+| `BEDROCK_MODEL_ID`    | Cần cấu hình khi dùng Bedrock | Agent hiện dùng `global.anthropic.claude-haiku-4-5-20251001-v1:0` (Haiku 5.5 chưa có thoả thuận trên tài khoản), vùng gọi `ap-southeast-1` |
 | `DYNAMODB_TABLE_NAME` | `KfcForceAgent`  | Bảng DynamoDB đã được chuẩn bị                                    |
 | `BEDROCK_DAILY_REQUEST_LIMIT` | `25` | Trần lượt gọi thật/ngày UTC cho một tiến trình; 0 tắt inference, không phải trần USD |
 | `BEDROCK_MODEL_ID`    | `mock-model`     | Phải đặt ID model thực khi chọn Bedrock                           |

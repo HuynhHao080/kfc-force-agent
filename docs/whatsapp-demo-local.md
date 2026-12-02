@@ -1,0 +1,108 @@
+# Demo WhatsApp thật chạy trên máy local
+
+Mục tiêu: khách dùng điện thoại thật nhắn số WhatsApp test của Meta và đặt trọn một đơn. Đơn lên bảng bếp, và khách nhận tin báo trạng thái. App chạy trên máy, webhook mở ra internet qua Cloudflare Tunnel. Bản này chưa dùng AWS; bản AWS là giai đoạn 7 của #16.
+
+Luồng: điện thoại → Meta Cloud API → `https://<tunnel>/api/channels/whatsapp/webhook` → app local (hàng đợi trong tiến trình → agent → giỏ/đơn) → Graph API → điện thoại. Chi tiết kỹ thuật ở [kênh WhatsApp](whatsapp-channel.md).
+
+## 1. Tạo app trên Meta (người phụ trách tự làm)
+
+Giao diện Meta có thể đổi tên mục; các bước chính:
+
+1. Vào developers.facebook.com, tạo app loại **Business**, rồi thêm sản phẩm **WhatsApp**.
+2. Mở **WhatsApp → API Setup**. Meta cấp sẵn một **số test** miễn phí.
+3. Ở mục "To", thêm **số điện thoại sẽ dùng để thử** (tối đa 5 số) và nhập mã xác minh Meta gửi tới số đó.
+4. Ghi lại 3 giá trị, **không dán vào chat, issue hay Git**:
+   - **Temporary access token**, ở trang API Setup. Token này hết hạn sau khoảng 24 giờ; demo dài ngày thì tạo token của System User.
+   - **Phone number ID** của số test, là dãy số, không phải số điện thoại.
+   - Phiên bản Graph API trong lệnh `curl` mẫu trên trang, dạng `vNN.N`.
+5. Mở **App settings → Basic** và ghi lại **App secret**.
+
+## 2. Cấu hình `.env.local`
+
+Tạo hai chuỗi ngẫu nhiên (mỗi lệnh in một chuỗi):
+
+```powershell
+node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+```
+
+Thêm vào `.env.local`. File này đã nằm trong `.gitignore`; không commit.
+
+```dotenv
+# Dữ liệu demo riêng, không đụng dữ liệu khác
+PERSISTENCE_DRIVER=local
+LOCAL_DATA_DIR=.local/whatsapp-demo
+# Thực đơn KFC thật + đặt đơn xuống bếp (cần PR #17; chưa merge thì dùng thực đơn demo)
+KFC_CATALOG=kfc
+KFC_PURCHASE_ASSISTANT=0
+# Lần thử đầu: AI mock, miễn phí
+AI_PROVIDER=mock
+
+WHATSAPP_VERIFY_TOKEN=<chuỗi ngẫu nhiên 1>
+WHATSAPP_APP_SECRET=<App secret>
+WHATSAPP_ACCESS_TOKEN=<access token>
+WHATSAPP_PHONE_NUMBER_ID=<phone number ID>
+WHATSAPP_GRAPH_VERSION=<vNN.N>
+CHANNEL_ID_SECRET=<chuỗi ngẫu nhiên 2, tối thiểu 32 ký tự; giữ cố định>
+CHANNEL_QUEUE_DRIVER=local
+```
+
+Thiếu một trong các giá trị WhatsApp thì webhook trả 503 và không nhận tin (fail closed).
+
+## 3. Chạy app và mở tunnel
+
+```powershell
+npm run admin:setup          # đặt mật khẩu admin cho bảng bếp (lần đầu)
+npm run build
+npx next start -p 3110       # chạy bản build: ổn định hơn next dev khi truy cập qua tunnel
+```
+
+Ở cửa sổ khác:
+
+```powershell
+cloudflared tunnel --url http://localhost:3110
+```
+
+`cloudflared` in ra một URL `https://<tên ngẫu nhiên>.trycloudflare.com`. URL này đổi mỗi lần chạy lại tunnel, nên lần nào chạy lại cũng phải cập nhật trên Meta.
+
+## 4. Nối webhook trên Meta
+
+1. Mở **WhatsApp → Configuration → Webhook → Edit**.
+2. Điền:
+   - Callback URL: `https://<tunnel>/api/channels/whatsapp/webhook`
+   - Verify token: đúng giá trị `WHATSAPP_VERIFY_TOKEN`
+3. Bấm **Verify and save**. App trả `hub.challenge` khi token khớp.
+4. Ở **Webhook fields**, bật **Subscribe** cho `messages`.
+
+## 5. Kịch bản thử (AI mock trước)
+
+1. Từ điện thoại đã thêm ở bước 1.3, nhắn số test, ví dụ "thêm 2 pepsi". Khách phải nhắn trước: WhatsApp chỉ cho cửa hàng trả lời tự do trong 24 giờ kể từ tin gần nhất của khách.
+2. Nhận tin đề xuất kèm nút **Xác nhận thao tác** / **Bỏ qua**. Bấm Xác nhận → nhận tổng giỏ và nút **Chốt đơn**.
+3. Chốt đơn: chọn nhận tại quán hoặc giao hàng → tên → (địa chỉ) → xem lại → **Đặt đơn** → nhận mã đơn.
+4. Mở `http://localhost:3110/admin` trên máy. Đơn nằm trên bảng bếp ở trạng thái CONFIRMED. Chuyển sang Đang chuẩn bị, rồi Sẵn sàng; mỗi lần đổi, điện thoại nhận tin.
+5. Tab **09 Hội thoại**: thử **Tiếp quản**, nhắn khách, rồi **Trả lại AI**.
+6. Bấm Đặt đơn hai lần: vẫn chỉ có một đơn.
+
+## 6. Bật Haiku thật (khi đã duyệt số lượt)
+
+```dotenv
+AI_PROVIDER=bedrock
+KFC_AGENT_MODE=tools
+BEDROCK_MODEL_ID=global.anthropic.claude-haiku-4-5-20251001-v1:0
+AWS_REGION=ap-southeast-1
+AWS_PROFILE=<profile AWS của bạn>
+BEDROCK_DAILY_REQUEST_LIMIT=<số lượt đã duyệt>
+```
+
+Mỗi tin khách tốn 2–4 lượt gọi model. Hết trần thì agent báo lỗi có kiểm soát, không chuyển sang mock.
+
+## 7. Bằng chứng và dữ liệu cá nhân
+
+- Chụp màn hình điện thoại (che số điện thoại) và bảng bếp. Ghi kết quả vào mục "Thử với Meta thật" của [kênh WhatsApp](whatsapp-channel.md).
+- Log của app chỉ ghi số đã che. Không đưa token, App secret, số điện thoại hay nội dung chat thật vào Git.
+- Xong thì tắt tunnel. Nếu không demo nữa, xoá app Meta hoặc thu hồi token.
+
+## Giới hạn
+
+- Mọi thứ chạy trong một tiến trình (hàng đợi trong bộ nhớ, dữ liệu JSON local). Tắt app khi còn tin đang chờ gộp thì mất các tin đó.
+- Số test của Meta chỉ nhắn được tới tối đa 5 số đã đăng ký; mở cho khách bất kỳ cần số thật đã xác minh doanh nghiệp.
+- Đây chưa phải bản AWS (API Gateway, Lambda, SQS, Step Functions). Phần đó là giai đoạn 7.
