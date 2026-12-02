@@ -2,6 +2,10 @@
 
 Khách đặt món ngay trong khung chat, không cần cài app hay tạo tài khoản. AI chỉ đề xuất; policy và nút xác nhận của khách mới quyết định thay đổi giỏ. Đơn được tạo ở trạng thái CONFIRMED rồi chuyển lên kitchen board để nhân viên xử lý. Thực đơn gồm 101 món thuộc chín nhóm, được TinyFish thu thập từ KFC Việt Nam. Công nghệ: Next.js 16.4.5, React 19, TypeScript, Tailwind CSS 4, Amazon Bedrock và Bedrock AgentCore.
 
+> "KFC" là nhãn hiệu của chủ sở hữu tương ứng. Đề tài là sản phẩm học thuật độc lập, không liên kết, không được tài trợ hay xác nhận bởi KFC Việt Nam. Thực đơn và giá được thu thập từ website công khai chỉ nhằm mục đích nghiên cứu.
+
+Trên WhatsApp, bot mang tên **Force Agent Demo** và không tự nhận là KFC. Quy tắc tuân thủ (chính sách WhatsApp, dữ liệu cá nhân, thương hiệu, bảo mật) và hiện trạng từng quy tắc: [tuân thủ](docs/compliance.md).
+
 ## Phạm vi (điều chỉnh 22/11/2026, issue #16)
 
 | Thành phần | Vai trò | Trạng thái |

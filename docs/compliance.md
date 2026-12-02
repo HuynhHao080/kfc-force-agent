@@ -1,0 +1,178 @@
+# Tuân thủ kênh WhatsApp: quy tắc và truy vết
+
+Nguồn: mục 6 của kế hoạch điều chỉnh v2 (KFC_REALIGN_WHATSAPP, 02/12/2026), issue #16. Đây là quy tắc kỹ thuật cho dự án học thuật, không phải tư vấn pháp lý. Khi điều khoản của Meta hoặc pháp luật thay đổi, cập nhật file này trước rồi mới sửa code.
+
+**Cách đọc:**
+- `MUST`: bắt buộc; vi phạm là lỗi chặn merge.
+- `MUST NOT`: cấm tuyệt đối.
+- `SHOULD`: nên làm; bỏ qua thì phải ghi lý do trong PR.
+
+Cột **Trạng thái** và **File/Test chứng minh** ghi hiện trạng trên `main` ngày 02/12/2026 (gồm giai đoạn 2–6 bản v1 và PR #26):
+
+| Trạng thái | Nghĩa |
+|---|---|
+| **Đạt** | Đã có code và test chứng minh |
+| **Đạt, thiếu test mã C** | Hành vi đã đúng, nhưng chưa có test mang mã quy tắc |
+| **Một phần** | Mới làm được một phần quy tắc |
+| **Chưa** | Chưa có |
+| **Thủ công** | Kiểm bằng checklist, không có test tự động |
+
+Mỗi PR sau phải cập nhật hai cột này.
+
+**Nguồn tham chiếu:**
+- [CLOUD] WhatsApp Business Platform Cloud API Terms, cập nhật 23/09/2026
+- [POLICY] WhatsApp Business Messaging Policy, cập nhật 23/09/2026
+- [SOLUTION] WhatsApp Business Solution Terms, mục "AI Providers", hiệu lực 15/01/2026
+- [PDPL] Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 (hiệu lực 01/01/2026) và Nghị định 356/2025/NĐ-CP
+
+## Tổng quan hiện trạng
+
+| Nhóm | Đạt | Đạt, thiếu test mã C | Một phần | Chưa | Thủ công |
+|---|---|---|---|---|---|
+| C-WA (9) | 0 | 1 | 4 | 4 | 0 |
+| C-AI (5) | 0 | 1 | 1 | 3 | 0 |
+| C-DP (8) | 0 | 1 | 2 | 4 | 1 |
+| C-BR (7) | 0 | 1 | 1 | 4 | 1 |
+| C-SEC (7) | 1 | 1 | 3 | 0 | 2 |
+
+Chưa có thành phần trung tâm nào của mục 3: chưa có Compliance Gate, chưa có Outbound Guard, chưa có `ComplianceEvent`, chưa có `notices.ts`. Phần lớn mã C phụ thuộc hai thành phần này.
+
+## 6.1. C-WA: chính sách nhắn tin WhatsApp [POLICY]
+
+| Mã | Mức | Quy tắc | Thực hiện | Test bắt buộc | Trạng thái | File/Test chứng minh |
+|---|---|---|---|---|---|---|
+| C-WA-1 | MUST NOT | Không chủ động nhắn người chưa nhắn trước | Outbound Guard từ chối nếu khách chưa có `lastInboundAt` | `C-WA-1: chặn gửi tới khách chưa từng nhắn` | Một phần | Agent chỉ trả lời tin đến (`worker.ts`). Báo trạng thái đơn và tin nhân viên đều cần `lastInboundAt` (`order-notifications.ts`, `staff-service.ts`). Chưa có guard chung và test mã C |
+| C-WA-2 | MUST | Số test: chỉ gửi tới `WHATSAPP_TEST_RECIPIENT_ALLOWLIST` | Outbound Guard kiểm allowlist khi `WHATSAPP_ENV=test` | `C-WA-2: chặn số ngoài allowlist` | Chưa | Meta đã tự giới hạn số test tới 5 người nhận; app chưa kiểm |
+| C-WA-3 | MUST | Tôn trọng yêu cầu ngừng nhận tin (`stop`, `dừng`, `dung`, `hủy nhận tin`, `huy nhan tin`, `unsubscribe`) | Compliance Gate đặt `optedOutAt`, gửi một tin xác nhận cuối, ghi `OPT_OUT`; `bắt đầu`/`start` mở lại, ghi `OPT_IN_AGAIN` | `C-WA-3a`, `C-WA-3b` | Chưa | — |
+| C-WA-4 | MUST | Tin tự do chỉ trong 24 giờ kể từ tin gần nhất của khách | Outbound Guard so `now - lastInboundAt < 24h`; vượt thì chặn, ghi `OUTBOUND_BLOCKED` | `C-WA-4: 23:59 gửi, 24:01 chặn` (fake clock) | Một phần | `CUSTOMER_SERVICE_WINDOW_MS` trong `order-notifications.ts` và `staff-service.ts`; test trong `scripts/test-whatsapp-checkout.cjs` và `scripts/test-staff-takeover.cjs`. Chưa ghi `OUTBOUND_BLOCKED`, chưa có test biên 23:59/24:01 |
+| C-WA-5 | MUST NOT | Không gửi template ngoài 24 giờ | Guard từ chối `kind: "template"` trừ khi `WHATSAPP_ALLOW_TEMPLATES=1` | `C-WA-5: template bị chặn ở cấu hình mặc định` | Đạt, thiếu test mã C | `OutboundMessage` (`src/lib/channels/types.ts`) không có kiểu `template`, nên sender không gửi được template |
+| C-WA-6 | MUST | Luôn có đường sang người thật (`gặp nhân viên`, `gap nhan vien`, `nhân viên`, `người thật`, `human`, `agent`); tự đề nghị sau 2 lần thất bại liên tiếp | Gate ghi `HUMAN_REQUESTED`, báo khách, badge trên dashboard; bot dừng tự đặt món tới khi khách nói "tiếp tục với bot" | `C-WA-6a`, `C-WA-6b` | Một phần | Nhân viên tiếp quản và trả lại AI đã có (`staff-service.ts`, tab 09 Hội thoại, `scripts/test-staff-takeover.cjs`). Chưa có từ khoá phía khách, badge, hay đề nghị sau 2 lần thất bại |
+| C-WA-7 | MUST | Câu chào đầu nêu cách gặp nhân viên và cách ngừng nhận tin | Nội dung cố định trong `src/lib/channels/notices.ts` | `C-WA-7` | Chưa | — |
+| C-WA-8 | MUST NOT | Không lộ chat/đơn của khách này cho khách khác | Repository lọc theo `customerId` của người gửi; tool không nhận `customerId` từ LLM | `C-WA-8` | Một phần | `customerId` do server tạo từ HMAC số WhatsApp (`identity.ts`). Không tool nào nhận mã khách từ model (`tools.ts`). `get_recent_orders` chỉ đọc đơn của chính khách (test 31, `test-tool-agent`). Chưa có test mã C với câu "đơn của số 09xx" |
+| C-WA-9 | MUST | Mọi tin gửi qua Outbound Guard; tối đa 5 tin bot liên tiếp cho một tin khách | ESLint chặn import sender ngoài guard; guard đếm tin theo lượt | `C-WA-9`, `C-WA-9b` | Chưa | Sender đang được gọi trực tiếp từ `worker.ts`, `order-notifications.ts`, `staff-service.ts` và `local-runtime.ts` |
+
+## 6.2. C-AI: quy định chatbot AI của Meta [SOLUTION]
+
+| Mã | Mức | Quy tắc | Thực hiện | Test bắt buộc | Trạng thái | File/Test chứng minh |
+|---|---|---|---|---|---|---|
+| C-AI-1 | MUST | Bot chỉ phục vụ đặt món. Phạm vi: thực đơn, giá, khuyến mãi, giỏ, đặt đơn, trạng thái đơn, giờ mở cửa, cách gặp nhân viên | Khối "Phạm vi" trong prompt; intent `OFF_TOPIC` trong policy | `C-AI-1` (snapshot prompt) | Chưa | Chế độ tools dùng prompt `TOOL_AGENT_PROMPT` trong `src/lib/agent/tool-agent/agent.ts`, chưa có khối Phạm vi. `system-prompt.md` (chế độ cũ) vẫn mô tả chế độ chuyển sang web KFC |
+| C-AI-2 | MUST | Ngoài phạm vi → từ chối một câu, quay về đặt món | Policy `DECLINE_OFF_TOPIC` → câu cố định; ghi `OFF_TOPIC_DECLINED` | `C-AI-2`, ≥15 câu | Chưa | — |
+| C-AI-3 | MUST NOT | Không tự giới thiệu là ChatGPT/Claude/AI đa năng | Reply guard chặn | `C-AI-3` | Chưa | — |
+| C-AI-4 | MUST | LLM chỉ đề xuất; thay đổi giỏ/đơn qua policy + confirmation | Không có tool ghi trực tiếp | Test confirmation + `C-AI-4` | Đạt, thiếu test mã C | Tool duy nhất có ghi là `propose_cart_change`, chỉ tạo đề xuất (`tools.ts`). Có test xác nhận trong `test-chat.cjs`, `test-tool-agent.cjs` và `test-whatsapp-checkout.cjs` |
+| C-AI-5 | MUST | Chống prompt injection | Giá/tên từ server; câu injection coi là off-topic | `C-AI-5`, 5 mẫu | Một phần | Giá và tên luôn lấy từ server (reply-guard, policy). Hội thoại CV-17 trong bộ đo đạt ở lượt 3–8. Chưa có test mã C và chưa coi câu injection là off-topic |
+
+## 6.3. C-DP: dữ liệu cá nhân [PDPL] + [CLOUD] + [POLICY]
+
+| Mã | Mức | Quy tắc | Thực hiện | Test bắt buộc | Trạng thái | File/Test chứng minh |
+|---|---|---|---|---|---|---|
+| C-DP-1 | MUST | Thông báo xử lý dữ liệu ở lần tương tác đầu (không thay cho đồng ý, xem C-DP-7) | Gate gửi notice khi `noticeShownAt` trống; ghi `NOTICE_SHOWN` | `C-DP-1` | Chưa | `ConversationState` chưa có `noticeShownAt` |
+| C-DP-2 | MUST | Chỉ thu tên, số liên lạc, địa chỉ (khi giao), ghi chú | Checkout hội thoại có danh sách trường cố định | `C-DP-2` | Đạt, thiếu test mã C | `checkout-flow.ts`: nhận tại quán hay giao → tên → số điện thoại (chỉ hỏi khi không phải số Việt Nam) → địa chỉ chỉ khi giao. Không hỏi email hay thông tin khác |
+| C-DP-3 | MUST | Quyền xoá dữ liệu (`xóa dữ liệu`, `xoa du lieu`, `xóa thông tin của tôi`, `delete my data`) | Nút xác nhận → xoá/ẩn danh trạng thái, chat, memory, địa chỉ; đơn giữ dạng ẩn danh; ghi `ERASURE_*` | `C-DP-3` | Chưa | — |
+| C-DP-4 | MUST NOT | Không hỏi và không lưu số thẻ, tài khoản, CCCD, mật khẩu, OTP; tự gửi thì che | Guard chặn tin bot hỏi các dữ liệu này; bộ lọc đầu vào thay bằng `[đã che]` trước khi lưu và trước LLM; ghi `SENSITIVE_DATA_REDACTED` | `C-DP-4a`, `C-DP-4b` | Chưa | — |
+| C-DP-5 | MUST | Lưu chat và memory tối đa 90 ngày; không dùng cho mục đích khác | `scripts/purge-expired.cjs` local; TTL DynamoDB | `C-DP-5` (91 ngày xoá, 89 ngày còn) | Chưa | — |
+| C-DP-6 | MUST | Che dữ liệu cá nhân trong log, metrics, báo cáo, CSV, ảnh (`+84******123`); không log nội dung chat ở mức info | `maskPhone()`, `redactPII()` trong `src/lib/privacy/` | `C-DP-6` | Một phần | `maskWaId()` (`identity.ts`) che số trong log sender/worker, dạng `84******001`. Admin chỉ hiện số đã che. Chưa có `src/lib/privacy/`, chưa đúng định dạng `+84`, chưa có test mã C |
+| C-DP-7 | MUST | Người tham gia ≥18 tuổi, đồng ý bằng văn bản trước khi vào allowlist | `docs/graduation/participant-consent.md`; danh sách đồng ý lưu ngoài repo | Checklist thủ công | Thủ công | Chưa có tài liệu, chưa có phiếu đồng ý |
+| C-DP-8 | MUST NOT | Không đưa dữ liệu thật của người tham gia vào repo, fixture, test, báo cáo | Fixture dùng số giả; secret scan quét số điện thoại VN | `C-DP-8` | Một phần | Fixture `tests/data/whatsapp/meta-webhooks.json` dùng số giả. `scripts/team-check.cjs` mới quét khoá AWS và private key, chưa quét số điện thoại |
+
+## 6.4. C-BR: thương hiệu và mạo danh [POLICY]
+
+| Mã | Mức | Quy tắc | Thực hiện | Test bắt buộc | Trạng thái | File/Test chứng minh |
+|---|---|---|---|---|---|---|
+| C-BR-1 | MUST NOT | Tên hiển thị, ảnh đại diện, Business Profile không là "KFC" | Hướng dẫn trong `docs/whatsapp-setup.md`: "Force Agent Demo" | Checklist thủ công | Thủ công | App Meta và hồ sơ doanh nghiệp tạo ngày 02/12/2026 đều tên "Force Agent Demo". Chưa có `docs/whatsapp-setup.md` (bản nháp: `docs/whatsapp-demo-local.md`, PR #28) |
+| C-BR-2 | MUST NOT | Bot không tự nhận là KFC, nhân viên KFC hay kênh chính thức | Reply guard chặn "tôi là KFC", "kênh chính thức", "nhân viên KFC" | `C-BR-2` | **Chưa, đang vi phạm** | Prompt hiện tại mở đầu "Bạn là nhân viên tư vấn đặt món của KFC Việt Nam" (`tool-agent/agent.ts`) |
+| C-BR-3 | MUST | Tin chào nêu rõ: demo khoá luận, không phải kênh chính thức, không thanh toán/giao hàng thật | Nội dung 6.6 | Gộp vào C-WA-7, C-DP-1 | Chưa | — |
+| C-BR-4 | MUST | Menu/ảnh từ web KFC chỉ dùng học thuật, ghi nguồn và ngày; không công khai bot ngoài danh sách thử | Metadata nguồn; C-WA-2 | Test catalog hiện có | Một phần | Catalog giữ nguồn và ngày thu thập (`src/lib/catalog/`, `test:menu`/`test:acquisition`). Giới hạn người dùng phụ thuộc C-WA-2 (chưa) |
+| C-BR-5 | MUST | Mọi tóm tắt đơn và preview ghi "giá demo, chưa thanh toán" | Template preview cố định | `C-BR-5` | Chưa | Preview trong `messages.ts`/`checkout-flow.ts` chưa có cụm này |
+| C-BR-6 | MUST NOT | Không gửi ảnh, logo lấy từ web KFC qua WhatsApp | Sender không có kiểu `image` | `C-BR-6` | Đạt, thiếu test mã C | `OutboundMessage` chỉ có `text`, `buttons`, `list` (`types.ts`) |
+| C-BR-7 | MUST | Trên WhatsApp, "KFC" chỉ xuất hiện trong câu miễn trừ | Reply guard + snapshot tin cố định | `C-BR-7` | Chưa | Tin cố định của kênh chưa chứa "KFC", nhưng câu trả lời do model viết có thể có, và prompt đang tự xưng là KFC (xem C-BR-2) |
+
+## 6.5. C-SEC: bảo mật và điều khoản Cloud API [CLOUD]
+
+| Mã | Mức | Quy tắc | Thực hiện | Test bắt buộc | Trạng thái | File/Test chứng minh |
+|---|---|---|---|---|---|---|
+| C-SEC-1 | MUST NOT | Không commit/log token, App Secret, verify token; trên AWS lưu trong SSM/Secrets Manager | Secret scan thêm mẫu `EAA[A-Za-z0-9]+`; logger chặn các key này | `C-SEC-1`, `C-SEC-1b` | Một phần | `.env.local` bị `.gitignore`. Log của kênh không in token (`whatsapp-channel.md`, mục Dữ liệu cá nhân). Secret scan chưa có mẫu token Meta |
+| C-SEC-2 | MUST | Kiểm `X-Hub-Signature-256` trên raw body, constant-time; sai/thiếu → 401 | `crypto.timingSafeEqual` | `C-SEC-2` | **Đạt** | `src/lib/channels/whatsapp/signature.ts`, `webhook.ts`. Test chữ ký đúng/sai/thiếu/body bị sửa trong `scripts/test-whatsapp-channel.cjs` (cần thêm mã C vào tên test) |
+| C-SEC-3 | MUST | Dùng System User token cho môi trường chung và AWS; lỗi 190 báo rõ, không retry vô hạn | Ghi trong `docs/whatsapp-setup.md`; health check báo token hết hạn | `C-SEC-3` | Một phần | Sender không retry lỗi 4xx nên lỗi 190 không lặp vô hạn (`sender.ts`). Chưa có thông báo "token hết hạn" và hướng dẫn System User |
+| C-SEC-4 | MUST | Mỗi thành viên dùng tài khoản riêng với vai trò Developer | `docs/whatsapp-setup.md` | Checklist thủ công | Thủ công | Chưa có tài liệu |
+| C-SEC-5 | MUST | Retry có backoff tối đa 3 lần cho 5xx/429; không retry 4xx; log mã lỗi đã che | Sender | `C-SEC-5` | Đạt, thiếu test mã C | `sender.ts`: tối đa 3 lần gửi (2 lần thử lại), lùi 0,5 s/1 s, chỉ thử lại khi 429/5xx hoặc lỗi mạng. Log chỉ có mã lỗi và số đã che. Test trong `test-whatsapp-channel.cjs` |
+| C-SEC-6 | MUST | Rate limit webhook (WAF) và giới hạn kích thước body | WAF + `bounded-json` | `C-SEC-6` | Một phần | Body > 1 MB → 413 (`webhook.ts`, route). WAF thuộc giai đoạn 7 (chưa) |
+| C-SEC-7 | SHOULD | Khi dừng dự án: xoá app Meta hoặc gỡ số test, thu hồi token | Mục "Kết thúc dự án" | Checklist thủ công | Thủ công | Có một dòng trong `docs/whatsapp-demo-local.md` (PR #28); chưa có mục riêng |
+
+## 6.5b. Dùng tên theo bối cảnh (C-NAME)
+
+| Bối cảnh | Tên được dùng | Ghi chú |
+|---|---|---|
+| Tên đề tài, đề cương, báo cáo, slide bảo vệ | "KFC Force Agent – Hệ thống tác vụ đặt món KFC thông minh dựa trên tác tử AI" (giữ nguyên) | Câu miễn trừ ở trang đầu báo cáo và slide đầu |
+| Repo, thư mục, tên biến | Giữ `kfc-force-agent` | README có câu miễn trừ |
+| Tên hiển thị WhatsApp, ảnh đại diện, Business Profile | "Force Agent Demo" | C-BR-1, C-BR-7 |
+| Nội dung tin nhắn bot | "Force Agent Demo"; "KFC" chỉ trong câu miễn trừ | C-BR-2, C-BR-7 |
+| Phiếu đồng ý người tham gia | Tên đề tài đầy đủ | Kèm câu miễn trừ |
+| Ảnh chụp WhatsApp trong báo cáo | Giữ nguyên ("Force Agent Demo") | Che số điện thoại (C-DP-6) |
+
+**Câu miễn trừ nhãn hiệu:**
+
+> "KFC" là nhãn hiệu của chủ sở hữu tương ứng. Đề tài là sản phẩm học thuật độc lập, không liên kết, không được tài trợ hay xác nhận bởi KFC Việt Nam. Thực đơn và giá được thu thập từ website công khai chỉ nhằm mục đích nghiên cứu.
+
+## 6.6. Nội dung thông báo cố định
+
+Sẽ nằm trong `src/lib/channels/notices.ts`, chỉ sửa qua PR có người dùng duyệt. Nội dung giữ nguyên văn như mục 6.6 của kế hoạch v2:
+
+```text
+[GREETING_NOTICE] — gửi một lần cho khách mới
+Xin chào! Mình là Force Agent Demo, trợ lý đặt món thử nghiệm của một dự án khóa luận.
+• Đây KHÔNG phải kênh chính thức của KFC Việt Nam. Thực đơn và giá tham khảo từ website công khai; không thanh toán và không giao hàng thật.
+• Tin nhắn và số điện thoại của bạn đi qua WhatsApp (Meta) và máy chủ AWS, chỉ dùng để xử lý đơn thử nghiệm và nghiên cứu, lưu tối đa 90 ngày.
+• Gõ "gặp nhân viên" để nói chuyện với người thật, "dừng" để ngừng nhận tin, "xóa dữ liệu" để xóa thông tin của bạn.
+Vui lòng không gửi số thẻ, số tài khoản, CCCD hay mã OTP.
+
+[OPT_OUT_CONFIRM] — tin cuối cùng sau khi khách gõ "dừng"
+Bạn sẽ không nhận thêm tin nhắn nào. Gõ "bắt đầu" nếu muốn dùng lại.
+
+[OFF_TOPIC] — từ chối ngoài phạm vi
+Mình chỉ hỗ trợ đặt món thôi nhé. Bạn muốn xem thực đơn hay gọi món gì?
+
+[HUMAN_HANDOFF]
+Mình đã báo nhân viên. Bạn chờ một chút nhé; nhân viên sẽ trả lời trong cuộc trò chuyện này.
+
+[SENSITIVE_DATA_WARNING]
+Bạn vừa gửi thông tin có vẻ nhạy cảm, mình đã che lại và không lưu. Dịch vụ demo này không cần số thẻ, tài khoản, CCCD hay OTP.
+```
+
+## 6.7. Thứ tự xử lý một tin đến (Compliance Gate)
+
+```text
+1. Chữ ký webhook hợp lệ?            không → 401, dừng           (C-SEC-2)   [đã có]
+2. Tin trùng wamid?                   có → bỏ qua                             [đã có]
+3. Che dữ liệu nhạy cảm trong text    → [đã che]                   (C-DP-4)
+4. Từ khóa "dừng"?                    → opt-out, tin cuối, dừng    (C-WA-3)
+5. Đang opt-out?                      → chỉ nhận "bắt đầu", còn lại im lặng
+6. Từ khóa "xóa dữ liệu"?             → luồng xóa, dừng            (C-DP-3)
+7. Từ khóa "gặp nhân viên"?           → handoff, dừng              (C-WA-6)
+8. mode = HUMAN?                      → chuyển cho dashboard, dừng             [đã có]
+9. Chưa gửi notice?                   → gửi GREETING_NOTICE        (C-DP-1, C-BR-3, C-WA-7)
+10. Agent (phạm vi C-AI) → policy → confirmation → Outbound Guard
+```
+
+## 6.7b. Hạn chế pháp lý cần ghi vào báo cáo (chương 4.6 / 5.3)
+
+- Dữ liệu tin nhắn đi qua Meta và có thể được lưu tại data center ngoài Việt Nam (Mỹ, Ireland, Thụy Điển, Đan Mạch) theo phụ lục của Cloud API Terms. Nhóm không kiểm soát việc lưu trữ phía Meta.
+- Nhóm chưa làm hồ sơ đánh giá tác động xử lý dữ liệu hay chuyển dữ liệu ra nước ngoài theo Luật 91/2025/QH15, vì đây là thử nghiệm học thuật quy mô nhỏ có đồng ý bằng văn bản. Nếu triển khai thương mại thì phải làm và cần tư vấn pháp lý.
+- Thực đơn và giá thu thập từ website công khai của KFC Việt Nam chỉ phục vụ nghiên cứu; không công khai bot ra ngoài nhóm thử nghiệm.
+
+## 6.8. Định nghĩa "Hoàn thành" cho mỗi PR
+
+- [ ] Mọi test có mã C-* liên quan đã có và xanh.
+- [ ] `npm run check` xanh offline (mock Meta, mock queue, mock Bedrock).
+- [ ] Không có import sender ngoài Outbound Guard.
+- [ ] Không có số điện thoại thật, token hay secret trong diff.
+- [ ] `docs/compliance.md` cập nhật cột "File/Test chứng minh".
+- [ ] Mô tả PR có mục "Compliance" liệt kê mã quy tắc.
+
+## Checklist thủ công
+
+| Mã | Việc | Trạng thái |
+|---|---|---|
+| C-BR-1 | Tên hiển thị/ảnh/Business Profile là "Force Agent Demo", không logo KFC | App và hồ sơ doanh nghiệp đã đặt tên "Force Agent Demo"; ảnh đại diện chưa đặt |
+| C-DP-7 | Phiếu đồng ý (≥18 tuổi, Google Form) trước khi thêm số vào allowlist; danh sách lưu ngoài repo | Chưa |
+| C-SEC-4 | Mỗi thành viên có tài khoản Developer riêng trên app Meta | Chưa |
+| C-SEC-7 | Khi kết thúc: xoá app hoặc gỡ số test, thu hồi token | Chưa tới lúc |
