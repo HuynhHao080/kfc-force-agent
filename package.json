@@ -54,7 +54,8 @@
     "test:channel-queue": "node scripts/test-channel-queue.cjs",
     "test:whatsapp-checkout": "node scripts/test-whatsapp-checkout.cjs",
     "test:staff-takeover": "node scripts/test-staff-takeover.cjs",
-    "test:compliance": "node scripts/test-compliance.cjs"
+    "test:compliance": "node scripts/test-compliance.cjs",
+    "channel:purge": "node scripts/purge-expired.cjs"
   },
   "dependencies": {
     "@aws-sdk/client-bedrock-runtime": "^3.1137.0",

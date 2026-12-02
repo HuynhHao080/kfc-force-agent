@@ -60,6 +60,10 @@ export function localWhatsAppRuntime(
     transcript: servicesTranscript(),
     sender: transport,
     outbound: config.outbound,
+    erasure: {
+      activeOrders: async (userId) => (await services()).channelErasureService.activeOrders(userId),
+      erase: async (channel, customerId) => (await services()).channelErasureService.erase(channel, customerId),
+    },
     lock: async (key, run) => (await import("@/lib/server/user-lock")).withUserLock(key, run),
   };
   const worker = createChannelWorker(deps);

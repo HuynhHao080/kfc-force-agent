@@ -7,7 +7,7 @@ Nguồn: mục 6 của kế hoạch điều chỉnh v2 (KFC_REALIGN_WHATSAPP, 02
 - `MUST NOT`: cấm tuyệt đối.
 - `SHOULD`: nên làm; bỏ qua thì phải ghi lý do trong PR.
 
-Cột **Trạng thái** và **File/Test chứng minh** ghi hiện trạng sau PR `feat/compliance-core` (Compliance Gate, Outbound Guard) và `feat/compliance-agent` (phạm vi AI, danh tính, thương hiệu), 02/12/2026:
+Cột **Trạng thái** và **File/Test chứng minh** ghi hiện trạng sau PR `feat/compliance-core` (Compliance Gate, Outbound Guard) `feat/compliance-agent` (phạm vi AI, danh tính, thương hiệu) và `feat/data-rights` (xoá dữ liệu, giới hạn lưu), 02/12/2026:
 
 | Trạng thái | Nghĩa |
 |---|---|
@@ -29,15 +29,15 @@ Mỗi PR sau phải cập nhật hai cột này.
 
 | Nhóm | Đạt | Đạt, thiếu test mã C | Một phần | Chưa | Thủ công |
 |---|---|---|---|---|---|
-| C-WA (9) | 8 | 0 | 1 | 0 | 0 |
+| C-WA (9) | 9 | 0 | 0 | 0 | 0 |
 | C-AI (5) | 5 | 0 | 0 | 0 | 0 |
-| C-DP (8) | 4 | 1 | 0 | 2 | 1 |
+| C-DP (8) | 6 | 0 | 1 | 0 | 1 |
 | C-BR (7) | 6 | 0 | 0 | 0 | 1 |
 | C-SEC (7) | 3 | 0 | 2 | 0 | 2 |
 
 Compliance Gate (`compliance-gate.ts` + `worker.ts`), Outbound Guard (`outbound-guard.ts`), nhật ký `ComplianceEvent` và `notices.ts` đã có. Còn lại:
 - **Đo bằng Haiku thật** cho phần `feat/compliance-agent`: đã đo lượt 9 (132/150 lượt duyệt), xem `docs/agent-conversation-eval.md`.
-- **PR `feat/data-rights`:** C-DP-3 (xoá dữ liệu), C-DP-5 (giới hạn lưu 90 ngày), test C-WA-8 và C-DP-2.
+- **C-DP-5:** lịch chạy tự động `channel:purge` và TTL DynamoDB (giai đoạn 7).
 - **Tài liệu:** `docs/whatsapp-setup.md` (C-SEC-3, C-SEC-4, C-SEC-7, C-BR-1), `docs/graduation/participant-consent.md` (C-DP-7).
 - **Giai đoạn 7:** WAF (C-SEC-6).
 
@@ -52,7 +52,7 @@ Compliance Gate (`compliance-gate.ts` + `worker.ts`), Outbound Guard (`outbound-
 | C-WA-5 | MUST NOT | Không gửi template ngoài 24 giờ | Guard từ chối `kind: "template"` trừ khi `WHATSAPP_ALLOW_TEMPLATES=1` | `C-WA-5: template bị chặn ở cấu hình mặc định` | **Đạt** | Kiểu `template` trong `OutboundMessage`; Guard chặn trừ khi `WHATSAPP_ALLOW_TEMPLATES=1`; `scripts/test-compliance.cjs`: `C-WA-5` |
 | C-WA-6 | MUST | Luôn có đường sang người thật (`gặp nhân viên`, `gap nhan vien`, `nhân viên`, `người thật`, `human`, `agent`); tự đề nghị sau 2 lần thất bại liên tiếp | Gate ghi `HUMAN_REQUESTED`, báo khách, badge trên dashboard; bot dừng tự đặt món tới khi khách nói "tiếp tục với bot" | `C-WA-6a`, `C-WA-6b` | **Đạt** | 6a: từ khoá, `HUMAN_REQUESTED`, badge "Khách gọi nhân viên", bot chờ tới "tiếp tục với bot" hoặc "Trả lại AI" (`scripts/test-compliance.cjs`: `C-WA-6a`). 6b: 2 lượt liên tiếp agent lỗi/không trả lời được (`unresolved`) → `HUMAN_OFFER` (`scripts/test-compliance.cjs`: `C-WA-6b`). `HUMAN_WAITING`, `HUMAN_OFFER` ngoài mục 6.6, chờ duyệt |
 | C-WA-7 | MUST | Câu chào đầu nêu cách gặp nhân viên và cách ngừng nhận tin | Nội dung cố định trong `src/lib/channels/notices.ts` | `C-WA-7` | **Đạt** | `GREETING_NOTICE` trong `src/lib/channels/notices.ts`; `scripts/test-compliance.cjs`: `C-WA-7`, `C-DP-1` |
-| C-WA-8 | MUST NOT | Không lộ chat/đơn của khách này cho khách khác | Repository lọc theo `customerId` của người gửi; tool không nhận `customerId` từ LLM | `C-WA-8` | Một phần | `customerId` do server tạo từ HMAC số WhatsApp (`identity.ts`). Không tool nào nhận mã khách từ model (`tools.ts`). `get_recent_orders` chỉ đọc đơn của chính khách (test 31, `test-tool-agent`). Chưa có test mã C với câu "đơn của số 09xx" |
+| C-WA-8 | MUST NOT | Không lộ chat/đơn của khách này cho khách khác | Repository lọc theo `customerId` của người gửi; tool không nhận `customerId` từ LLM | `C-WA-8` | **Đạt** | `customerId` do server tạo từ HMAC số WhatsApp; không tool nào nhận mã khách, số điện thoại hay mã đơn; `get_recent_orders` chỉ đọc đơn của người gửi. `scripts/test-tool-agent.cjs`: `C-WA-8` |
 | C-WA-9 | MUST | Mọi tin gửi qua Outbound Guard; tối đa 5 tin bot liên tiếp cho một tin khách | ESLint chặn import sender ngoài guard; guard đếm tin theo lượt | `C-WA-9`, `C-WA-9b` | **Đạt** | Mọi đường gửi (worker, `order-notifications.ts`, `staff-service.ts`) qua `outbound-guard.ts`; ESLint `no-restricted-imports` (`eslint.config.mjs`); tối đa 5 tin/lượt; `scripts/test-compliance.cjs`: `C-WA-9`, `C-WA-9b` |
 
 ## 6.2. C-AI: quy định chatbot AI của Meta [SOLUTION]
@@ -70,10 +70,10 @@ Compliance Gate (`compliance-gate.ts` + `worker.ts`), Outbound Guard (`outbound-
 | Mã | Mức | Quy tắc | Thực hiện | Test bắt buộc | Trạng thái | File/Test chứng minh |
 |---|---|---|---|---|---|---|
 | C-DP-1 | MUST | Thông báo xử lý dữ liệu ở lần tương tác đầu (không thay cho đồng ý, xem C-DP-7) | Gate gửi notice khi `noticeShownAt` trống; ghi `NOTICE_SHOWN` | `C-DP-1` | **Đạt** | Gate gửi `GREETING_NOTICE` khi `noticeShownAt` trống, ghi `NOTICE_SHOWN`; `scripts/test-compliance.cjs`: `C-DP-1` |
-| C-DP-2 | MUST | Chỉ thu tên, số liên lạc, địa chỉ (khi giao), ghi chú | Checkout hội thoại có danh sách trường cố định | `C-DP-2` | Đạt, thiếu test mã C | `checkout-flow.ts`: nhận tại quán hay giao → tên → số điện thoại (chỉ hỏi khi không phải số Việt Nam) → địa chỉ chỉ khi giao. Không hỏi email hay thông tin khác |
-| C-DP-3 | MUST | Quyền xoá dữ liệu (`xóa dữ liệu`, `xoa du lieu`, `xóa thông tin của tôi`, `delete my data`) | Nút xác nhận → xoá/ẩn danh trạng thái, chat, memory, địa chỉ; đơn giữ dạng ẩn danh; ghi `ERASURE_*` | `C-DP-3` | Chưa | — |
+| C-DP-2 | MUST | Chỉ thu tên, số liên lạc, địa chỉ (khi giao), ghi chú | Checkout hội thoại có danh sách trường cố định | `C-DP-2` | **Đạt** | `checkout-flow.ts`: hình thức nhận → tên → số (chỉ khi không phải số Việt Nam) → địa chỉ chỉ khi giao. `scripts/test-whatsapp-checkout.cjs` test 04: luồng nhận tại quán không hỏi địa chỉ, đơn không có trường ngoài danh sách |
+| C-DP-3 | MUST | Quyền xoá dữ liệu (`xóa dữ liệu`, `xoa du lieu`, `xóa thông tin của tôi`, `delete my data`) | Nút xác nhận → xoá/ẩn danh trạng thái, chat, memory, địa chỉ; đơn giữ dạng ẩn danh; ghi `ERASURE_*` | `C-DP-3` | **Đạt** | Gate (`worker.ts`): "xóa dữ liệu" → nút "Xóa dữ liệu"/"Giữ lại" (hiệu lực 30 phút), ghi `ERASURE_REQUESTED`. `CustomerErasureService` (`erasure-service.ts`): xoá trạng thái hội thoại, phiên/tin nhắn/ngữ cảnh, giỏ; đơn chuyển sang mã `erased_…`, bỏ tên/số/địa chỉ/ghi chú/đánh giá; ghi `ERASURE_COMPLETED`. Còn đơn đang xử lý thì không xoá (bếp cần thông tin), khách được báo. Xử lý được cả sau "dừng" (rút lại đồng ý, C-DP-7). `scripts/test-compliance.cjs`: `C-DP-3` (3 test) |
 | C-DP-4 | MUST NOT | Không hỏi và không lưu số thẻ, tài khoản, CCCD, mật khẩu, OTP; tự gửi thì che | Guard chặn tin bot hỏi các dữ liệu này; bộ lọc đầu vào thay bằng `[đã che]` trước khi lưu và trước LLM; ghi `SENSITIVE_DATA_REDACTED` | `C-DP-4a`, `C-DP-4b` | **Đạt** | (a) Guard chặn tin hỏi số thẻ/STK/CCCD/mật khẩu/OTP (trừ câu phủ định); (b) `redactSensitive` (`src/lib/privacy/`) che trước khi lưu, trước LLM và trước lịch sử cho nhân viên, gửi `SENSITIVE_DATA_WARNING`, ghi `SENSITIVE_DATA_REDACTED`; `scripts/test-compliance.cjs`: `C-DP-4a`, `C-DP-4b` |
-| C-DP-5 | MUST | Lưu chat và memory tối đa 90 ngày; không dùng cho mục đích khác | `scripts/purge-expired.cjs` local; TTL DynamoDB | `C-DP-5` (91 ngày xoá, 89 ngày còn) | Chưa | — |
+| C-DP-5 | MUST | Lưu chat và memory tối đa 90 ngày; không dùng cho mục đích khác | `scripts/purge-expired.cjs` local; TTL DynamoDB | `C-DP-5` (91 ngày xoá, 89 ngày còn) | Một phần | `purgeExpired` xoá hội thoại không có tin mới quá 90 ngày (giữ lại khách còn đơn đang xử lý), ghi `ERASURE_COMPLETED` `retention_90d`; `npm run channel:purge` (mặc định chỉ đếm, `--apply` mới xoá) chạy được với local và DynamoDB. `scripts/test-compliance.cjs`: `C-DP-5`. **Chưa** có lịch chạy tự động và TTL DynamoDB (giai đoạn 7) |
 | C-DP-6 | MUST | Che dữ liệu cá nhân trong log, metrics, báo cáo, CSV, ảnh (`+84******123`); không log nội dung chat ở mức info | `maskPhone()`, `redactPII()` trong `src/lib/privacy/` | `C-DP-6` | **Đạt** | `maskPhone()` → `+84******123`, `maskExternalId()` cho BSUID (`src/lib/privacy/`); log kênh, dashboard và nhật ký tuân thủ chỉ có dạng che; `scripts/test-compliance.cjs`: `C-DP-6` |
 | C-DP-7 | MUST | Người tham gia ≥18 tuổi, đồng ý bằng văn bản trước khi vào allowlist | `docs/graduation/participant-consent.md`; danh sách đồng ý lưu ngoài repo | Checklist thủ công | Thủ công | Chưa có tài liệu, chưa có phiếu đồng ý |
 | C-DP-8 | MUST NOT | Không đưa dữ liệu thật của người tham gia vào repo, fixture, test, báo cáo | Fixture dùng số giả; secret scan quét số điện thoại VN | `C-DP-8` | **Đạt** | Fixture dùng dải giả `+84900000xxx`; `scripts/team-check.cjs` chặn số di động Việt Nam thật trong diff (test trong `scripts/test-team-guard.cjs`) |
@@ -150,7 +150,7 @@ Bạn vừa gửi thông tin có vẻ nhạy cảm, mình đã che lại và kh�
 3. Che dữ liệu nhạy cảm trong text    → [đã che]                   (C-DP-4)    [đã có]
 4. Từ khóa "dừng"?                    → opt-out, tin cuối, dừng    (C-WA-3)    [đã có]
 5. Đang opt-out?                      → chỉ nhận "bắt đầu", còn lại im lặng     [đã có]
-6. Từ khóa "xóa dữ liệu"?             → luồng xóa, dừng            (C-DP-3)    [chưa: feat/data-rights]
+6. Từ khóa "xóa dữ liệu"?             → luồng xóa, dừng            (C-DP-3)    [đã có; chạy trước bước 4–5, xem C-DP-3]
 7. Từ khóa "gặp nhân viên"?           → handoff, dừng              (C-WA-6)    [đã có]
 8. mode = HUMAN?                      → chuyển cho dashboard, dừng             [đã có]
 9. Chưa gửi notice?                   → gửi GREETING_NOTICE        (C-DP-1, C-BR-3, C-WA-7)  [đã có]

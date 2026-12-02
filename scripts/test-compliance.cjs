@@ -392,3 +392,127 @@ test("C-BR-5: preview đề xuất và bản xem lại đơn có cụm \"chưa t
   const flow = require("node:fs").readFileSync(path.resolve(__dirname, "../src/lib/channels/checkout-flow.ts"), "utf8");
   assert.match(flow.slice(flow.indexOf("function reviewText"), flow.indexOf("function reviewText") + 800), /DEMO_PRICE_NOTE/, "the order review lists the demo price note");
 });
+
+// ---- Data rights (PR feat/data-rights): C-DP-3, C-DP-5 ----
+const { MockSessionRepository, MockCartRepository, MockOrderRepository } = require("../src/lib/db/repositories/implementations/mock-repository.ts");
+const { CustomerErasureService } = require("../src/lib/channels/erasure-service.ts");
+
+/** Mock repositories with one WhatsApp customer who has chat history, a cart and an order with contact details. */
+async function customerData(waId, { orderStatus = "COMPLETED", lastInboundAt = new Date(T0).toISOString() } = {}) {
+  const channelRepository = new MockChannelRepository(), sessionRepository = new MockSessionRepository();
+  const cartRepository = new MockCartRepository(), orderRepository = new MockOrderRepository(cartRepository);
+  const userId = channelUserId(waId, ID_SECRET), at = new Date(T0).toISOString();
+  await channelRepository.saveConversationState({ channel: "whatsapp", customerId: userId, externalUserId: waId, mode: "AI",
+    profileName: "Khách Thử", lastInboundAt, createdAt: at, updatedAt: at, revision: "r1" }, null);
+  await sessionRepository.createSession({ id: "s_" + waId, userId, platform: "whatsapp", status: "ACTIVE", createdAt: at, updatedAt: at });
+  await sessionRepository.appendMessage({ id: "m1", sessionId: "s_" + waId, role: "user", content: "giao tới 12 Nguyễn Huệ nhé", createdAt: at });
+  await sessionRepository.saveConversationContext({ sessionId: "s_" + waId, context: { history: ["giao tới 12 Nguyễn Huệ"] }, updatedAt: at });
+  await cartRepository.createCart({ id: "c_" + waId, userId, status: "ACTIVE", subtotal: 17000, discount: 0, deliveryFee: 0, total: 17000, createdAt: at, updatedAt: at });
+  await cartRepository.addItem({ id: "ci1", cartId: "c_" + waId, menuItemId: "pepsi", nameSnapshot: "Pepsi", unitPrice: 17000, quantity: 1, subtotal: 17000, createdAt: at, updatedAt: at });
+  await orderRepository.createOrder({ id: "o_" + waId, userId, cartId: "c_old", status: orderStatus, subtotal: 45000, discount: 0, deliveryFee: 15000, total: 60000,
+    currency: "VND", customerName: "Khách Thử", phone: "0" + waId.slice(2), shippingAddress: { line: "12 Nguyễn Huệ" }, fulfillment: "delivery",
+    note: "gọi trước khi tới", createdAt: at, updatedAt: at });
+  const repositories = { channelRepository, sessionRepository, cartRepository, orderRepository };
+  return { ...repositories, userId, service: new CustomerErasureService(repositories, () => new Date(T0 + 60_000)) };
+}
+
+test("C-DP-3: sau xóa không còn số/tên/địa chỉ/chat; đơn cũ chỉ còn món và tổng", async () => {
+  const waId = "84900000070";
+  const data = await customerData(waId);
+  assert.equal(await data.service.activeOrders(data.userId), 0);
+  const result = await data.service.erase("whatsapp", data.userId);
+  assert.deepEqual(result, { sessions: 1, orders: 1 });
+  assert.equal(await data.channelRepository.getConversationState("whatsapp", data.userId), null, "no state, so no WhatsApp number");
+  assert.equal(await data.sessionRepository.getActiveSession(data.userId), null);
+  assert.deepEqual(await data.sessionRepository.getMessages("s_" + waId), []);
+  assert.equal(await data.sessionRepository.getConversationContext("s_" + waId), null);
+  assert.equal((await data.cartRepository.getCartItems("c_" + waId)).length, 0, "the cart is emptied");
+  assert.deepEqual(await data.orderRepository.getUserOrders(data.userId), [], "past orders no longer feed 'đặt lại như lần trước'");
+  const order = await data.orderRepository.getOrderById("o_" + waId);
+  assert.match(order.userId, /^erased_/);
+  for (const field of ["customerName", "phone", "shippingAddress", "note", "feedback"]) assert.equal(order[field], undefined, field);
+  assert.equal(order.total, 60000, "the amounts stay for reporting");
+  const events = await data.channelRepository.listComplianceEvents("whatsapp", data.userId, 10);
+  assert.deepEqual(events.map((e) => [e.type, e.detail]), [["ERASURE_COMPLETED", "customer_request"]]);
+  assert.doesNotMatch(JSON.stringify(events), /84900000070|0900000070|Nguyễn Huệ|Khách Thử/);
+});
+
+test("C-DP-3: luồng chat: hỏi lại bằng nút; giữ lại; còn đơn đang xử lý thì không xoá; xoá xong báo khách; nút cũ hết hiệu lực", async () => {
+  const { BUTTON } = require("../src/lib/channels/messages.ts");
+  let active = 0;
+  const erased = [];
+  const h = harness();
+  h.deps.erasure = { activeOrders: async () => active, erase: async (channel, customerId) => { erased.push(customerId); } };
+  h.worker = createChannelWorker(h.deps);
+  const waId = "84900000071", say = (text, extra) => h.worker.handleTurn([message(waId, text, extra)]);
+  const press = (id) => say(undefined, { kind: "button_reply", replyId: id });
+  await say("menu có gì");
+  h.sent.length = 0;
+  assert.equal(await say("Xóa dữ liệu"), "erasure");
+  const ask = h.sent.at(-1).out;
+  assert.equal(ask.text, notices.ERASURE_CONFIRM);
+  const token = ask.buttons[0].id.slice("erase:".length);
+  assert.deepEqual(ask.buttons.map((b) => b.id), [BUTTON.erase(token), BUTTON.keepData]);
+  assert.ok((await h.events(waId)).includes("ERASURE_REQUESTED"));
+  // Keep: nothing erased.
+  assert.equal(await press(BUTTON.keepData), "erasure");
+  assert.equal(h.texts().at(-1), notices.ERASURE_KEPT);
+  assert.equal(await press(BUTTON.erase(token)), "erasure", "after 'Giữ lại' the old button no longer works");
+  assert.equal(h.texts().at(-1), notices.ERASURE_EXPIRED);
+  // An order in progress: not erased, the customer is told why.
+  await say("xoa du lieu");
+  active = 1;
+  await press(h.sent.at(-1).out.buttons[0].id);
+  assert.equal(h.texts().at(-1), notices.ERASURE_BLOCKED_ACTIVE);
+  assert.deepEqual(erased, []);
+  // No active order: the customer is told, then the data is erased.
+  active = 0;
+  await say("delete my data");
+  assert.equal(await press(h.sent.at(-1).out.buttons[0].id), "erased");
+  assert.equal(h.texts().at(-1), notices.ERASURE_DONE);
+  assert.deepEqual(erased, [channelUserId(waId, ID_SECRET)]);
+  // "xóa dữ liệu" inside a sentence is a normal message for the agent.
+  assert.equal(gateKeyword("làm sao để xóa dữ liệu thẻ khỏi máy tính của tôi vậy"), null);
+});
+
+test("C-DP-3 + C-DP-7: rút lại đồng ý bằng \"dừng\" rồi \"xóa dữ liệu\" vẫn xoá được", async () => {
+  const erased = [];
+  const h = harness();
+  h.deps.erasure = { activeOrders: async () => 0, erase: async (channel, customerId) => { erased.push(customerId); } };
+  h.worker = createChannelWorker(h.deps);
+  const waId = "84900000072", say = (text, extra) => h.worker.handleTurn([message(waId, text, extra)]);
+  await say("xin chào");
+  assert.equal(await say("dừng"), "opted_out");
+  assert.equal(await say("xóa dữ liệu"), "erasure", "a data-rights request is answered even after opt-out");
+  assert.equal(await say(undefined, { kind: "button_reply", replyId: h.sent.at(-1).out.buttons[0].id }), "erased");
+  assert.equal(erased.length, 1);
+  assert.equal(await say("cho 2 gà"), "opted_out", "other messages stay silent while opted out");
+});
+
+test("C-DP-5: bản ghi 91 ngày bị xóa, 89 ngày còn; đơn đang xử lý được giữ tới lần chạy sau", async () => {
+  const DAY = 24 * HOUR;
+  const now = T0 + 200 * DAY;
+  const repositories = {
+    channelRepository: new MockChannelRepository(), sessionRepository: new MockSessionRepository(),
+    cartRepository: new MockCartRepository(),
+  };
+  repositories.orderRepository = new MockOrderRepository(repositories.cartRepository);
+  const add = async (waId, daysAgo, status) => {
+    const userId = channelUserId(waId, ID_SECRET), at = new Date(now - daysAgo * DAY).toISOString();
+    await repositories.channelRepository.saveConversationState({ channel: "whatsapp", customerId: userId, externalUserId: waId, mode: "AI",
+      lastInboundAt: at, createdAt: at, updatedAt: at, revision: "r" }, null);
+    if (status) await repositories.orderRepository.createOrder({ id: "o" + waId, userId, cartId: "c", status, subtotal: 1, discount: 0, deliveryFee: 0, total: 1,
+      currency: "VND", createdAt: at, updatedAt: at });
+    return userId;
+  };
+  const old = await add("84900000080", 91), recent = await add("84900000081", 89), busy = await add("84900000082", 120, "PREPARING");
+  const service = new CustomerErasureService(repositories, () => new Date(now));
+  assert.deepEqual(await service.purgeExpired("whatsapp", 90, { dryRun: true }), { erased: 1, kept: 1, dryRun: true });
+  assert.ok(await repositories.channelRepository.getConversationState("whatsapp", old), "a dry run erases nothing");
+  assert.deepEqual(await service.purgeExpired(), { erased: 1, kept: 1, dryRun: false });
+  assert.equal(await repositories.channelRepository.getConversationState("whatsapp", old), null);
+  assert.ok(await repositories.channelRepository.getConversationState("whatsapp", recent));
+  assert.ok(await repositories.channelRepository.getConversationState("whatsapp", busy), "kept while an order is in progress");
+  const [event] = await repositories.channelRepository.listComplianceEvents("whatsapp", old, 5);
+  assert.deepEqual([event.type, event.detail], ["ERASURE_COMPLETED", "retention_90d"]);
+});

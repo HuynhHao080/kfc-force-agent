@@ -19,9 +19,14 @@ export const BUTTON = {
   delivery: "fulfillment:delivery",
   profileName: "name:profile",
   order: (token: string) => `order:${token}`,
+  /** Quyền xoá dữ liệu (C-DP-3): xác nhận xoá theo mã của lần yêu cầu, hoặc giữ lại. */
+  erase: (token: string) => `erase:${token}`,
+  keepData: "erase:keep",
 } as const;
 
 export type ButtonAction =
+  | { kind: "erase"; token: string }
+  | { kind: "keepData" }
   | { kind: "confirm"; id: string }
   | { kind: "skip"; id: string }
   | { kind: "checkout" }
@@ -38,6 +43,8 @@ export function parseButton(replyId: string | undefined): ButtonAction | null {
   if (kind === "confirm" && UUID.test(value)) return { kind: "confirm", id: value };
   if (kind === "skip" && UUID.test(value)) return { kind: "skip", id: value };
   if (kind === "order" && UUID.test(value)) return { kind: "order", token: value };
+  if (replyId === BUTTON.keepData) return { kind: "keepData" };
+  if (kind === "erase" && UUID.test(value)) return { kind: "erase", token: value };
   if (replyId === BUTTON.checkout) return { kind: "checkout" };
   if (replyId === BUTTON.cancelCheckout) return { kind: "cancelCheckout" };
   if (replyId === BUTTON.pickup) return { kind: "fulfillment", value: "pickup" };

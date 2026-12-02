@@ -156,6 +156,12 @@ test("04 checkout (pickup, Vietnamese number): one order on the kitchen board; p
   assert.equal(orders[0].status, "CONFIRMED");
   assert.equal(orders[0].fulfillment, "pickup");
   assert.equal(orders[0].phone, "0900000104");
+  // C-DP-2: a pickup order asks for no address and stores only the minimal fields (name, phone from WhatsApp, note).
+  assert.doesNotMatch(textOf(named) + textOf(review), /[Đđ]ịa chỉ/, "pickup never asks for an address");
+  assert.equal(orders[0].shippingAddress, undefined);
+  const allowed = new Set(["id", "userId", "cartId", "status", "subtotal", "discount", "promotion", "deliveryFee", "total", "currency",
+    "shippingAddress", "customerName", "phone", "fulfillment", "note", "paymentMethod", "store", "feedback", "createdAt", "updatedAt"]);
+  assert.deepEqual(Object.keys(orders[0]).filter((key) => !allowed.has(key)), [], "C-DP-2: no email, birthday or other personal field");
   const board = await services.adminService.kitchen();
   assert.ok(board.cards.some((card) => card.id === orders[0].id), "the order reaches the kitchen board");
   assert.equal((await cartOf(waId)).length, 0, "the checked-out cart is closed");

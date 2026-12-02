@@ -53,6 +53,7 @@ import { ReadOnlyAgent } from "@/lib/agent/read-only/agent";
 import type { ReadOnlyTrace } from "@/lib/agent/read-only/contract";
 import { ChannelStateService } from "@/lib/channels/state-service";
 import { ChannelStaffService } from "@/lib/channels/staff-service";
+import { CustomerErasureService } from "@/lib/channels/erasure-service";
 import { servicesTranscript } from "@/lib/channels/transcript";
 
 /** Pieces in one portion: the leading number of a menu name ("4 Bánh Trứng" → 4). */
@@ -104,6 +105,8 @@ export class ServiceContainer {
   chatService: ChatService;
   channelStateService: ChannelStateService;
   channelStaffService: ChannelStaffService;
+  /** Quyền xoá dữ liệu và giới hạn lưu 90 ngày (C-DP-3, C-DP-5). */
+  channelErasureService: CustomerErasureService;
   menuTool: MenuTool;
   cartTool: CartTool;
   bedrockService: BedrockService;
@@ -149,6 +152,7 @@ export class ServiceContainer {
     );
     this.chatService = new ChatService(this.sessionService);
     this.channelStateService = new ChannelStateService(repositories.channelRepository);
+    this.channelErasureService = new CustomerErasureService(repositories);
     // invalidateProposal imports this module, so it is loaded when first used.
     this.channelStaffService = new ChannelStaffService(repositories.channelRepository, {
       transcript: servicesTranscript(),

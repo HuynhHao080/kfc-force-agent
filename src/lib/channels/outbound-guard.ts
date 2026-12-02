@@ -36,8 +36,11 @@ export interface GuardResult {
 }
 
 export interface SendOptions {
-  /** Tin xác nhận cuối cùng sau khi khách gõ "dừng": được gửi dù khách vừa opt-out (C-WA-3). */
-  purpose?: "opt_out_confirm";
+  /**
+   * opt_out_confirm: tin xác nhận cuối cùng sau khi khách gõ "dừng" (C-WA-3).
+   * data_rights: khách tự yêu cầu xoá dữ liệu sau khi đã "dừng" (rút lại đồng ý, C-DP-7) vẫn nhận được nút xác nhận và kết quả (C-DP-3).
+   */
+  purpose?: "opt_out_confirm" | "data_rights";
 }
 
 export interface OutboundGuard {
@@ -73,7 +76,7 @@ export function createOutboundGuard(deps: {
   function rule(recipient: Recipient, message: OutboundMessage, options: SendOptions): BlockRule | null {
     if (message.kind === "template" && !policy.allowTemplates) return "C-WA-5";
     if (!recipient.lastInboundAt) return "C-WA-1";
-    if (recipient.optedOutAt && options.purpose !== "opt_out_confirm") return "C-WA-3";
+    if (recipient.optedOutAt && !options.purpose) return "C-WA-3";
     if (message.kind !== "template" && now().getTime() - Date.parse(recipient.lastInboundAt) >= CUSTOMER_SERVICE_WINDOW_MS) return "C-WA-4";
     if (policy.testRecipients && !policy.testRecipients.has(recipient.externalUserId) && !policy.testRecipients.has(recipient.customerId)) return "C-WA-2";
     if (asksForSensitiveData(message)) return "C-DP-4";

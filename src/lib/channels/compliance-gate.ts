@@ -5,13 +5,13 @@ import type { InboundMessage } from "./types";
 /**
  * Compliance Gate (docs/compliance.md mục 6.7): chạy trước agent cho mỗi lượt tin của khách.
  * Thứ tự trong worker: che dữ liệu nhạy cảm → "dừng" → đang opt-out → "gặp nhân viên" → mode HUMAN →
- * đang chờ nhân viên → thông báo lần đầu → agent. (Xoá dữ liệu C-DP-3 làm ở PR feat/data-rights.)
+ * đang chờ nhân viên → thông báo lần đầu → agent. "xóa dữ liệu" (C-DP-3) được xử lý trước bước opt-out.
  *
  * Từ khoá chỉ khớp khi **cả tin nhắn** là từ khoá, cho phép vài từ đệm ("cho mình gặp nhân viên nhé").
  * Không khớp chuỗi con: "dung" (dừng, gõ không dấu) trùng với "dùng" trong "mình muốn dùng combo",
  * "nhân viên" xuất hiện trong "nhân viên ơi cho 2 gà" vẫn là gọi món.
  */
-export type GateKeyword = "stop" | "start" | "human" | "resume_bot";
+export type GateKeyword = "stop" | "start" | "human" | "resume_bot" | "erase";
 
 const KEYWORDS: Record<GateKeyword, string[]> = {
   // C-WA-3
@@ -20,6 +20,8 @@ const KEYWORDS: Record<GateKeyword, string[]> = {
   // C-WA-6
   human: ["gap nhan vien", "nhan vien", "nguoi that", "gap nguoi that", "human", "agent", "noi chuyen voi nhan vien"],
   resume_bot: ["tiep tuc voi bot", "tiep tuc bot", "quay lai bot"],
+  // C-DP-3
+  erase: ["xoa du lieu", "xoa du lieu cua toi", "xoa thong tin", "xoa thong tin cua toi", "xoa het du lieu", "delete my data"],
 };
 const LEADING = /^(?:(?:cho|cho minh|cho em|cho toi|minh|toi|em|muon|minh muon|toi muon|em muon|xin|vui long|please|i want)\s+)+/;
 const TRAILING = /(?:\s+(?:nhe|nha|di|a|oi|voi|giup|giup minh|giup voi|ngay|please))+$/;
