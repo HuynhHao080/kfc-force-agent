@@ -46,6 +46,7 @@ import { groundedReply } from "./understanding/grounded-reply";
 import { rankMenuCandidates } from "./understanding/menu-resolver";
 import { ToolAgent, unresolvedOutcome } from "./tool-agent/agent";
 import { officialKfcSources } from "@/lib/catalog/official-sources";
+import { resolveItemId } from "./tool-agent/item-ids";
 import type { CartChange, ToolAgentDeps } from "./tool-agent/tools";
 import { officialAnswer } from "./official-answer";
 import { chatProducts } from "./chat-products";
@@ -805,9 +806,20 @@ async function runToolAgent(
     async proposeChanges(requested: CartChange[]) {
       // Run 7 (CV-02#3): the model proposed "xoá toàn bộ giỏ" on an empty cart, taking an unconfirmed
       // proposal for cart content. Clearing an empty cart is dropped and the model is told why.
-      const emptyCart = !((await services.cartService.getCartView(userId))?.items?.length);
-      const clearOnEmpty = emptyCart && requested.some((change) => change.action === "clear");
-      const changes = clearOnEmpty ? requested.filter((change) => change.action !== "clear") : requested;
+      const cartLines = (await services.cartService.getCartView(userId))?.items ?? [];
+      const clearOnEmpty = !cartLines.length && requested.some((change) => change.action === "clear");
+      // Runs 6–9: an id spelled from the item's name ("mi-y-ga-vien") maps back when it names exactly one
+      // catalog item (additions) or one cart line (edits); anything else stays and is reported as a wrong id.
+      const catalogNames = catalogItems.map((item) => ({ id: item.id, name: item.name }));
+      const cartNames = cartLines.flatMap((line) => [{ id: line.id, name: line.id }, { id: line.menuItemId, name: line.nameSnapshot }]);
+      let resolvedIds = 0;
+      const changes = (clearOnEmpty ? requested.filter((change) => change.action !== "clear") : requested).map((change) => {
+        const resolved = change.item_id && resolveItemId(change.item_id, change.action === "add" ? catalogNames : cartNames);
+        if (!resolved || resolved === change.item_id) return change;
+        resolvedIds++;
+        return { ...change, item_id: resolved };
+      });
+      if (resolvedIds && process.env.TOOL_AGENT_DEBUG === "1") console.info("tool_agent_item_id_resolved", resolvedIds);
       const actions: ProposedAction[] = changes.map((change) => ({
         id: randomUUID(),
         type: change.action === "add" ? "ADD_TO_CART" : change.action === "set_quantity" ? "UPDATE_CART"

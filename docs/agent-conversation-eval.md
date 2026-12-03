@@ -252,3 +252,22 @@ Báo cáo: `output/evaluation/conversations-2026-12-02T08-47-10-789Z.json`, `…
 - **CV-09#5 "bỏ burger ra":** đề xuất bị chặn "Không tìm thấy món trong giỏ" (model gửi sai mã dòng giỏ), không liên quan tới PR này. Lượt này vốn không ổn định (trượt ở lượt 3).
 
 Giới hạn: phần ngoài phạm vi đạt nhờ server nhận diện lời từ chối model viết; model vẫn hiếm khi gọi `decline_off_topic`. Đây là bộ phát triển; số liệu cuối phải lấy từ bộ độc lập.
+
+## Sửa offline sau lượt 9 (03/12/2026, issue #12)
+
+Chưa gọi Haiku. Ba lỗi lấy từ log các lượt 6–9 (`TOOL_AGENT_DEBUG=1`) và 348 câu trả lời thật đã lưu.
+
+| Lỗi | Bằng chứng | Sửa |
+|---|---|---|
+| Model tự đặt `item_id` từ tên món | 11 đề xuất bị chặn vì mã sai (`mi-y-ga-vien`, `pepsi_lon`, `combo-burger-tom`…), gồm CV-02#3 trượt cả 8 lượt. Lịch sử chỉ giữ chữ, không giữ kết quả công cụ, nên lượt sau không còn mã thật | (1) Mỗi tin khách gửi kèm khối `[Dữ liệu hệ thống, không phải lời khách]`: giỏ hiện tại với `item_id` từng dòng, và `item_id` của các món đã nhắc tên ở lượt trước (tối đa 12, không có giá). (2) Server đổi mã viết theo tên về món thật khi mã đó viết đúng tên của **đúng một** món (thêm món: cả catalog; đổi/bỏ: các dòng trong giỏ). Mã khác vẫn bị chặn và báo là mã sai. 8/10 mã sai khác nhau trong log được đổi đúng món; `kfc_item_8e3f…` và `soup_seaweed` vẫn bị chặn |
+| Đổi/bỏ món với mã dòng giỏ sai | 5 đề xuất bị chặn "Không tìm thấy món trong giỏ", gồm CV-09#5 | Khối dữ liệu trên có sẵn giỏ, không cần gọi `view_cart` (bớt một lượt gọi model khi sửa giỏ) |
+| Link markdown trên WhatsApp | CV-16: `[Hệ thống nhà hàng KFC](https://kfcvietnam.com.vn/…)`. WhatsApp hiện nguyên dấu ngoặc; nhãn có chữ "KFC" | Link markdown thành URL trần (WhatsApp tự cho bấm). Kèm sửa guard thương hiệu (C-BR-7): trước đây guard tách câu ở dấu chấm trong URL nên `…com.vn/he-thong-nha-hang-kfc` bị coi là câu có chữ "KFC". Mọi câu có link `official_info` trên WhatsApp đều bị bắt viết lại |
+
+Prompt đổi 3 dòng (giỏ và mã món lấy từ khối dữ liệu hệ thống; không tự đặt mã). Mô tả `propose_cart_change` đổi tương ứng.
+
+**Kiểm chứng:**
+- Test 40–44 (`test:tool-agent` 51/51).
+- Kiểm tra đột biến: bỏ khối dữ liệu, bỏ danh sách món đã nhắc, bỏ việc đổi mã, đổi cả mã trùng tên, không nối hàm đổi mã vào server, bỏ đổi link, để guard đọc URL. Mỗi trường hợp đều làm test tương ứng fail.
+- Phát lại 348 câu trả lời thật (11 báo cáo, lượt 1–9) qua guard cũ và mới, chạy cả kiểu web lẫn WhatsApp: không câu nào bị chặn thêm; 5 câu CV-16 trước đây bị chặn oan trên WhatsApp nay qua; 2 câu đổi chữ (link).
+
+**Chưa kiểm chứng:** Haiku có dùng mã trong khối dữ liệu hay không, và CV-02#3, CV-09#5 có hết trượt hay không. Cần một lượt đo cả bộ 39 hội thoại (khoảng 120 lượt gọi, cần duyệt). Khối dữ liệu thêm khoảng 15 token (giỏ trống, chưa nhắc món nào) tới khoảng 350 token (12 món) cho mỗi lượt gọi.
