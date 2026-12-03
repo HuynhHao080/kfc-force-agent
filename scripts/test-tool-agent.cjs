@@ -963,3 +963,92 @@ test("C-WA-8: khách B hỏi \"đơn của số 09xx\" không nhận được th
   assert.doesNotMatch(result.reply, /Mì Ý Gà Viên|Khách Synthetic/);
   assert.equal(result.requiresConfirmation, false);
 });
+
+const { resolveItemId, mentionedItems } = require("../src/lib/agent/tool-agent/item-ids.ts");
+const { plainReply } = require("../src/lib/agent/tool-agent/agent.ts");
+const catalogItem = async (name) => (await services.menuService.getMenuItems()).find((i) => i.name.normalize("NFC") === name);
+
+test("40 runs 1–8, CV-02#3: items named in earlier turns reach the model with their real item_id; copying it gives the right proposal", async () => {
+  const userId = user();
+  const mi = await catalogItem("Mì Ý Gà Viên");
+  let first;
+  await turn(scripted([
+    (messages) => { first = messages.at(-1).content; return tool("search_menu", { query: "mì ý" }); },
+    text(`Có ${mi.name} (${vnd(mi.price)}). Bạn muốn thêm không?`),
+  ]), userId, "có mì ý không");
+  assert.equal(first[0].text, "[Dữ liệu hệ thống, không phải lời khách]\nGiỏ hiện tại: trống.", "first turn: empty cart, nothing named yet");
+  assert.equal(first[1].text, "có mì ý không", "the customer's words stay a separate block");
+
+  let context, result;
+  const r = await turn(scripted([
+    (messages) => { context = messages.at(-1).content[0].text; return tool("propose_cart_change", { changes: [{ action: "add", item_id: mi.id, quantity: 1 }] }); },
+    (messages) => { result = lastToolResult(messages); return text(`Mình đã chuẩn bị đề xuất thêm 1 ${mi.name}. Bạn kiểm tra rồi bấm “Xác nhận thao tác” nhé.`); },
+  ]), userId, "lấy món đó");
+  assert.match(context.normalize("NFC"), new RegExp(`Món đã nhắc ở các lượt trước[^\\n]*\\n- Mì Ý Gà Viên: item_id=${mi.id}`));
+  assert.doesNotMatch(context, /\d\.\d{3}/, "no prices in the block: prices still come from search_menu");
+  assert.equal(result.status, "awaiting_customer_confirmation");
+  assert.equal(r.requiresConfirmation, true);
+});
+
+test("41 run 9, CV-09#5: the cart lines and their item_id come with every message; an edit needs no view_cart call", async () => {
+  const userId = user();
+  const pepsi = await catalogItem("Pepsi (Đại)");
+  await services.cartService.addMenuItem(userId, pepsi, 2);
+  let context;
+  const model = scripted([
+    (messages) => { context = messages.at(-1).content[0].text; return tool("propose_cart_change", { changes: [{ action: "remove", item_id: pepsi.id }] }); },
+    text(`Mình đã chuẩn bị đề xuất bỏ ${pepsi.name} khỏi giỏ. Bạn bấm “Xác nhận thao tác” nhé.`),
+  ]);
+  const r = await turn(model, userId, "bỏ pepsi ra");
+  assert.ok(context.normalize("NFC").includes(`Giỏ hiện tại (item_id dùng để đổi số lượng hoặc bỏ món):\n- 2 × Pepsi (Đại): item_id=${pepsi.id}`));
+  assert.equal(r.requiresConfirmation, true);
+  assert.equal(model.calls.length, 2);
+});
+
+test("42 runs 6–9: an item_id spelled from the name maps back to the one item it names; anything else stays a wrong id", async () => {
+  const userId = user();
+  const mi = await catalogItem("Mì Ý Gà Viên"), pepsi = await catalogItem("Pepsi (Đại)");
+  await services.cartService.addMenuItem(userId, pepsi, 1);
+  let result;
+  const r = await turn(scripted([
+    tool("propose_cart_change", { changes: [{ action: "add", item_id: "mi-y-ga-vien", quantity: 1 }, { action: "set_quantity", item_id: "pepsi_dai", quantity: 3 }] }),
+    (messages) => { result = lastToolResult(messages); return text(`Mình đã chuẩn bị đề xuất thêm 1 ${mi.name} và đổi ${pepsi.name} thành 3. Bạn bấm “Xác nhận thao tác” nhé.`); },
+  ]), userId, "thêm mì ý gà viên, pepsi đại thành 3");
+  assert.equal(result.status, "awaiting_customer_confirmation");
+  assert.deepEqual(result.blocked, []);
+  assert.deepEqual(result.items.map((name) => name.normalize("NFC")), ["Mì Ý Gà Viên", "Pepsi (Đại)"]);
+  assert.equal((await services.cartService.getCartView(userId)).items[0].quantity, 1, "nothing changes before the button");
+  await services.chatService.processChat({ platform: "web", userId, sessionId: "s", message: "Xác nhận", confirm: true, confirmationId: r.pendingConfirmation.id });
+  const lines = (await services.cartService.getCartView(userId)).items.map((line) => [line.menuItemId, line.quantity]);
+  assert.deepEqual(lines.sort(), [[mi.id, 1], [pepsi.id, 3]].sort());
+
+  const candidates = [{ id: "a", name: "Pepsi (Lon)" }, { id: "b", name: "Pepsi Lon" }, { id: "c", name: "Burger Tôm" }];
+  assert.equal(resolveItemId("pepsi-lon", candidates), undefined, "two items with that name: not guessed");
+  assert.equal(resolveItemId("burger", candidates), undefined, "part of a name is not a name");
+  assert.equal(resolveItemId("kfc_item_8e3f7c5e2d1a9b4f6c3e", candidates), undefined);
+  assert.equal(resolveItemId("burger_tom", candidates), "c");
+  assert.equal(resolveItemId("c", candidates), "c", "a real id is kept as is");
+});
+
+test("43 the item list follows the latest turns: longest name first, most recent first, each item once", () => {
+  const items = [{ id: "p", name: "Pepsi (Lon)" }, { id: "z", name: "Pepsi Không Đường (Lon)" }, { id: "m", name: "Mì Ý Gà Viên" }];
+  const found = mentionedItems(["Có Mì Ý Gà Viên và Pepsi (Lon).", "Bạn muốn Pepsi Không Đường (Lon) không?"], items);
+  assert.deepEqual(found.map((item) => item.id), ["z", "m", "p"]);
+  assert.deepEqual(mentionedItems(["Có Mì Ý Gà Viên"], items, 0), []);
+});
+
+test("44 CV-16: a markdown link reaches WhatsApp as a bare URL, so the label does not trip the brand rule", async () => {
+  assert.equal(plainReply("Bạn vào trang [Hệ thống nhà hàng KFC](https://kfcvietnam.com.vn/he-thong-nha-hang-kfc) để xem nhé."),
+    "Bạn vào trang https://kfcvietnam.com.vn/he-thong-nha-hang-kfc để xem nhé.");
+  assert.equal(plainReply("**Burger Tôm**"), "Burger Tôm", "emphasis is still dropped");
+  assert.equal(checkReply(plainReply("Xem [tại đây](https://example.com/kfc)."), { catalog: [], lookedUp: true }).ok, false,
+    "a link hidden behind a label is still checked against kfcvietnam.com.vn");
+
+  const model = scripted([
+    tool("official_info", { topic: "opening_hours" }),
+    text("Giờ mở cửa khác nhau tùy từng nhà hàng. Bạn vào trang [Hệ thống nhà hàng KFC](https://kfcvietnam.com.vn/he-thong-nha-hang-kfc) để xem nhé."),
+  ]);
+  const r = await turn(model, user(), "quán gần quận 1 mấy giờ đóng cửa", { platform: "whatsapp" });
+  assert.equal(r.reply, "Giờ mở cửa khác nhau tùy từng nhà hàng. Bạn vào trang https://kfcvietnam.com.vn/he-thong-nha-hang-kfc để xem nhé.");
+  assert.equal(model.calls.length, 2, "no rewrite was needed");
+});

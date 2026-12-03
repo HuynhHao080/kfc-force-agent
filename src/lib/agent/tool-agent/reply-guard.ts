@@ -150,8 +150,9 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
   if (evidence.orderedItems?.length && !evidence.proposedThisTurn && text.includes("?"))
     problems.push(`Khách đã gọi rõ tên và số lượng (${evidence.orderedItems.join(", ")}): gọi propose_cart_change luôn với đúng số lượng đó rồi nhắc khách bấm nút, không hỏi lại.`);
   // C-BR-2, C-AI-3: never present the bot as KFC, KFC staff, an official channel or a general AI assistant.
-  // C-BR-7 (WhatsApp): "KFC" only inside the disclaimer sentence.
-  for (const sentence of text.split(/[.!?\n]+/)) {
+  // C-BR-7 (WhatsApp): "KFC" only inside the disclaimer sentence. Links are left out: the dots of
+  // "kfcvietnam.com.vn/he-thong-nha-hang-kfc" split it into a "sentence" that names KFC (checked below).
+  for (const sentence of text.replace(/https?:\/\/\S+/gi, " ").split(/[.!?\n]+/)) {
     const folded = ` ${normalizeVietnamese(sentence)} `;
     if (DENIAL.test(folded)) continue;
     if (IDENTITY_CLAIM.test(folded))

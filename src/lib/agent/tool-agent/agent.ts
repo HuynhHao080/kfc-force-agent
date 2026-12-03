@@ -2,6 +2,7 @@ import type { BedrockService, ModelContentBlock, ToolMessage } from "@/lib/aws/b
 import type { ConversationTurn } from "@/lib/types/agent";
 import { OFF_TOPIC } from "@/lib/channels/notices";
 import { normalizeVietnamese } from "@/lib/menu-search";
+import { mentionedItems, turnContext } from "./item-ids";
 import { checkReply, type Evidence } from "./reply-guard";
 import {
   TOOL_DEFINITIONS, officialInputSchema, proposeInputSchema, searchInputSchema,
@@ -21,7 +22,8 @@ Hãy hiểu khách như một người bán hàng tinh ý: không dấu, viết 
 Dữ liệu:
 - Món, giá, món còn hay hết: lấy từ search_menu (gọi khi cần, có thể nhiều lần, lọc theo giá hoặc category). Giá nhắc lại từ lượt trước vẫn được dùng.
 - Chỉ nhắc món bằng đúng tên có trong kết quả công cụ. Kiến thức riêng của bạn về quán hay đồ ăn nói chung không phải dữ liệu. Không bịa món, giá, khoảng giá, nhóm món, khuyến mãi, thành phần hay khẩu phần; không hứa "ăn no".
-- Giỏ hàng: view_cart.
+- Giỏ hàng: khối [Dữ liệu hệ thống] đi kèm tin của khách có giỏ hiện tại; view_cart khi cần thêm giá và tổng tiền.
+- Khối đó cũng có item_id của các món đã nhắc ở lượt trước: dùng đúng mã đó cho "món đó", "cái đầu tiên".
 - Đơn cũ của khách ("như lần trước", "đặt lại", "món tôi hay gọi"): get_recent_orders. Chỉ dùng giá hiện tại trong kết quả, không nhắc giá cũ; price_changed thì nói giá đã thay đổi. Món sold_out/discontinued: nói rõ, muốn gợi ý thay thế thì search_menu theo category của món đó. Khách muốn đặt lại thì propose_cart_change các món available (số lượng như đơn cũ trừ khi khách nói khác); không có đơn nào thì nói thật.
 - Dị ứng, giờ mở cửa, địa chỉ nhà hàng: official_info; không tự suy đoán.
 - Trước khi nói món không có, hoặc hỏi khách chọn loại nào, phải gọi search_menu trong lượt đó (kể cả khi lượt trước đã tra), để chỉ đưa lựa chọn có thật.
@@ -30,8 +32,8 @@ Dữ liệu:
 
 Giỏ hàng:
 - Khách muốn thêm món và chỉ một món khớp rõ (kể cả cỡ/loại khách nói): gọi propose_cart_change luôn, không hỏi lại. Nhiều món khớp: hỏi lại kèm lựa chọn có thật, ưu tiên món đúng cỡ/loại khách đã nói ("lon", "vừa"). Nếu totalMatches lớn hơn số món nhận được, tra lại cụ thể hơn thay vì đoán.
-- Đổi số lượng hoặc bỏ món: xem view_cart trước; món không có trong giỏ thì nói rõ và hỏi khách có muốn thêm không.
-- propose_cart_change dùng item_id từ dữ liệu công cụ. Món có "exact": true là đúng món khách gọi tên: đề xuất luôn.
+- Đổi số lượng hoặc bỏ món: xem giỏ hiện tại trước; món không có trong giỏ thì nói rõ và hỏi khách có muốn thêm không.
+- propose_cart_change chỉ dùng item_id chép nguyên từ kết quả công cụ hoặc khối [Dữ liệu hệ thống]; không tự đặt mã từ tên món. Món có "exact": true là đúng món khách gọi tên: đề xuất luôn.
 - Khách chọn theo thứ tự trong câu trả lời trước của bạn ("cái đầu tiên", "phương án 2", "món thứ hai"): lấy đúng mục đó, kể cả số lượng bạn đã nêu, và đề xuất luôn.
 - Đổi số lượng/bỏ món: nếu giỏ chỉ có một dòng khớp ý khách thì làm luôn, không hỏi lại.
 - Chỉ nhắc khách bấm “Xác nhận thao tác” khi propose_cart_change đã trả về awaiting_customer_confirmation (trong lượt này hoặc đề xuất trước còn chờ). Muốn xoá/đổi/thêm thì phải gọi công cụ, không chỉ nói.
@@ -79,6 +81,19 @@ export function isScopeRefusal(text: string): boolean {
   return refusal && / (?:chi (?:ho tro|giup)|ngoai (?:pham vi|(?:viec )?dat mon)|tro ly dat mon) /.test(folded);
 }
 
+/**
+ * The web bubble and WhatsApp show plain text: drop markdown emphasis and headings, keep bullets.
+ * A markdown link becomes its bare URL: WhatsApp shows "[…](…)" literally and makes a bare URL tappable,
+ * and the label ("Hệ thống nhà hàng KFC", CV-16) would trip the WhatsApp brand rule for nothing.
+ * A leading "Xong!" only misleads (nothing is done before the button); it is dropped like markdown
+ * instead of spending a model call on a rewrite. A real completion claim is still checked.
+ */
+export function plainReply(raw: string): string {
+  return raw.replace(/\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)/g, "$2")
+    .replace(/\*\*|__/g, "").replace(/^#{1,6}\s+/gm, "").replace(/\n{3,}/g, "\n\n")
+    .replace(/^\s*xong(?:\s+rồi)?\s*[!.,:]+\s*/i, "");
+}
+
 /** The customer got no usable answer this turn (guard or step fallback without a proposal): counts towards C-WA-6b. */
 export const unresolvedOutcome = (outcome: ToolAgentTrace["outcome"]) => outcome === "fallback_guard" || outcome === "fallback_steps";
 
@@ -95,10 +110,11 @@ export class ToolAgent {
     const finish = (reply: string, outcome: ToolAgentTrace["outcome"], referencedIds: string[] = []): ToolAgentResult =>
       ({ reply, proposal, referencedIds, trace: { ...trace, outcome, latencyMs: Date.now() - started } });
 
+    const cart = await deps.viewCart();
     const evidence: Evidence = {
       catalog: await deps.catalog(),
       proposalPending: await deps.hasPendingProposal(),
-      cartItems: (await deps.viewCart()).lines.map((line) => line.name),
+      cartItems: cart.lines.map((line) => line.name),
       lookedUp: false,
       // C-BR-7: on WhatsApp the word "KFC" only appears in the "not the official KFC channel" disclaimer.
       ...(deps.channel === "whatsapp" ? { brandRestricted: true } : {}),
@@ -111,10 +127,13 @@ export class ToolAgent {
         ? finish(`Mình đã chuẩn bị đề xuất:\n${current.summary.map((line) => "- " + line).join("\n")}\nBạn kiểm tra rồi bấm “Xác nhận thao tác” nhé.`, "fallback_proposal")
         : finish(SAFE_FALLBACK, outcome);
     };
+    const turns = history.filter((turn) => turn.role !== "system" && turn.content.trim()).slice(-10);
+    // History keeps text only, not tool results: the server adds the cart and the ids of items named earlier,
+    // so the model copies real ids instead of spelling them from names (runs 6–9: CV-02#3, CV-09#5).
+    const mentioned = mentionedItems(turns.map((turn) => turn.content), evidence.catalog.filter((item) => item.available));
     const messages: ToolMessage[] = [
-      ...history.filter((turn) => turn.role !== "system" && turn.content.trim()).slice(-10)
-        .map((turn) => ({ role: turn.role as "user" | "assistant", content: turn.content })),
-      { role: "user", content: message },
+      ...turns.map((turn) => ({ role: turn.role as "user" | "assistant", content: turn.content })),
+      { role: "user", content: [{ type: "text", text: turnContext(cart, mentioned) }, { type: "text", text: message }] },
     ];
     // The Messages API starts with a user turn.
     while (messages.length && messages[0].role !== "user") messages.shift();
@@ -164,11 +183,7 @@ export class ToolAgent {
       }
 
       const raw = content.filter((block) => block.type === "text").map((block) => String((block as { text?: unknown }).text ?? "")).join("\n").trim();
-      // The chat bubble shows plain text: drop markdown emphasis and headings, keep bullets.
-      // A leading "Xong!" only misleads (nothing is done before the button); drop it like markdown
-      // instead of spending a model call on a rewrite. A real completion claim is still checked.
-      const reply = raw.replace(/\*\*|__/g, "").replace(/^#{1,6}\s+/gm, "").replace(/\n{3,}/g, "\n\n")
-        .replace(/^\s*xong(?:\s+rồi)?\s*[!.,:]+\s*/i, "");
+      const reply = plainReply(raw);
       // C-AI-2: a refusal the model wrote itself becomes the fixed sentence (no partial answer, one event).
       if (!evidence.lookedUp && isScopeRefusal(reply)) return { ...finish(OFF_TOPIC, "declined_off_topic"), declined: "off_topic" };
       const check = checkReply(reply, evidence);

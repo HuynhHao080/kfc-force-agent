@@ -53,7 +53,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
     name: "propose_cart_change",
     description:
       "Đề xuất thay đổi giỏ hàng. Chỉ là ĐỀ XUẤT: khách phải bấm nút “Xác nhận thao tác” thì mới thực hiện. " +
-      "item_id phải lấy từ kết quả search_menu hoặc view_cart. add = thêm số lượng; set_quantity = đặt số lượng cuối cùng; remove = bỏ cả dòng; clear = xoá toàn bộ giỏ (chỉ khi khách nói rõ).",
+      "item_id phải chép nguyên từ kết quả search_menu, view_cart, get_recent_orders hoặc khối [Dữ liệu hệ thống]; không tự đặt mã từ tên món. add = thêm số lượng; set_quantity = đặt số lượng cuối cùng; remove = bỏ cả dòng; clear = xoá toàn bộ giỏ (chỉ khi khách nói rõ).",
     input_schema: {
       type: "object",
       additionalProperties: false,
