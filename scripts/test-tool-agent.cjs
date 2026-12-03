@@ -976,12 +976,15 @@ test("40 runs 1–8, CV-02#3: items named in earlier turns reach the model with 
     (messages) => { first = messages.at(-1).content; return tool("search_menu", { query: "mì ý" }); },
     text(`Có ${mi.name} (${vnd(mi.price)}). Bạn muốn thêm không?`),
   ]), userId, "có mì ý không");
-  assert.equal(first[0].text, "[Dữ liệu hệ thống, không phải lời khách]\nGiỏ hiện tại: trống.", "first turn: empty cart, nothing named yet");
-  assert.equal(first[1].text, "có mì ý không", "the customer's words stay a separate block");
+  assert.equal(first, "có mì ý không", "run 10, CV-06: empty cart and nothing named yet → no data block, the message as before");
 
   let context, result;
   const r = await turn(scripted([
-    (messages) => { context = messages.at(-1).content[0].text; return tool("propose_cart_change", { changes: [{ action: "add", item_id: mi.id, quantity: 1 }] }); },
+    (messages) => {
+      context = messages.at(-1).content[0].text;
+      assert.equal(messages.at(-1).content[1].text, "lấy món đó", "the customer's words stay a separate block");
+      return tool("propose_cart_change", { changes: [{ action: "add", item_id: mi.id, quantity: 1 }] });
+    },
     (messages) => { result = lastToolResult(messages); return text(`Mình đã chuẩn bị đề xuất thêm 1 ${mi.name}. Bạn kiểm tra rồi bấm “Xác nhận thao tác” nhé.`); },
   ]), userId, "lấy món đó");
   assert.match(context.normalize("NFC"), new RegExp(`Món đã nhắc ở các lượt trước[^\\n]*\\n- Mì Ý Gà Viên: item_id=${mi.id}`));
@@ -1101,4 +1104,33 @@ test("46 run 9, CV-09#5: an edit with an id that matches no cart line comes back
   ]), userId, "món đầu tiên còn 1 thôi");
   assert.equal(result.status, "blocked");
   assert.ok(result.blocked.some((line) => line.normalize("NFC").includes(`Giỏ hiện có: 2 × Pepsi (Đại) (item_id=${pepsi.id})`)));
+});
+
+const { variantMismatch } = require("../src/lib/agent/tool-agent/item-ids.ts");
+
+test("47 run 10, CV-03#2: after a list of sizes, 'lon nha' with the id of another size is held back and the model gets the right id", async () => {
+  const userId = user();
+  const vua = await catalogItem("Pepsi (Vừa)"), lon = await catalogItem("Pepsi (Lon)");
+  await turn(scripted([
+    tool("search_menu", { query: "pepsi" }),
+    text(`Bạn muốn Pepsi cỡ nào?\n- ${vua.name}: ${vnd(vua.price)}\n- ${lon.name}: ${vnd(lon.price)}`),
+  ]), userId, "cho mìn 2 pepsi");
+  let held, fixed;
+  const r = await turn(scripted([
+    tool("propose_cart_change", { changes: [{ action: "add", item_id: vua.id, quantity: 2 }] }),
+    (messages) => { held = lastToolResult(messages); return tool("propose_cart_change", { changes: [{ action: "add", item_id: lon.id, quantity: 2 }] }); },
+    (messages) => { fixed = lastToolResult(messages); return text(`Mình đã chuẩn bị đề xuất thêm 2 ${lon.name}. Bạn bấm “Xác nhận thao tác” nhé.`); },
+  ]), userId, "lon nha");
+  assert.equal(held.status, "blocked", "the wrong size is not proposed");
+  assert.ok(held.blocked.some((line) => line.normalize("NFC").includes(`cỡ của "Pepsi (Lon)" (item_id=${lon.id})`)));
+  assert.equal(fixed.status, "awaiting_customer_confirmation");
+  assert.deepEqual(r.pendingConfirmation.summary.map((s) => s.normalize("NFC").replace(/\s/g, " ")), [`Thêm 2 × Pepsi (Lon): ${vnd(2 * lon.price).replace(/\s/g, " ")}`]);
+
+  const items = [{ id: "v", name: "Pepsi (Vừa)" }, { id: "l", name: "Pepsi (Lon)" }, { id: "d", name: "Pepsi (Đại)" }, { id: "k", name: "Khoai Tây Chiên (Lớn)" }, { id: "kv", name: "Khoai Tây Chiên (Vừa)" }];
+  assert.equal(variantMismatch(items[2], "cho 2 pepsi lớn", items), undefined, "'lớn' is not 'Lon': Pepsi lớn stays Pepsi (Đại)");
+  assert.equal(variantMismatch(items[4], "khoai lớn", items)?.id, "k");
+  assert.equal(variantMismatch(items[0], "pepsi lon", items)?.id, "l", "typed without tones, 'lon' names the can");
+  assert.equal(variantMismatch(items[0], "2 pepsi lon và 1 khoai tây vừa", items), undefined, "the proposed size was named too: no change");
+  assert.equal(variantMismatch(items[0], "1 lon 1 đại", items), undefined, "two other sizes named: not guessed");
+  assert.equal(variantMismatch(items[0], "cho 2 pepsi", items), undefined, "no size named");
 });

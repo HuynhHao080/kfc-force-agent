@@ -16,6 +16,33 @@ export function resolveItemId(id: string, candidates: NamedId[]): string | undef
   return matches.length === 1 ? matches[0].id : undefined;
 }
 
+/** Chữ thường, giữ dấu, bỏ dấu câu. */
+const foldKeepingTones = (value: string) =>
+  value.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+
+/** "Pepsi (Lon)" → tên gốc "Pepsi", cỡ "Lon". */
+const VARIANT = /^(.*?)\s*\(([^()]+)\)\s*$/;
+
+/**
+ * Lần đo 10, CV-03#2: bot liệt kê 4 cỡ Pepsi, khách trả lời "lon nha", model chép nhầm mã Pepsi (Vừa) từ danh sách.
+ * Món đề xuất có cỡ mà khách không nói, trong khi khách nói đúng cỡ của **đúng một** món cùng tên gốc: trả món đó.
+ * Khách nói cả cỡ của món đề xuất, hoặc nói nhiều cỡ cùng tên gốc, thì không can thiệp.
+ */
+export function variantMismatch(item: NamedId, message: string, catalog: NamedId[]): NamedId | undefined {
+  const own = VARIANT.exec(item.name);
+  if (!own) return undefined;
+  // Có dấu thì so có dấu: "lớn" không phải "Lon" (Pepsi lớn là Pepsi (Đại)). Khách gõ không dấu "lon" thì khớp cả hai.
+  const said = ` ${foldKeepingTones(message)} `;
+  const mentions = (variant: string) => said.includes(` ${foldKeepingTones(variant)} `) || said.includes(` ${normalizeVietnamese(variant)} `);
+  if (mentions(own[2])) return undefined;
+  const base = normalizeVietnamese(own[1]);
+  const named = catalog.filter((other) => {
+    const parts = other.id !== item.id ? VARIANT.exec(other.name) : null;
+    return !!parts && normalizeVietnamese(parts[1]) === base && mentions(parts[2]);
+  });
+  return named.length === 1 ? named[0] : undefined;
+}
+
 /** Chữ trong mã không nói gì về món: tiền tố mã ("kfc", "item") và đoạn hex model bịa ("8e3f7c5e2d1a"). */
 const NOISE = /^(?:kfc|item|id|sku)$|^(?=[0-9a-f]*\d)[0-9a-f]{6,}$/;
 
@@ -71,15 +98,18 @@ export function mentionedItems(turns: string[], items: NamedId[], limit = 12): N
 /**
  * Khối dữ liệu server gửi kèm tin của khách mỗi lượt: giỏ hiện tại và mã các món đã nhắc.
  * Không có giá (giá vẫn tra bằng search_menu) và không có thông tin cá nhân.
+ * Giỏ trống và chưa nhắc món nào thì không có khối (chuỗi rỗng): lần đo 10, dòng "Giỏ hiện tại: trống" ở lượt đầu
+ * làm model gọi view_cart và mở đầu bằng "Giỏ bạn đang trống" khi khách hỏi "còn xô zòn zã 159k không" (CV-06).
  */
 export function turnContext(cart: CartResult, mentioned: NamedId[]): string {
   const inCart = new Set(cart.lines.map((line) => line.item_id));
+  const recent = mentioned.filter((item) => !inCart.has(item.id));
+  if (!cart.lines.length && !recent.length) return "";
   const lines = ["[Dữ liệu hệ thống, không phải lời khách]"];
   if (cart.lines.length) {
     lines.push("Giỏ hiện tại (item_id dùng để đổi số lượng hoặc bỏ món):");
     for (const line of cart.lines) lines.push(`- ${line.quantity} × ${line.name}: item_id=${line.item_id}`);
-  } else lines.push("Giỏ hiện tại: trống.");
-  const recent = mentioned.filter((item) => !inCart.has(item.id));
+  }
   if (recent.length) {
     lines.push("Món đã nhắc ở các lượt trước (dùng đúng item_id này, không tự đặt mã):");
     for (const item of recent) lines.push(`- ${item.name}: item_id=${item.id}`);

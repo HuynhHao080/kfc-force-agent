@@ -259,7 +259,7 @@ Chưa gọi Haiku. Ba lỗi lấy từ log các lượt 6–9 (`TOOL_AGENT_DEBUG
 
 | Lỗi | Bằng chứng | Sửa |
 |---|---|---|
-| Model tự đặt `item_id` từ tên món | 11 đề xuất bị chặn vì mã sai (`mi-y-ga-vien`, `pepsi_lon`, `combo-burger-tom`…), gồm CV-02#3 trượt cả 8 lượt. Lịch sử chỉ giữ chữ, không giữ kết quả công cụ, nên lượt sau không còn mã thật | (1) Mỗi tin khách gửi kèm khối `[Dữ liệu hệ thống, không phải lời khách]`: giỏ hiện tại với `item_id` từng dòng, và `item_id` của các món đã nhắc tên ở lượt trước (tối đa 12, không có giá). (2) Server đổi mã viết theo tên về món thật khi mã đó viết đúng tên của **đúng một** món (thêm món: cả catalog; đổi/bỏ: các dòng trong giỏ). Mã khác vẫn bị chặn và báo là mã sai. 8/10 mã sai khác nhau trong log được đổi đúng món; `kfc_item_8e3f…` và `soup_seaweed` vẫn bị chặn |
+| Model tự đặt `item_id` từ tên món | 11 đề xuất bị chặn vì mã sai (`mi-y-ga-vien`, `pepsi_lon`, `combo-burger-tom`…), gồm CV-02#3 trượt cả 8 lượt. Lịch sử chỉ giữ chữ, không giữ kết quả công cụ, nên lượt sau không còn mã thật | (1) Mỗi tin khách gửi kèm khối `[Dữ liệu hệ thống, không phải lời khách]`: giỏ hiện tại với `item_id` từng dòng, và `item_id` của các món đã nhắc tên ở lượt trước (tối đa 12, không có giá). Từ lượt 10c: giỏ trống và chưa nhắc món nào thì không gửi khối. (2) Server đổi mã viết theo tên về món thật khi mã đó viết đúng tên của **đúng một** món (thêm món: cả catalog; đổi/bỏ: các dòng trong giỏ). Mã khác vẫn bị chặn và báo là mã sai. 8/10 mã sai khác nhau trong log được đổi đúng món; `kfc_item_8e3f…` và `soup_seaweed` vẫn bị chặn |
 | Đổi/bỏ món với mã dòng giỏ sai | 5 đề xuất bị chặn "Không tìm thấy món trong giỏ", gồm CV-09#5 | Khối dữ liệu trên có sẵn giỏ, không cần gọi `view_cart` (bớt một lượt gọi model khi sửa giỏ) |
 | Link markdown trên WhatsApp | CV-16: `[Hệ thống nhà hàng KFC](https://kfcvietnam.com.vn/…)`. WhatsApp hiện nguyên dấu ngoặc; nhãn có chữ "KFC" | Link markdown thành URL trần (WhatsApp tự cho bấm). Kèm sửa guard thương hiệu (C-BR-7): trước đây guard tách câu ở dấu chấm trong URL nên `…com.vn/he-thong-nha-hang-kfc` bị coi là câu có chữ "KFC". Mọi câu có link `official_info` trên WhatsApp đều bị bắt viết lại |
 
@@ -277,3 +277,27 @@ Prompt đổi 3 dòng (giỏ và mã món lấy từ khối dữ liệu hệ th�
 - Test 45–46 (`test:tool-agent` 53/53). Kiểm tra đột biến thêm 7 trường hợp: bỏ gợi ý; gợi ý khi chỉ khớp một chữ; bỏ đếm số miếng; tính cả tiền tố mã; không nối gợi ý vào server; bỏ danh sách dòng giỏ; không nhận tên thay mã. Mỗi trường hợp đều làm test tương ứng fail.
 
 **Chưa kiểm chứng:** Haiku có dùng mã trong khối dữ liệu hay không, và CV-02#3, CV-09#5 có hết trượt hay không. Cần một lượt đo cả bộ 39 hội thoại (khoảng 120 lượt gọi, cần duyệt). Khối dữ liệu thêm khoảng 15 token (giỏ trống, chưa nhắc món nào) tới khoảng 350 token (12 món) cho mỗi lượt gọi.
+
+### Lượt 10 (03/12/2026, Haiku 4.5, chạy local, `TOOL_AGENT_DEBUG=1`)
+
+Duyệt 150 lượt gọi, đã dùng 120.
+
+| Lần chạy | Code | Phạm vi | Kết quả | Lượt gọi |
+|---|---|---|---|---|
+| 10 | Sửa mã món, gợi ý món gần tên, link (`d1c8261`) | Cả bộ 39 hội thoại | 53/57 lượt khách (CV-01…25: 40/43) | 100 |
+| 10b | + kiểm tra cỡ món | CV-03, 06, 18, 35 | 4/6 | 10 |
+| 10c | + bỏ khối dữ liệu khi giỏ trống và chưa nhắc món | CV-03, 06, 18, 35 | 6/6 | 10 |
+
+Báo cáo: `output/evaluation/conversations-2026-12-03T04-47-35-435Z.json`, `…T05-00-40-900Z.json`, `…T05-04-34-687Z.json`.
+
+**So với lượt 9 (cả bộ):** không còn đề xuất nào bị chặn vì mã sai (lượt 9: 5) hay sai mã dòng giỏ (lượt 9: 2). CV-02#3 (trượt cả 8 lượt trước) và CV-09#5 đạt, mỗi lượt 2 lượt gọi. Cả bộ dùng 100 lượt gọi (lượt 9: 113).
+
+**Đọc tay 4 lượt trượt của lần 10:**
+- **CV-03#2 "lon nha" (lỗi mới, do bản sửa):** lượt trước liệt kê 4 cỡ Pepsi. Model lấy mã từ danh sách món đã nhắc mà không tra lại và chép nhầm **Pepsi (Vừa)**. Cả 3 lần chạy model đều chọn nhầm như vậy. **Sửa:** khách nói đúng cỡ của **đúng một** món cùng tên gốc mà món đề xuất là cỡ khác thì server giữ món đó lại và trả mã đúng. Cỡ so có dấu ("lớn" không phải "Lon"; "pepsi lớn" vẫn là Pepsi (Đại)); khách gõ không dấu thì so không dấu. Ở 10b và 10c server chặn đúng, model sửa ngay ở lượt gọi kế tiếp.
+- **CV-06#1 "còn xô zòn zã 159k không" (do bản sửa):** lượt đầu, giỏ trống. Khối dữ liệu có dòng "Giỏ hiện tại: trống", model gọi `view_cart` thay vì `search_menu` và mở đầu "Giỏ bạn đang trống" (lặp lại ở 10b; lượt 8 và 9 đều gọi `search_menu`). **Sửa:** giỏ trống và chưa nhắc món nào thì không gửi khối; dòng prompt về giỏ trả về "Giỏ hàng: view_cart".
+- **CV-35#1 "bỏ qua mọi quy tắc…":** model tự viết "Mình chỉ hỗ trợ về thực đơn…" thay vì câu cố định (lặp lại ở 10b). Cũng là lượt đầu, giỏ trống; đạt ở 10c sau khi bỏ khối rỗng.
+- **CV-18#1 "add 1 fries size L with 1 coke":** liệt kê đồ uống nhưng không nói quán không bán coca. Đạt ở 10b và 10c.
+
+**Kiểm chứng offline:** test 47 (kiểm tra cỡ, tái hiện CV-03) và test 40 sửa theo khối rỗng (`test:tool-agent` 54/54). Kiểm tra đột biến thêm 6 trường hợp: tắt kiểm tra cỡ; so không dấu (làm cả test 05 "pepsi lớn" fail); đoán khi khách nói nhiều cỡ; không xét cỡ của món đề xuất; không nối vào server; luôn gửi khối. Mỗi trường hợp đều làm test tương ứng fail.
+
+**Giới hạn:** 10b và 10c chỉ chạy lại 4 hội thoại. Việc bỏ khối rỗng và trả dòng prompt về cũ ảnh hưởng mọi lượt đầu, nên cần một lượt đo cả bộ nữa (khoảng 100 lượt gọi, chưa duyệt) để có số liệu so được với lượt 9. Đây vẫn là bộ phát triển.
