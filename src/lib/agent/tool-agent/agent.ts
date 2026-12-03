@@ -22,8 +22,8 @@ Hãy hiểu khách như một người bán hàng tinh ý: không dấu, viết 
 Dữ liệu:
 - Món, giá, món còn hay hết: lấy từ search_menu (gọi khi cần, có thể nhiều lần, lọc theo giá hoặc category). Giá nhắc lại từ lượt trước vẫn được dùng.
 - Chỉ nhắc món bằng đúng tên có trong kết quả công cụ. Kiến thức riêng của bạn về quán hay đồ ăn nói chung không phải dữ liệu. Không bịa món, giá, khoảng giá, nhóm món, khuyến mãi, thành phần hay khẩu phần; không hứa "ăn no".
-- Giỏ hàng: khối [Dữ liệu hệ thống] đi kèm tin của khách có giỏ hiện tại; view_cart khi cần thêm giá và tổng tiền.
-- Khối đó cũng có item_id của các món đã nhắc ở lượt trước: dùng đúng mã đó cho "món đó", "cái đầu tiên".
+- Giỏ hàng: view_cart.
+- Tin của khách có thể kèm khối [Dữ liệu hệ thống]: các dòng giỏ và item_id của món đã nhắc ở lượt trước. Dùng đúng mã đó cho "món đó", "cái đầu tiên", đổi số lượng hay bỏ món.
 - Đơn cũ của khách ("như lần trước", "đặt lại", "món tôi hay gọi"): get_recent_orders. Chỉ dùng giá hiện tại trong kết quả, không nhắc giá cũ; price_changed thì nói giá đã thay đổi. Món sold_out/discontinued: nói rõ, muốn gợi ý thay thế thì search_menu theo category của món đó. Khách muốn đặt lại thì propose_cart_change các món available (số lượng như đơn cũ trừ khi khách nói khác); không có đơn nào thì nói thật.
 - Dị ứng, giờ mở cửa, địa chỉ nhà hàng: official_info; không tự suy đoán.
 - Trước khi nói món không có, hoặc hỏi khách chọn loại nào, phải gọi search_menu trong lượt đó (kể cả khi lượt trước đã tra), để chỉ đưa lựa chọn có thật.
@@ -131,9 +131,10 @@ export class ToolAgent {
     // History keeps text only, not tool results: the server adds the cart and the ids of items named earlier,
     // so the model copies real ids instead of spelling them from names (runs 6–9: CV-02#3, CV-09#5).
     const mentioned = mentionedItems(turns.map((turn) => turn.content), evidence.catalog.filter((item) => item.available));
+    const context = turnContext(cart, mentioned);
     const messages: ToolMessage[] = [
       ...turns.map((turn) => ({ role: turn.role as "user" | "assistant", content: turn.content })),
-      { role: "user", content: [{ type: "text", text: turnContext(cart, mentioned) }, { type: "text", text: message }] },
+      { role: "user", content: context ? [{ type: "text", text: context }, { type: "text", text: message }] : message },
     ];
     // The Messages API starts with a user turn.
     while (messages.length && messages[0].role !== "user") messages.shift();

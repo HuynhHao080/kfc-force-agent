@@ -46,7 +46,7 @@ import { groundedReply } from "./understanding/grounded-reply";
 import { rankMenuCandidates } from "./understanding/menu-resolver";
 import { ToolAgent, unresolvedOutcome } from "./tool-agent/agent";
 import { officialKfcSources } from "@/lib/catalog/official-sources";
-import { resolveItemId, similarItems } from "./tool-agent/item-ids";
+import { resolveItemId, similarItems, variantMismatch } from "./tool-agent/item-ids";
 import type { CartChange, ToolAgentDeps } from "./tool-agent/tools";
 import { officialAnswer } from "./official-answer";
 import { chatProducts } from "./chat-products";
@@ -820,7 +820,16 @@ async function runToolAgent(
         return { ...change, item_id: resolved };
       });
       if (resolvedIds && process.env.TOOL_AGENT_DEBUG === "1") console.info("tool_agent_item_id_resolved", resolvedIds);
-      const actions: ProposedAction[] = changes.map((change) => ({
+      // Run 10 (CV-03#2): after a list of Pepsi sizes the customer said "lon nha" and the model copied the id of
+      // Pepsi (Vừa). An addition whose size the customer did not name, while they named the size of exactly one
+      // item with the same base name, is held back and the model gets the right id.
+      const onSale = catalogItems.filter((item) => item.isActive && item.isAvailable).map((item) => ({ id: item.id, name: item.name }));
+      const wrongSize = changes.flatMap((change) => {
+        const item = change.action === "add" ? catalogNames.find((entry) => entry.id === change.item_id) : undefined;
+        const meant = item ? variantMismatch(item, message, onSale) : undefined;
+        return item && meant ? [{ change, item, meant }] : [];
+      });
+      const actions: ProposedAction[] = changes.filter((change) => !wrongSize.some((entry) => entry.change === change)).map((change) => ({
         id: randomUUID(),
         type: change.action === "add" ? "ADD_TO_CART" : change.action === "set_quantity" ? "UPDATE_CART"
           : change.action === "remove" ? "REMOVE_FROM_CART" : "CLEAR_CART",
@@ -836,6 +845,7 @@ async function runToolAgent(
         && !catalogItems.some((item) => item.id === change.item_id)).map((change) => change.item_id);
       const blocked = [
         ...(clearOnEmpty ? ["Giỏ đang trống nên không có gì để xoá: đề xuất khách chưa bấm xác nhận không nằm trong giỏ, và đề xuất mới tự thay đề xuất cũ. Chỉ đề xuất thêm món khách muốn."] : []),
+        ...wrongSize.map(({ item, meant }) => `Khách vừa nói cỡ của "${meant.name}" (item_id=${meant.id}), không phải "${item.name}": chưa đề xuất món này; gọi lại propose_cart_change với đúng item_id đó.`),
         ...unknownIds.map((id) => {
           // Close names with their real ids, so the next call can fix the proposal without another search.
           const close = similarItems(String(id), catalogItems.filter((item) => item.isActive && item.isAvailable));
