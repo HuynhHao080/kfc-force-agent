@@ -46,7 +46,7 @@ import { groundedReply } from "./understanding/grounded-reply";
 import { rankMenuCandidates } from "./understanding/menu-resolver";
 import { ToolAgent, unresolvedOutcome } from "./tool-agent/agent";
 import { officialKfcSources } from "@/lib/catalog/official-sources";
-import { resolveItemId } from "./tool-agent/item-ids";
+import { resolveItemId, similarItems } from "./tool-agent/item-ids";
 import type { CartChange, ToolAgentDeps } from "./tool-agent/tools";
 import { officialAnswer } from "./official-answer";
 import { chatProducts } from "./chat-products";
@@ -836,7 +836,19 @@ async function runToolAgent(
         && !catalogItems.some((item) => item.id === change.item_id)).map((change) => change.item_id);
       const blocked = [
         ...(clearOnEmpty ? ["Giỏ đang trống nên không có gì để xoá: đề xuất khách chưa bấm xác nhận không nằm trong giỏ, và đề xuất mới tự thay đề xuất cũ. Chỉ đề xuất thêm món khách muốn."] : []),
-        ...unknownIds.map((id) => `item_id "${id}" không có trong catalog (mã sai, KHÔNG phải món hết hàng): lấy đúng item_id từ kết quả search_menu rồi gọi lại.`),
+        ...unknownIds.map((id) => {
+          // Close names with their real ids, so the next call can fix the proposal without another search.
+          const close = similarItems(String(id), catalogItems.filter((item) => item.isActive && item.isAvailable));
+          return `item_id "${id}" không có trong catalog (mã sai, KHÔNG phải món hết hàng): `
+            + (close.length ? `món gần tên nhất: ${close.map((item) => `${item.name} (item_id=${item.id})`).join("; ")}. Chọn đúng món khách muốn rồi gọi lại; không chắc thì tra search_menu.` : "lấy đúng item_id từ kết quả search_menu rồi gọi lại.");
+        }),
+        // An edit whose id matches no cart line: list the lines with their ids (run 9, CV-09#5).
+        ...(changes.some((change) => (change.action === "remove" || change.action === "set_quantity") && change.item_id
+          && !cartLines.some((line) => line.id === change.item_id || line.menuItemId === change.item_id))
+          ? [cartLines.length
+            ? `Giỏ hiện có: ${cartLines.map((line) => `${line.quantity} × ${line.nameSnapshot} (item_id=${line.menuItemId})`).join("; ")}. Đổi hoặc bỏ món phải dùng đúng item_id của dòng đó.`
+            : "Giỏ đang trống: không có món nào để đổi hay bỏ."]
+          : []),
         ...execution.filter((row) => row.decision === "BLOCK").map((row) => row.reason ?? "Không thực hiện được."),
       ];
       // The latest proposal in a turn replaces earlier ones, as a new request does.
