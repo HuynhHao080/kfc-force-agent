@@ -1052,3 +1052,53 @@ test("44 CV-16: a markdown link reaches WhatsApp as a bare URL, so the label doe
   assert.equal(r.reply, "Giờ mở cửa khác nhau tùy từng nhà hàng. Bạn vào trang https://kfcvietnam.com.vn/he-thong-nha-hang-kfc để xem nhé.");
   assert.equal(model.calls.length, 2, "no rewrite was needed");
 });
+
+const { similarItems } = require("../src/lib/agent/tool-agent/item-ids.ts");
+
+test("45 a wrong id that names no single item comes back with the closest items and their ids; an exact name works as an id", async () => {
+  const two = await catalogItem("2 Miếng Gà Rán"), mi = await catalogItem("Mì Ý Gà Viên");
+  let first, second;
+  const model = scripted([
+    tool("propose_cart_change", { changes: [{ action: "add", item_id: "ga-ran-2-mieng", quantity: 1 }, { action: "add", item_id: "kfc_item_8e3f7c5e2d1a9b4f6c3e", quantity: 1 }] }),
+    (messages) => { first = lastToolResult(messages); return tool("propose_cart_change", { changes: [{ action: "add", item_id: two.id, quantity: 1 }, { action: "add", item_id: "Mì Ý Gà Viên", quantity: 1 }] }); },
+    (messages) => { second = lastToolResult(messages); return text(`Mình đã chuẩn bị đề xuất thêm 1 ${two.name} và 1 ${mi.name}. Bạn bấm “Xác nhận thao tác” nhé.`); },
+  ]);
+  const r = await turn(model, user(), "cho 2 miếng gà rán với mì ý gà viên");
+  assert.equal(first.status, "blocked");
+  const [named, invented] = first.blocked.map((line) => line.normalize("NFC"));
+  assert.ok(named.includes(`món gần tên nhất: 2 Miếng Gà Rán (item_id=${two.id})`), "the closest item comes first, with its real id");
+  assert.match(invented, /KHÔNG phải món hết hàng/);
+  assert.doesNotMatch(invented, /gần tên nhất/, "an invented hex id names nothing: no guess");
+  assert.match(invented, /search_menu/);
+  assert.equal(second.status, "awaiting_customer_confirmation");
+  assert.deepEqual(second.items.map((name) => name.normalize("NFC")), ["2 Miếng Gà Rán", "Mì Ý Gà Viên"]);
+  assert.equal(r.requiresConfirmation, true);
+
+  const items = [{ id: "a", name: "Pepsi (Lon)" }, { id: "b", name: "Combo Cơm Gà Rán Solo" }];
+  assert.deepEqual(similarItems("soup_seaweed", items), []);
+  assert.deepEqual(similarItems("kfc_item_8e3f7c5e2d1a", items), []);
+  assert.deepEqual(similarItems("kfc_item_pepsi", items).map((item) => item.id), ["a"], "the id prefix does not count as a word");
+  assert.deepEqual(similarItems("com-ga-ran", items).map((item) => item.id), ["b"]);
+  assert.deepEqual(similarItems("combo-tom-cay-sot", items), [], "fewer than half the words match: no suggestion");
+});
+
+test("46 run 9, CV-09#5: an edit with an id that matches no cart line comes back with the cart lines and their ids", async () => {
+  const userId = user();
+  const pepsi = await catalogItem("Pepsi (Đại)");
+  let empty;
+  await turn(scripted([
+    tool("propose_cart_change", { changes: [{ action: "remove", item_id: "line-1" }] }),
+    (messages) => { empty = lastToolResult(messages); return text("Giỏ của bạn đang trống nhé."); },
+  ]), userId, "bỏ món đầu tiên");
+  assert.equal(empty.status, "blocked");
+  assert.ok(empty.blocked.some((line) => line.normalize("NFC").startsWith("Giỏ đang trống")));
+
+  await services.cartService.addMenuItem(userId, pepsi, 2);
+  let result;
+  await turn(scripted([
+    tool("propose_cart_change", { changes: [{ action: "set_quantity", item_id: "line-1", quantity: 1 }] }),
+    (messages) => { result = lastToolResult(messages); return text("Mình kiểm tra lại giỏ giúp bạn nhé."); },
+  ]), userId, "món đầu tiên còn 1 thôi");
+  assert.equal(result.status, "blocked");
+  assert.ok(result.blocked.some((line) => line.normalize("NFC").includes(`Giỏ hiện có: 2 × Pepsi (Đại) (item_id=${pepsi.id})`)));
+});

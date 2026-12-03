@@ -16,6 +16,28 @@ export function resolveItemId(id: string, candidates: NamedId[]): string | undef
   return matches.length === 1 ? matches[0].id : undefined;
 }
 
+/** Chữ trong mã không nói gì về món: tiền tố mã ("kfc", "item") và đoạn hex model bịa ("8e3f7c5e2d1a"). */
+const NOISE = /^(?:kfc|item|id|sku)$|^(?=[0-9a-f]*\d)[0-9a-f]{6,}$/;
+
+/**
+ * Món có tên gần với mã sai, để model sửa ngay trong lượt gọi kế tiếp thay vì tra lại (CV-02#3 hết 4 lượt gọi
+ * trước khi sửa xong). Chỉ tính chữ có nghĩa; món phải chứa ít nhất một nửa số chữ đó. Không có chữ nào thì
+ * không gợi ý ("kfc_item_8e3f…", "soup_seaweed" không khớp món nào).
+ */
+export function similarItems(id: string, candidates: NamedId[], limit = 3): NamedId[] {
+  const words = [...new Set(normalizeVietnamese(id).split(" ").filter((word) => (word.length >= 2 || /^\d$/.test(word)) && !NOISE.test(word)))];
+  if (!words.length) return [];
+  return candidates
+    .map((item) => {
+      const name = new Set(normalizeVietnamese(item.name).split(" "));
+      return { item, score: words.filter((word) => name.has(word)).length, size: name.size };
+    })
+    .filter(({ score }) => score > 0 && score * 2 >= words.length)
+    .sort((a, b) => b.score - a.score || a.size - b.size)
+    .slice(0, limit)
+    .map(({ item }) => item);
+}
+
 /**
  * Món trong catalog được nhắc tên ở các lượt trước, lượt gần nhất trước, mỗi món một lần.
  * Lịch sử chỉ giữ chữ, không giữ kết quả công cụ, nên "món đó", "lấy cái đầu tiên" cần mã của các món này

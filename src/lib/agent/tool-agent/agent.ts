@@ -33,7 +33,7 @@ Dữ liệu:
 Giỏ hàng:
 - Khách muốn thêm món và chỉ một món khớp rõ (kể cả cỡ/loại khách nói): gọi propose_cart_change luôn, không hỏi lại. Nhiều món khớp: hỏi lại kèm lựa chọn có thật, ưu tiên món đúng cỡ/loại khách đã nói ("lon", "vừa"). Nếu totalMatches lớn hơn số món nhận được, tra lại cụ thể hơn thay vì đoán.
 - Đổi số lượng hoặc bỏ món: xem giỏ hiện tại trước; món không có trong giỏ thì nói rõ và hỏi khách có muốn thêm không.
-- propose_cart_change chỉ dùng item_id chép nguyên từ kết quả công cụ hoặc khối [Dữ liệu hệ thống]; không tự đặt mã từ tên món. Món có "exact": true là đúng món khách gọi tên: đề xuất luôn.
+- propose_cart_change: item_id chép nguyên từ kết quả công cụ hoặc khối [Dữ liệu hệ thống]; không thấy mã thì ghi đúng tên món như trong dữ liệu. Không bao giờ tự đặt mã. Món có "exact": true là đúng món khách gọi tên: đề xuất luôn.
 - Khách chọn theo thứ tự trong câu trả lời trước của bạn ("cái đầu tiên", "phương án 2", "món thứ hai"): lấy đúng mục đó, kể cả số lượng bạn đã nêu, và đề xuất luôn.
 - Đổi số lượng/bỏ món: nếu giỏ chỉ có một dòng khớp ý khách thì làm luôn, không hỏi lại.
 - Chỉ nhắc khách bấm “Xác nhận thao tác” khi propose_cart_change đã trả về awaiting_customer_confirmation (trong lượt này hoặc đề xuất trước còn chờ). Muốn xoá/đổi/thêm thì phải gọi công cụ, không chỉ nói.

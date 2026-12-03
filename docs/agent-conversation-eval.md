@@ -270,4 +270,10 @@ Prompt đổi 3 dòng (giỏ và mã món lấy từ khối dữ liệu hệ th�
 - Kiểm tra đột biến: bỏ khối dữ liệu, bỏ danh sách món đã nhắc, bỏ việc đổi mã, đổi cả mã trùng tên, không nối hàm đổi mã vào server, bỏ đổi link, để guard đọc URL. Mỗi trường hợp đều làm test tương ứng fail.
 - Phát lại 348 câu trả lời thật (11 báo cáo, lượt 1–9) qua guard cũ và mới, chạy cả kiểu web lẫn WhatsApp: không câu nào bị chặn thêm; 5 câu CV-16 trước đây bị chặn oan trên WhatsApp nay qua; 2 câu đổi chữ (link).
 
+**Bổ sung cùng PR:**
+- Mã sai không đổi được thì kết quả `propose_cart_change` kèm tối đa 3 món gần tên nhất với `item_id` thật (tính theo chữ có nghĩa, bỏ tiền tố `kfc`/`item` và đoạn hex; món phải chứa ít nhất một nửa số chữ đó). Model sửa được ngay ở lượt gọi kế tiếp thay vì tra lại; CV-02#3 từng hết 4 lượt gọi trước khi sửa xong. Hai mã sai còn lại trong log (`kfc_item_8e3f…`, `soup_seaweed`) không khớp món nào nên không có gợi ý, chỉ báo mã sai như cũ.
+- Đổi/bỏ món với mã không khớp dòng nào: kết quả kèm các dòng trong giỏ và `item_id` của từng dòng (giỏ trống thì nói rõ).
+- Không thấy mã thì model được ghi đúng tên món vào `item_id` (prompt và mô tả công cụ), vì server đã đổi được tên khớp đúng một món. Mục đích: model không còn phải bịa mã dạng hex.
+- Test 45–46 (`test:tool-agent` 53/53). Kiểm tra đột biến thêm 7 trường hợp: bỏ gợi ý; gợi ý khi chỉ khớp một chữ; bỏ đếm số miếng; tính cả tiền tố mã; không nối gợi ý vào server; bỏ danh sách dòng giỏ; không nhận tên thay mã. Mỗi trường hợp đều làm test tương ứng fail.
+
 **Chưa kiểm chứng:** Haiku có dùng mã trong khối dữ liệu hay không, và CV-02#3, CV-09#5 có hết trượt hay không. Cần một lượt đo cả bộ 39 hội thoại (khoảng 120 lượt gọi, cần duyệt). Khối dữ liệu thêm khoảng 15 token (giỏ trống, chưa nhắc món nào) tới khoảng 350 token (12 món) cho mỗi lượt gọi.
