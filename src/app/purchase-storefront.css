@@ -1121,32 +1121,6 @@ body:has(.mobile-assistant-dialog[open]) {
   isolation: isolate;
 }
 
-.storefront .food-art::before {
-  content: "";
-  position: absolute;
-  z-index: 0;
-  left: 50%;
-  bottom: -3%;
-  width: 72%;
-  height: 58%;
-  border: 1px solid #fff8e2;
-  border-radius: 50%;
-  background:
-    radial-gradient(ellipse at 50% 44%, #ffffff 0 48%, #f5e8d2 70%, #e9d6b9 100%);
-  box-shadow: 0 18px 28px #55351d20, inset 0 3px 8px #ffffffb8;
-  transform: translate(-50%, 18%) rotateX(62deg) scale(1.08);
-  transform-origin: center;
-  transition: transform 500ms cubic-bezier(.2, .8, .2, 1), box-shadow 500ms ease;
-  animation: plate-light 4.5s ease-in-out infinite alternate;
-  pointer-events: none;
-}
-
-.storefront .menu-card:hover .food-art::before,
-.storefront .food-art:focus-visible::before {
-  transform: translate(-50%, 12%) rotateX(66deg) rotateZ(-3deg) scale(1.13);
-  box-shadow: 0 22px 34px #55351d2c, inset 0 3px 8px #ffffffc8;
-}
-
 .storefront .food-art img {
   position: relative;
   z-index: 1;
@@ -1216,11 +1190,6 @@ body:has(.mobile-assistant-dialog[open]) {
   animation: crispy-sparkle 1.3s ease-in-out infinite alternate;
 }
 
-@keyframes plate-light {
-  from { box-shadow: 0 14px 24px #55351d18, inset 0 3px 8px #ffffffa8; }
-  to { box-shadow: 0 20px 30px #55351d27, inset 0 4px 10px #ffffffd8; }
-}
-
 @keyframes kfc-hero-float {
   0%, 100% { transform: translate3d(0, 0, 0) rotate(-1.2deg); }
   50% { transform: translate3d(0, -7px, 8px) rotate(1deg); }
@@ -1244,7 +1213,6 @@ body:has(.mobile-assistant-dialog[open]) {
   .storefront .hero-art,
   .storefront .hero:hover,
   .storefront .menu-card:hover,
-  .storefront .food-art::before,
   .storefront .food-art:hover::after,
   .storefront .food-art:focus-visible::after {
     animation: none;
@@ -2009,8 +1977,11 @@ body:has(.mobile-assistant-dialog[open]) {
   background: #fffdf9;
   color: #342923;
   box-shadow: 0 12px 32px #35251d20;
+  transform: translateY(0) scale(1);
+  transform-origin: top right;
   transition:
-    opacity 480ms ease-out,
+    opacity 420ms ease-in,
+    transform 380ms ease-out,
     box-shadow 240ms ease,
     border-color 240ms ease;
 }
@@ -2022,6 +1993,8 @@ body:has(.mobile-assistant-dialog[open]) {
 
 .storefront.purchase-storefront .storefront-notice.is-leaving {
   opacity: 0;
+  transform: translateY(-8px) scale(.98);
+  pointer-events: none;
 }
 
 .storefront.purchase-storefront .storefront-notice-icon {

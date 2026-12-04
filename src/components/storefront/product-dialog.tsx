@@ -148,6 +148,7 @@ export function ProductDialog({
         )}
         <button
           className="button primary full-width"
+          aria-busy={busy}
           disabled={
             busy ||
             !item.isAvailable ||
@@ -158,7 +159,12 @@ export function ProductDialog({
           }
         >
           {busy
-            ? "Đang thêm…"
+            ? (
+              <span className="loading-content">
+                <span className="loading-spinner" aria-hidden="true" />
+                Đang thêm…
+              </span>
+            )
             : `Thêm vào giỏ · ${money(item.price * (Number.isFinite(quantity) ? quantity : 0))}`}
         </button>
       </form>
