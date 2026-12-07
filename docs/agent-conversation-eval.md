@@ -356,3 +356,16 @@ Báo cáo: `output/evaluation/conversations-2026-12-07T05-27-57-602Z.json`.
 - Prompt và lời phản hồi của guard nói rõ: khách không thấy lần chặn, nên khi viết lại thì không cảm ơn, xin lỗi hay nói "sửa lại".
 - Server bỏ cụm mở đầu kiểu "Cảm ơn lưu ý!", "Xin lỗi vì nhầm lẫn!", "Mình sửa lại:" (`dropSelfCorrection`), giống cách đã bỏ "Xong!", không tốn thêm lượt gọi. Chỉ áp dụng khi trong lượt đó model đã nhận phản hồi tự động (guard chặn, lỗi công cụ hoặc đề xuất bị chặn). Cụm bị bỏ phải ngắn và không chứa số hay giá, tối đa 2 cụm; câu còn lại vẫn qua reply-guard. Câu như "Xin lỗi, quán không bán Coca." vẫn giữ nguyên.
 - Test 54 (`test:tool-agent` 61/61). Kiểm tra ngược: tắt bước bỏ cụm thì test 54 fail.
+
+### Đo lại CV-03 sau bản sửa (07/12/2026, Haiku 4.5, commit `7bff652`)
+
+Hai lần chạy, dùng 11 lượt gọi (duyệt 8 rồi 12).
+
+| Lần | Lượt gọi | Kết quả | Ghi chú |
+|---|---|---|---|
+| 11b | 6 | 2/2 lượt chạy, "ok" chưa chạy | "lon nha": đề xuất đầu bị server giữ lại, model đề xuất lại đúng 2 × Pepsi (Lon) nhưng hết 4 lượt gọi, nên khách nhận tóm tắt đề xuất của server (`fallback_proposal`). "ok" không chạy vì script không bắt đầu lượt mới khi còn dưới 4 lượt gọi. |
+| 11c | 5 | 3/3 | "lon nha": đề xuất đúng ngay; câu đầu bị guard chặn vì nói "đã thêm"; câu viết lại "2 lon Pepsi, 40.000 ₫. Bạn bấm nút … để lưu vào giỏ nhé." không có "cảm ơn" hay "sửa lại". |
+
+Báo cáo: `output/evaluation/conversations-2026-12-07T06-16-36-561Z.json`, `…T06-19-01-715Z.json`.
+
+**Giới hạn:** log không lưu câu gốc của model, nên không biết câu viết lại ở 11c vốn không có cụm cảm ơn (nhờ prompt) hay đã được server bỏ. Chỉ một hội thoại; 11b dùng hết 4 lượt gọi ở "lon nha" (lượt 11 và 11c: 3), chưa rõ do model dao động hay do dòng prompt mới.
