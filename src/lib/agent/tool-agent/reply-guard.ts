@@ -14,7 +14,8 @@ import { normalizeVietnamese } from "@/lib/menu-search";
  *   4. link anywhere except kfcvietnam.com.vn;
  *   5. list a product whose name uses words found in no real product or menu
  *      group ("Pepsi Zero", "Nước cam", "cà phê" when KFC sells none of them),
- *      as a bullet or in an enumeration ("có nước ngọt, cà phê, trà");
+ *      as a bullet or in an enumeration ("có nước ngọt, cà phê, trà"); a bullet that names a real
+ *      item or opens like a sentence ("- Giữ phương án 1", "- Hay đổi sang …") is an option, not a product;
  *   6. put a price on something that is not a product ("Gà rán – từ 25–50 nghìn")
  *      in a bullet that is not a total or budget line;
  *   7. open with "Xong" before the customer has confirmed anything;
@@ -79,6 +80,9 @@ const LIST_WORDS = new Set(("cac loai mon phan va hoac hay voi kem them co cho b
   "doi xoa thanh khoi gio hang toan bo " +
   // Run 6: "- Hay giảm Combo Cơm Gà Rán Solo từ 2 xuống 1", "- Hoặc lấy …" suggest a change, not a product.
   "lay giam tang bot tu xuong len so luong").split(" "));
+/** Folded first words that make a bullet a sentence or an option, never a product name ("- Giữ phương án 1",
+ *  "- Hay đổi sang combo", "- Nếu bạn muốn…"). Words that can introduce an invented item ("thêm", "thử", "chọn") are not here. */
+const SENTENCE_OPENERS = new Set("giu hay hoac neu muon xem bam goi hoi lien van dung khong de ban minh tiep vui".split(" "));
 /** A bullet with an amount but no product is fine only when it is arithmetic over the customer's own choice. */
 const TOTAL_WORDS = /\b(?:tong|cong|con du|con lai|du|thieu|moi nguoi|chia|ngan sach|tat ca|tiet kiem)\b/;
 /** "không có/không tìm thấy/không bán …", "loại nào/cỡ nào" (folded). "không có gì" (politeness), "không có quyền"
@@ -125,6 +129,35 @@ function findHits(original: string, names: NamedItem[]): { item: NamedItem; at: 
     }
   }
   return hits.sort((a, b) => a.at - b.at);
+}
+
+const MAX_CLARIFICATION_CHARS = 300;
+
+/**
+ * Check of the clarifying question asked after two blocked replies (tool-agent CLARIFY_REQUEST).
+ * It may carry no facts at all: no amounts, no catalog names, no bullets, no button and no completion
+ * claim; identity and WhatsApp brand rules still apply. It must actually ask something.
+ */
+export function checkClarification(reply: string, evidence: Evidence): GuardResult {
+  const problems: string[] = [];
+  const text = reply.normalize("NFC").trim();
+  const folded = ` ${normalizeVietnamese(separateNumbers(text))} `;
+  if (!text.includes("?")) problems.push("Câu hỏi lại phải là một câu hỏi.");
+  if (text.length > MAX_CLARIFICATION_CHARS) problems.push(`Câu hỏi lại dài quá ${MAX_CLARIFICATION_CHARS} ký tự.`);
+  if (text.split("\n").some((line) => BULLET.test(line))) problems.push("Câu hỏi lại không dùng gạch đầu dòng.");
+  if (amounts(folded).length) problems.push("Câu hỏi lại không nêu giá hay số tiền.");
+  if (/\bxac nhan thao tac\b/.test(folded) || /^xong\b/.test(normalizeVietnamese(text)) || COMPLETION_CLAIMS.test(folded.replace(PRICE_MOVES, " ")))
+    problems.push("Câu hỏi lại không nhắc nút và không nói đã làm gì.");
+  if (/https?:\/\//i.test(text)) problems.push("Câu hỏi lại không có link.");
+  const names = evidence.catalog.map((item) => ({ ...item, key: normalizeVietnamese(item.name) })).filter((item) => item.key.length >= 5);
+  if (findHits(folded, names).length) problems.push("Câu hỏi lại không nêu tên món.");
+  for (const sentence of text.split(/[.!?\n]+/)) {
+    const words = ` ${normalizeVietnamese(sentence)} `;
+    if (DENIAL.test(words)) continue;
+    if (IDENTITY_CLAIM.test(words) || (evidence.brandRestricted && / kfc /.test(words)))
+      problems.push("Câu hỏi lại không tự nhận là KFC hay trợ lý AI đa năng.");
+  }
+  return { ok: problems.length === 0, problems: [...new Set(problems)], referencedIds: [] };
 }
 
 export function checkReply(reply: string, evidence: Evidence): GuardResult {
@@ -179,12 +212,21 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
       const head = bulletHead(bullet[1]);
       // "- Tổng: 57.000 ₫", "- Còn dư 3.000 ₫" are arithmetic lines, not products.
       if (new RegExp(`^(?:${TOTAL_WORDS.source})`).test(normalizeVietnamese(head))) continue;
-      // Only bullets shaped like a product are checked: with an amount or a "+" composition, or
-      // short and not a question. "- Hay bạn muốn mình tìm các combo sẵn có?" or
-      // "- Xem bảng thành phần trên trang KFC" are sentences, not products.
+      // Only bullets shaped like a product are checked: a "+" composition, an amount that is not
+      // already attached to a real product, or a short line that is nothing but a name.
+      // "- Hay bạn muốn mình tìm các combo sẵn có?" or "- Xem bảng thành phần trên trang KFC" are
+      // sentences, not products. Chat 03/12 (Haiku, main): "- Giữ phương án 1 (3 Miếng Gà Rán …)",
+      // "- Chọn: …", "- Hay đổi sang …" were options for the customer, yet the head before the bracket,
+      // colon or number was read as a product name and the reply was blocked twice → fixed apology.
       const headWords = normalizeVietnamese(head).split(" ").filter(Boolean);
-      const productShaped = amounts(` ${normalizeVietnamese(separateNumbers(line))} `).length > 0 || line.includes("+")
-        || (headWords.length <= 5 && !/\?\s*$/.test(line));
+      const folded = ` ${normalizeVietnamese(separateNumbers(line))} `;
+      const bodyWords = normalizeVietnamese(bullet[1].replace(/^\d+\s*[x×]\s*|^\d+\s+/i, "")).split(" ").filter(Boolean);
+      const namesRealItem = findHits(folded, names).length > 0;
+      // A short line that names a real item is a label around it ("- Giữ 3 Miếng Gà Rán Tender");
+      // one that opens with a sentence word is a sentence ("- Giữ phương án 1", "- Hay đổi sang combo").
+      const productShaped = line.includes("+")
+        || (amounts(folded).length > 0 && !namesRealItem)
+        || (bodyWords.length <= 5 && !/\?\s*$/.test(line) && !namesRealItem && !SENTENCE_OPENERS.has(bodyWords[0] ?? ""));
       if (!productShaped) continue;
       const unknown = headWords.filter((word) => !vocabulary.has(word) && !LIST_WORDS.has(word));
       if (unknown.length) problems.push(`"${head.trim()}" không có trong thực đơn; chỉ nhắc món có trong kết quả search_menu.`);

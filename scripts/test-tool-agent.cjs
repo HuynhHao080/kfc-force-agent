@@ -12,7 +12,7 @@ const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const { services } = require("../src/lib/agent/agent-core.ts");
 const { ToolAgent, TOOL_AGENT_PROMPT } = require("../src/lib/agent/tool-agent/agent.ts");
-const { checkReply } = require("../src/lib/agent/tool-agent/reply-guard.ts");
+const { checkReply, checkClarification } = require("../src/lib/agent/tool-agent/reply-guard.ts");
 const { BedrockService } = require("../src/lib/aws/bedrock.ts");
 
 const text = (t) => ({ success: true, response: { content: [{ type: "text", text: t }], stopReason: "end_turn", usage: { inputTokens: 100, outputTokens: 20 } } });
@@ -80,11 +80,14 @@ test("03 completion claims never reach the customer; repeated violation falls ba
     tool("search_menu", { query: "pepsi lon" }),
     (messages) => text(`Mình đã thêm 2 ${lastToolResult(messages).items[0].name} vào giỏ rồi!`),
     () => text(`Xong, đã thêm vào giỏ cho bạn.`),
+    // The last chance (a clarifying question) breaks the rules again: still the fixed sentence.
+    (messages) => { assert.match(messages.at(-1).content, /hỏi lại một câu/); return text("Mình đã thêm rồi, bạn bấm “Xác nhận thao tác” nhé?"); },
   ]);
   const r = await turn(model, user(), "cho mìn 2 pepsi lon");
   assert.ok(!/đã thêm/i.test(r.reply));
   assert.match(r.reply, /chưa trả lời chắc chắn/);
   assert.equal(r.requiresConfirmation, false);
+  assert.equal(model.calls.length, 4, "never more than 4 model calls");
 });
 
 test("04 fact check: a wrong price on a real product is caught; free wording and arithmetic are not", () => {
@@ -1133,4 +1136,88 @@ test("47 run 10, CV-03#2: after a list of sizes, 'lon nha' with the id of anothe
   assert.equal(variantMismatch(items[0], "2 pepsi lon và 1 khoai tây vừa", items), undefined, "the proposed size was named too: no change");
   assert.equal(variantMismatch(items[0], "1 lon 1 đại", items), undefined, "two other sizes named: not guessed");
   assert.equal(variantMismatch(items[0], "cho 2 pepsi", items), undefined, "no size named");
+});
+
+test("48 chat 03/12 (Haiku, main): option bullets around real items are not read as invented products; invented ones still are", () => {
+  const catalog = [
+    { id: "g1", name: "1 Miếng Gà Rán", price: 37000, available: true, category: "Gà Rán - Gà Quay" },
+    { id: "g3", name: "3 Miếng Gà Rán Tender", price: 42000, available: true, category: "Gà Rán - Gà Quay" },
+    { id: "c1", name: "1 Cơm Gà Rán", price: 49000, available: true, category: "Burger - Cơm - Mì Ý" },
+    { id: "pv", name: "Pepsi (Vừa)", price: 17000, available: true, category: "Thức Uống & Tráng Miệng" },
+  ];
+  const check = (reply) => checkReply(reply, { catalog });
+  // The shape of the two replies blocked in that chat ("Giữ phương án", "Chọn", "Hay đổi sang").
+  const options = check("Về phần đùi hay má đùi thì mình không có thông tin từ quán. Bạn có thể:\n"
+    + "- Giữ phương án 1 (3 Miếng Gà Rán Tender – 42.000 ₫)\n"
+    + "- Chọn: lấy 1 Miếng Gà Rán rồi ghi chú cho quán khi nhận món\n"
+    + "- Hay đổi sang 1 Miếng Gà Rán (37.000 ₫) x 3\n"
+    + "- Giữ phương án 1\n"
+    + "- Hay đổi sang combo khác\n"
+    + "Bạn muốn hướng nào?");
+  assert.equal(options.ok, true, options.problems.join(" "));
+  // Invented products are still caught, whatever word introduces them.
+  for (const invented of ["- Pepsi Zero", "- Thêm Pepsi Zero", "- Chọn Trà đào", "- Cà phê sữa: 25.000 ₫", "- Combo Gà Zòn + Trà đào"])
+    assert.equal(check(`Bạn thử:\n${invented}`).ok, false, invented);
+  // A real item with a wrong price is still caught inside an option line.
+  assert.equal(check("- Giữ phương án 1 (3 Miếng Gà Rán Tender – 40.000 ₫)").ok, false);
+});
+
+test("49 two blocked replies: the model asks one clarifying question in its own words instead of the fixed apology", async () => {
+  let clarifyPrompt;
+  const model = scripted([
+    tool("search_menu", { query: "gà rán" }),
+    () => text("Bạn thử:\n- Gà Đùi Siêu Giòn\n- Gà Má Đùi"),
+    () => text("Bạn thử:\n- Gà Đùi Đặc Biệt"),
+    (messages) => { clarifyPrompt = messages.at(-1).content; return text("Bạn muốn giữ phương án 1 nhưng đổi sang phần đùi đúng không? Bạn muốn mình tìm món có thể đổi được hay giữ nguyên nè?"); },
+  ]);
+  const r = await turn(model, user(), "mình chọn phương án 1, nhưng 3 miếng gà rán dùng đùi không dùng má đùi");
+  assert.match(clarifyPrompt, /Không nêu tên món, giá/);
+  assert.match(r.reply, /phần đùi đúng không\?/);
+  assert.doesNotMatch(r.reply, /chưa trả lời chắc chắn/);
+  assert.equal(r.requiresConfirmation, false);
+  assert.equal(model.calls.length, 4, "the question uses the 4th call, never a 5th");
+});
+
+test("50 the clarifying question carries no facts: amounts, item names, bullets, buttons and claims are refused", () => {
+  const catalog = [{ id: "g1", name: "1 Miếng Gà Rán", price: 37000, available: true, category: "Gà Rán - Gà Quay" }];
+  const ask = (reply, extra = {}) => checkClarification(reply, { catalog, ...extra });
+  assert.equal(ask("Bạn muốn đổi phần gà sang đùi đúng không?").ok, true);
+  for (const bad of [
+    "Bạn lấy 1 Miếng Gà Rán nhé?",
+    "Bạn muốn món khoảng 40k không?",
+    "Bạn chọn:\n- gà\n- cơm?",
+    "Bạn bấm “Xác nhận thao tác” nhé?",
+    "Mình đã thêm rồi, còn gì nữa không?",
+    "Bạn nói rõ giúp mình nhé.",
+    "Mình là nhân viên KFC, bạn cần gì?",
+  ]) assert.equal(ask(bad).ok, false, bad);
+  assert.equal(ask("Bạn muốn ăn ở quán KFC nào?", { brandRestricted: true }).ok, false, "WhatsApp brand rule still applies");
+});
+
+test("51 the prompt asks to answer the newest message first", () => {
+  assert.match(TOOL_AGENT_PROMPT, /Luôn trả lời tin mới nhất của khách/);
+});
+
+test("52 out of model calls with no proposal: the cart as the server holds it, unchanged, and a hint to ask one thing at a time", async () => {
+  const userId = user();
+  const burger = (await services.menuService.getMenuItems()).find((i) => i.name.normalize("NFC") === "Burger Tôm");
+  await services.cartService.addMenuItem(userId, burger, 2);
+  const lookups = [1, 2, 3, 4].map((n) => tool("search_menu", { query: "món " + n }));
+  const model = scripted(lookups);
+  const r = await turn(model, userId, "đổi hết sang combo rồi thêm nước rồi bỏ khoai rồi tính tiền");
+  assert.equal(model.calls.length, 4, "never more than 4 model calls");
+  const reply = r.reply.normalize("NFC");
+  assert.match(reply, /^Xin lỗi, mình chưa trả lời chắc chắn được\./, "the evaluator still sees the fallback");
+  assert.ok(reply.includes(`- 2 × Burger Tôm: ${(burger.price * 2).toLocaleString("vi-VN")} ₫`), reply);
+  assert.ok(reply.includes(`Tổng: ${(burger.price * 2).toLocaleString("vi-VN")} ₫`));
+  assert.match(reply, /từng việc một/);
+  assert.equal(r.requiresConfirmation, false);
+  assert.equal((await services.cartService.getCartView(userId)).items[0].quantity, 2, "the cart is not touched");
+});
+
+test("53 out of model calls with an empty cart: says the cart is empty, no prices", async () => {
+  const model = scripted([1, 2, 3, 4].map((n) => tool("search_menu", { query: "món " + n })));
+  const r = await turn(model, user(), "abc xyz");
+  assert.match(r.reply.normalize("NFC"), /chưa trả lời chắc chắn được\. Giỏ của bạn vẫn đang trống\./);
+  assert.doesNotMatch(r.reply, /₫/);
 });

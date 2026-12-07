@@ -301,3 +301,20 @@ Báo cáo: `output/evaluation/conversations-2026-12-03T04-47-35-435Z.json`, `…
 **Kiểm chứng offline:** test 47 (kiểm tra cỡ, tái hiện CV-03) và test 40 sửa theo khối rỗng (`test:tool-agent` 54/54). Kiểm tra đột biến thêm 6 trường hợp: tắt kiểm tra cỡ; so không dấu (làm cả test 05 "pepsi lớn" fail); đoán khi khách nói nhiều cỡ; không xét cỡ của món đề xuất; không nối vào server; luôn gửi khối. Mỗi trường hợp đều làm test tương ứng fail.
 
 **Giới hạn:** 10b và 10c chỉ chạy lại 4 hội thoại. Việc bỏ khối rỗng và trả dòng prompt về cũ ảnh hưởng mọi lượt đầu, nên cần một lượt đo cả bộ nữa (khoảng 100 lượt gọi, chưa duyệt) để có số liệu so được với lượt 9. Đây vẫn là bộ phát triển.
+
+### Chat thử của người phụ trách (03/12/2026, Haiku 4.5, `main` 201dee3) và bản sửa sau đó
+
+Chat tay 5 tin trên web local, 12 lượt gọi (đã duyệt 60). Người phụ trách thấy agent trả lời rập khuôn. Log `TOOL_AGENT_DEBUG=1` cho thấy:
+
+- **"mình chọn phương án 1, nhưng 3 miếng gà rán dùng đùi không dùng má đùi":** Haiku tra thực đơn và viết câu trả lời có các dòng lựa chọn, nhưng guard chặn cả 2 lần vì coi đầu dòng "Giữ phương án", "Chọn", "Hay đổi sang" là tên món bịa. Khách nhận câu cố định "Xin lỗi, mình chưa trả lời chắc chắn được…".
+- **Tin kế tiếp "mì ý có mấy loại":** model quay lại xử lý yêu cầu chưa được trả lời ở lượt trước, không trả lời câu hỏi mì ý, và hiểu "3 miếng" thành "3 người".
+- Trong các báo cáo cũ (8 lần chạy, 296 lượt khách), 21 lượt kết thúc bằng câu cố định của server (16 câu "Mình đã chuẩn bị đề xuất…", 5 câu "Xin lỗi…").
+
+**Sửa (offline, chưa đo bằng Haiku):**
+- Guard luật 5: dòng gạch đầu dòng có tên món thật, hoặc mở đầu bằng từ dẫn câu (giữ, hay, hoặc, nếu, muốn…), là một lựa chọn chứ không phải tên món. Dòng ngắn chỉ có tên món bịa ("- Pepsi Zero", "- Thêm Pepsi Zero", "- Chọn Trà đào") và dòng có giá hay "+" mà không gắn với món thật thì vẫn bị chặn. Giá sai của món thật vẫn bị chặn.
+- Câu bị chặn 2 lần: trước khi dùng câu cố định, model được thêm một lượt viết **câu hỏi lại** bằng lời của mình (nói lại điều đã hiểu và hỏi một câu). Câu này đi qua `checkClarification`: không có giá, tên món, gạch đầu dòng, link, nút hay câu "đã thêm"; vẫn giữ luật danh tính và luật chữ KFC trên WhatsApp. Vẫn tối đa 4 lượt gọi một tin; lượt có đề xuất vẫn dùng tóm tắt của server cạnh nút. Kết quả `clarified` được tính là chưa giải quyết (C-WA-6b), để khách bị hỏi lại nhiều lần vẫn được mời gặp nhân viên.
+- Prompt thêm một câu: luôn trả lời tin mới nhất; việc dở ở lượt trước chỉ làm tiếp khi khách nhắc tới.
+
+**Kiểm chứng offline:** test 48–51 (`test:tool-agent` 58/58), test 03 thêm bước câu hỏi lại cũng vi phạm (vẫn ra câu cố định, đúng 4 lượt gọi). Guard cũ của `main` chặn đúng 3 dòng như log của phiên chat. `npm run check` đạt; `npm run evaluate` (mock) đạt.
+
+**Chưa kiểm chứng:** Haiku có viết câu hỏi lại tốt không, nguy cơ bịa món có tăng lại không, và lỗi bỏ qua tin mới có hết không. Cần đo bằng Haiku trên chính các câu người phụ trách gõ (cần duyệt số lượt gọi).
