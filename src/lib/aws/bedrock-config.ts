@@ -1,9 +1,10 @@
 import type { BedrockConfig } from "./bedrock";
 
-// Team standard (PR #10): Claude Haiku 5.5 via global inference, Singapore region.
+// Model for the thesis (decided 04/12/2026): Claude Haiku 4.5 via the global inference profile, Singapore region.
+// Every tool-agent measurement (runs 1-10) and AgentCore v8 use it; Haiku 5.5 is not enabled on the account.
 // Values are documented defaults only. Runtime stays fail-closed: BedrockService
 // rejects a missing BEDROCK_MODEL_ID or AWS_REGION instead of guessing.
-export const DEFAULT_HAIKU_MODEL_ID = "global.anthropic.claude-haiku-5-5";
+export const DEFAULT_HAIKU_MODEL_ID = "global.anthropic.claude-haiku-4-5-20251001-v1:0";
 export const DEFAULT_BEDROCK_REGION = "ap-southeast-1";
 
 type Environment = Record<string, string | undefined>;
