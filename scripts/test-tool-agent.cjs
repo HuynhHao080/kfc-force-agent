@@ -11,7 +11,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const { services } = require("../src/lib/agent/agent-core.ts");
-const { ToolAgent, TOOL_AGENT_PROMPT } = require("../src/lib/agent/tool-agent/agent.ts");
+const { ToolAgent, TOOL_AGENT_PROMPT, dropSelfCorrection } = require("../src/lib/agent/tool-agent/agent.ts");
 const { checkReply, checkClarification } = require("../src/lib/agent/tool-agent/reply-guard.ts");
 const { BedrockService } = require("../src/lib/aws/bedrock.ts");
 
@@ -1220,4 +1220,34 @@ test("53 out of model calls with an empty cart: says the cart is empty, no price
   const r = await turn(model, user(), "abc xyz");
   assert.match(r.reply.normalize("NFC"), /chưa trả lời chắc chắn được\. Giỏ của bạn vẫn đang trống\./);
   assert.doesNotMatch(r.reply, /₫/);
+});
+
+test("54 run 11, CV-03#2: after an automatic check the rewrite does not thank or apologise to the customer", async () => {
+  const pepsi = await catalogItem("Pepsi (Lon)");
+  const price = vnd(pepsi.price);
+  assert.equal(dropSelfCorrection(`Cảm ơn lưu ý! Mình sửa lại:\n\nMình đề xuất thêm 2 Pepsi Lon (40.000 ₫) vào giỏ.`),
+    "Mình đề xuất thêm 2 Pepsi Lon (40.000 ₫) vào giỏ.", "the run 11 opening is dropped");
+  assert.equal(dropSelfCorrection("Xin lỗi vì nhầm lẫn! Pepsi (Lon) giá 20.000 ₫ nhé."), "Pepsi (Lon) giá 20.000 ₫ nhé.");
+  assert.equal(dropSelfCorrection("Mình sửa lại nhé: bạn muốn cỡ nào?"), "Bạn muốn cỡ nào?");
+  for (const kept of [
+    "Xin lỗi, quán không bán Coca. Bạn muốn uống gì khác không?",
+    "Mình sửa số lượng thành 2 ly Pepsi (Vừa): 34.000 ₫. Bạn bấm nút nhé.",
+    "Cảm ơn bạn!",
+    "Pepsi (Lon) giá 20.000 ₫ nhé.",
+  ]) assert.equal(dropSelfCorrection(kept), kept, "content, numbers and a reply with nothing else are kept");
+
+  // Through the agent: dropped after the guard sends a reply back, kept on a first answer.
+  const model = scripted([
+    tool("search_menu", { query: "pepsi lon" }),
+    () => text(`${pepsi.name} giá 9.999 ₫ nhé.`),
+    (messages) => {
+      assert.match(messages.at(-1).content, /Khách không thấy câu trước/, "the feedback says the customer did not see it");
+      return text(`Cảm ơn lưu ý! Mình sửa lại:\n\n${pepsi.name} giá ${price} nhé.`);
+    },
+  ]);
+  const r = await turn(model, user(), "pepsi lon bn");
+  assert.equal(r.reply.normalize("NFC"), `${pepsi.name} giá ${price} nhé.`.normalize("NFC"));
+  const first = await turn(scripted([tool("search_menu", { query: "pepsi lon" }), text(`Cảm ơn bạn đã hỏi! ${pepsi.name} giá ${price} nhé.`)]), user(), "pepsi lon bn");
+  assert.match(first.reply.normalize("NFC"), /^Cảm ơn bạn đã hỏi!/, "no automatic check this turn: the reply is untouched");
+  assert.match(TOOL_AGENT_PROMPT, /khách không thấy và không góp ý gì/);
 });

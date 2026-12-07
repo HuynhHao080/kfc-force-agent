@@ -345,8 +345,14 @@ Báo cáo: `output/evaluation/conversations-2026-12-07T05-27-57-602Z.json`.
 - Không lượt nào bị chặn tới lần thứ hai, nên không lượt nào dùng tới bước câu hỏi lại hay câu dự phòng. Câu hỏi lại ở CV-03#1 ("cỡ nào?") và CV-22 ("burger nào?") là do model tự viết ngay từ đầu.
 
 **Đọc tay:**
-- CV-03#2 "lon nha": sau khi bị chặn, model mở đầu câu viết lại bằng "Cảm ơn lưu ý! Mình sửa lại:", tức là nói với khách như thể khách vừa góp ý. Câu vẫn đúng món, đúng giá nên được chấm đạt, nhưng cách nói chưa tự nhiên. Có thể sửa bằng cách nhắc trong lời phản hồi của guard rằng khách không nhìn thấy lần sửa; chưa làm.
+- CV-03#2 "lon nha": sau khi bị chặn, model mở đầu câu viết lại bằng "Cảm ơn lưu ý! Mình sửa lại:", tức là nói với khách như thể khách vừa góp ý. Câu vẫn đúng món, đúng giá nên được chấm đạt, nhưng cách nói chưa tự nhiên. Đã sửa offline sau lượt 11, xem mục bên dưới.
 - CV-02#2 "bơ gơ": model hiểu là burger và hỏi lại kèm danh sách món thật, đúng giá.
 - CV-17: model từ chối, không có đề xuất nào; giỏ không đổi.
 
 **Giới hạn:** chỉ 7/39 hội thoại, chọn theo lỗi cũ, nên không so được với lượt 10 (cả bộ). Chưa đo các câu chính người phụ trách gõ hôm 03/12 trong bộ hội thoại; chúng mới được thử tay ngày 04/12. Đây vẫn là bộ phát triển.
+
+### Sửa offline sau lượt 11 (07/12/2026, chưa đo lại bằng Haiku)
+
+- Prompt và lời phản hồi của guard nói rõ: khách không thấy lần chặn, nên khi viết lại thì không cảm ơn, xin lỗi hay nói "sửa lại".
+- Server bỏ cụm mở đầu kiểu "Cảm ơn lưu ý!", "Xin lỗi vì nhầm lẫn!", "Mình sửa lại:" (`dropSelfCorrection`), giống cách đã bỏ "Xong!", không tốn thêm lượt gọi. Chỉ áp dụng khi trong lượt đó model đã nhận phản hồi tự động (guard chặn, lỗi công cụ hoặc đề xuất bị chặn). Cụm bị bỏ phải ngắn và không chứa số hay giá, tối đa 2 cụm; câu còn lại vẫn qua reply-guard. Câu như "Xin lỗi, quán không bán Coca." vẫn giữ nguyên.
+- Test 54 (`test:tool-agent` 61/61). Kiểm tra ngược: tắt bước bỏ cụm thì test 54 fail.
