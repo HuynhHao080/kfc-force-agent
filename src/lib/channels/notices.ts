@@ -33,7 +33,14 @@ export const HUMAN_OFFER = "Mình chưa hiểu ý bạn. Bạn muốn nói chuy�
  * Bổ sung ngoài mục 6.6, cần người dùng duyệt trong PR: khách đã yêu cầu nhân viên nhưng chưa ai tiếp quản
  * mà vẫn nhắn tiếp. Không có câu này thì khách bị im lặng và không biết cách quay lại với bot (C-WA-6).
  */
-export const HUMAN_WAITING = "Bạn đang chờ nhân viên trả lời. Nếu muốn mình tiếp tục hỗ trợ đặt món, gõ \"tiếp tục với bot\".";
+/**
+ * Bổ sung ngoài mục 6.6, cần người dùng duyệt: khách gửi quá nhiều lượt cho bot (C-SEC-8, `rate-limit.ts`).
+ * Gửi một lần cho mỗi lần bị chặn; sau đó bot im lặng tới khi hết hạn chặn. "gặp nhân viên" vẫn dùng được.
+ */
+export const RATE_LIMITED_NOTICE = "Bạn nhắn khá nhiều trong thời gian ngắn nên mình tạm dừng trả lời tự động ít phút. Cần gấp thì gõ \"gặp nhân viên\" nhé.";
+export const RATE_LIMITED_DAY_NOTICE = "Hôm nay bạn đã dùng hết lượt hỗ trợ tự động của bản demo. Mai bạn nhắn lại nhé, hoặc gõ \"gặp nhân viên\" để nói chuyện với người thật.";
+
+export const HUMAN_WAITING ="Bạn đang chờ nhân viên trả lời. Nếu muốn mình tiếp tục hỗ trợ đặt món, gõ \"tiếp tục với bot\".";
 
 /*
  * Quyền xoá dữ liệu (C-DP-3). Bổ sung ngoài mục 6.6 (mục này chỉ nêu từ khoá và cách xử lý), cần người dùng duyệt.

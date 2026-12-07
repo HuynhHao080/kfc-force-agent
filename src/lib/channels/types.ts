@@ -2,6 +2,8 @@
  * Hợp đồng dữ liệu của kênh chat (issue #16). Không phụ thuộc kênh: adapter của từng kênh
  * chuyển tin của kênh sang InboundMessage và dịch OutboundMessage sang định dạng của kênh.
  */
+import type { AgentUsage } from "./rate-limit";
+
 export type ChannelId = "whatsapp" | "web";
 
 /** Tin nhắn đã chuẩn hoá. */
@@ -67,6 +69,8 @@ export interface ConversationState {
   failedTurns?: number;
   /** Khách đã gõ "xóa dữ liệu" và đang chờ bấm nút xác nhận (C-DP-3); mã của nút xác nhận và lúc yêu cầu. */
   erasure?: { token: string; requestedAt: string };
+  /** Số lượt gọi agent gần đây của khách (C-SEC-8, `rate-limit.ts`). */
+  agentUsage?: AgentUsage;
   createdAt: string;
   updatedAt: string;
   /** Đổi ở mỗi lần ghi; ghi kèm revision cũ (compare-and-set) để hai lần ghi đồng thời không đè nhau. */
@@ -86,7 +90,8 @@ export interface ComplianceEvent {
     | "NOTICE_SHOWN" | "OPT_OUT" | "OPT_IN_AGAIN"
     | "ERASURE_REQUESTED" | "ERASURE_COMPLETED"
     | "HUMAN_REQUESTED" | "TAKEOVER" | "RELEASE"
-    | "OUTBOUND_BLOCKED" | "OFF_TOPIC_DECLINED" | "SENSITIVE_DATA_REDACTED";
+    | "OUTBOUND_BLOCKED" | "OFF_TOPIC_DECLINED" | "SENSITIVE_DATA_REDACTED"
+    | "RATE_LIMITED";
   detail?: string;
 }
 

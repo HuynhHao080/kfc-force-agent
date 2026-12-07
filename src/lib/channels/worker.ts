@@ -8,8 +8,10 @@ import { BUTTON, parseButton, proposalMessage, withCheckoutButton } from "./mess
 import { gateKeyword, redactTurn } from "./compliance-gate";
 import {
   ERASURE_BLOCKED_ACTIVE, ERASURE_CONFIRM, ERASURE_DONE, ERASURE_EXPIRED, ERASURE_KEPT,
-  GREETING_NOTICE, HUMAN_HANDOFF, HUMAN_OFFER, HUMAN_WAITING, OPT_OUT_CONFIRM, SENSITIVE_DATA_WARNING,
+  GREETING_NOTICE, HUMAN_HANDOFF, HUMAN_OFFER, HUMAN_WAITING, OPT_OUT_CONFIRM, RATE_LIMITED_DAY_NOTICE, RATE_LIMITED_NOTICE,
+  SENSITIVE_DATA_WARNING,
 } from "./notices";
+import { AGENT_RATE_LIMIT, checkAgentRate, type AgentRateLimit, type RateDecision } from "./rate-limit";
 import { createOutboundGuard, type ChannelTransport, type OutboundGuard, type SendOptions } from "./outbound-guard";
 import type { OutboundPolicy } from "./whatsapp/config";
 import { maskWaId } from "./whatsapp/identity";
@@ -55,7 +57,9 @@ export type TurnOutcome =
   /** C-DP-3: khách vừa yêu cầu xoá, huỷ yêu cầu, hoặc yêu cầu bị từ chối vì còn đơn đang xử lý. */
   | "erasure"
   /** C-DP-3: dữ liệu của khách đã bị xoá. */
-  | "erased";
+  | "erased"
+  /** C-SEC-8: khách vượt số lượt gọi agent cho phép; agent không chạy. */
+  | "rate_limited";
 
 export interface ChannelWorkerDeps {
   /** externalUserId → userId nội bộ (identity.ts). */
@@ -76,6 +80,8 @@ export interface ChannelWorkerDeps {
   lock?: <T>(key: string, run: () => Promise<T>) => Promise<T>;
   /** Lưu tin của khách khi nhân viên đang tiếp quản (agent không chạy nên ChatService không lưu). */
   transcript?: Pick<TranscriptPort, "append">;
+  /** Giới hạn lượt gọi agent của một khách (C-SEC-8). Mặc định `AGENT_RATE_LIMIT`. */
+  agentRate?: AgentRateLimit;
   now?: () => Date;
 }
 
@@ -266,13 +272,31 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
           replies.push(...result.replies);
           outcome = outcome === "agent_error" ? outcome : "checkout";
         };
+        // Đếm lượt gọi agent ngay trên bản ghi mới nhất (compare-and-set), nên đúng cả khi nhiều Lambda cùng chạy.
+        const rateCheck = async (): Promise<RateDecision> => {
+          let decision: RateDecision | undefined;
+          await change((current) => {
+            decision = checkAgentRate(current.agentUsage, now(), deps.agentRate ?? AGENT_RATE_LIMIT);
+            return { agentUsage: decision.usage };
+          });
+          return decision!;
+        };
 
         try {
           const text = turnText;
           if (text) {
             const consumed = await checkoutText(context(), text);
+            const decision = consumed ? null : await rateCheck();
             if (consumed) await apply(consumed);
-            else {
+            else if (decision && !decision.allowed) {
+              // C-SEC-8: quá số lượt cho phép. Báo một lần, các tin sau im lặng tới khi hết hạn chặn.
+              if (decision.notify) {
+                await event("RATE_LIMITED", decision.reason);
+                replies.push({ kind: "text", text: decision.reason === "day" ? RATE_LIMITED_DAY_NOTICE : RATE_LIMITED_NOTICE });
+              }
+              await transcribe(text);
+              outcome = "rate_limited";
+            } else {
               const turn = await agentTurn(userId, { message: text });
               replies.push(turn.reply);
               outcome = turn.outcome;

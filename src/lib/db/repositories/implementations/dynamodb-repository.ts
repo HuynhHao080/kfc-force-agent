@@ -36,6 +36,7 @@ import { OrderRepository } from "../interfaces/order-repository.interface";
 import type { ChannelRepository } from "../interfaces/channel-repository.interface";
 import type { ChannelId, ComplianceEvent, ConversationState } from "@/lib/channels/types";
 import { erasedOrder } from "@/lib/privacy/erasure";
+import { retentionTtl } from "@/lib/privacy/retention";
 
 /**
  * Lazily resolves the document client so that importing this module in mock
@@ -76,7 +77,16 @@ function withKeys<T extends object>(item: T, keys: Keyed): T & Keyed {
   return { ...item, ...keys };
 }
 
-/** Removes the storage-only PK/SK attributes from a persisted record. */
+/**
+ * Adds the DynamoDB Time to Live attribute: chat items expire 90 days after `from` (C-DP-5).
+ * The table must have TTL enabled on `ttl` (`npm run dynamodb:table ttl`).
+ */
+function withRetention<T extends object>(item: T, from: string): T & { ttl?: number } {
+  const ttl = retentionTtl(from);
+  return ttl === undefined ? item : { ...item, ttl };
+}
+
+/** Removes the storage-only PK/SK attributes (and the TTL attribute) from a persisted record. */
 function stripKeys<T>(
   item: Record<string, unknown> | undefined,
   keys: (keyof Keyed)[],
@@ -86,6 +96,7 @@ function stripKeys<T>(
   for (const key of keys) {
     delete plain[key];
   }
+  delete plain.ttl;
   return plain as T;
 }
 
@@ -436,7 +447,7 @@ export class DynamoDBSessionRepository implements SessionRepository {
   async appendMessage(message: Message): Promise<void> {
     const command = new PutCommand({
       TableName: TABLE(),
-      Item: withKeys(message, {
+      Item: withKeys(withRetention(message, message.createdAt), {
         PK: `SESSION#${message.sessionId}`,
         SK: `MESSAGE#${message.id}`,
       }),
@@ -471,7 +482,7 @@ export class DynamoDBSessionRepository implements SessionRepository {
   async saveConversationContext(context: ConversationContext): Promise<void> {
     const command = new PutCommand({
       TableName: TABLE(),
-      Item: withKeys(context, {
+      Item: withKeys(withRetention(context, context.updatedAt), {
         PK: `SESSION#${context.sessionId}`,
         SK: "CONTEXT",
       }),
@@ -510,13 +521,13 @@ export class DynamoDBChannelRepository implements ChannelRepository {
           {
             Put: {
               TableName: TABLE(),
-              Item: withKeys(state, { PK: `CHANNEL#${state.channel}#${state.customerId}`, SK: "STATE" }),
+              Item: withKeys(withRetention(state, state.lastInboundAt), { PK: `CHANNEL#${state.channel}#${state.customerId}`, SK: "STATE" }),
               ...(expectedRevision === null
                 ? { ConditionExpression: "attribute_not_exists(PK)" }
                 : { ConditionExpression: "#revision = :expected", ExpressionAttributeNames: { "#revision": "revision" }, ExpressionAttributeValues: { ":expected": expectedRevision } }),
             },
           },
-          { Put: { TableName: TABLE(), Item: withKeys(state, { PK: `CHANNEL_INDEX#${state.channel}`, SK: state.customerId }) } },
+          { Put: { TableName: TABLE(), Item: withKeys(withRetention(state, state.lastInboundAt), { PK: `CHANNEL_INDEX#${state.channel}`, SK: state.customerId }) } },
         ],
       }));
     } catch (error) {

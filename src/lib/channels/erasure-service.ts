@@ -4,7 +4,8 @@ import { isActiveOrder } from "@/lib/privacy/erasure";
 import type { ChannelId } from "./types";
 
 /** Lịch sử chat và memory được giữ tối đa 90 ngày kể từ tin cuối của khách (C-DP-5). */
-export const RETENTION_DAYS = 90;
+import { RETENTION_DAYS } from "@/lib/privacy/retention";
+export { RETENTION_DAYS };
 
 export interface ErasureResult {
   sessions: number;

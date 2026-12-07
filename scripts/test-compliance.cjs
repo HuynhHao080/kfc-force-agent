@@ -516,3 +516,84 @@ test("C-DP-5: bản ghi 91 ngày bị xóa, 89 ngày còn; đơn đang xử lý 
   const [event] = await repositories.channelRepository.listComplianceEvents("whatsapp", old, 5);
   assert.deepEqual([event.type, event.detail], ["ERASURE_COMPLETED", "retention_90d"]);
 });
+
+// ---- C-SEC-8: giới hạn lượt gọi agent theo khách; C-DP-5: TTL DynamoDB ----
+
+test("C-SEC-8a: quá số lượt trong cửa sổ → báo một lần, không gọi agent; \"gặp nhân viên\" vẫn chạy; hết cửa sổ thì mở lại", async () => {
+  let clock = T0 + 60_000;
+  const h = harness({ now: () => new Date(clock) });
+  h.deps.agentRate = { windowMs: 10 * 60_000, perWindow: 3, perDay: 100 };
+  const worker = createChannelWorker(h.deps);
+  const waId = "84900000090";
+  const say = (text) => worker.handleTurn([message(waId, text)]);
+  for (const text of ["burger tôm", "thêm pepsi", "bỏ pepsi"]) assert.equal(await say(text), "replied");
+  assert.equal(h.asked.length, 3);
+  assert.equal(await say("lần thứ tư"), "rate_limited");
+  assert.equal(h.texts().at(-1), notices.RATE_LIMITED_NOTICE);
+  assert.equal(await say("lần thứ năm"), "ignored", "after the notice the bot stays silent");
+  assert.equal(h.asked.length, 3, "the agent is not called while blocked");
+  assert.equal(h.texts().filter((t) => t === notices.RATE_LIMITED_NOTICE).length, 1, "the notice goes out once");
+  assert.deepEqual((await h.events(waId)).filter((e) => e === "RATE_LIMITED"), ["RATE_LIMITED"]);
+  assert.ok(h.transcript.some((entry) => entry.content === "lần thứ năm"), "blocked messages stay in the history for staff");
+  clock += 10 * 60_000;
+  assert.equal(await say("giờ được chưa"), "replied", "a new window opens again");
+  assert.equal(h.asked.length, 4);
+  // Gate keywords never count and are never blocked.
+  for (const text of ["a", "b", "c"]) await say(text);
+  assert.equal(await say("gặp nhân viên"), "human_requested");
+});
+
+test("C-SEC-8b: giới hạn theo ngày giờ Việt Nam; sang ngày mới (0 giờ UTC+7) thì mở lại", async () => {
+  const { checkAgentRate } = require("../src/lib/channels/rate-limit.ts");
+  const limit = { windowMs: 60_000, perWindow: 100, perDay: 2 };
+  const at = (iso) => new Date(iso);
+  let usage;
+  for (const iso of ["2026-12-04T16:00:00Z", "2026-12-04T16:30:00Z"]) {
+    const decision = checkAgentRate(usage, at(iso), limit);
+    assert.equal(decision.allowed, true);
+    usage = decision.usage;
+  }
+  const blocked = checkAgentRate(usage, at("2026-12-04T16:59:00Z"), limit);
+  assert.deepEqual([blocked.allowed, blocked.reason, blocked.notify], [false, "day", true]);
+  assert.equal(blocked.usage.notifiedUntil, "2026-12-04T17:00:00.000Z", "blocked until midnight in Vietnam");
+  const again = checkAgentRate(blocked.usage, at("2026-12-04T16:59:30Z"), limit);
+  assert.deepEqual([again.allowed, again.notify], [false, false], "no second notice for the same block");
+  const nextDay = checkAgentRate(again.usage, at("2026-12-04T17:00:01Z"), limit);
+  assert.equal(nextDay.allowed, true);
+  assert.equal(nextDay.usage.notifiedUntil, undefined);
+  assert.equal(nextDay.usage.dayCount, 1);
+});
+
+test("C-DP-5b: DynamoDB ghi thuộc tính ttl = 90 ngày cho trạng thái, danh sách, tin nhắn, ngữ cảnh; đọc ra không có ttl", async () => {
+  const { retentionTtl, RETENTION_DAYS } = require("../src/lib/privacy/retention.ts");
+  assert.equal(RETENTION_DAYS, 90);
+  assert.equal(retentionTtl("2026-12-01T00:00:00.000Z"), Date.UTC(2026, 11, 1) / 1000 + 90 * 86400);
+  assert.equal(retentionTtl("không phải ngày"), undefined, "a bad date never sets a TTL");
+  const { getDynamoDBDocumentClient } = require("../src/lib/aws/dynamodb.ts");
+  const { DynamoDBChannelRepository, DynamoDBSessionRepository } = require("../src/lib/db/repositories/implementations/dynamodb-repository.ts");
+  const client = getDynamoDBDocumentClient();
+  const sent = [];
+  const original = client.send;
+  client.send = async (command) => {
+    sent.push(command);
+    const name = command.constructor.name;
+    if (name === "GetCommand") return { Item: { PK: "p", SK: "s", channel: "whatsapp", customerId: "wa_x", ttl: 123 } };
+    return {};
+  };
+  try {
+    const at = "2026-12-01T00:00:00.000Z", expected = retentionTtl(at);
+    await new DynamoDBChannelRepository().saveConversationState({ channel: "whatsapp", customerId: "wa_x", externalUserId: "84900000091", mode: "AI",
+      lastInboundAt: at, createdAt: at, updatedAt: at, revision: "r1" }, null);
+    const items = sent.at(-1).input.TransactItems.map((entry) => entry.Put.Item);
+    assert.deepEqual(items.map((item) => item.ttl), [expected, expected], "state and list entry expire together");
+    const sessions = new DynamoDBSessionRepository();
+    await sessions.appendMessage({ id: "m1", sessionId: "s1", role: "user", content: "x", createdAt: at });
+    assert.equal(sent.at(-1).input.Item.ttl, expected);
+    await sessions.saveConversationContext({ sessionId: "s1", updatedAt: at });
+    assert.equal(sent.at(-1).input.Item.ttl, expected);
+    const read = await new DynamoDBChannelRepository().getConversationState("whatsapp", "wa_x");
+    assert.equal("ttl" in read, false, "the storage attribute is not part of the state");
+  } finally {
+    client.send = original;
+  }
+});
