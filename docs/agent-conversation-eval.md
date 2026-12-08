@@ -430,3 +430,30 @@ Báo cáo: `conversations-2026-12-08T04-29-49-746Z.json` và `…T04-30-43-383Z.
 Báo cáo: `conversations-2026-12-08T04-40-03-731Z.json`.
 
 **Giới hạn:** guard mới không kích hoạt trong lần đo này (`guardRetries` = 0) vì model tự đề xuất. Vì vậy lần đạt này chưa chứng minh rule 16 hoạt động trên Haiku; rule mới chỉ được kiểm chứng bằng test offline. Mỗi lượt chỉ có một mẫu, nên chưa đo lại cả bộ 39 hội thoại sau các bản sửa này.
+
+### Lượt 13 (08/12/2026, Haiku 4.5, chạy local, `TOOL_AGENT_DEBUG=1`, commit `22ba432`)
+
+Đo lại cả bộ 39 hội thoại sau các bản sửa ngày 08/12. Duyệt 120 lượt gọi, đã dùng 100.
+
+| | Lượt 12 (08/12, trước bản sửa) | Lượt 13 (08/12) |
+|---|---|---|
+| Lượt khách đạt | 54/57 | **56/57** |
+| Hội thoại đạt trọn | 36/39 | **38/39** |
+| Lượt gọi | 103 | 100 |
+| Độ trễ mỗi lượt agent | p50 2,5 s, p95 4,6 s | p50 2,6 s, p95 5,3 s (49 lượt) |
+| Lượt trượt | CV-03#2, CV-18#1, CV-35#1 | CV-02#2 |
+
+Báo cáo: `output/evaluation/conversations-2026-12-08T05-03-53-235Z.json`.
+
+**Số đo khác:**
+- 49 lượt gọi agent: 38 trả lời, 11 từ chối ngoài phạm vi bằng câu cố định. Không lượt nào ra câu dự phòng.
+- 8/49 lượt bị guard chặn một lần rồi viết lại đạt.
+- Khoảng 684 nghìn token vào, 10 nghìn token ra.
+
+**Ba lượt trượt của lượt 12 đều đạt** khi chạy trong cả bộ, không chỉ khi chạy riêng.
+
+**Đọc tay lượt trượt mới, CV-02#2** "à thôi, giờ mình kh muốn ăn gà rán nữa, ăn mì ý với bơ gơ thôi": model tra thực đơn với đúng chữ "bơ gơ" rồi trả lời "Mình không tìm thấy "bơ gơ" trong thực đơn". Câu trả lời liệt kê đúng 3 món mì Ý và giá, rồi hỏi "bơ gơ" có phải tên gọi khác không. Model không hiểu "bơ gơ" là "burger". Guard không can thiệp ở lượt này. Lượt sau ("burger tôm") đề xuất đúng.
+- Lượt này đạt ở lượt 11 và 12, nên nhiều khả năng là dao động giữa các lần chạy.
+- Luật 15 (phải nói rõ món không có trong thực đơn) có thể đẩy model theo hướng này. Cách sửa an toàn: cho `search_menu` hiểu "bơ gơ" là "burger". Chưa sửa.
+
+**Giới hạn:** vẫn là bộ phát triển do chính người làm agent viết; mỗi lượt đo chỉ là một mẫu.
