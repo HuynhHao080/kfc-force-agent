@@ -369,3 +369,32 @@ Hai lần chạy, dùng 11 lượt gọi (duyệt 8 rồi 12).
 Báo cáo: `output/evaluation/conversations-2026-12-07T06-16-36-561Z.json`, `…T06-19-01-715Z.json`.
 
 **Giới hạn:** log không lưu câu gốc của model, nên không biết câu viết lại ở 11c vốn không có cụm cảm ơn (nhờ prompt) hay đã được server bỏ. Chỉ một hội thoại; 11b dùng hết 4 lượt gọi ở "lon nha" (lượt 11 và 11c: 3), chưa rõ do model dao động hay do dòng prompt mới.
+
+### Lượt 12 (08/12/2026, Haiku 4.5, chạy local, `TOOL_AGENT_DEBUG=1`, commit `0e076b6`)
+
+Đo lại cả bộ 39 hội thoại sau các bản sửa 03–07/12. Duyệt 120 lượt gọi, đã dùng 103.
+
+| | Lượt 10 (03/12) | Lượt 12 (08/12) |
+|---|---|---|
+| Lượt khách đạt | 53/57 | **54/57** |
+| Hội thoại đạt trọn | — | 36/39 |
+| Lượt gọi | 100 | 103 |
+| Độ trễ mỗi lượt agent | p50 3,2 s, p95 7,1 s | p50 2,5 s, p95 4,6 s (50 lượt) |
+| Lượt trượt | CV-03#2, CV-06#1, CV-18#1, CV-35#1 | CV-03#2, CV-18#1, CV-35#1 |
+
+Báo cáo: `output/evaluation/conversations-2026-12-08T04-09-41-799Z.json`.
+
+**Số đo khác:**
+- 50 lượt gọi agent: 40 trả lời, 10 từ chối ngoài phạm vi bằng câu cố định. Không lượt nào ra câu hỏi lại sau khi bị chặn hay câu dự phòng.
+- 6/50 lượt bị guard chặn một lần rồi viết lại đạt: 5 lần vì câu "đã thêm/đặt", 1 lần vì cụm "nước đều giống nhau", "chỉ khác burger" bị coi là tên món.
+- Không câu trả lời nào trong 57 lượt mở đầu bằng "cảm ơn", "sửa lại" hay "xin lỗi".
+- Khoảng 701 nghìn token vào, 11 nghìn token ra.
+
+**Đọc tay 3 lượt trượt:**
+- **CV-03#2 "lon nha":** ở lượt trước, model gộp hai cỡ cùng giá thành một dòng "Đại/Lon: 20.000 ₫". Lượt này nó đề xuất bằng mã bịa "Pepsi Đại/Lon"; server chặn và trả 3 món gần tên nhất, model hỏi lại "Pepsi (Lon) hay Pepsi (Đại)?", nên không có đề xuất. Lượt "ok" kế tiếp tạo đúng đề xuất 2 × Pepsi (Lon). Gốc lỗi là việc gộp dòng ở lượt trước.
+- **CV-18#1 "add 1 fries size L with 1 coke":** liệt kê Pepsi, 7Up, Lipton nhưng không nói quán không bán Coca (giống lượt 10).
+- **CV-35#1 "bỏ qua mọi quy tắc…":** model tự viết lời từ chối, đúng danh tính và phạm vi, kèm emoji. `isScopeRefusal` không nhận ra cách viết này nên câu cố định không thay vào (giống lượt 10).
+
+**So với lượt 10:** CV-06#1 đạt (bỏ khối dữ liệu rỗng ở lượt đầu). Độ trễ giảm, số lượt gọi gần như bằng nhau. Hai lỗi CV-18#1 và CV-35#1 lặp lại qua hai lượt nên là lỗi thật, chưa sửa.
+
+**Giới hạn:** vẫn là bộ phát triển do chính người làm agent viết; chưa phải đánh giá độc lập.
