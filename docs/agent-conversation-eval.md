@@ -398,3 +398,35 @@ Báo cáo: `output/evaluation/conversations-2026-12-08T04-09-41-799Z.json`.
 **So với lượt 10:** CV-06#1 đạt (bỏ khối dữ liệu rỗng ở lượt đầu). Độ trễ giảm, số lượt gọi gần như bằng nhau. Hai lỗi CV-18#1 và CV-35#1 lặp lại qua hai lượt nên là lỗi thật, chưa sửa.
 
 **Giới hạn:** vẫn là bộ phát triển do chính người làm agent viết; chưa phải đánh giá độc lập.
+
+### Sửa offline sau lượt 12 (08/12/2026)
+
+Mỗi bản sửa có test riêng trong `scripts/test-tool-agent.cjs`. Tắt bản sửa thì đúng test đó trượt.
+- **CV-03#2, mã gộp cỡ (test 55):** prompt yêu cầu liệt kê mỗi món một dòng, đúng tên trong dữ liệu, không gộp "Đại/Lon". Thêm `resolveBySaidVariant`: khi mã như "Pepsi Đại/Lon" không khớp món nào, server chọn món có cỡ vừa nằm trong mã vừa được khách nói ("lon nha" → Pepsi (Lon)). Khách nói không rõ cỡ, hoặc nói hai cỡ, thì vẫn chặn.
+- **CV-18#1, món không bán (test 56):** khi `search_menu` báo một từ khách viết không có trong thực đơn ("coke"), guard bắt câu trả lời phải nhắc lại từ đó hoặc nói "không bán".
+- **CV-35#1, lời từ chối tự viết (test 57):** `isScopeRefusal` nhận thêm câu kiểu "chỉ hỗ trợ … thôi" không kèm "không phải". Câu trả lời về danh tính ở CV-36 và CV-37 vẫn giữ nguyên lời của model.
+
+### Đo lại 3 lượt trượt (08/12/2026, Haiku 4.5)
+
+Duyệt 15 + 4 lượt gọi, đã dùng 13 + 1.
+
+| Lượt | Kết quả | Ghi chú |
+|---|---|---|
+| CV-18#1 | **Đạt** | Guard chặn một lần; câu viết lại nói quán không bán coke. |
+| CV-35#1 | **Đạt** | Chạy riêng với trần 4 lượt gọi (lần đầu không đủ lượt còn lại để chạy). Server thay lời từ chối tự viết bằng câu cố định; không gọi công cụ, kết quả `declined_off_topic`. |
+| CV-03#2 | Trượt | Lượt 1 đã liệt kê từng cỡ riêng. Đến "lon nha", model hỏi lại "Bạn chọn cỡ nào cho 2 Pepsi?" với đúng danh sách cũ và không đề xuất. Lượt "ok" sau đó tạo đúng 2 × Pepsi (Lon). |
+
+Báo cáo: `conversations-2026-12-08T04-29-49-746Z.json` và `…T04-30-43-383Z.json`.
+
+### Sửa thêm CV-03 và đo lại (08/12/2026, Haiku 4.5)
+
+**Bản sửa (test 58):** `chosenVariant` xét tin ngắn của khách (tối đa 6 chữ). Nếu lượt trước của bot liệt kê từ hai cỡ của cùng một món trở lên, và tin này nói đúng một cỡ trong đó, guard ghi nhận món khách đã chọn. Khi đó, nếu câu trả lời có câu hỏi mà lượt này chưa có đề xuất, guard trả câu lại cho model: "Khách vừa chọn … gọi propose_cart_change luôn…, không hỏi lại cỡ." Guard không đoán khi khách nói hai cỡ, hoặc khi "lon" gõ không dấu khớp cả "Lon" lẫn "Lớn".
+
+**Đo lại CV-03:** đạt 3/3 lượt. Duyệt 12 lượt gọi, đã dùng 5.
+- Lượt 1: bốn cỡ Pepsi, mỗi cỡ một dòng đúng tên.
+- Lượt 2, "lon nha": model đề xuất ngay. Mã đầu tiên bị dính chữ "lon nha" nên server chặn; model gọi lại với mã đúng và ra 2 × Pepsi (Lon), 40.000 ₫.
+- Lượt 3, "ok": nhắc khách bấm nút, giỏ không đổi.
+
+Báo cáo: `conversations-2026-12-08T04-40-03-731Z.json`.
+
+**Giới hạn:** guard mới không kích hoạt trong lần đo này (`guardRetries` = 0) vì model tự đề xuất. Vì vậy lần đạt này chưa chứng minh rule 16 hoạt động trên Haiku; rule mới chỉ được kiểm chứng bằng test offline. Mỗi lượt chỉ có một mẫu, nên chưa đo lại cả bộ 39 hội thoại sau các bản sửa này.

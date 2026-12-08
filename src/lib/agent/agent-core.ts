@@ -46,7 +46,7 @@ import { groundedReply } from "./understanding/grounded-reply";
 import { rankMenuCandidates } from "./understanding/menu-resolver";
 import { ToolAgent, unresolvedOutcome } from "./tool-agent/agent";
 import { officialKfcSources } from "@/lib/catalog/official-sources";
-import { resolveItemId, similarItems, variantMismatch } from "./tool-agent/item-ids";
+import { resolveBySaidVariant, resolveItemId, similarItems, variantMismatch } from "./tool-agent/item-ids";
 import type { CartChange, ToolAgentDeps } from "./tool-agent/tools";
 import { officialAnswer } from "./official-answer";
 import { chatProducts } from "./chat-products";
@@ -812,9 +812,12 @@ async function runToolAgent(
       // catalog item (additions) or one cart line (edits); anything else stays and is reported as a wrong id.
       const catalogNames = catalogItems.map((item) => ({ id: item.id, name: item.name }));
       const cartNames = cartLines.flatMap((line) => [{ id: line.id, name: line.id }, { id: line.menuItemId, name: line.nameSnapshot }]);
+      const onSale = catalogItems.filter((item) => item.isActive && item.isAvailable).map((item) => ({ id: item.id, name: item.name }));
       let resolvedIds = 0;
       const changes = (clearOnEmpty ? requested.filter((change) => change.action !== "clear") : requested).map((change) => {
-        const resolved = change.item_id && resolveItemId(change.item_id, change.action === "add" ? catalogNames : cartNames);
+        // Run 12 (CV-03#2): "Pepsi Đại/Lon" after "lon nha" names the size of exactly one close item: that item.
+        const resolved = change.item_id && (resolveItemId(change.item_id, change.action === "add" ? catalogNames : cartNames)
+          ?? (change.action === "add" ? resolveBySaidVariant(change.item_id, message, onSale) : undefined));
         if (!resolved || resolved === change.item_id) return change;
         resolvedIds++;
         return { ...change, item_id: resolved };
@@ -823,7 +826,6 @@ async function runToolAgent(
       // Run 10 (CV-03#2): after a list of Pepsi sizes the customer said "lon nha" and the model copied the id of
       // Pepsi (Vừa). An addition whose size the customer did not name, while they named the size of exactly one
       // item with the same base name, is held back and the model gets the right id.
-      const onSale = catalogItems.filter((item) => item.isActive && item.isAvailable).map((item) => ({ id: item.id, name: item.name }));
       const wrongSize = changes.flatMap((change) => {
         const item = change.action === "add" ? catalogNames.find((entry) => entry.id === change.item_id) : undefined;
         const meant = item ? variantMismatch(item, message, onSale) : undefined;

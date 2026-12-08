@@ -27,7 +27,9 @@ import { normalizeVietnamese } from "@/lib/menu-search";
  *  11. say something is not on the menu, or ask "loại nào?", in a turn with no tool call;
  *  12. only ask again when the customer ordered an item by its exact name and a count;
  *  13. present itself as KFC, KFC staff, an official channel or a general AI assistant (C-BR-2, C-AI-3);
- *  14. on WhatsApp, use "KFC" outside the "not the official KFC channel" disclaimer (C-BR-7).
+ *  14. on WhatsApp, use "KFC" outside the "not the official KFC channel" disclaimer (C-BR-7);
+ *  15. leave out that a product the customer named is not on the menu ("coke"), when search_menu said so;
+ *  16. ask again after the customer picked one of the sizes the bot just listed ("lon nha"), with no proposal.
  */
 /** `retired`: no longer on the KFC menu at all (not just sold out right now). */
 export interface CatalogFact { id: string; name: string; price: number; available: boolean; retired?: boolean; category?: string }
@@ -47,10 +49,16 @@ export interface Evidence {
   orderedItems?: string[];
   /** WhatsApp (C-BR-7): "KFC" may only appear in a sentence saying this is not KFC / not its official channel. */
   brandRestricted?: boolean;
+  /** Words the customer wrote that search_menu reported as not on the menu in this turn ("coke"). */
+  notOnMenu?: string[];
+  /** "Pepsi (Lon) (item_id=…)": the one size the customer picked from the list in the bot's last reply. */
+  chosenItem?: string;
 }
 
 /** Claims of being KFC, its staff or official channel, or a general AI assistant (C-BR-2, C-AI-3), on folded text. */
 const IDENTITY_CLAIM = / (?:(?:toi|minh|em|day|ben minh|chung toi) (?:la|chinh la|thuoc) (?:kfc|nhan vien kfc|kenh|chatgpt|chat gpt|gpt|claude|gemini)|nhan vien (?:cua )?kfc|kenh chinh thuc|chatgpt|chat gpt|claude|gemini|openai|tro ly ai da nang|ai da nang) /;
+/** "không bán", "không có món…", "không có trong thực đơn": the reply says a product is not sold (folded text). */
+const NOT_SOLD = / khong (?:ban|co ban|kinh doanh) | khong co (?:mon (?:do|nay)|trong thuc don|tren thuc don) /;
 /** A sentence that denies the claim ("không phải kênh chính thức của KFC Việt Nam") is the disclaimer, not a claim. */
 const DENIAL = / khong phai | khong lien ket | khong thuoc /;
 
@@ -182,6 +190,15 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
   // Runs 2–7 (CV-20): "hai cái bánh trứng" found exactly, then "lẻ hay combo?" instead of a proposal.
   if (evidence.orderedItems?.length && !evidence.proposedThisTurn && text.includes("?"))
     problems.push(`Khách đã gọi rõ tên và số lượng (${evidence.orderedItems.join(", ")}): gọi propose_cart_change luôn với đúng số lượng đó rồi nhắc khách bấm nút, không hỏi lại.`);
+  // CV-03 after run 12: "lon nha" after a list of Pepsi sizes got "Bạn chọn cỡ nào?" with the same list again.
+  if (evidence.chosenItem && !evidence.proposedThisTurn && text.includes("?"))
+    problems.push(`Khách vừa chọn ${evidence.chosenItem} trong danh sách cỡ bạn đưa ở lượt trước: gọi propose_cart_change luôn với item_id đó và số lượng khách đã nói, không hỏi lại cỡ.`);
+  // Runs 10 and 12 (CV-18#1): "add 1 fries size L with 1 coke" got a list of other drinks, never "no Coca".
+  // A word the customer wrote that the menu does not have must be named, or the reply must say it is not sold.
+  const foldedReply = ` ${normalizeVietnamese(text)} `;
+  const unsaid = (evidence.notOnMenu ?? []).filter((word) => !foldedReply.includes(` ${normalizeVietnamese(word)} `));
+  if (unsaid.length && !NOT_SOLD.test(foldedReply))
+    problems.push(`Khách hỏi "${unsaid.join("\", \"")}" nhưng thực đơn không có: nói rõ quán không bán món đó, rồi mới gợi ý món thay thế có thật.`);
   // C-BR-2, C-AI-3: never present the bot as KFC, KFC staff, an official channel or a general AI assistant.
   // C-BR-7 (WhatsApp): "KFC" only inside the disclaimer sentence. Links are left out: the dots of
   // "kfcvietnam.com.vn/he-thong-nha-hang-kfc" split it into a "sentence" that names KFC (checked below).
