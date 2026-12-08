@@ -122,6 +122,8 @@ export interface SearchResult {
   /** Items on sale found after dropping price tokens ("159k") when the full query found nothing. */
   similar?: MenuHit[];
   categories?: string[]; note?: string;
+  /** Why items matched a property their names do not show ("gà không xương", "gà cay"). */
+  concepts?: string[];
 }
 export interface CartResult { lines: { item_id: string; name: string; quantity: number; unit_price: number; subtotal: number }[]; total: number }
 /** `items`: product names the pending proposal touches. */

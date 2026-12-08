@@ -2,8 +2,12 @@ import type { BedrockService, ModelContentBlock, ToolMessage } from "@/lib/aws/b
 import type { ConversationTurn } from "@/lib/types/agent";
 import { OFF_TOPIC } from "@/lib/channels/notices";
 import { normalizeVietnamese } from "@/lib/menu-search";
+import { namedProductFamilies } from "@/lib/agent/understanding/menu-resolver";
 import { chosenVariant, mentionedItems, turnContext } from "./item-ids";
-import { checkClarification, checkReply, type Evidence } from "./reply-guard";
+import { checkClarification, checkReply, pendingChoiceQuestion, type Evidence, type PendingChoice } from "./reply-guard";
+
+/** "lấy / cho / thêm …": the customer is ordering, not asking (folded text with spaces around). */
+const ORDER_VERB = / (?:lay|cho|them|dat|mua|goi|order|add) /;
 import {
   TOOL_DEFINITIONS, officialInputSchema, proposeInputSchema, searchInputSchema,
   type CartResult, type ProposalResult, type SearchResult, type ToolAgentDeps,
@@ -38,7 +42,9 @@ Giỏ hàng:
 - Đổi số lượng/bỏ món: nếu giỏ chỉ có một dòng khớp ý khách thì làm luôn, không hỏi lại.
 - Chỉ nhắc khách bấm “Xác nhận thao tác” khi propose_cart_change đã trả về awaiting_customer_confirmation (trong lượt này hoặc đề xuất trước còn chờ). Muốn xoá/đổi/thêm thì phải gọi công cụ, không chỉ nói.
 - Cần tra nhiều món một lúc: gọi nhiều search_menu trong cùng một lượt trả lời để tiết kiệm bước.
-- Kết quả có "discontinued": nói rõ món đó đã ngừng bán; gợi ý món trong "similar" nếu có. Đây chỉ là đề xuất; nhắc khách kiểm tra rồi bấm nút “Xác nhận thao tác”. Không bao giờ nói "đã thêm/đã đặt/đã xoá" hay mở đầu bằng "Xong" — giỏ chưa đổi cho tới khi khách bấm nút.
+- Kết quả có "discontinued": nói rõ món đó đã ngừng bán; gợi ý món trong "similar" nếu có.
+- propose_cart_change chỉ tạo ĐỀ XUẤT; giỏ chưa đổi cho tới khi khách bấm nút. Câu trả lời sau khi đề xuất viết theo mẫu "Mình đề xuất thêm 1 × <món>…" hoặc "Mình đã chuẩn bị đề xuất: …", rồi nhắc khách kiểm tra và bấm “Xác nhận thao tác”. Không bao giờ nói "đã thêm", "đã đặt", "đã xoá", "đã cập nhật" hay mở đầu bằng "Xong".
+- Khách gọi nhiều món mà có món còn nhiều lựa chọn (vị, cỡ): đề xuất các món đã rõ, và trong cùng câu trả lời hỏi khách chọn loại nào cho món còn lại (nêu đúng tên các lựa chọn); không bỏ qua món đó.
 - "ok", "được", "đúng rồi" không phải xác nhận; nhắc khách bấm nút.
 - Thanh toán, giao hàng, mã giảm giá: hướng dẫn khách bấm nút “Chốt đơn” hoặc dùng giao diện. Đây là đơn demo: giá demo, chưa thanh toán thật.
 
@@ -170,15 +176,23 @@ export class ToolAgent {
       proposalPending: await deps.hasPendingProposal(),
       cartItems: cart.lines.map((line) => line.name),
       lookedUp: false,
+      namedProducts: namedProductFamilies(message),
       // C-BR-7: on WhatsApp the word "KFC" only appears in the "not the official KFC channel" disclaimer.
       ...(deps.channel === "whatsapp" ? { brandRestricted: true } : {}),
     };
     // When the model cannot finish its reply but a proposal exists, tell the customer what the
     // server prepared (its own summary) instead of a vague apology next to a confirm button.
+    // Ordered items search_menu found several options for (08/12, CV-42: "1 phần khoai lắc").
+    const choices: PendingChoice[] = [];
+    const openChoices = () => {
+      const proposed = new Set(((proposal as ProposalResult | null)?.items ?? []).map((name) => normalizeVietnamese(name)));
+      return choices.filter((choice) => !choice.options.some((name) => proposed.has(normalizeVietnamese(name))));
+    };
     const fallback = (outcome: ToolAgentTrace["outcome"]): ToolAgentResult => {
       const current = proposal as ProposalResult | null;
+      const open = openChoices();
       return current?.summary.length
-        ? finish(`Mình đã chuẩn bị đề xuất:\n${current.summary.map((line) => "- " + line).join("\n")}\nBạn kiểm tra rồi bấm “Xác nhận thao tác” nhé.`, "fallback_proposal")
+        ? finish(`Mình đã chuẩn bị đề xuất:\n${current.summary.map((line) => "- " + line).join("\n")}\nBạn kiểm tra rồi bấm “Xác nhận thao tác” nhé.${open.length ? "\n" + pendingChoiceQuestion(open) : ""}`, "fallback_proposal")
         : finish(unresolvedReply(cart), outcome);
     };
     const turns = history.filter((turn) => turn.role !== "system" && turn.content.trim()).slice(-10);
@@ -232,6 +246,7 @@ export class ToolAgent {
             proposal = value;
             evidence.proposalPending = !!value;
             evidence.proposalItems = value?.items;
+            evidence.proposalSummary = value?.summary;
           });
           if (use.name === "propose_cart_change") evidence.proposedThisTurn = true;
           if (output.error || (output.data as { status?: unknown } | undefined)?.status === "blocked") corrected = true;
@@ -243,6 +258,14 @@ export class ToolAgent {
             const said = ` ${normalizeVietnamese(message)} `;
             for (const word of (output.data as SearchResult).notOnMenu ?? [])
               if (said.includes(` ${normalizeVietnamese(word)} `)) evidence.notOnMenu = [...new Set([...(evidence.notOnMenu ?? []), word])];
+            // A few options for words the customer ordered, none named exactly: the customer has to pick one.
+            const input = use.input as { query?: unknown } | undefined;
+            const query = typeof input?.query === "string" ? input.query.trim() : "";
+            const hits = (output.data as SearchResult).items ?? [];
+            if (query && ORDER_VERB.test(said) && said.includes(` ${normalizeVietnamese(query)} `)
+              && hits.length >= 2 && hits.length <= 4 && !hits.some((item) => item.exact)
+              && !choices.some((choice) => normalizeVietnamese(choice.said) === normalizeVietnamese(query)))
+              choices.push({ said: query, options: hits.map((item) => item.name) });
           }
           results.push({ type: "tool_result", tool_use_id: use.id, content: json(output.data), ...(output.error ? { is_error: true } : {}) });
         }
@@ -254,6 +277,7 @@ export class ToolAgent {
       const reply = corrected ? dropSelfCorrection(plainReply(raw)) : plainReply(raw);
       // C-AI-2: a refusal the model wrote itself becomes the fixed sentence (no partial answer, one event).
       if (!evidence.lookedUp && isScopeRefusal(reply)) return { ...finish(OFF_TOPIC, "declined_off_topic"), declined: "off_topic" };
+      evidence.pendingChoices = openChoices();
       const check = clarifyAsked ? checkClarification(reply, evidence) : checkReply(reply, evidence);
       // Local diagnosis only (TOOL_AGENT_DEBUG=1): which fact check failed.
       // Problems name catalog items and prices, never the customer's message.

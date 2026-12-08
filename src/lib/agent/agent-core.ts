@@ -43,7 +43,7 @@ import { systemPrompt } from "@/lib/agent/prompts/system-prompt";
 import { catalogContext } from "./catalog-context";
 import { resolveMenuMention } from "./understanding/menu-resolver";
 import { groundedReply } from "./understanding/grounded-reply";
-import { rankMenuCandidates } from "./understanding/menu-resolver";
+import { conceptNotes, rankMenuCandidates } from "./understanding/menu-resolver";
 import { ToolAgent, unresolvedOutcome } from "./tool-agent/agent";
 import { officialKfcSources } from "@/lib/catalog/official-sources";
 import { resolveBySaidVariant, resolveItemId, similarItems, variantMismatch } from "./tool-agent/item-ids";
@@ -754,6 +754,11 @@ async function runToolAgent(
         items: ranked.slice(0, input.limit ?? 8).map(hit),
         ...(discontinued.length ? { discontinued } : {}),
         ...(similar.length ? { similar: similar.map(hit) } : {}),
+        // Why items matched a property the names do not show ("gà k xương" → Tender): CV-41, 08/12.
+        ...(() => {
+          const concepts = conceptNotes(`${query} ${message}`, ranked.slice(0, input.limit ?? 8));
+          return concepts.length ? { concepts } : {};
+        })(),
         totalMatches: all.length,
         notOnMenu: signals.unknownTokens,
         soldOut: signals.soldOut.map((item) => item.name),
@@ -881,7 +886,11 @@ async function runToolAgent(
         items,
         blocked,
         // Storing an empty proposal cleared any earlier one: the customer has nothing to confirm now.
-        ...(pending.length ? {} : { note: "Không có đề xuất nào đang chờ (đề xuất trước, nếu có, đã bị huỷ). Không nhắc khách bấm nút; sửa lại rồi gọi propose_cart_change lần nữa hoặc nói rõ cho khách." }),
+        // 08/12 (CV-42, twice, and the browser test): right after this result Haiku wrote "đã thêm …". The reminder
+        // sits next to the data the reply is written from, with the wording to use.
+        note: pending.length
+          ? "Giỏ CHƯA thay đổi: đây chỉ là đề xuất chờ khách bấm “Xác nhận thao tác”. Viết \"Mình đề xuất …\" hoặc \"Mình đã chuẩn bị đề xuất: …\" rồi nhắc khách bấm nút; không viết \"đã thêm\", \"đã đặt\", \"đã xoá\", \"đã cập nhật\" hay \"Xong\". Món khách gọi mà chưa có trong đề xuất (còn nhiều lựa chọn) thì hỏi tiếp trong cùng câu trả lời."
+          : "Không có đề xuất nào đang chờ (đề xuất trước, nếu có, đã bị huỷ). Không nhắc khách bấm nút; sửa lại rồi gọi propose_cart_change lần nữa hoặc nói rõ cho khách.",
       };
     },
     officialInfo(topic) {

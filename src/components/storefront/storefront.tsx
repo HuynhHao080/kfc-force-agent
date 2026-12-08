@@ -1549,7 +1549,7 @@ export function Storefront() {
       {product && <ProductDialog key={product.id} item={items.find(item => item.id === product.id) ?? { ...product, isAvailable: false }}
         busy={busy} error={error} onClose={() => setProduct(null)}
         onAdd={quantity => void mutateCart("/api/cart", "POST", { menuItemId: product.id, quantity },
-          `Đã thêm ${quantity} ${product.name} vào giỏ.`, () => setProduct(null))} />}
+          `Đã thêm ${quantity} × ${product.name} vào giỏ.`, () => setProduct(null))} />}
       {handoffOpen && handoffReview && <KfcHandoffDialog review={handoffReview} busy={busy}
         stale={handoffReview.basket.signature !== basket.signature} error={error}
         onRefresh={() => void prepareHandoff()}

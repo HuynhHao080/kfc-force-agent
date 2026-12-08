@@ -1340,3 +1340,122 @@ test("58 CV-03 after run 12: after a list of sizes, 'lon nha' may not be answere
   assert.equal(chosenVariant("ừm để mình nghĩ thêm xem có nên lấy lon không", items), undefined, "a long message is not a short pick");
   assert.equal(chosenVariant("lon", [...items, { id: "k", name: "Khoai Tây Chiên (Lớn)" }, { id: "kv", name: "Khoai Tây Chiên (Vừa)" }]), undefined, "untoned 'lon' also names 'Lớn': not guessed");
 });
+
+test("59 08/12 browser test: confirming '1 Bánh Trứng' says '1 × 1 Bánh Trứng', not '1 1 Bánh Trứng'", async () => {
+  const userId = user();
+  const tart = await catalogItem("1 Bánh Trứng");
+  const r = await turn(scripted([
+    tool("propose_cart_change", { changes: [{ action: "add", item_id: tart.id, quantity: 1 }] }),
+    text(`Mình đề xuất 1 ${tart.name}. Bạn bấm “Xác nhận thao tác” nhé.`),
+  ]), userId, "lấy 1 bánh trứng");
+  const done = await services.chatService.processChat({ platform: "web", userId, sessionId: "s", message: "Xác nhận", confirm: true, confirmationId: r.pendingConfirmation.id });
+  const reply = done.reply.normalize("NFC");
+  assert.match(reply, /Đã thêm 1 × 1 Bánh Trứng vào giỏ hàng/);
+  assert.doesNotMatch(reply, /Đã thêm 1 1 /);
+});
+
+test("60 CV-41 after 08/12: search_menu says why items matched 'gà k xương' and 'gà cay'", async () => {
+  let boneless, spicy;
+  await turn(scripted([
+    tool("search_menu", { query: "gà không xương" }),
+    (messages) => { boneless = lastToolResult(messages); return tool("search_menu", { query: "combo gà cay" }); },
+    (messages) => { spicy = lastToolResult(messages); return text("Gà không xương có 3 Miếng Gà Rán Tender."); },
+  ]), user(), "cho hỏi có gà k xương với combo gà cay k shop");
+  assert.ok(boneless.items.some((item) => item.name === "3 Miếng Gà Rán Tender"));
+  assert.match(boneless.concepts.join(" ").normalize("NFC"), /Tender.*gà không xương/);
+  assert.ok(spicy.items.some((item) => item.name === "Combo Burger Zinger"));
+  assert.match(spicy.concepts.join(" ").normalize("NFC"), /Zinger là phi-lê gà cay/);
+  let plain;
+  await turn(scripted([tool("search_menu", { query: "pepsi" }), (messages) => { plain = lastToolResult(messages); return text("Có Pepsi."); }]), user(), "có pepsi không");
+  assert.equal(plain.concepts, undefined, "no note when the customer did not ask for the property");
+});
+
+/** One model response with several tool calls. */
+const tools = (...uses) => ({ success: true, response: { content: uses.map(([name, input]) => ({ type: "tool_use", id: "tu_" + crypto.randomUUID().slice(0, 8), name, input })), stopReason: "tool_use" } });
+const CV42 = "lấy mình 2 miếng gà rán truyền thống, 1 pepsi vừa với 1 phần khoai lắc nha";
+
+test("61 CV-42 after 08/12: a partial proposal that drops 'khoai lắc' is sent back, and the options may be named", async () => {
+  const [chicken, pepsi] = await Promise.all(["2 Miếng Gà Rán", "Pepsi (Vừa)"].map(catalogItem));
+  let feedback;
+  const r = await turn(scripted([
+    tools(["search_menu", { query: "2 miếng gà rán" }], ["search_menu", { query: "pepsi vừa" }], ["search_menu", { query: "khoai lắc" }]),
+    tool("propose_cart_change", { changes: [{ action: "add", item_id: chicken.id, quantity: 1 }, { action: "add", item_id: pepsi.id, quantity: 1 }] }),
+    text("Mình đề xuất 2 Miếng Gà Rán và Pepsi (Vừa). Bạn bấm “Xác nhận thao tác” nhé."),
+    (messages) => {
+      feedback = messages.at(-1).content;
+      return text("Mình đề xuất 2 Miếng Gà Rán và Pepsi (Vừa), bạn bấm “Xác nhận thao tác” nhé. Còn khoai lắc bạn chọn Khoai Lắc Phô Mai (L) hay Khoai Lắc Bơ Tỏi (L)?");
+    },
+  ]), user(), CV42);
+  assert.match(feedback.normalize("NFC"), /Khách còn gọi "khoai lắc" \(.*Khoai Lắc.*\) nhưng đề xuất chưa có/);
+  assert.match(r.reply.normalize("NFC"), /Khoai Lắc Phô Mai \(L\) hay Khoai Lắc Bơ Tỏi \(L\)\?/, "naming the options is not a product outside the proposal");
+  assert.equal(r.pendingConfirmation.summary.length, 2);
+});
+
+test("62 CV-42 after 08/12: when the model cannot fix it, the fallback proposal still asks about 'khoai lắc'", async () => {
+  const [chicken, pepsi] = await Promise.all(["2 Miếng Gà Rán", "Pepsi (Vừa)"].map(catalogItem));
+  const r = await turn(scripted([
+    tools(["search_menu", { query: "2 miếng gà rán" }], ["search_menu", { query: "pepsi vừa" }], ["search_menu", { query: "khoai lắc" }]),
+    tool("propose_cart_change", { changes: [{ action: "add", item_id: chicken.id, quantity: 1 }, { action: "add", item_id: pepsi.id, quantity: 1 }] }),
+    text("Mình đã thêm 2 Miếng Gà Rán và Pepsi (Vừa) cho bạn."),
+    text("Mình đã thêm rồi nhé."),
+  ]), user(), CV42);
+  const reply = r.reply.normalize("NFC");
+  assert.match(reply, /^Mình đã chuẩn bị đề xuất:/);
+  assert.match(reply, /Còn “khoai lắc”: bạn chọn Khoai Lắc (?:Bơ Tỏi|Phô Mai) \(L\) hay Khoai Lắc (?:Bơ Tỏi|Phô Mai) \(L\)\?/);
+  // A question about the order, not an ordered item: no pending choice.
+  const asked = await turn(scripted([
+    tool("search_menu", { query: "khoai lắc" }),
+    text("Khoai lắc có Khoai Lắc Phô Mai (L) 32.000 ₫ và Khoai Lắc Bơ Tỏi (L) 32.000 ₫."),
+  ]), user(), "khoai lắc có mấy vị vậy");
+  assert.equal(asked.requiresConfirmation, false);
+});
+
+test("63 after 08/12: an accepted proposal tells the model the cart has not changed and which words to use", async () => {
+  const pepsi = await catalogItem("Pepsi (Vừa)");
+  let result;
+  await turn(scripted([
+    tool("propose_cart_change", { changes: [{ action: "add", item_id: pepsi.id, quantity: 1 }] }),
+    (messages) => { result = lastToolResult(messages); return text("Mình đề xuất thêm 1 × Pepsi (Vừa). Bạn bấm “Xác nhận thao tác” nhé."); },
+  ]), user(), "lấy 1 pepsi vừa");
+  assert.equal(result.status, "awaiting_customer_confirmation");
+  assert.match(result.note.normalize("NFC"), /Giỏ CHƯA thay đổi.*Mình đề xuất.*không viết "đã thêm"/s);
+  assert.match(TOOL_AGENT_PROMPT, /Mình đề xuất thêm 1 × <món>/);
+  assert.match(TOOL_AGENT_PROMPT, /đề xuất các món đã rõ, và trong cùng câu trả lời hỏi khách chọn loại nào/);
+});
+
+test("64 run 16, CV-42: '2 miếng gà rán' proposed as 2 × '2 Miếng Gà Rán' is sent back with the ordered quantity", async () => {
+  const [chicken, pepsi] = await Promise.all(["2 Miếng Gà Rán", "Pepsi (Vừa)"].map(catalogItem));
+  let feedback, searched;
+  const r = await turn(scripted([
+    tools(["search_menu", { query: "2 miếng gà rán" }], ["search_menu", { query: "pepsi vừa" }], ["search_menu", { query: "khoai lắc" }]),
+    (messages) => { searched = messages.at(-1).content.map((block) => JSON.parse(block.content)); return tool("propose_cart_change", { changes: [{ action: "add", item_id: chicken.id, quantity: 2 }, { action: "add", item_id: pepsi.id, quantity: 1 }] }); },
+    text("Mình đề xuất thêm 2 × 2 Miếng Gà Rán và 1 × Pepsi (Vừa). Còn khoai lắc bạn chọn Khoai Lắc Phô Mai (L) hay Khoai Lắc Bơ Tỏi (L)?"),
+    (messages) => {
+      feedback = messages.at(-1).content;
+      return tool("propose_cart_change", { changes: [{ action: "add", item_id: chicken.id, quantity: 1 }, { action: "add", item_id: pepsi.id, quantity: 1 }] });
+    },
+  ]), user(), CV42);
+  assert.equal(searched[0].items.find((item) => item.id === chicken.id).ordered_quantity, 1, "search said 1 portion of '2 Miếng Gà Rán'");
+  assert.match(feedback.normalize("NFC"), /Khách gọi 1 × 2 Miếng Gà Rán.*đề xuất ghi 2 × 2 Miếng Gà Rán.*quantity = 1/s);
+  // Out of steps after the corrected proposal: the server's summary of the corrected proposal is shown.
+  assert.match(r.reply.normalize("NFC").replace(/\s/g, " "), /Thêm 1 × 2 Miếng Gà Rán: 74\.000 ₫/);
+  // Not every quantity difference is an error: an item the customer did not order with a count is left alone.
+  const free = checkReply("Mình đề xuất thêm 3 × Pepsi (Vừa). Bạn bấm “Xác nhận thao tác” nhé.", {
+    catalog: [{ id: pepsi.id, name: pepsi.name, price: pepsi.price, available: true }], proposalPending: true, proposedThisTurn: true,
+    proposalItems: [pepsi.name], proposalSummary: [`Thêm 3 × ${pepsi.name}: 51.000 ₫`], orderedItems: [],
+  });
+  assert.ok(free.ok, free.problems.join(" | "));
+});
+
+test("65 run 16, CV-02#2: 'ăn mì ý với bơ gơ thôi' answered with burgers only is sent back; gà rán was turned down", async () => {
+  let feedback;
+  const r = await turn(scripted([
+    tool("search_menu", { query: "burger" }),
+    text("Quán có Burger Gà Yo (30.000 ₫) và Burger Tôm (45.000 ₫). Bạn chọn cái nào?"),
+    (messages) => { feedback = messages.at(-1).content; return tool("search_menu", { query: "mì ý" }); },
+    text("Mì ý có Mì Ý Gà Viên (43.000 ₫); burger có Burger Gà Yo (30.000 ₫) và Burger Tôm (45.000 ₫). Bạn chọn món nào?"),
+  ]), user(), "à thôi, giờ mình kh muốn ăn gà rán nữa, ăn mì ý với bơ gơ thôi");
+  assert.match(feedback.normalize("NFC"), /Khách nhắc cả "mi y", "burger" nhưng câu trả lời bỏ qua "mi y"/);
+  assert.doesNotMatch(feedback.normalize("NFC"), /"ga ran"/, "the turned-down gà rán is not required");
+  assert.match(r.reply.normalize("NFC"), /Mì Ý Gà Viên/);
+});

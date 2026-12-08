@@ -29,7 +29,14 @@ import { normalizeVietnamese } from "@/lib/menu-search";
  *  13. present itself as KFC, KFC staff, an official channel or a general AI assistant (C-BR-2, C-AI-3);
  *  14. on WhatsApp, use "KFC" outside the "not the official KFC channel" disclaimer (C-BR-7);
  *  15. leave out that a product the customer named is not on the menu ("coke"), when search_menu said so;
- *  16. ask again after the customer picked one of the sizes the bot just listed ("lon nha"), with no proposal.
+ *  16. ask again after the customer picked one of the sizes the bot just listed ("lon nha"), with no proposal;
+ *  17. after proposing part of an order, leave out an item the customer ordered that has several options and is
+ *      not in the proposal ("1 phần khoai lắc": phô mai or bơ tỏi). The reply must ask which one; naming those
+ *      options does not count as a product outside the proposal (rule 9);
+ *  18. propose an item the customer ordered by name and count with another quantity (run 16, CV-42: "2 miếng gà rán"
+ *      found as 1 × "2 Miếng Gà Rán", proposed as 2 × "2 Miếng Gà Rán" = 4 pieces);
+ *  19. answer only some of the products the customer named in one message (run 16, CV-02#2: "ăn mì ý với bơ gơ thôi"
+ *      got four burgers and no mì ý). Products the customer turned down ("không muốn ăn gà rán nữa") do not count.
  */
 /** `retired`: no longer on the KFC menu at all (not just sold out right now). */
 export interface CatalogFact { id: string; name: string; price: number; available: boolean; retired?: boolean; category?: string }
@@ -53,6 +60,20 @@ export interface Evidence {
   notOnMenu?: string[];
   /** "Pepsi (Lon) (item_id=…)": the one size the customer picked from the list in the bot's last reply. */
   chosenItem?: string;
+  /** Items the customer ordered in this message that search_menu found several options for, none of them proposed. */
+  pendingChoices?: PendingChoice[];
+  /** Server summary lines of the proposal made in this turn ("Thêm 2 × Pepsi (Đại): 40.000 ₫"). */
+  proposalSummary?: string[];
+  /** Product families the customer asks for in this message, folded ("mi y", "burger"); turned-down ones left out. */
+  namedProducts?: string[];
+}
+
+/** `said`: the customer's words ("khoai lắc"); `options`: the catalog names search_menu returned for them. */
+export interface PendingChoice { said: string; options: string[] }
+
+/** The question appended to a fallback proposal reply, so an item with options is not dropped silently. */
+export function pendingChoiceQuestion(choices: PendingChoice[]): string {
+  return choices.map((choice) => `Còn “${choice.said}”: bạn chọn ${choice.options.slice(0, -1).join(", ")} hay ${choice.options.at(-1)}?`).join("\n");
 }
 
 /** Claims of being KFC, its staff or official channel, or a general AI assistant (C-BR-2, C-AI-3), on folded text. */
@@ -189,7 +210,7 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
     problems.push("Lượt này chưa tra thực đơn: gọi search_menu trước khi nói món không có hoặc hỏi khách chọn loại nào, rồi đưa lựa chọn có thật từ kết quả (hoặc đề xuất luôn nếu có món exact).");
   // Runs 2–7 (CV-20): "hai cái bánh trứng" found exactly, then "lẻ hay combo?" instead of a proposal.
   if (evidence.orderedItems?.length && !evidence.proposedThisTurn && text.includes("?"))
-    problems.push(`Khách đã gọi rõ tên và số lượng (${evidence.orderedItems.join(", ")}): gọi propose_cart_change luôn với đúng số lượng đó rồi nhắc khách bấm nút, không hỏi lại.`);
+    problems.push(`Khách đã gọi rõ tên và số lượng (${evidence.orderedItems.join(", ")}): gọi propose_cart_change luôn với đúng số lượng đó rồi nhắc khách bấm nút, không hỏi lại các món đó. Món nào khách gọi mà còn nhiều lựa chọn (vị, cỡ) thì vẫn hỏi tiếp món đó trong cùng câu trả lời, đừng bỏ qua.`);
   // CV-03 after run 12: "lon nha" after a list of Pepsi sizes got "Bạn chọn cỡ nào?" with the same list again.
   if (evidence.chosenItem && !evidence.proposedThisTurn && text.includes("?"))
     problems.push(`Khách vừa chọn ${evidence.chosenItem} trong danh sách cỡ bạn đưa ở lượt trước: gọi propose_cart_change luôn với item_id đó và số lượng khách đã nói, không hỏi lại cỡ.`);
@@ -337,8 +358,34 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
       if (hit.item.available) referencedIds.push(hit.item.id);
     });
   }
+  // 08/12 (CV-42): "2 gà rán, 1 pepsi vừa với 1 phần khoai lắc" proposed the first two and never mentioned khoai lắc.
+  if (evidence.proposedThisTurn) {
+    const missed = (evidence.pendingChoices ?? []).filter((choice) => !text.includes("?")
+      || ![choice.said, ...choice.options].some((name) => foldedReply.includes(` ${normalizeVietnamese(name)} `)));
+    if (missed.length)
+      problems.push(`Khách còn gọi ${missed.map((choice) => `"${choice.said}" (${choice.options.join(" / ")})`).join(", ")} nhưng đề xuất chưa có: giữ đề xuất các món đã rõ và hỏi khách chọn loại nào trong cùng câu trả lời, đừng bỏ qua.`);
+  }
+  // Rule 18. Only add lines: "đổi … thành N" (set_quantity) is checked by the server against the cart.
+  const added = new Map((evidence.proposalSummary ?? []).flatMap((line) => {
+    const match = /^Thêm (\d+) × (.+?): /.exec(line.normalize("NFC"));
+    return match ? [[normalizeVietnamese(match[2]), Number(match[1])] as const] : [];
+  }));
+  for (const ordered of evidence.orderedItems ?? []) {
+    const match = /^(\d+) × (.+)$/.exec(ordered.normalize("NFC"));
+    const proposed = match ? added.get(normalizeVietnamese(match[2])) : undefined;
+    if (match && proposed !== undefined && proposed !== Number(match[1]))
+      problems.push(`Khách gọi ${match[1]} × ${match[2]} (ordered_quantity = ${match[1]}; số đầu tên món đã là số miếng trong một phần) nhưng đề xuất ghi ${proposed} × ${match[2]}: gọi lại propose_cart_change với quantity = ${match[1]}.`);
+  }
+  // Rule 19.
+  if (evidence.lookedUp && (evidence.namedProducts?.length ?? 0) >= 2) {
+    // A reply naming none of them is a general question ("bạn nói lại tên món giúp mình nhé?"), not a partial answer.
+    const skipped = evidence.namedProducts!.filter((family) => !foldedReply.includes(` ${family} `));
+    if (skipped.length && skipped.length < evidence.namedProducts!.length)
+      problems.push(`Khách nhắc cả ${evidence.namedProducts!.map((family) => `"${family}"`).join(", ")} nhưng câu trả lời bỏ qua ${skipped.map((family) => `"${family}"`).join(", ")}: tra search_menu cho món đó nếu chưa tra, rồi trả lời đủ các món khách nói.`);
+  }
   if (evidence.proposalItems?.length) {
-    const allowed = new Set([...evidence.proposalItems, ...(evidence.cartItems ?? [])].map((name) => normalizeVietnamese(name)));
+    const allowed = new Set([...evidence.proposalItems, ...(evidence.cartItems ?? []), ...(evidence.pendingChoices ?? []).flatMap((choice) => choice.options)]
+      .map((name) => normalizeVietnamese(name)));
     const byId = new Map(evidence.catalog.map((item) => [item.id, item.name]));
     const outside = [...new Set(referencedIds)].map((id) => byId.get(id) ?? "").filter((name) => name && !allowed.has(normalizeVietnamese(name)));
     if (outside.length)
