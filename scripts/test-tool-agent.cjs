@@ -1410,7 +1410,7 @@ test("62 CV-42 after 08/12: when the model cannot fix it, the fallback proposal 
   assert.equal(asked.requiresConfirmation, false);
 });
 
-test("63 after 08/12: an accepted proposal tells the model the cart has not changed and which words to use", async () => {
+test("63 after 08/12: an accepted proposal tells the model, in one short fact, that the cart has not changed", async () => {
   const pepsi = await catalogItem("Pepsi (Vừa)");
   let result;
   await turn(scripted([
@@ -1418,33 +1418,66 @@ test("63 after 08/12: an accepted proposal tells the model the cart has not chan
     (messages) => { result = lastToolResult(messages); return text("Mình đề xuất thêm 1 × Pepsi (Vừa). Bạn bấm “Xác nhận thao tác” nhé."); },
   ]), user(), "lấy 1 pepsi vừa");
   assert.equal(result.status, "awaiting_customer_confirmation");
-  assert.match(result.note.normalize("NFC"), /Giỏ CHƯA thay đổi.*Mình đề xuất.*không viết "đã thêm"/s);
+  assert.equal(result.note.normalize("NFC"), "Đề xuất đang chờ khách bấm “Xác nhận thao tác”; giỏ chưa thay đổi.");
+  // The wording rules live in the prompt (runs 16–17: a long note here came with many empty replies).
   assert.match(TOOL_AGENT_PROMPT, /Mình đề xuất thêm 1 × <món>/);
+  assert.match(TOOL_AGENT_PROMPT, /Không bao giờ nói "đã thêm"/);
   assert.match(TOOL_AGENT_PROMPT, /đề xuất các món đã rõ, và trong cùng câu trả lời hỏi khách chọn loại nào/);
 });
 
-test("64 run 16, CV-42: '2 miếng gà rán' proposed as 2 × '2 Miếng Gà Rán' is sent back with the ordered quantity", async () => {
+test("64 runs 16–17, CV-42: 2 × '2 Miếng Gà Rán' for '2 miếng gà rán' is held back by the server; nothing wrong waits behind the button", async () => {
   const [chicken, pepsi] = await Promise.all(["2 Miếng Gà Rán", "Pepsi (Vừa)"].map(catalogItem));
-  let feedback, searched;
+  const userId = user();
+  let wrong, searched;
   const r = await turn(scripted([
     tools(["search_menu", { query: "2 miếng gà rán" }], ["search_menu", { query: "pepsi vừa" }], ["search_menu", { query: "khoai lắc" }]),
     (messages) => { searched = messages.at(-1).content.map((block) => JSON.parse(block.content)); return tool("propose_cart_change", { changes: [{ action: "add", item_id: chicken.id, quantity: 2 }, { action: "add", item_id: pepsi.id, quantity: 1 }] }); },
-    text("Mình đề xuất thêm 2 × 2 Miếng Gà Rán và 1 × Pepsi (Vừa). Còn khoai lắc bạn chọn Khoai Lắc Phô Mai (L) hay Khoai Lắc Bơ Tỏi (L)?"),
     (messages) => {
-      feedback = messages.at(-1).content;
+      wrong = lastToolResult(messages);
       return tool("propose_cart_change", { changes: [{ action: "add", item_id: chicken.id, quantity: 1 }, { action: "add", item_id: pepsi.id, quantity: 1 }] });
     },
-  ]), user(), CV42);
+    text("Mình đề xuất thêm 1 × 2 Miếng Gà Rán và 1 × Pepsi (Vừa), bạn bấm “Xác nhận thao tác” nhé. Còn khoai lắc bạn chọn Khoai Lắc Phô Mai (L) hay Khoai Lắc Bơ Tỏi (L)?"),
+  ]), userId, CV42);
   assert.equal(searched[0].items.find((item) => item.id === chicken.id).ordered_quantity, 1, "search said 1 portion of '2 Miếng Gà Rán'");
-  assert.match(feedback.normalize("NFC"), /Khách gọi 1 × 2 Miếng Gà Rán.*đề xuất ghi 2 × 2 Miếng Gà Rán.*quantity = 1/s);
-  // Out of steps after the corrected proposal: the server's summary of the corrected proposal is shown.
-  assert.match(r.reply.normalize("NFC").replace(/\s/g, " "), /Thêm 1 × 2 Miếng Gà Rán: 74\.000 ₫/);
-  // Not every quantity difference is an error: an item the customer did not order with a count is left alone.
+  assert.equal(wrong.status, "blocked", "the whole proposal is held back, Pepsi too");
+  assert.deepEqual(wrong.summary, []);
+  assert.match(wrong.blocked.join(" ").normalize("NFC"), /Khách gọi 1 × "2 Miếng Gà Rán".*không phải 2.*quantity = 1/s);
+  assert.deepEqual(r.pendingConfirmation.summary.map((s) => s.normalize("NFC").replace(/\s/g, " ")),
+    ["Thêm 1 × 2 Miếng Gà Rán: 74.000 ₫", "Thêm 1 × Pepsi (Vừa): 17.000 ₫"]);
+  // Out of steps right after the wrong proposal: no proposal and no button, never the wrong summary.
+  const stuck = await turn(scripted([
+    tools(["search_menu", { query: "2 miếng gà rán" }], ["search_menu", { query: "pepsi vừa" }]),
+    tool("propose_cart_change", { changes: [{ action: "add", item_id: chicken.id, quantity: 2 }, { action: "add", item_id: pepsi.id, quantity: 1 }] }),
+    text("Mình đề xuất thêm 2 × 2 Miếng Gà Rán, bạn bấm “Xác nhận thao tác” nhé."),
+    text("Mình đề xuất thêm 2 × 2 Miếng Gà Rán, bạn bấm “Xác nhận thao tác” nhé."),
+  ]), user(), "lấy 2 miếng gà rán với 1 pepsi vừa");
+  assert.equal(stuck.requiresConfirmation, false);
+  assert.doesNotMatch(stuck.reply, /148\.000|2 × 2 Miếng/);
+  // Rule 18 in the reply check stays as a second line of defence; an item not ordered with a count is left alone.
   const free = checkReply("Mình đề xuất thêm 3 × Pepsi (Vừa). Bạn bấm “Xác nhận thao tác” nhé.", {
     catalog: [{ id: pepsi.id, name: pepsi.name, price: pepsi.price, available: true }], proposalPending: true, proposedThisTurn: true,
     proposalItems: [pepsi.name], proposalSummary: [`Thêm 3 × ${pepsi.name}: 51.000 ₫`], orderedItems: [],
   });
   assert.ok(free.ok, free.problems.join(" | "));
+  const caught = checkReply("Mình đề xuất thêm 2 × 2 Miếng Gà Rán. Bạn bấm “Xác nhận thao tác” nhé.", {
+    catalog: [{ id: chicken.id, name: chicken.name, price: chicken.price, available: true }], proposalPending: true, proposedThisTurn: true,
+    proposalItems: [chicken.name], proposalSummary: ["Thêm 2 × 2 Miếng Gà Rán: 148.000 ₫"], orderedItems: ["1 × 2 Miếng Gà Rán"],
+  });
+  assert.match(caught.problems.join(" ").normalize("NFC"), /Khách gọi 1 × 2 Miếng Gà Rán.*đề xuất ghi 2 × 2 Miếng Gà Rán/s);
+});
+
+test("66 runs 16–17: an empty reply gets one short nudge and keeps the fact-check retry", async () => {
+  const pepsi = await catalogItem("Pepsi (Vừa)");
+  let nudge, feedback;
+  const r = await turn(scripted([
+    tool("propose_cart_change", { changes: [{ action: "add", item_id: pepsi.id, quantity: 1 }] }),
+    text(""),
+    (messages) => { nudge = messages.at(-1).content; return text("Mình đã thêm 1 Pepsi (Vừa) rồi nhé."); },
+    (messages) => { feedback = messages.at(-1).content; return text("Mình đề xuất thêm 1 × Pepsi (Vừa), bạn bấm “Xác nhận thao tác” nhé."); },
+  ]), user(), "lấy 1 pepsi vừa");
+  assert.match(nudge, /Bạn chưa viết gì cho khách/);
+  assert.match(feedback.normalize("NFC"), /Không được nói đã thêm/, "the fact-check retry was still available after the empty reply");
+  assert.match(r.reply, /Mình đề xuất thêm 1 × Pepsi \(Vừa\)/);
 });
 
 test("65 run 16, CV-02#2: 'ăn mì ý với bơ gơ thôi' answered with burgers only is sent back; gà rán was turned down", async () => {

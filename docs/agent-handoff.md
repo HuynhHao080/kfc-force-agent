@@ -1,6 +1,15 @@
 # Bàn giao phiên làm việc agent (cho Claude ở máy khác)
 
-Cập nhật 09/12/2026, sau commit `274a7ef` trên `feat/vino-agent-natural-replies` (PR #36). Ghi chú này để một phiên Claude Code mới, trên máy khác, hiểu dự án và làm tiếp mà không phải hỏi lại. Đọc cùng `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md` và [agent-conversation-eval.md](agent-conversation-eval.md). Không chứa secret, số điện thoại hay mã tài khoản.
+Cập nhật 09/12/2026, trên `feat/vino-agent-natural-replies` (PR #36). Ghi chú này để một phiên Claude Code mới, trên máy khác, hiểu dự án và làm tiếp mà không phải hỏi lại. `CLAUDE.md` của branch này import file này nên Claude Code tự nạp khi mở dự án. Đọc cùng `AGENTS.md`, `CONTRIBUTING.md` và [agent-conversation-eval.md](agent-conversation-eval.md). Không chứa secret, số điện thoại hay mã tài khoản. **Khi làm xong một việc, cập nhật mục 2–3 của file này.**
+
+## 0. Bắt đầu trên máy mới
+
+1. `git clone https://github.com/HuynhHao080/kfc-force-agent.git` rồi `git switch feat/vino-agent-natural-replies` (ghi chú và dòng import chỉ có trên branch này, `main` chưa có).
+2. `npm ci`. Node.js 22.13+.
+3. Kiểm tra máy: `git status --short`, `git log --oneline -3`, `npm run check` (phải xanh trước khi sửa).
+4. Muốn gọi Haiku thật: người dùng tự cấu hình AWS profile `kfc-dev` (`aws configure --profile kfc-dev` hoặc SSO) trên máy mới. Claude không nhận hay gõ access key. Kiểm tra cấu hình offline: `npm run llm:doctor`.
+5. `.env.local` không có trong Git. Chạy local không cần nó (truyền biến môi trường như mục 5). Demo WhatsApp cần `.env.local` riêng do người dùng tự điền token.
+6. Hỏi người dùng việc tiếp theo; mặc định là mục 3.
 
 ## 1. Người dùng và quy tắc làm việc (bắt buộc)
 
@@ -16,9 +25,9 @@ Cập nhật 09/12/2026, sau commit `274a7ef` trên `feat/vino-agent-natural-rep
 ## 2. Hiện trạng (09/12/2026)
 
 - Luồng chính: khách chat → agent dùng công cụ (`KFC_AGENT_MODE=tools`) → đề xuất giỏ kèm nút “Xác nhận thao tác” → đặt đơn → kitchen board. Kênh chính là WhatsApp (đã code + test offline, chưa thử Meta thật, chưa deploy); web `/chat` dùng để demo/test.
-- Agent dùng công cụ: model tự gọi `search_menu`, `view_cart`, `get_recent_orders`, `official_info`, `propose_cart_change`, `decline_off_topic`, tối đa 4 lượt gọi model mỗi tin. Câu trả lời đi qua `reply-guard.ts` (19 quy tắc, xem đầu file) trước khi tới khách; sai thì trả lại model một lần, rồi hỏi lại, rồi câu dự phòng.
+- Agent dùng công cụ: model tự gọi `search_menu`, `view_cart`, `get_recent_orders`, `official_info`, `propose_cart_change`, `decline_off_topic`, tối đa 4 lượt gọi model mỗi tin. Câu trả lời đi qua `reply-guard.ts` (19 quy tắc, xem đầu file) trước khi tới khách; sai thì trả lại model một lần, rồi hỏi lại, rồi câu dự phòng; câu rỗng được nhắc riêng một lần.
 - **Chưa deploy bản agent này lên AWS.** AgentCore runtime cũ (v8, tháng 11) là bản trước rất xa; muốn deploy lại phải được duyệt từng bước.
-- PR #36 có 11 commit (tính cả commit thêm ghi chú này), chờ review. Mô tả PR mới cập nhật tới commit 9 (lượt 13); chưa ghi commit `274a7ef` và lượt 14–17.
+- PR #36 có 12 commit, chờ review. Mô tả PR mới cập nhật tới commit 9 (lượt 13); chưa ghi các commit sau (`274a7ef`, ghi chú bàn giao, ba sửa sau lượt 17) và lượt 14–17.
 
 ### Kết quả đo với Haiku thật
 
@@ -34,13 +43,15 @@ Chi phí Bedrock từ 04/12: khoảng 537 lượt gọi, ước tính ~4 USD the
 
 ## 3. Việc đang dở (theo thứ tự đề xuất)
 
-Ba sửa offline đã đề xuất sau lượt 17, **người dùng chưa duyệt** (hỏi lại trước khi làm):
+Ba sửa sau lượt 17 **đã làm và test offline (09/12), CHƯA đo với Haiku thật**:
 
-1. **CV-42, số lượng sai vẫn tới tay khách.** Rule 18 bắt được "2 × 2 Miếng Gà Rán" nhưng lượt đó đã dùng lần trả lại duy nhất cho rule 12, nên câu dự phòng hiện đúng đề xuất sai (148k). Đề xuất: kiểm tra `ordered_quantity` ngay trong `propose_cart_change` (trả `blocked` kèm lý do), để model sửa ở lượt gọi sau và câu dự phòng không bao giờ hiện đề xuất sai.
-2. **Câu trả lời rỗng sau khi đề xuất tăng từ 2 (lượt 13) lên 9–10 (lượt 16, 17)**, kể từ khi thêm ghi chú "Giỏ CHƯA thay đổi…" vào kết quả `propose_cart_change` (`agent-core.ts`, hàm `proposeChanges`). Tốn thêm một lượt gọi mỗi lần (p95 5,1 s → 6,6 s) và chiếm lần trả lại. Đề xuất: viết ghi chú ngắn, dạng thông tin; câu rỗng không chiếm lần trả lại.
-3. **CV-02#2** ("ăn mì ý với bơ gơ thôi") giờ qua nhờ rule 19 nhưng còn câu "không tìm thấy bơ gơ" (offline thì "bơ gơ" ra đủ burger). Đề xuất: ghi câu tìm của model vào log debug (chỉ câu tìm) để biết model đã tìm gì.
+1. **CV-42, số lượng sai tới tay khách** (lượt 17: câu dự phòng hiện 2 × "2 Miếng Gà Rán", 148k). Giờ `proposeChanges` (`agent-core.ts`) nhớ `ordered_quantity` của các lần `search_menu` trong lượt; món thêm mà số lượng khác thì **giữ lại cả đề xuất** (`blocked` kèm lý do), model sửa ở lượt gọi sau. Rule 18 trong guard vẫn giữ làm lớp thứ hai. Test 64.
+2. **Câu trả lời rỗng sau đề xuất** (2 ở lượt 13 → 9–10 ở lượt 16, 17). Ghi chú trong kết quả `propose_cart_change` rút còn một câu thông tin ("Đề xuất đang chờ khách bấm…; giỏ chưa thay đổi."), quy tắc cách viết để ở prompt. Câu rỗng được nhắc riêng một lần (`EMPTY_REPLY_NUDGE`, log `tool_agent_empty_reply`), không chiếm lần trả lại của guard. Test 63, 66.
+3. **CV-02#2** còn câu "không tìm thấy bơ gơ". Với `TOOL_AGENT_DEBUG=1`, log `tool_agent_search` ghi câu tìm, bộ lọc, số kết quả, `notOnMenu` của từng lần `search_menu` (chỉ từ khoá món, không có tin khách). Chưa sửa hành vi: đọc log của lượt đo sau rồi mới quyết.
 
-Sau đó (cần duyệt chạy lại cả bộ ~120 lượt gọi): ghi lượt 14–17 (và lượt mới) vào `docs/agent-conversation-eval.md`, cập nhật mô tả PR #36, cập nhật tài liệu khóa luận (Claude Docs, mục 6), xem CI của PR.
+**Bước tiếp theo, cần người dùng duyệt ngân sách:** chạy lại cả bộ 42 hội thoại (lượt 18, ~120 lượt gọi, trần đề xuất 130, ~1 USD). So với lượt 17: CV-42 (số lượng, hỏi vị khoai lắc), số `tool_agent_empty_reply`, p95, và đọc `tool_agent_search` của CV-02#2. Đọc tay mọi câu của CV-02, CV-40, CV-41, CV-42.
+
+Sau đó: ghi lượt 14–18 vào `docs/agent-conversation-eval.md`, cập nhật mô tả PR #36, cập nhật tài liệu khóa luận (Claude Docs, mục 6), xem CI của PR, bỏ dòng `@docs/agent-handoff.md` trong `CLAUDE.md` trước khi merge.
 
 ## 4. Bản đồ mã
 
@@ -54,7 +65,7 @@ Sau đó (cần duyệt chạy lại cả bộ ~120 lượt gọi): ghi lượt 
 | `src/lib/agent/understanding/menu-resolver.ts` | Alias tiếng lóng (`PHRASE_ALIASES`), thẻ khái niệm (`CONCEPT_TAGS`: không xương, Zinger cay), `namedProductFamilies` |
 | `tests/data/agent-conversations/conversations.vi.json` | Bộ 42 hội thoại (CV-01..42); bộ phát triển, không phải bộ đánh giá độc lập |
 | `scripts/conversation-eval-core.cjs` | Chấm điểm; hỗ trợ `proposalOrClarify.orPartial`, `quantities` theo từng lựa chọn |
-| `scripts/test-tool-agent.cjs` | Test offline agent với model giả lập (72 test, mới nhất 59–65) |
+| `scripts/test-tool-agent.cjs` | Test offline agent với model giả lập (73 test, mới nhất 59–66) |
 | `scripts/test-understanding.cjs` | Test tìm món/tiếng lóng (24 test) |
 
 Lưu ý: "Zinger là gà cay" là kiến thức chung, snapshot thực đơn không ghi "cay"; người dùng chưa xác nhận lại với website KFC.

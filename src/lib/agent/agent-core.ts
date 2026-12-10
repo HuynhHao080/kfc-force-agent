@@ -682,6 +682,9 @@ async function runToolAgent(
   let pendingConfirmation: PendingConfirmation | null = null;
   let proposedActions: ProposedAction[] = [];
   let proposalExecution: ActionExecutionResult[] = [];
+  // item_id → quantity the customer ordered by name and count in this message ("2 miếng gà rán" → 1 × "2 Miếng Gà Rán"),
+  // as search_menu reported it (ordered_quantity).
+  const orderedQuantities = new Map<string, number>();
   const deps: ToolAgentDeps = {
     channel,
     async searchMenu(input) {
@@ -731,6 +734,7 @@ async function runToolAgent(
       const ranked = [...all.filter(isExact), ...all.filter((item) => !isExact(item))];
       const hit = (item: (typeof all)[number]) => {
         const ordered = orderedQuantity(item);
+        if (ordered) orderedQuantities.set(item.id, ordered);
         return {
           id: item.id, name: item.name, price: item.price,
           category: categoryName.get(item.categoryId),
@@ -836,7 +840,16 @@ async function runToolAgent(
         const meant = item ? variantMismatch(item, message, onSale) : undefined;
         return item && meant ? [{ change, item, meant }] : [];
       });
-      const actions: ProposedAction[] = changes.filter((change) => !wrongSize.some((entry) => entry.change === change)).map((change) => ({
+      // Run 17 (CV-42): "2 miếng gà rán" was found as 1 × "2 Miếng Gà Rán" and proposed as 2 × (4 pieces). The reply
+      // check caught it, but its one retry was used, so the fallback showed the wrong proposal. The whole proposal is
+      // held back here instead: nothing half right waits behind the button, and the model fixes it on its next call.
+      const wrongQuantity = changes.flatMap((change) => {
+        const ordered = change.action === "add" && change.item_id ? orderedQuantities.get(change.item_id) : undefined;
+        const item = ordered !== undefined ? catalogNames.find((entry) => entry.id === change.item_id) : undefined;
+        return item && ordered !== undefined && change.quantity !== ordered ? [{ item, ordered, proposed: change.quantity }] : [];
+      });
+      const held = (change: CartChange) => wrongQuantity.length > 0 || wrongSize.some((entry) => entry.change === change);
+      const actions: ProposedAction[] = changes.filter((change) => !held(change)).map((change) => ({
         id: randomUUID(),
         type: change.action === "add" ? "ADD_TO_CART" : change.action === "set_quantity" ? "UPDATE_CART"
           : change.action === "remove" ? "REMOVE_FROM_CART" : "CLEAR_CART",
@@ -853,6 +866,7 @@ async function runToolAgent(
       const blocked = [
         ...(clearOnEmpty ? ["Giỏ đang trống nên không có gì để xoá: đề xuất khách chưa bấm xác nhận không nằm trong giỏ, và đề xuất mới tự thay đề xuất cũ. Chỉ đề xuất thêm món khách muốn."] : []),
         ...wrongSize.map(({ item, meant }) => `Khách vừa nói cỡ của "${meant.name}" (item_id=${meant.id}), không phải "${item.name}": chưa đề xuất món này; gọi lại propose_cart_change với đúng item_id đó.`),
+        ...wrongQuantity.map(({ item, ordered, proposed }) => `Khách gọi ${ordered} × "${item.name}" (ordered_quantity; số đầu tên món đã là số miếng trong một phần), không phải ${proposed}: chưa đề xuất gì. Gọi lại propose_cart_change với đủ các món, "${item.name}" quantity = ${ordered}.`),
         ...unknownIds.map((id) => {
           // Close names with their real ids, so the next call can fix the proposal without another search.
           const close = similarItems(String(id), catalogItems.filter((item) => item.isActive && item.isAvailable));
@@ -886,10 +900,11 @@ async function runToolAgent(
         items,
         blocked,
         // Storing an empty proposal cleared any earlier one: the customer has nothing to confirm now.
-        // 08/12 (CV-42, twice, and the browser test): right after this result Haiku wrote "đã thêm …". The reminder
-        // sits next to the data the reply is written from, with the wording to use.
+        // 08/12 (CV-42, twice, and the browser test): right after this result Haiku wrote "đã thêm …", so the result
+        // says the cart has not changed. Runs 16–17: a longer note with wording rules here came with 9–10 empty
+        // replies per run (2 in run 13); the wording rules stay in the prompt, the note states the fact only.
         note: pending.length
-          ? "Giỏ CHƯA thay đổi: đây chỉ là đề xuất chờ khách bấm “Xác nhận thao tác”. Viết \"Mình đề xuất …\" hoặc \"Mình đã chuẩn bị đề xuất: …\" rồi nhắc khách bấm nút; không viết \"đã thêm\", \"đã đặt\", \"đã xoá\", \"đã cập nhật\" hay \"Xong\". Món khách gọi mà chưa có trong đề xuất (còn nhiều lựa chọn) thì hỏi tiếp trong cùng câu trả lời."
+          ? "Đề xuất đang chờ khách bấm “Xác nhận thao tác”; giỏ chưa thay đổi."
           : "Không có đề xuất nào đang chờ (đề xuất trước, nếu có, đã bị huỷ). Không nhắc khách bấm nút; sửa lại rồi gọi propose_cart_change lần nữa hoặc nói rõ cho khách.",
       };
     },
