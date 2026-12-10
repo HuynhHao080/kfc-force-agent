@@ -82,9 +82,11 @@ export function Storefront() {
   const [readOnlyLlm, setReadOnlyLlm] = useState(false);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [addingItemId, setAddingItemId] = useState<string | null>(null);
   const [chatBusy, setChatBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [noticeIcon, setNoticeIcon] = useState<"check" | "cart">("check");
   const [noticeVersion, setNoticeVersion] = useState(0);
   const [noticeLeaving, setNoticeLeaving] = useState(false);
   const [noticeHovered, setNoticeHovered] = useState(false);
@@ -93,10 +95,17 @@ export function Storefront() {
   const [feedbackDraft, setFeedbackDraft] = useState<{ orderId: string; feedback: OrderFeedback | null } | null>(null);
   const [reorder, setReorder] = useState<ReorderPreview | null>(null);
   const [reorderError, setReorderError] = useState("");
+  const showNotice = (message: string, icon: "check" | "cart" = "check") => {
+    setNoticeIcon(icon);
+    setNoticeLeaving(false);
+    setNotice(message);
+    setNoticeVersion((version) => version + 1);
+  };
   const [category, setCategory] = useState("all");
   const [query, setQuery] = useState("");
   // #25: the conversation is the main screen; the menu and order history are secondary views.
   const [tab, setTab] = useState<"chat" | "menu" | "orders">("chat");
+  const [activeCategoryInView, setActiveCategoryInView] = useState<string | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [mobileAssistantOpen, setMobileAssistantOpen] = useState(false);
   const [cancelId, setCancelId] = useState<string | null>(null);
@@ -113,6 +122,8 @@ export function Storefront() {
   const mobileAssistantDialog = useRef<HTMLDialogElement>(null);
   const mobileAssistantTrigger = useRef<HTMLButtonElement>(null);
   const categoryList = useRef<HTMLDivElement>(null);
+  const categoryNavigation = useRef<HTMLDivElement>(null);
+  const menuGrid = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const mobile = window.matchMedia("(max-width: 800px)");
     const closeOnDesktop = () => {
@@ -322,7 +333,7 @@ export function Storefront() {
     const timer = window.setTimeout(
       () => {
         setPending(null);
-        setNotice(
+        showNotice(
           "Đề xuất đã hết hạn. Vui lòng gửi lại yêu cầu để xác nhận thay đổi mới.",
         );
       },
@@ -430,7 +441,7 @@ export function Storefront() {
       setCheckoutAttempt(null);
       setReorder(null);
       setTab("menu");
-      setNotice(
+      showNotice(
         result.replayed
           ? "Yêu cầu đặt lại này đã được xử lý trước đó. Đây là giỏ hiện tại, không thêm món lần nữa."
           : "Đã thêm lại món vào giỏ theo giá hiện tại. Chưa tạo đơn mới; hãy kiểm tra giỏ và checkout.",
@@ -468,6 +479,7 @@ export function Storefront() {
     body?: object,
     message?: string,
     onSaved?: () => void,
+    icon: "check" | "cart" = "check",
   ) =>
     run(async () => {
       let updated: Basket;
@@ -486,11 +498,7 @@ export function Storefront() {
       setPending(null);
       checkoutKey.current = null;
       setCheckoutAttempt(null);
-      if (message) {
-        setNoticeLeaving(false);
-        setNotice(message);
-        setNoticeVersion(version => version + 1);
-      }
+      if (message) showNotice(message, icon);
       onSaved?.();
     });
   const prepareHandoff = () => run(async () => {
@@ -533,7 +541,7 @@ export function Storefront() {
     checkoutKey.current = null;
     setCheckoutAttempt(null);
     setClearCartDraft(null);
-    setNotice("Đã xóa toàn bộ giỏ hàng.");
+    showNotice("Đã xóa toàn bộ giỏ hàng.");
     setCartOpen(true);
     requestAnimationFrame(() => cartTriggerRef.current?.focus());
   });
@@ -585,7 +593,7 @@ export function Storefront() {
     // Ordered from the conversation: stay there, the order's status card appears in it.
     setTab((current) => current === "chat" ? "chat" : "orders");
     requestAnimationFrame(() => (document.getElementById("orders-title") ?? document.getElementById("conversation-message"))?.focus());
-    setNotice(recovered
+    showNotice(recovered
       ? "Đã tìm thấy đơn từ yêu cầu vừa gửi. Hãy kiểm tra thông tin đã lưu trong chi tiết đơn."
       : "Đã ghi nhận đơn demo của bạn. Bạn có thể xem lại thông tin bên dưới.");
     checkoutKey.current = null;
@@ -693,7 +701,7 @@ export function Storefront() {
       body: JSON.stringify({ itemId: item.id, saved, revision: favorites.revision }),
     });
     setFavorites(updated);
-    setNotice(saved ? `Đã lưu ${item.name} vào món yêu thích.` : `Đã bỏ lưu ${item.name}.`);
+    showNotice(saved ? `Đã lưu ${item.name} vào món yêu thích.` : `Đã bỏ lưu ${item.name}.`);
   });
   const basketQuantities: Record<string, number> = {};
   for (const line of basket.items) {
@@ -836,6 +844,79 @@ export function Storefront() {
   const checkoutUnavailable = !purchaseAssistant && (!shop || (!shop.availability.canPickup && !shop.availability.canDelivery));
   // Purchase-assistant mode has its own menu-first layout and no in-app checkout.
   const view = purchaseAssistant && tab === "chat" ? "menu" : tab;
+  const trackCategoryFromScroll =
+    view === "menu" &&
+    ready &&
+    category === "all" &&
+    !query.trim() &&
+    !maximumPrice &&
+    !favoritesOnly &&
+    menuSort === "default";
+  useEffect(() => {
+    if (!trackCategoryFromScroll) return;
+
+    let frame: number | null = null;
+    const updateCurrentCategory = () => {
+      if (frame !== null) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = null;
+        const navigation = categoryNavigation.current;
+        const grid = menuGrid.current;
+        if (!navigation || !grid) {
+          setActiveCategoryInView("all");
+          return;
+        }
+
+        const navigationRect = navigation.getBoundingClientRect();
+        if (navigationRect.bottom <= 0 || navigationRect.top >= window.innerHeight) {
+          setActiveCategoryInView("all");
+          return;
+        }
+
+        const marker = navigationRect.bottom + 12;
+        let currentCategory = "all";
+        for (const card of Array.from(grid.querySelectorAll<HTMLElement>("[data-category-id]"))) {
+          const cardTop = card.getBoundingClientRect().top;
+          if (cardTop > marker) break;
+          currentCategory = card.dataset.categoryId ?? currentCategory;
+        }
+        setActiveCategoryInView(current =>
+          current === currentCategory ? current : currentCategory,
+        );
+      });
+    };
+
+    window.addEventListener("scroll", updateCurrentCategory, { passive: true });
+    window.addEventListener("resize", updateCurrentCategory);
+    updateCurrentCategory();
+    return () => {
+      window.removeEventListener("scroll", updateCurrentCategory);
+      window.removeEventListener("resize", updateCurrentCategory);
+      if (frame !== null) window.cancelAnimationFrame(frame);
+    };
+  }, [revealKey, trackCategoryFromScroll]);
+  useEffect(() => {
+    if (!trackCategoryFromScroll || !activeCategoryInView) return;
+    const scrollCategoryIntoView = () => {
+      const list = categoryList.current;
+      const button = list && Array.from(
+        list.querySelectorAll<HTMLButtonElement>("button[data-category-id]"),
+      ).find(entry => entry.dataset.categoryId === activeCategoryInView);
+      if (!list || !button) return;
+
+      const listRect = list.getBoundingClientRect();
+      const buttonRect = button.getBoundingClientRect();
+      if (buttonRect.left < listRect.left) {
+        list.scrollBy({ left: buttonRect.left - listRect.left - 8, behavior: "smooth" });
+      } else if (buttonRect.right > listRect.right) {
+        list.scrollBy({ left: buttonRect.right - listRect.right + 8, behavior: "smooth" });
+      }
+    };
+
+    scrollCategoryIntoView();
+    window.addEventListener("resize", scrollCategoryIntoView);
+    return () => window.removeEventListener("resize", scrollCategoryIntoView);
+  }, [activeCategoryInView, trackCategoryFromScroll]);
   const dismissPending = () => run(async () => {
     if (!pending) return;
     await customerRequest(`/api/chat?confirmationId=${encodeURIComponent(pending.id)}`, { method: "DELETE" });
@@ -916,7 +997,7 @@ export function Storefront() {
                 <circle cx="18" cy="20" r="1.4" fill="currentColor" />
               </svg>
               <span className="header-cart-label">Giỏ hàng</span>
-              <b aria-live="polite">{count}</b>
+              <b key={count} aria-live="polite">{count}</b>
             </button>
             {cartOpen && (
               <div
@@ -996,7 +1077,7 @@ export function Storefront() {
                         method: "DELETE",
                       });
                       clearIdentityView();
-                      setNotice("Đã đăng xuất tài khoản.");
+                      showNotice("Đã đăng xuất tài khoản.");
                       await refresh();
                     })
                   }
@@ -1105,7 +1186,7 @@ export function Storefront() {
         )}
         {notice && (
           <div
-            className={`notice-box storefront-notice scroll-reveal${noticeLeaving ? " is-leaving" : ""}`}
+            className={`notice-box storefront-notice${noticeIcon === "cart" ? " is-success" : ""}${noticeLeaving ? " is-leaving" : ""}`}
             onMouseEnter={() => {
               setNoticeHovered(true);
               setNoticeLeaving(false);
@@ -1122,9 +1203,16 @@ export function Storefront() {
             }}
           >
             <span className="storefront-notice-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" focusable="false">
-                <path d="m5 12.5 4.2 4.2L19 7" />
-              </svg>
+              {noticeIcon === "cart" ? (
+                <svg viewBox="0 0 24 24" focusable="false">
+                  <path d="M6 8h12l1 12H5L6 8Z" />
+                  <path d="M9 8V6a3 3 0 0 1 6 0v2m-6 7 2 2 4-4" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" focusable="false">
+                  <path d="m5 12.5 4.2 4.2L19 7" />
+                </svg>
+              )}
             </span>
             <span className="storefront-notice-message" role="status">{notice}</span>
             <button type="button" aria-label="Ẩn thông báo" onClick={() => setNotice("")}>
@@ -1219,7 +1307,7 @@ export function Storefront() {
                   </span>
                 </label>
                 </div>}
-                <div className="category-navigation scroll-reveal">
+                <div ref={categoryNavigation} className="category-navigation scroll-reveal">
                 <button type="button" className="category-scroll" aria-label="Cuộn danh mục sang trái" onClick={() => categoryList.current?.scrollBy({ left: -240, behavior: "smooth" })}>‹</button>
                 <div
                   ref={categoryList}
@@ -1228,7 +1316,10 @@ export function Storefront() {
                   aria-label="Danh mục món"
                 >
                   <button
+                    className={trackCategoryFromScroll && activeCategoryInView && activeCategoryInView !== "all" ? "is-scroll-inactive" : undefined}
                     aria-pressed={category === "all"}
+                    aria-current={trackCategoryFromScroll && activeCategoryInView === "all" ? "location" : undefined}
+                    data-category-id="all"
                     onClick={() => setCategory("all")}
                   >
                     Tất cả món
@@ -1236,7 +1327,10 @@ export function Storefront() {
                   {categories.map((entry) => (
                     <button
                       key={entry.id}
+                      className={trackCategoryFromScroll && activeCategoryInView === entry.id ? "is-scroll-active" : undefined}
                       aria-pressed={category === entry.id}
+                      aria-current={trackCategoryFromScroll && activeCategoryInView === entry.id ? "location" : undefined}
+                      data-category-id={entry.id}
                       onClick={() => setCategory(entry.id)}
                     >
                       {entry.name}
@@ -1293,11 +1387,12 @@ export function Storefront() {
                     </article>)}
                   </div>
                 </section>}
-                <div className="menu-grid">
+                <div ref={menuGrid} className="menu-grid">
                   {filtered.map((item, index) => (
                     <article
                       className="menu-card scroll-reveal"
                       key={item.id}
+                      data-category-id={item.categoryId}
                       style={{ transitionDelay: `${Math.min(index, 8) * 45}ms` }}
                     >
                       <button type="button" className="favorite-button"
@@ -1305,11 +1400,14 @@ export function Storefront() {
                         aria-pressed={favorites?.itemIds.includes(item.id) ?? false}
                         disabled={disabled || !favorites} onClick={() => toggleFavorite(item)}>
                         <svg className="favorite-heart" viewBox="0 0 24 24" aria-hidden="true">
-                          <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z" />
+                          <path d="M20.84 8.59C20.84 13.92 12 19.35 12 19.35S3.16 13.92 3.16 8.59A5.34 5.34 0 0 1 12 5.72a5.34 5.34 0 0 1 8.84 2.87Z" />
                         </svg>
                       </button>
                       <button type="button" className={`food-art product-photo-trigger food-${index % 3}`} aria-label={`Ảnh và thông tin ${item.name}`} onClick={() => { setError(""); setProduct(item); }}>
-                        <span className="food-art-label" aria-hidden="true">
+                        <span
+                          className={`food-art-label${categories.find(entry => entry.id === item.categoryId)?.name.toLocaleLowerCase("vi-VN").includes("ưu đãi") ? " is-promo" : ""}`}
+                          aria-hidden="true"
+                        >
                           {categories.find(entry => entry.id === item.categoryId)?.name ?? "KFC"}
                         </span>
                         <span className="food-art-index" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
@@ -1337,18 +1435,38 @@ export function Storefront() {
                           <strong>{money(item.price)}</strong>
                           <button
                             disabled={disabled}
-                            className="add-button"
-                            aria-label={`${(basketQuantities[item.id] ?? 0) >= 1 ? "Thêm" : "Chọn"} ${item.name}`}
-                            onClick={() =>
-                              mutateCart(
+                            className={`add-button${addingItemId === item.id && busy ? " is-loading" : ""}`}
+                            aria-busy={addingItemId === item.id && busy}
+                            aria-label={
+                              addingItemId === item.id && busy
+                                ? `Đang thêm ${item.name} vào giỏ`
+                                : `${(basketQuantities[item.id] ?? 0) >= 1 ? "Thêm" : "Chọn"} ${item.name}`
+                            }
+                            onClick={() => {
+                              if (working.current) return;
+                              setAddingItemId(item.id);
+                              void mutateCart(
                                 "/api/cart",
                                 "POST",
                                 { menuItemId: item.id, quantity: 1 },
-                                `Đã thêm ${item.name} vào giỏ.`,
-                              )
-                            }
+                                `Đã thêm ${item.name} vào giỏ hàng thành công.`,
+                                undefined,
+                                "cart",
+                              ).finally(() =>
+                                setAddingItemId((current) =>
+                                  current === item.id ? null : current,
+                                ),
+                              );
+                            }}
                           >
-                            + <span>{(basketQuantities[item.id] ?? 0) >= 1 ? "Thêm món" : "Chọn món"}</span>
+                            {addingItemId === item.id && busy ? (
+                              <span className="loading-content">
+                                <span className="loading-spinner" aria-hidden="true" />
+                                Đang thêm…
+                              </span>
+                            ) : (
+                              <>+ <span>{(basketQuantities[item.id] ?? 0) >= 1 ? "Thêm món" : "Chọn món"}</span></>
+                            )}
                           </button>
                         </div>
                       </div>
@@ -1407,7 +1525,7 @@ export function Storefront() {
           }}
           onExpired={() => {
             clearIdentityView();
-            setNotice("Phiên tài khoản đã thay đổi. Vui lòng đăng nhập lại.");
+            showNotice("Phiên tài khoản đã thay đổi. Vui lòng đăng nhập lại.");
             void refresh().catch(() => {});
           }}
         />
@@ -1423,7 +1541,7 @@ export function Storefront() {
           onSessionEnded={(message) => {
             setSettingsOpen(false);
             clearIdentityView();
-            setNotice(message);
+            showNotice(message);
             changes.current?.postMessage("changed");
             void refresh().catch(() =>
               setError("Chưa tải được phiên khách. Vui lòng tải lại trang."),
@@ -1438,7 +1556,7 @@ export function Storefront() {
             clearIdentityView();
             setAccountOpen(false);
             changes.current?.postMessage("changed");
-            setNotice(
+            showNotice(
               "Đã đăng nhập. Giỏ và lịch sử hiện tại thuộc tài khoản của bạn.",
             );
             await refresh().catch(() =>
@@ -1470,7 +1588,7 @@ export function Storefront() {
           const id = feedbackDraft.orderId;
           setSelected(previous => previous?.id === id ? { ...previous, feedback } : previous);
           setOrders(previous => previous.map(order => order.id === id ? { ...order, feedback } : order));
-          setFeedbackDraft(null); setNotice("Đã lưu đánh giá riêng cho cửa hàng."); changes.current?.postMessage("changed");
+          setFeedbackDraft(null); showNotice("Đã lưu đánh giá riêng cho cửa hàng."); changes.current?.postMessage("changed");
           void refresh().catch(() => setError("Đánh giá đã lưu. Chưa tải được dữ liệu mới; hãy làm mới khi có kết nối."));
         }} />}
       {checkoutOpen && (
@@ -1538,7 +1656,7 @@ export function Storefront() {
                 );
                 await refresh();
                 cancelDialog.current?.close();
-                setNotice("Đã huỷ đơn demo.");
+                showNotice("Đã huỷ đơn demo.");
               })
             }
           >
@@ -1549,7 +1667,7 @@ export function Storefront() {
       {product && <ProductDialog key={product.id} item={items.find(item => item.id === product.id) ?? { ...product, isAvailable: false }}
         busy={busy} error={error} onClose={() => setProduct(null)}
         onAdd={quantity => void mutateCart("/api/cart", "POST", { menuItemId: product.id, quantity },
-          `Đã thêm ${quantity} × ${product.name} vào giỏ.`, () => setProduct(null))} />}
+          `Đã thêm ${quantity} × ${product.name} vào giỏ hàng thành công.`, () => setProduct(null), "cart")} />}
       {handoffOpen && handoffReview && <KfcHandoffDialog review={handoffReview} busy={busy}
         stale={handoffReview.basket.signature !== basket.signature} error={error}
         onRefresh={() => void prepareHandoff()}
