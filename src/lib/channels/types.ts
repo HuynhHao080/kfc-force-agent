@@ -91,7 +91,9 @@ export interface ComplianceEvent {
     | "ERASURE_REQUESTED" | "ERASURE_COMPLETED"
     | "HUMAN_REQUESTED" | "TAKEOVER" | "RELEASE"
     | "OUTBOUND_BLOCKED" | "OFF_TOPIC_DECLINED" | "SENSITIVE_DATA_REDACTED"
-    | "RATE_LIMITED";
+    | "RATE_LIMITED"
+    /** Khách nói bằng câu thường muốn ngừng nhận tin/gặp nhân viên; đã hỏi lại bằng nút. detail = điều agent hiểu ("stop"/"human"). */
+    | "CHANNEL_CHOICE_ASKED";
   detail?: string;
 }
 

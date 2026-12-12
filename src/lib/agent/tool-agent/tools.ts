@@ -96,6 +96,46 @@ export const searchInputSchema = z.object({
   limit: z.number().int().min(1).max(8).optional(),
 }).strict();
 
+/**
+ * WhatsApp only (C-WA-3, C-WA-6, C-DP-3). The Compliance Gate matches a request only when the whole message is a
+ * keyword ("dừng", "gặp nhân viên", "xóa dữ liệu"). Hard-case run 01 (10/12): "đừng nhắn tin cho mình nữa nhé",
+ * "cho mình nói chuyện với nhân viên thật…" and "xoá hết thông tin với lịch sử chat của mình" reached the agent,
+ * which had no way to act on them.
+ * Held-out run 01 (HO-37): with one tool and an `action` enum, "thôi khỏi gửi tin cho mình nữa" came back as
+ * action=human and the customer was handed to staff instead of opted out. Three tools with their own names leave
+ * less room for that slip, and the worker no longer acts on the model's choice: it asks the customer with buttons
+ * (stop or staff), or asks to confirm erasure. Only the exact keywords act at once.
+ */
+const NOT_A_CHANNEL_REQUEST =
+  " KHÔNG gọi khi khách chỉ gọi \"nhân viên ơi\" để đặt món, xoá/bỏ món khỏi giỏ, hay đổi ý về món. " +
+  "Server hỏi lại khách bằng nút; bạn không viết thêm gì.";
+const noInput = { type: "object", additionalProperties: false, properties: {} } as const;
+export const CHANNEL_REQUEST_TOOLS: ToolDefinition[] = [
+  {
+    name: "request_staff",
+    description: "Chỉ gọi khi khách muốn nói chuyện với nhân viên/người thật thay vì bot." + NOT_A_CHANNEL_REQUEST,
+    input_schema: noInput,
+  },
+  {
+    name: "stop_messages",
+    description:
+      "Chỉ gọi khi khách không muốn nhận tin nhắn nữa (đừng nhắn nữa, khỏi gửi tin, ngừng gửi tin, huỷ nhận tin, không cần nhắn cho mình nữa)." +
+      NOT_A_CHANNEL_REQUEST,
+    input_schema: noInput,
+  },
+  {
+    name: "erase_my_data",
+    description: "Chỉ gọi khi khách muốn xoá dữ liệu, thông tin cá nhân hoặc lịch sử chat của chính khách." + NOT_A_CHANNEL_REQUEST,
+    input_schema: noInput,
+  },
+];
+export type ChannelRequest = "human" | "stop" | "erase";
+export const CHANNEL_REQUEST_BY_TOOL: Record<string, ChannelRequest> = { request_staff: "human", stop_messages: "stop", erase_my_data: "erase" };
+
+/** Tools offered on a channel: WhatsApp adds the three channel-request tools. */
+export const toolDefinitionsFor = (channel: "web" | "whatsapp" | undefined): ToolDefinition[] =>
+  channel === "whatsapp" ? [...TOOL_DEFINITIONS, ...CHANNEL_REQUEST_TOOLS] : TOOL_DEFINITIONS;
+
 export const changeSchema = z.object({
   action: z.enum(["add", "set_quantity", "remove", "clear"]),
   item_id: z.string().min(1).max(160).optional(),

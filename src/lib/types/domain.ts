@@ -95,4 +95,6 @@ export interface ChatResponse {
   declined?: "off_topic";
   /** The agent could not give a usable answer this turn (C-WA-6b). */
   unresolved?: boolean;
+  /** WhatsApp: the customer asked for staff, to stop messages or to erase their data (C-WA-3, C-WA-6, C-DP-3). */
+  channelRequest?: "human" | "stop" | "erase";
 }

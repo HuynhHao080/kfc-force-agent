@@ -76,6 +76,7 @@ export class ChatService {
       ai: agentResult.ai,
       ...(agentResult.declined ? { declined: agentResult.declined } : {}),
       ...(agentResult.unresolved ? { unresolved: true } : {}),
+      ...(agentResult.channelRequest ? { channelRequest: agentResult.channelRequest } : {}),
     };
   }
 }
