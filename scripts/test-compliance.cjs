@@ -12,7 +12,7 @@ const { createOutboundGuard, asksForSensitiveData, MAX_MESSAGES_PER_TURN } = req
 const { gateKeyword } = require("../src/lib/channels/compliance-gate.ts");
 const notices = require("../src/lib/channels/notices.ts");
 const { notifyOrderStatus } = require("../src/lib/channels/order-notifications.ts");
-const { readOutboundPolicy } = require("../src/lib/channels/whatsapp/config.ts");
+const { readOutboundPolicy, readInboundAllowlist, readWhatsAppConfig } = require("../src/lib/channels/whatsapp/config.ts");
 const { channelUserId } = require("../src/lib/channels/whatsapp/identity.ts");
 const { normalizeWebhook } = require("../src/lib/channels/whatsapp/normalize.ts");
 const { toGraphPayloads, createWhatsAppSender } = require("../src/lib/channels/whatsapp/sender.ts");
@@ -80,6 +80,35 @@ test("C-WA-2: số test chỉ gửi tới allowlist; mặc định là số test
   assert.ok((await h.events(outside)).includes("OUTBOUND_BLOCKED"));
   const blocked = (await h.states.events("whatsapp", channelUserId(outside, ID_SECRET))).find((e) => e.type === "OUTBOUND_BLOCKED");
   assert.equal(blocked.detail, "C-WA-2");
+});
+
+test("C-WA-10: cổng đầu vào — người ngoài danh sách thử nghiệm không được lưu, không gọi agent, không nhận tin", async () => {
+  const inside = "84900000005", outside = "84900000006", hashed = "84900000007";
+  // Đọc cấu hình: test dùng chung allowlist số test; live cần danh sách riêng; rỗng thì không xử lý ai; mở chỉ khi bật rõ.
+  assert.deepEqual([...readInboundAllowlist({})], [], "default: empty list, nobody is processed (fail closed)");
+  assert.deepEqual([...readInboundAllowlist({ WHATSAPP_TEST_RECIPIENT_ALLOWLIST: `+${inside}` })], [inside], "test: same list as C-WA-2");
+  assert.deepEqual([...readInboundAllowlist({ WHATSAPP_ENV: "live", WHATSAPP_TEST_RECIPIENT_ALLOWLIST: inside })], [], "live: the test list does not open the bot");
+  assert.deepEqual([...readInboundAllowlist({ WHATSAPP_ENV: "live", WHATSAPP_PILOT_ALLOWLIST: ` +${inside} , ${hashed}` })], [inside, hashed]);
+  assert.equal(readInboundAllowlist({ WHATSAPP_ENV: "live", WHATSAPP_INBOUND_OPEN: "1" }), null, "open only when set explicitly");
+  assert.deepEqual([...readWhatsAppConfig({ WHATSAPP_PILOT_ALLOWLIST: inside }).inbound], [inside]);
+
+  const h = harness();
+  const worker = createChannelWorker({ ...h.deps, inbound: new Set([inside, channelUserId(hashed, ID_SECRET)]) });
+  let outcome;
+  const logs = await captureLogs(async () => { outcome = await worker.handleTurn([message(outside, "cho mình 2 miếng gà")]); });
+  assert.equal(outcome, "not_participant");
+  assert.equal(h.asked.length, 0, "the agent is not called: no Bedrock call");
+  assert.equal(h.sent.length, 0, "no reply");
+  assert.equal(await h.state(outside), null, "no conversation state is stored");
+  assert.deepEqual(await h.events(outside), [], "no compliance event either");
+  assert.equal(h.transcript.length, 0);
+  assert.ok(logs.includes("channel_inbound_blocked") && !logs.includes(outside), "the log masks the number");
+  // Từ khoá tuân thủ cũng không chạy: người ngoài danh sách chưa có dữ liệu để dừng hay xoá.
+  assert.equal(await worker.handleTurn([message(outside, "dừng")]), "not_participant");
+  // Người trong danh sách (số hoặc mã wa_…) được xử lý như thường.
+  assert.equal(await worker.handleTurn([message(inside, "menu có gì")]), "replied");
+  assert.equal(await worker.handleTurn([message(hashed, "menu có gì")]), "replied");
+  assert.equal(h.asked.length, 2);
 });
 
 test("C-WA-3a: sau \"dừng\" chỉ có một tin xác nhận cuối; không gửi thêm tin nào, kể cả thông báo trạng thái đơn", async () => {
@@ -543,6 +572,12 @@ test("C-SEC-8a: quá số lượt trong cửa sổ → báo một lần, không 
   assert.equal(await say("gặp nhân viên"), "human_requested");
 });
 
+test("C-SEC-8c: mức mặc định cho đợt thử không vượt 10 lượt/10 phút và 40 lượt/ngày", () => {
+  const { AGENT_RATE_LIMIT } = require("../src/lib/channels/rate-limit.ts");
+  assert.equal(AGENT_RATE_LIMIT.windowMs, 10 * 60_000);
+  assert.ok(AGENT_RATE_LIMIT.perWindow <= 10 && AGENT_RATE_LIMIT.perDay <= 40, "raising the per-customer limit needs a new budget approval");
+});
+
 test("C-SEC-8b: giới hạn theo ngày giờ Việt Nam; sang ngày mới (0 giờ UTC+7) thì mở lại", async () => {
   const { checkAgentRate } = require("../src/lib/channels/rate-limit.ts");
   const limit = { windowMs: 60_000, perWindow: 100, perDay: 2 };
@@ -596,4 +631,74 @@ test("C-DP-5b: DynamoDB ghi thuộc tính ttl = 90 ngày cho trạng thái, danh
   } finally {
     client.send = original;
   }
+});
+
+test("C-WA-3, C-WA-6, C-DP-3: yêu cầu bằng lời mà agent nhận ra (channelRequest) được hỏi lại bằng nút, chỉ làm khi khách bấm", async () => {
+  const { BUTTON } = require("../src/lib/channels/messages.ts");
+  const erased = [];
+  const h = harness();
+  h.deps.erasure = { activeOrders: async () => 0, erase: async (channel, customerId) => { erased.push(customerId); } };
+  let request = null;
+  h.deps.agent = { chat: async () => ({ reply: "văn bản của agent", ...(request ? { channelRequest: request } : {}) }) };
+  h.worker = createChannelWorker(h.deps);
+  const say = (waId, text) => h.worker.handleTurn([message(waId, text)]);
+  const press = (waId, id) => h.worker.handleTurn([message(waId, undefined, { kind: "button_reply", replyId: id })]);
+  const choiceIds = [BUTTON.channel("stop"), BUTTON.channel("human"), BUTTON.channel("continue")];
+
+  // HO-37: "thôi khỏi gửi tin cho mình nữa": agent hiểu nhầm là gặp nhân viên. Không làm gì cả, chỉ hỏi lại bằng 3 nút.
+  request = "human";
+  assert.equal(await say("84900000081", "thôi khỏi gửi tin cho mình nữa, mình không cần đâu"), "replied");
+  let events = await h.events("84900000081");
+  assert.ok(events.includes("CHANNEL_CHOICE_ASKED"));
+  assert.ok(!events.includes("HUMAN_REQUESTED") && !events.includes("OPT_OUT"), "nothing happens before a button");
+  let ask = h.sent.at(-1).out;
+  assert.equal(ask.kind, "buttons");
+  assert.equal(ask.text, notices.CHANNEL_CHOICE);
+  assert.deepEqual(ask.buttons.map((b) => b.id), choiceIds);
+  assert.ok(ask.buttons.every((b) => b.title.length <= 20), "WhatsApp button titles are at most 20 characters");
+  // Khách bấm "Ngừng nhận tin": opt-out như gõ "dừng", sau đó im lặng.
+  request = null;
+  assert.equal(await press("84900000081", BUTTON.channel("stop")), "opted_out");
+  assert.ok((await h.events("84900000081")).includes("OPT_OUT"));
+  assert.equal(h.sent.at(-1).out.text, notices.OPT_OUT_CONFIRM);
+  const before = h.sent.length;
+  assert.equal(await say("84900000081", "cho 1 pepsi"), "opted_out");
+  assert.equal(h.sent.length, before, "opted out: nothing is sent");
+
+  // "cho mình nói chuyện với nhân viên thật": hỏi lại; bấm "Gặp nhân viên" thì báo nhân viên, bot ngừng tự trả lời.
+  request = "human";
+  assert.equal(await say("84900000082", "cho mình nói chuyện với nhân viên thật được không"), "replied");
+  request = null;
+  assert.equal(await press("84900000082", BUTTON.channel("human")), "human_requested");
+  assert.ok((await h.events("84900000082")).includes("HUMAN_REQUESTED"));
+  assert.equal(h.sent.at(-1).out.text, notices.HUMAN_HANDOFF);
+  assert.equal(await say("84900000082", "cho 1 pepsi"), "human_requested", "waiting for staff, the bot does not order");
+
+  // Agent hiểu là "stop" nhưng khách bấm "Tiếp tục đặt món": không opt-out, bot tiếp tục.
+  request = "stop";
+  assert.equal(await say("84900000085", "thôi khỏi nhắn mấy cái khuyến mãi"), "replied");
+  request = null;
+  assert.equal(await press("84900000085", BUTTON.channel("continue")), "replied");
+  events = await h.events("84900000085");
+  assert.ok(!events.includes("OPT_OUT") && !events.includes("HUMAN_REQUESTED"));
+  assert.equal(h.sent.at(-1).out.text, notices.CHANNEL_CONTINUE);
+  assert.equal(await say("84900000085", "cho 1 pepsi"), "replied", "the bot still answers");
+
+  // "xoá hết thông tin với lịch sử chat": chỉ hỏi lại bằng nút, chưa xoá gì.
+  request = "erase";
+  assert.equal(await say("84900000083", "bạn xoá hết thông tin với lịch sử chat của mình đi"), "erasure");
+  assert.ok((await h.events("84900000083")).includes("ERASURE_REQUESTED"));
+  ask = h.sent.at(-1).out;
+  assert.equal(ask.text, notices.ERASURE_CONFIRM);
+  assert.equal(ask.buttons[1].id, BUTTON.keepData);
+  assert.deepEqual(erased, [], "nothing is erased before the button");
+
+  // Từ khoá đúng vẫn làm ngay, không hỏi lại.
+  request = null;
+  assert.equal(await say("84900000086", "dừng"), "opted_out");
+  assert.ok(!(await h.events("84900000086")).includes("CHANNEL_CHOICE_ASKED"));
+
+  // Không có channelRequest: trả lời như thường.
+  assert.equal(await say("84900000084", "nhân viên ơi cho 2 miếng gà"), "replied");
+  assert.equal(h.sent.at(-1).out.text, "văn bản của agent");
 });

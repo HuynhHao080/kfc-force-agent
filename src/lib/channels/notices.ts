@@ -43,6 +43,16 @@ export const RATE_LIMITED_DAY_NOTICE = "Hôm nay bạn đã dùng hết lượt 
 export const HUMAN_WAITING ="Bạn đang chờ nhân viên trả lời. Nếu muốn mình tiếp tục hỗ trợ đặt món, gõ \"tiếp tục với bot\".";
 
 /*
+ * Khách nói bằng câu thường (không phải từ khoá) mà agent hiểu là muốn ngừng nhận tin hoặc gặp nhân viên: hỏi lại bằng
+ * nút, không làm ngay, vì agent có thể nhầm hai việc này với nhau (held-out HO-37). Ngoài mục 6.6; người dùng đã duyệt
+ * câu chữ và tên nút ngày 2026-12-11.
+ */
+export const CHANNEL_CHOICE = "Để chắc mình hiểu đúng ý bạn, bạn muốn:";
+/** Tiêu đề nút WhatsApp: tối đa 20 ký tự. */
+export const CHANNEL_CHOICE_BUTTONS = { stop: "Ngừng nhận tin", human: "Gặp nhân viên", continue: "Tiếp tục đặt món" } as const;
+export const CHANNEL_CONTINUE = "Ok, mình tiếp tục hỗ trợ bạn đặt món nhé. Bạn muốn gọi gì?";
+
+/*
  * Quyền xoá dữ liệu (C-DP-3). Bổ sung ngoài mục 6.6 (mục này chỉ nêu từ khoá và cách xử lý), cần người dùng duyệt.
  */
 export const ERASURE_CONFIRM = "Bạn muốn xóa dữ liệu của mình? Lịch sử chat, thông tin nhận hàng và gợi ý từ đơn cũ sẽ bị xóa; đơn đã đặt chỉ còn món và tổng tiền, không còn tên hay số điện thoại. Việc này không hoàn tác được.";

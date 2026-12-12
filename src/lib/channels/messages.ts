@@ -22,11 +22,16 @@ export const BUTTON = {
   /** Quyền xoá dữ liệu (C-DP-3): xác nhận xoá theo mã của lần yêu cầu, hoặc giữ lại. */
   erase: (token: string) => `erase:${token}`,
   keepData: "erase:keep",
+  /** Khách nói bằng câu thường muốn ngừng nhận tin/gặp nhân viên: chọn lại bằng nút (C-WA-3, C-WA-6). */
+  channel: (choice: ChannelChoice) => `channel:${choice}`,
 } as const;
+
+export type ChannelChoice = "stop" | "human" | "continue";
 
 export type ButtonAction =
   | { kind: "erase"; token: string }
   | { kind: "keepData" }
+  | { kind: "channel"; choice: ChannelChoice }
   | { kind: "confirm"; id: string }
   | { kind: "skip"; id: string }
   | { kind: "checkout" }
@@ -50,6 +55,7 @@ export function parseButton(replyId: string | undefined): ButtonAction | null {
   if (replyId === BUTTON.pickup) return { kind: "fulfillment", value: "pickup" };
   if (replyId === BUTTON.delivery) return { kind: "fulfillment", value: "delivery" };
   if (replyId === BUTTON.profileName) return { kind: "profileName" };
+  if (kind === "channel" && (value === "stop" || value === "human" || value === "continue")) return { kind: "channel", choice: value };
   return null;
 }
 

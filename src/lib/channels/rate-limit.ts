@@ -1,7 +1,9 @@
 /**
  * Giới hạn số lượt gọi agent của một khách (C-SEC-8). Chỉ đếm lượt thật sự gửi tới agent (tin chữ không thuộc bước
  * chốt đơn); "dừng", "gặp nhân viên", "xóa dữ liệu" và nút bấm luôn được xử lý. Mỗi lượt agent gọi tối đa 4 lần model,
- * nên 20 lượt/10 phút ≈ 80 lần gọi; trần chung `BEDROCK_DAILY_REQUEST_LIMIT` vẫn áp dụng cho cả hệ thống.
+ * nên 10 lượt/10 phút ≈ 40 lần gọi; trần chung `BEDROCK_DAILY_REQUEST_LIMIT` vẫn áp dụng cho cả hệ thống.
+ * Mức cho đợt thử 5 người (người dùng duyệt 2026-12-12, trước đó 20/10 phút và 100/ngày): đủ đặt vài đơn mỗi ngày,
+ * một số không thể dùng quá ~160 lần gọi model/ngày.
  * Bộ đếm nằm trong trạng thái hội thoại (local JSON hoặc DynamoDB), nên đúng cả khi Lambda chạy nhiều lần.
  */
 export interface AgentRateLimit {
@@ -10,7 +12,7 @@ export interface AgentRateLimit {
   perDay: number;
 }
 
-export const AGENT_RATE_LIMIT: AgentRateLimit = { windowMs: 10 * 60 * 1000, perWindow: 20, perDay: 100 };
+export const AGENT_RATE_LIMIT: AgentRateLimit = { windowMs: 10 * 60 * 1000, perWindow: 10, perDay: 40 };
 
 export interface AgentUsage {
   /** Đầu cửa sổ ngắn hiện tại (ISO). */

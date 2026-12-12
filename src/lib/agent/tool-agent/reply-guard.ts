@@ -54,6 +54,8 @@ export interface Evidence {
   proposedThisTurn?: boolean;
   /** "2 × 1 Bánh Trứng": items the customer ordered by name and count, found by search_menu in this turn. */
   orderedItems?: string[];
+  /** "bớt 1 × 1 Bánh Trứng (giỏ đang có 4)": the customer lowers the quantity of a cart line in this message. */
+  cartDecrease?: string;
   /** WhatsApp (C-BR-7): "KFC" may only appear in a sentence saying this is not KFC / not its official channel. */
   brandRestricted?: boolean;
   /** Words the customer wrote that search_menu reported as not on the menu in this turn ("coke"). */
@@ -69,11 +71,12 @@ export interface Evidence {
 }
 
 /** `said`: the customer's words ("khoai lắc"); `options`: the catalog names search_menu returned for them. */
-export interface PendingChoice { said: string; options: string[] }
+/** Words the customer ordered that match a few items; `count` is the number the customer put before them, if any. */
+export interface PendingChoice { said: string; options: string[]; count?: number }
 
-/** The question appended to a fallback proposal reply, so an item with options is not dropped silently. */
+/** The question appended to a fallback proposal reply, so an item with options is not dropped silently, nor its count. */
 export function pendingChoiceQuestion(choices: PendingChoice[]): string {
-  return choices.map((choice) => `Còn “${choice.said}”: bạn chọn ${choice.options.slice(0, -1).join(", ")} hay ${choice.options.at(-1)}?`).join("\n");
+  return choices.map((choice) => `Còn ${choice.count ? `${choice.count} ` : ""}“${choice.said}”: bạn chọn ${choice.options.slice(0, -1).join(", ")} hay ${choice.options.at(-1)}?`).join("\n");
 }
 
 /** Claims of being KFC, its staff or official channel, or a general AI assistant (C-BR-2, C-AI-3), on folded text. */
@@ -211,6 +214,10 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
   // Runs 2–7 (CV-20): "hai cái bánh trứng" found exactly, then "lẻ hay combo?" instead of a proposal.
   if (evidence.orderedItems?.length && !evidence.proposedThisTurn && text.includes("?"))
     problems.push(`Khách đã gọi rõ tên và số lượng (${evidence.orderedItems.join(", ")}): gọi propose_cart_change luôn với đúng số lượng đó rồi nhắc khách bấm nút, không hỏi lại các món đó. Món nào khách gọi mà còn nhiều lựa chọn (vị, cỡ) thì vẫn hỏi tiếp món đó trong cùng câu trả lời, đừng bỏ qua.`);
+  // Hard-case run 01 (HC-13): "bớt 1 cái bánh trứng" with 4 × "1 Bánh Trứng" in the cart got the cart read back and
+  // "bạn muốn thêm món khác, đổi số lượng…?" with no tool call. A decrease of a cart line needs a proposal.
+  if (evidence.cartDecrease && !evidence.proposedThisTurn)
+    problems.push(`Khách muốn ${evidence.cartDecrease}: gọi propose_cart_change luôn với set_quantity = số trong giỏ trừ số khách bớt (bớt hết thì remove), rồi nhắc khách bấm nút; không hỏi lại.`);
   // CV-03 after run 12: "lon nha" after a list of Pepsi sizes got "Bạn chọn cỡ nào?" with the same list again.
   if (evidence.chosenItem && !evidence.proposedThisTurn && text.includes("?"))
     problems.push(`Khách vừa chọn ${evidence.chosenItem} trong danh sách cỡ bạn đưa ở lượt trước: gọi propose_cart_change luôn với item_id đó và số lượng khách đã nói, không hỏi lại cỡ.`);

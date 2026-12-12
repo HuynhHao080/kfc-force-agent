@@ -43,7 +43,7 @@ import { systemPrompt } from "@/lib/agent/prompts/system-prompt";
 import { catalogContext } from "./catalog-context";
 import { resolveMenuMention } from "./understanding/menu-resolver";
 import { groundedReply } from "./understanding/grounded-reply";
-import { conceptNotes, rankMenuCandidates } from "./understanding/menu-resolver";
+import { accentMismatches, conceptNotes, rankMenuCandidates } from "./understanding/menu-resolver";
 import { ToolAgent, unresolvedOutcome } from "./tool-agent/agent";
 import { officialKfcSources } from "@/lib/catalog/official-sources";
 import { resolveBySaidVariant, resolveItemId, similarItems, variantMismatch } from "./tool-agent/item-ids";
@@ -65,11 +65,30 @@ const leadingCount = (name: string): number | undefined => {
 /** An order rather than a question ("lấy/cho/thêm/đặt …"), in folded, space-padded text. */
 const ORDER_WORDS = / (?:lay|cho|them|dat|mua|goi|order|add) /;
 const COUNT_WORDS: Record<string, number> = { mot: 1, hai: 2, ba: 3, bon: 4, nam: 5, sau: 6, bay: 7, tam: 8, chin: 9, muoi: 10 };
-/** The count a customer put right before a name ("hai cái bánh trứng", "4 bánh trứng"); `said` is folded and space-padded. */
-function countSaidBefore(said: string, bareName: string): number | undefined {
+/** A count later in the message; spelled-out counts that are also common words ("sau", "nam", "bay") are left out. */
+const LATER_COUNT = / (?:\d+|mot|hai|ba|bon)(?= )/g;
+/**
+ * The count a customer put right before a name ("hai cái bánh trứng", "4 bánh trứng"); `said` is folded and space-padded.
+ * `menuWords` are the words of every catalog name (folded).
+ *
+ * Only a count the customer did not change is the order. Hard-case run 01 (HC-08) "cho 2 combo 1 miếng gà, à không,
+ * 3 combo nha" and held-out run 01 (HO-05) "cho 2 pepsi lon, mà thôi 1 lon thôi" held the right proposal back as
+ * "not 2": a list of correction phrases ("à không", "nhầm") never covers how people change their mind. So a later
+ * count that does not start another item ("… với 1 pepsi": a menu word that is not in this name) leaves the count
+ * unknown, and the model, which reads the correction, decides.
+ */
+function countSaidBefore(said: string, bareName: string, menuWords: ReadonlySet<string>): number | undefined {
   const name = bareName.replace(/[^a-z0-9 ]/g, "");
-  const match = new RegExp(` (\\d+|${Object.keys(COUNT_WORDS).join("|")}) (?:(?:cai|phan|mieng|hop|suat) )?${name} `).exec(said);
-  return match ? COUNT_WORDS[match[1]] ?? Number(match[1]) : undefined;
+  const count = `(?:\\d+|${Object.keys(COUNT_WORDS).join("|")})`;
+  const match = new RegExp(` (${count}) (?:(?:cai|phan|mieng|hop|suat) )?${name} `).exec(said);
+  if (!match) return undefined;
+  const own = new Set(name.split(" "));
+  const after = said.slice(match.index + match[0].length - 1);
+  for (const later of after.matchAll(LATER_COUNT)) {
+    const next = after.slice(later.index! + later[0].length).trim().split(" ").slice(0, 3);
+    if (!next.some((word) => menuWords.has(word) && !own.has(word))) return undefined;
+  }
+  return COUNT_WORDS[match[1]] ?? Number(match[1]);
 }
 
 export interface AgentCoreResult {
@@ -86,6 +105,8 @@ export interface AgentCoreResult {
   declined?: "off_topic";
   /** No usable answer this turn (C-WA-6b counts these). */
   unresolved?: boolean;
+  /** WhatsApp: staff, stop or erase request the keyword gate did not match (C-WA-3, C-WA-6, C-DP-3). */
+  channelRequest?: "human" | "stop" | "erase";
 }
 
 export class ServiceContainer {
@@ -679,6 +700,7 @@ async function runToolAgent(
   ]);
   const categoryName = new Map(categories.map((category) => [category.id, category.name]));
   const withCategory = catalogItems.map((item) => ({ ...item, categoryName: categoryName.get(item.categoryId) }));
+  const menuWords = new Set(catalogItems.flatMap((item) => normalizeVietnamese(item.name).replace(/[^a-z0-9 ]/g, " ").split(" ").filter(Boolean)));
   let pendingConfirmation: PendingConfirmation | null = null;
   let proposedActions: ProposedAction[] = [];
   let proposalExecution: ActionExecutionResult[] = [];
@@ -695,9 +717,13 @@ async function runToolAgent(
       const all = input.category && !category ? [] : await services.menuService.searchMenuItemsForCustomer(query, {
         maxPrice: input.max_price, minPrice: input.min_price, sort: input.sort ?? "price_asc", categoryId: category?.id,
       });
-      const signals = query ? rankMenuCandidates(query, withCategory) : { unknownTokens: [] as string[], soldOut: [] as { name: string }[] };
+      const candidates = query ? rankMenuCandidates(query, withCategory) : { unknownTokens: [] as string[], soldOut: [] as { name: string }[] };
+      // HC-17 (run 02): "burger bò" found nothing, yet "bo" is a menu word ("Bơ"). With no hit, an accented word that no
+      // item on sale has with those accents is a word not on the menu.
+      const signals = { ...candidates, unknownTokens: [...candidates.unknownTokens, ...(query && all.length === 0 ? accentMismatches(query, withCategory) : [])] };
       // "1 cơm gà rán" names the item "1 Cơm Gà Rán": compare names with a leading count dropped.
-      const bare = (value: string) => normalizeVietnamese(value).replace(/^\d+\s+/, "");
+      // "lẻ" (sold singly) is not part of a name: "bánh trứng lẻ" names "1 Bánh Trứng" (HC-06); "Phi-lê" keeps its "le".
+      const bare = (value: string) => normalizeVietnamese(value).replace(/^\d+\s+/, "").replace(/(?<!\bphi) le\b/g, "").trim();
       const noPrice = (value: string) => normalizeVietnamese(value).split(" ").filter((word) => !/\d/.test(word)).join(" ");
       // The model may shorten or misspell what the customer said ("gà rán" for "2 miếng gà rán",
       // "xô zone zã" for "xô zòn zã"), so names are also matched against the customer's own words.
@@ -714,7 +740,7 @@ async function runToolAgent(
         if (exactIds.has(item.id) && leadingCount(item.name) !== undefined)
           portions.set(bare(item.name), [...(portions.get(bare(item.name)) ?? []), item]);
       for (const [name, items] of portions) {
-        const wanted = items.length > 1 ? countSaidBefore(said, name) : undefined;
+        const wanted = items.length > 1 ? countSaidBefore(said, name, menuWords) : undefined;
         if (wanted === undefined) continue;
         const keep = items.find((item) => leadingCount(item.name) === wanted) ?? items.find((item) => leadingCount(item.name) === 1);
         if (keep) for (const item of items) if (item !== keep) exactIds.delete(item.id);
@@ -726,7 +752,7 @@ async function runToolAgent(
       const ordering = ORDER_WORDS.test(said) && !/ (?:khong|ko|hong|chua|ha) $/.test(said) && !message.trim().endsWith("?");
       const orderedQuantity = (item: (typeof all)[number]) => {
         if (!ordering || !isExact(item)) return undefined;
-        const stated = countSaidBefore(said, bare(item.name));
+        const stated = countSaidBefore(said, bare(item.name), menuWords);
         const portion = leadingCount(item.name);
         if (stated === undefined) return undefined;
         return portion === undefined ? stated : portion === stated ? 1 : portion === 1 ? stated : undefined;
@@ -769,7 +795,11 @@ async function runToolAgent(
         // With no hit, give the model the real menu groups so a suggestion comes from data, not memory.
         ...(all.length === 0 ? {
           categories: categories.map((entry) => entry.name),
-          note: "Không có món nào khớp: KFC không bán món này. Muốn gợi ý món thay thế, gọi search_menu lại theo category và chỉ nhắc món có trong kết quả.",
+          // HC-06 (run 01): no hit although every word is on the menu means the words do not combine, not that the
+          // product is missing; the model said "KFC không bán bánh trứng lẻ". Only unknown words mean "not sold".
+          note: !query || signals.unknownTokens.length
+            ?"Không có món nào khớp: KFC không bán món này. Muốn gợi ý món thay thế, gọi search_menu lại theo category và chỉ nhắc món có trong kết quả."
+            : "Không có món nào khớp đúng cả cụm này, nhưng các từ đều có trong thực đơn: tra lại bằng tên món ngắn hơn (bỏ chữ phụ như lẻ, phần, cỡ) trước khi nói quán không bán.",
         } : all.some((item) => orderedQuantity(item)) ? {
           note: "Món có ordered_quantity là món khách đã gọi rõ tên và số lượng: gọi propose_cart_change ngay với đúng item_id và quantity = ordered_quantity, không hỏi lại lẻ hay combo, cỡ hay đồ uống.",
         } : all.some(isExact) ? {
@@ -941,6 +971,7 @@ async function runToolAgent(
       productIds: result.referencedIds,
       ...(result.declined ? { declined: result.declined } : {}),
       ...(unresolvedOutcome(result.trace.outcome) ? { unresolved: true } : {}),
+      ...(result.channelRequest ? { channelRequest: result.channelRequest } : {}),
     };
   } catch (error) {
     const trace = (error as { trace?: unknown }).trace;

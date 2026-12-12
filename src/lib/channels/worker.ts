@@ -7,7 +7,7 @@ import { cancelCheckout, checkoutText, chooseFulfillment, placeOrder, startCheck
 import { BUTTON, parseButton, proposalMessage, withCheckoutButton } from "./messages";
 import { gateKeyword, redactTurn } from "./compliance-gate";
 import {
-  ERASURE_BLOCKED_ACTIVE, ERASURE_CONFIRM, ERASURE_DONE, ERASURE_EXPIRED, ERASURE_KEPT,
+  CHANNEL_CHOICE, CHANNEL_CHOICE_BUTTONS, CHANNEL_CONTINUE, ERASURE_BLOCKED_ACTIVE, ERASURE_CONFIRM, ERASURE_DONE, ERASURE_EXPIRED, ERASURE_KEPT,
   GREETING_NOTICE, HUMAN_HANDOFF, HUMAN_OFFER, HUMAN_WAITING, OPT_OUT_CONFIRM, RATE_LIMITED_DAY_NOTICE, RATE_LIMITED_NOTICE,
   SENSITIVE_DATA_WARNING,
 } from "./notices";
@@ -42,6 +42,8 @@ export interface ChannelChatPort {
     declined?: "off_topic";
     /** No usable answer this turn (C-WA-6b). */
     unresolved?: boolean;
+    /** Staff, stop or erase request in the customer's own words, recognised by the agent (C-WA-3, C-WA-6, C-DP-3). */
+    channelRequest?: "human" | "stop" | "erase";
   }>;
 }
 
@@ -59,7 +61,9 @@ export type TurnOutcome =
   /** C-DP-3: dữ liệu của khách đã bị xoá. */
   | "erased"
   /** C-SEC-8: khách vượt số lượt gọi agent cho phép; agent không chạy. */
-  | "rate_limited";
+  | "rate_limited"
+  /** C-WA-10: người gửi không có trong danh sách thử nghiệm; không lưu, không gọi agent, không trả lời. */
+  | "not_participant";
 
 export interface ChannelWorkerDeps {
   /** externalUserId → userId nội bộ (identity.ts). */
@@ -71,6 +75,8 @@ export interface ChannelWorkerDeps {
   sender: ChannelSenderPort;
   /** Chính sách Outbound Guard (allowlist số test, template). Mặc định không kiểm allowlist (test offline). */
   outbound?: OutboundPolicy;
+  /** Cổng đầu vào (C-WA-10): số hoặc mã `wa_…` được xử lý. null/không có: không kiểm (test offline). */
+  inbound?: ReadonlySet<string> | null;
   /** Quyền xoá dữ liệu (C-DP-3). Không có thì "xóa dữ liệu" đi tới agent như tin thường (test cũ). */
   erasure?: {
     activeOrders(userId: string): Promise<number>;
@@ -124,7 +130,7 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
     try {
       const result = await deps.agent.chat({ userId, ...input });
       if (!result.reply.trim()) return { reply: AGENT_ERROR_REPLY, outcome: "agent_error" as const };
-      const flags = { declined: result.declined, unresolved: result.unresolved === true };
+      const flags = { declined: result.declined, unresolved: result.unresolved === true, channelRequest: result.channelRequest };
       if (result.pendingConfirmation) return { reply: proposalMessage(result.reply, result.pendingConfirmation), outcome: "replied" as const, ...flags };
       const cart = await deps.commerce.cart(userId);
       return { reply: cart ? withCheckoutButton(result.reply) : { kind: "text" as const, text: result.reply }, outcome: "replied" as const, ...flags };
@@ -141,6 +147,11 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
       if (messages.some((message) => message.channel !== first.channel || message.externalUserId !== first.externalUserId))
         throw new Error("Một lượt chỉ gồm tin của một khách.");
       const userId = deps.customerId(first.externalUserId);
+      // Cổng đầu vào (C-WA-10), trước mọi việc khác: người ngoài danh sách thử nghiệm không được lưu, không gọi agent.
+      if (deps.inbound && !deps.inbound.has(first.externalUserId) && !deps.inbound.has(userId)) {
+        console.warn("channel_inbound_blocked", JSON.stringify({ from: maskWaId(first.externalUserId) }));
+        return "not_participant";
+      }
       return lock(userId, async () => {
         const receivedAt = messages.map((message) => message.receivedAt).sort().at(-1)!;
         const profileName = [...messages].reverse().find((message) => message.profileName)?.profileName;
@@ -189,12 +200,41 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
         }
         const turnText = mergeTurnText(turnMessages);
         const keyword = turnText && turnMessages.every((message) => message.kind === "text") ? gateKeyword(turnText) : null;
-        // 4. "dừng": ghi opt-out, gửi đúng một tin xác nhận cuối (C-WA-3).
-        if (keyword === "stop") {
+        // Nút chọn sau khi agent hiểu khách muốn ngừng nhận tin/gặp nhân viên: bấm nút có hiệu lực như gõ từ khoá.
+        const pressedChoice = [...turnMessages].reverse().map((message) => message.kind === "button_reply" ? parseButton(message.replyId) : null)
+          .find((action) => action?.kind === "channel");
+        const choice = pressedChoice?.kind === "channel" ? pressedChoice.choice : null;
+        // Các việc của Compliance Gate, dùng chung cho từ khoá và cho yêu cầu bằng lời mà agent nhận ra (channelRequest).
+        const optOut = async (): Promise<TurnOutcome> => {
           await change(() => ({ optedOutAt: now().toISOString(), checkout: null }));
           await event("OPT_OUT");
           return (await deliver([{ kind: "text", text: OPT_OUT_CONFIRM }], { purpose: "opt_out_confirm" })) ? "opted_out" : "send_failed";
-        }
+        };
+        const askErasure = async (): Promise<TurnOutcome> => {
+          const token = randomUUID();
+          await change(() => ({ erasure: { token, requestedAt: now().toISOString() } }));
+          await event("ERASURE_REQUESTED");
+          const ask: OutboundMessage = { kind: "buttons", text: ERASURE_CONFIRM, buttons: [{ id: BUTTON.erase(token), title: "Xóa dữ liệu" }, { id: BUTTON.keepData, title: "Giữ lại" }] };
+          return (await deliver([ask], { purpose: "data_rights" })) ? "erasure" : "send_failed";
+        };
+        const requestHuman = async (): Promise<TurnOutcome> => {
+          if (!state.humanRequestedAt) {
+            await change(() => ({ humanRequestedAt: now().toISOString(), checkout: null }));
+            await event("HUMAN_REQUESTED");
+          }
+          await transcribe(turnText);
+          return (await deliver([...notices, { kind: "text", text: HUMAN_HANDOFF }])) ? "human_requested" : "send_failed";
+        };
+        // Yêu cầu bằng câu thường mà agent nhận ra: không làm ngay, hỏi lại bằng nút (agent có thể nhầm ngừng nhận tin
+        // với gặp nhân viên, held-out HO-37). Chỉ từ khoá đúng hoặc nút bấm mới ngừng nhận tin hay gọi nhân viên.
+        const askChannelChoice = async (understood: "stop" | "human"): Promise<TurnOutcome> => {
+          await event("CHANNEL_CHOICE_ASKED", understood);
+          const ask: OutboundMessage = { kind: "buttons", text: CHANNEL_CHOICE,
+            buttons: (["stop", "human", "continue"] as const).map((value) => ({ id: BUTTON.channel(value), title: CHANNEL_CHOICE_BUTTONS[value] })) };
+          return (await deliver([...notices, ask])) ? "replied" : "send_failed";
+        };
+        // 4. "dừng": ghi opt-out, gửi đúng một tin xác nhận cuối (C-WA-3).
+        if (keyword === "stop" || choice === "stop") return optOut();
         // 6. Quyền xoá dữ liệu (C-DP-3). Xử lý trước bước opt-out: khách rút lại đồng ý bằng "dừng" rồi "xóa dữ liệu" (C-DP-7)
         // vẫn phải xoá được. Hỏi lại bằng nút; còn đơn đang xử lý thì không xoá (bếp cần thông tin giao/nhận món).
         const pressedErase = [...turnMessages].reverse().map((message) => message.kind === "button_reply" ? parseButton(message.replyId) : null)
@@ -202,13 +242,7 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
         if (deps.erasure && (keyword === "erase" || pressedErase)) {
           const rights: SendOptions = { purpose: "data_rights" };
           const text = (value: string): OutboundMessage => ({ kind: "text", text: value });
-          if (keyword === "erase") {
-            const token = randomUUID();
-            await change(() => ({ erasure: { token, requestedAt: now().toISOString() } }));
-            await event("ERASURE_REQUESTED");
-            const ask: OutboundMessage = { kind: "buttons", text: ERASURE_CONFIRM, buttons: [{ id: BUTTON.erase(token), title: "Xóa dữ liệu" }, { id: BUTTON.keepData, title: "Giữ lại" }] };
-            return (await deliver([ask], rights)) ? "erasure" : "send_failed";
-          }
+          if (keyword === "erase") return askErasure();
           if (pressedErase?.kind === "keepData") {
             if (state.erasure) await change(() => ({ erasure: undefined }));
             return (await deliver([text(ERASURE_KEPT)], rights)) ? "erasure" : "send_failed";
@@ -234,14 +268,7 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
           await event("OPT_IN_AGAIN");
         }
         // 7. "gặp nhân viên": báo dashboard, bot ngừng tự đặt món (C-WA-6).
-        if (keyword === "human" && state.mode === "AI") {
-          if (!state.humanRequestedAt) {
-            await change(() => ({ humanRequestedAt: now().toISOString(), checkout: null }));
-            await event("HUMAN_REQUESTED");
-          }
-          await transcribe(turnText);
-          return (await deliver([...notices, { kind: "text", text: HUMAN_HANDOFF }])) ? "human_requested" : "send_failed";
-        }
+        if ((keyword === "human" || choice === "human") && state.mode === "AI") return requestHuman();
         // 8. Nhân viên đang tiếp quản: AI không trả lời, không chạy nút bấm; tin của khách được lưu để nhân viên đọc.
         if (state.mode === "HUMAN") {
           await transcribe(turnText);
@@ -249,7 +276,7 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
         }
         // Khách đã gọi nhân viên nhưng chưa ai tiếp quản: chờ, trừ khi khách quay lại với bot.
         if (state.humanRequestedAt) {
-          if (keyword !== "resume_bot") {
+          if (keyword !== "resume_bot" && choice !== "continue") {
             await transcribe(turnText);
             return (await deliver([...notices, { kind: "text", text: HUMAN_WAITING }])) ? "human_requested" : "send_failed";
           }
@@ -298,6 +325,11 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
               outcome = "rate_limited";
             } else {
               const turn = await agentTurn(userId, { message: text });
+              // Yêu cầu bằng lời mà từ khoá không khớp ("đừng nhắn cho mình nữa"): hỏi lại bằng nút (C-WA-3, C-WA-6);
+              // xoá dữ liệu hỏi xác nhận như từ khoá, dữ liệu chỉ bị xoá khi khách bấm "Xóa dữ liệu" (C-DP-3).
+              const request = "channelRequest" in turn ? turn.channelRequest : undefined;
+              if (request === "stop" || request === "human") return await askChannelChoice(request);
+              if (request === "erase" && deps.erasure) return await askErasure();
               replies.push(turn.reply);
               outcome = turn.outcome;
               if ("declined" in turn && turn.declined) await event("OFF_TOPIC_DECLINED");
@@ -315,6 +347,10 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
             if (!action) {
               replies.push(STALE_BUTTON_REPLY);
               outcome = outcome === "ignored" ? "unsupported" : outcome;
+            } else if (action.kind === "channel") {
+              // "Ngừng nhận tin" và "Gặp nhân viên" đã xử lý ở Compliance Gate phía trên; tới đây là "Tiếp tục đặt món".
+              replies.push((await deps.commerce.cart(userId)) ? withCheckoutButton(CHANNEL_CONTINUE) : { kind: "text", text: CHANNEL_CONTINUE });
+              outcome = "replied";
             } else if (action.kind === "confirm") {
               // Đúng luồng xác nhận của web: kiểm id, hạn, chữ ký giỏ và giá trước khi thực thi.
               const turn = await agentTurn(userId, { message: "Xác nhận", confirm: true, confirmationId: action.id });
