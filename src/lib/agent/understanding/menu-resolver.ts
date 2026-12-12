@@ -39,13 +39,23 @@ const PHRASE_ALIASES: [RegExp, string][] = [
   [/\b(?:mashed potato(?:es)?|khoai nghien)\b/g, "khoai tay nghien"],
   [/\b(?:7 up|seven up|sevenup)\b/g, "7up"],
   [/\b(?:pepsi zero|pepsi diet|diet pepsi|pepsi ko duong|pepsi k duong)\b/g, "pepsi khong duong"],
-  [/\b(?:egg tarts?|banh tart|tart trung|banh tac)\b/g, "banh trung"],
+  // 08/12 browser test: "bánh trứng tart" found nothing ("tart" unknown) and the model said it was not sold.
+  [/\b(?:banh trung tarts?|egg tarts?|banh tarts?|tart trung|banh tac|tarts?)\b/g, "banh trung"],
+  // Hard-case run 01 (HC-06): "2 bánh trứng lẻ" found nothing ("lẻ" = sold singly, not a product word; "le" is only
+  // in "Phi-lê" in the catalog) and the model told the customer egg tarts are not sold.
+  [/(?<!\bphi )\ble\b/g, " "],
+  // "gà không xương", "gà k xương", "boneless": a concept token that CONCEPT_TAGS puts on catalog items.
+  // Before this, "xương" was a filler ("giảm xuống") and "không" matched "Burger Gà Yo (không cay)".
+  [/\b(?:(?:ga )?khong xuong|boneless)\b/g, "ga khongxuong"],
   [/\btenders\b/g, "tender"],
   [/\b(?:phomai|pho mat|cheese)\b/g, "pho mai"],
   [/\b(?:salat|xa lat|xalat)\b/g, "salad"],
   [/\bsoup\b/g, "sup"],
   [/\b(?:coleslaw|bap cai)\b(?! tron)/g, "bap cai tron"],
   [/\b(?:ga chien|fried chicken)\b/g, "ga ran"],
+  // 08/12 browser test: the plain fried chicken is the "traditional" recipe; the catalog never says so,
+  // and "truyền thống" came back as words not on the menu.
+  [/\bga (?:ran )?(?:truyen thong|original)\b/g, "ga ran"],
   [/\bbucket\b/g, "xo"],
   // Category words become single tokens so request verbs ("ăn", "uống") stay fillers.
   [/\b(?:thuc uong|nuoc ngot|nuoc uong|do uong|nuoc giai khat|drinks?)\b/g, "douong"],
@@ -55,6 +65,59 @@ const PHRASE_ALIASES: [RegExp, string][] = [
   [/\b(?:size l|large|size lon)\b/g, "large"],
   [/\b(?:size xl|extra large|size dai)\b/g, "dai"],
 ];
+
+/**
+ * Words customers use for a property the catalog text does not spell out. Each entry adds tokens to the
+ * details of items whose folded name or description matches, so a search for the property finds them.
+ * Only facts about the product itself: boneless cuts (tender, popcorn, gà viên, phi-lê) and the Zinger
+ * burger, whose chicken is the spicy fillet although the snapshot description does not say "cay".
+ * `asked` and `note`: when the customer asks for the property and such items are found, search_menu
+ * tells the model why they matched (CV-41, 08/12: Tender was found for "gà k xương" and then called
+ * "có xương" by the model, which only saw the names).
+ */
+const CONCEPT_TAGS: { pattern: RegExp; tokens: string[]; asked: string; note: string }[] = [
+  { pattern: /\b(?:tender|popcorn|ga vien|phi le)\b/, tokens: ["ga", "khongxuong"], asked: "khongxuong",
+    note: "Gà không xương: các món Tender, Popcorn, Gà Viên, Phi-lê trong kết quả đều là gà không xương." },
+  { pattern: /\bzinger\b/, tokens: ["ga", "cay"], asked: "cay",
+    note: "Zinger là phi-lê gà cay: Burger Gà Zinger và combo có Burger Zinger là món gà cay." },
+];
+
+/**
+ * Product families a customer names, folded after aliases ("bơ gơ" → "burger"). Run 16, CV-02#2: "ăn mì ý với bơ gơ
+ * thôi" was answered with burgers only. Longer names first so "khoai tay chien" is not also "khoai".
+ */
+const PRODUCT_FAMILIES = [
+  "khoai tay chien", "khoai tay nghien", "khoai lac", "mi y", "burger", "ga ran", "ga quay", "banh trung",
+  "popcorn", "tender", "phi le", "pepsi", "7up", "salad", "sup", "com",
+];
+/** Words that turn a product down when they come shortly before it in the same clause ("kh muốn ăn gà rán nữa"). */
+const TURNED_DOWN = new Set(["khong", "bo", "huy", "ngan", "chan", "doi", "tru"]);
+
+/** The product families the customer asks for in a message, in order, without the ones turned down. */
+export function namedProductFamilies(message: string): string[] {
+  const found: string[] = [];
+  for (const clause of canonical(message.replace(/[,.;!?]|\bnhưng\b/gi, " | ")).split("|")) {
+    const words = clause.trim().split(" ").filter(Boolean);
+    const taken = new Set<number>();
+    for (const family of PRODUCT_FAMILIES) {
+      const parts = family.split(" ");
+      for (let i = 0; i + parts.length <= words.length; i++) {
+        if (parts.some((part, k) => words[i + k] !== part || taken.has(i + k))) continue;
+        parts.forEach((_, k) => taken.add(i + k));
+        if (!words.slice(Math.max(0, i - 4), i).some((word) => TURNED_DOWN.has(word)) && !found.includes(family)) found.push(family);
+      }
+    }
+  }
+  return found;
+}
+
+/** Notes for the concepts the customer asked about that the found items have (see CONCEPT_TAGS). */
+export function conceptNotes(text: string, items: Pick<MenuItem, "name" | "description">[]): string[] {
+  const asked = new Set(tokens(text));
+  return CONCEPT_TAGS.filter((concept) => asked.has(concept.asked)
+    && items.some((item) => concept.pattern.test(canonical(`${item.name} ${item.description ?? ""}`))))
+    .map((concept) => concept.note);
+}
 
 /** Single-token category aliases produced by PHRASE_ALIASES. */
 const CATEGORY_WORDS = new Set(["douong", "anvat", "trangmieng"]);
@@ -106,10 +169,11 @@ interface Indexed {
   available: boolean;
 }
 
-interface Vocabulary { all: Set<string>; names: Set<string> }
+/** `bigrams`: adjacent word pairs of product names ("khoai tay"), for typos in short words. */
+interface Vocabulary { all: Set<string>; names: Set<string>; bigrams: Set<string> }
 
 function index(menu: CatalogItem[]): { rows: Indexed[]; vocabulary: Vocabulary } {
-  const vocabulary: Vocabulary = { all: new Set(), names: new Set() };
+  const vocabulary: Vocabulary = { all: new Set(), names: new Set(), bigrams: new Set() };
   // isActive=false means retired from the source catalog: treated as not sold at all.
   // isActive && !isAvailable means temporarily sold out: matchable, reported as such.
   const rows = menu.filter((item) => item.isActive).map((item) => {
@@ -118,8 +182,13 @@ function index(menu: CatalogItem[]): { rows: Indexed[]; vocabulary: Vocabulary }
     // so only the category-level aliases (douong, anvat, trangmieng) are taken
     // from them; product words must come from the item's own name/description.
     const categoryTokens = tokens(item.categoryName ?? "").filter((t) => CATEGORY_WORDS.has(t));
-    const detail = new Set([...tokens([item.description ?? "", ...(item.tags ?? [])].join(" ")), ...categoryTokens]);
-    nameList.forEach((t) => { vocabulary.all.add(t); vocabulary.names.add(t); });
+    const own = canonical(`${item.name} ${item.description ?? ""}`);
+    const conceptTokens = CONCEPT_TAGS.flatMap((concept) => (concept.pattern.test(own) ? concept.tokens : []));
+    const detail = new Set([...tokens([item.description ?? "", ...(item.tags ?? [])].join(" ")), ...categoryTokens, ...conceptTokens]);
+    nameList.forEach((t, i) => {
+      vocabulary.all.add(t); vocabulary.names.add(t);
+      if (i > 0) vocabulary.bigrams.add(`${nameList[i - 1]} ${t}`);
+    });
     detail.forEach((t) => { if (!FILLER.has(t)) vocabulary.all.add(t); });
     return { item, name: new Set(nameList), nameList, detail, available: item.isAvailable };
   });
@@ -131,7 +200,8 @@ function expandQuery(mention: string, vocabulary: Vocabulary, options: { skipNum
   const accentFree = !hasDiacritics(mention);
   const groups: Set<string>[] = [];
   const unknown: string[] = [];
-  for (const token of tokens(mention)) {
+  const list = tokens(mention);
+  for (const [position, token] of list.entries()) {
     if (FILLER.has(token) || IGNORABLE.has(token)) continue;
     if (options.skipNumbers && /^\d+$/.test(token)) continue;
     const options_ = new Set<string>();
@@ -150,6 +220,13 @@ function expandQuery(mention: string, vocabulary: Vocabulary, options: { skipNum
         if (distance === best && distance <= limit) options_.add(word);
       }
     }
+    // Hard-case run 01 (HC-05): "khoai tâu chiên" found nothing ("tau" is too short for the rule above). A 3-letter
+    // word is corrected only when the word before it and the correction are adjacent in a product name ("khoai tay").
+    const previous = list[position - 1];
+    if (!options_.size && token.length === 3 && /^[a-z]+$/.test(token) && previous)
+      for (const word of vocabulary.names)
+        if (word.length === 3 && word[0] === token[0] && editDistance(token, word) === 1 && vocabulary.bigrams.has(`${previous} ${word}`))
+          options_.add(word);
     if (options_.size) groups.push(options_);
     else unknown.push(token);
   }
@@ -216,6 +293,21 @@ export function resolveMenuMention(mention: string, menu: CatalogItem[]): MenuRe
     unknownTokens: [],
     unavailable,
   };
+}
+
+/**
+ * Words of a search the customer wrote with accents that no item on sale has with those accents ("bò" in "burger bò":
+ * folded it is "bo", which "Bơ" has). Hard-case run 02 (HC-17): with no hit and every folded word known, the search
+ * advised a shorter query and the model answered "không tìm thấy" instead of saying the product is not sold.
+ * Fillers and modifiers are skipped. Use only when the search found nothing.
+ */
+export function accentMismatches(query: string, menu: CatalogItem[]): string[] {
+  const text = ` ${menu.filter((item) => item.isActive).map((item) => `${item.name} ${item.description ?? ""}`).join(" ")
+    .toLowerCase().normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, " ")} `;
+  return [...new Set(query.toLowerCase().normalize("NFC").split(/[^\p{L}\p{N}]+/u).filter((word) => {
+    const folded = foldText(word);
+    return word && hasDiacritics(word) && !FILLER.has(folded) && !IGNORABLE.has(folded) && !text.includes(` ${word} `);
+  }))];
 }
 
 /**

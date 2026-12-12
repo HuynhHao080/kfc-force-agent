@@ -60,6 +60,7 @@ export function localWhatsAppRuntime(
     transcript: servicesTranscript(),
     sender: transport,
     outbound: config.outbound,
+    inbound: config.inbound,
     erasure: {
       activeOrders: async (userId) => (await services()).channelErasureService.activeOrders(userId),
       erase: async (channel, customerId) => (await services()).channelErasureService.erase(channel, customerId),

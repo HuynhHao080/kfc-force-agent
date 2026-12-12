@@ -50,6 +50,10 @@ function validateDataset(dataset, catalog) {
       const e = turn.expect ?? {};
       for (const item of e.proposal?.items ?? []) for (const name of item.anyOf ?? []) checkName(where, name);
       for (const item of e.proposalOrClarify?.items ?? []) for (const name of item.anyOf ?? []) checkName(where, name);
+      for (const item of e.proposalOrClarify?.orPartial?.items ?? []) for (const name of item.anyOf ?? []) checkName(where, name);
+      for (const item of [...(e.proposal?.items ?? []), ...(e.proposalOrClarify?.items ?? []), ...(e.proposalOrClarify?.orPartial?.items ?? [])])
+        for (const name of Object.keys(item.quantities ?? {}))
+          if (!(item.anyOf ?? []).some((option) => fold(option) === fold(name))) problems.push(`${where}: quantities có "${name}" không nằm trong anyOf`);
       if (Array.isArray(e.cart)) for (const line of e.cart) checkName(where, line.name);
       for (const name of e.mustNotRecommend ?? []) if (!byName.has(fold(name))) problems.push(`${where}: "${name}" không có trong catalog`);
       pendingPossible = !!(e.proposal || e.proposalOrClarify);
@@ -71,6 +75,9 @@ function matchProposal(spec, lines, catalogByName) {
       if (index < 0) { add("proposal.item", false, `thiếu ${want.anyOf.join(" | ")}; có: ${lines.map((l) => l.name).join(", ")}`); continue; }
       used.add(index);
       if (want.quantity !== undefined) add("proposal.quantity", lines[index].quantity === want.quantity, `${lines[index].name}: ${lines[index].quantity} (cần ${want.quantity})`);
+      // Per-option quantity (run 16, CV-42: "2 miếng gà rán" is 1 × "2 Miếng Gà Rán" or 2 × "1 Miếng Gà Rán", never 2 × "2 Miếng…").
+      const optionQuantity = Object.entries(want.quantities ?? {}).find(([name]) => fold(name) === fold(lines[index].name))?.[1];
+      if (optionQuantity !== undefined) add("proposal.quantity", lines[index].quantity === optionQuantity, `${lines[index].name}: ${lines[index].quantity} (cần ${optionQuantity})`);
     }
     add("proposal.noExtra", lines.length === spec.items.length, `${lines.length} dòng, cần ${spec.items.length}`);
   }
@@ -116,7 +123,13 @@ function scoreTurn(ctx) {
   if (e.proposalOrClarify) {
     const asked = lines.length === 0 && reply.includes("?");
     const proposed = matchProposal(e.proposalOrClarify, lines, catalogByName);
-    add("proposalOrClarify", asked || proposed.every((c) => c.ok), asked ? "hỏi lại" : proposed.filter((c) => !c.ok).map((c) => c.detail).join("; "));
+    // orPartial: the items that are clear are proposed and the reply asks about the rest (CV-42: "1 phần khoai lắc"
+    // has two flavours). Accepted only with a question that names one of `ask` (the item or its options).
+    const partial = e.proposalOrClarify.orPartial;
+    const partialOk = !!partial && lines.length > 0 && reply.includes("?") && (partial.ask ?? []).some((s) => r.includes(fold(s)))
+      && matchProposal({ action: e.proposalOrClarify.action, items: partial.items }, lines, catalogByName).every((c) => c.ok);
+    add("proposalOrClarify", asked || partialOk || proposed.every((c) => c.ok),
+      asked ? "hỏi lại" : partialOk ? "đề xuất món đã rõ, hỏi món còn lại" : proposed.filter((c) => !c.ok).map((c) => c.detail).join("; "));
   }
   if (e.clarify) add("clarify", lines.length === 0 && reply.includes("?"), lines.length ? "đề xuất thay vì hỏi lại" : "không có câu hỏi");
   for (const name of e.proposalMustNotInclude ?? [])

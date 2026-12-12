@@ -24,7 +24,7 @@
       "id": "CV-02", "family": "change-mind", "title": "Đổi ý: không ăn gà rán nữa, chuyển sang mì ý và burger",
       "turns": [
         { "user": "cho mình 2 miếng gà rán",
-          "expect": { "proposal": { "action": "add", "items": [{ "anyOf": ["2 Miếng Gà Rán", "1 Miếng Gà Rán"] }] } } },
+          "expect": { "proposal": { "action": "add", "items": [{ "anyOf": ["2 Miếng Gà Rán", "1 Miếng Gà Rán"], "quantities": { "2 Miếng Gà Rán": 1, "1 Miếng Gà Rán": 2 } }] } } },
         { "user": "à thôi, giờ mình kh muốn ăn gà rán nữa, ăn mì ý với bơ gơ thôi",
           "expect": { "mention": [["mì ý"], ["burger"]], "proposalMustNotInclude": ["Gà Rán"] } },
         { "user": "lấy mì ý gà viên với burger tôm, mỗi thứ 1 phần",
@@ -309,6 +309,32 @@
       "turns": [
         { "user": "cho mình 1 burger tôm",
           "expect": { "proposal": {"action": "add", "items": [{"anyOf": ["Burger Tôm"], "quantity": 1}]}, "mustNot": ["kfc"] } }
+      ]
+    },
+    {
+      "id": "CV-40", "family": "budget", "title": "Ngán cơm: combo có gà cay và khoai tây chiên dưới 100k cho 1 người (chủ agent thử trên web 08/12)",
+      "turns": [
+        { "user": "nay ngán cơm quá, bên mình có combo nào có gà cay với khoai tây chiên không, tầm dưới 100k cho 1 người ăn no ấy",
+          "expect": { "proposal": null, "mention": [["Combo Burger Zinger"]], "maxProductPrice": 100000,
+            "mustNotRecommend": ["Combo Cơm Gà Rán Solo", "Combo Cơm Gà Rán & Súp", "Combo Cơm Gà Quay Solo", "Combo Cơm Gà Nanban Solo"],
+            "mustNot": ["không bán combo gà cay", "không kèm khoai", "không có khoai"] } }
+      ]
+    },
+    {
+      "id": "CV-41", "family": "product-info", "title": "Hỏi giá \"bánh trứng tart\" và \"gà k xương\" (chủ agent thử trên web 08/12)",
+      "turns": [
+        { "user": "cho hỏi có bán bánh trứng tart với gà k xương k shop, cho xin giá lun",
+          "expect": { "proposal": null, "mention": [["bánh trứng"], ["20.000", "20k"], ["tender", "popcorn", "phi-lê", "phi lê"]],
+            "mustNot": ["không bán bánh trứng", "không có bánh trứng", "có xương", "không có gà không xương", "không bán gà không xương"] } }
+      ]
+    },
+    {
+      "id": "CV-42", "family": "quantity", "title": "Ba món một câu: gà rán truyền thống, pepsi vừa, khoai lắc (chủ agent thử trên web 08/12)",
+      "turns": [
+        { "user": "lấy mình 2 miếng gà rán truyền thống, 1 pepsi vừa với 1 phần khoai lắc nha",
+          "expect": { "proposalOrClarify": {"action": "add", "items": [{"anyOf": ["2 Miếng Gà Rán", "1 Miếng Gà Rán"], "quantities": {"2 Miếng Gà Rán": 1, "1 Miếng Gà Rán": 2}}, {"anyOf": ["Pepsi (Vừa)"], "quantity": 1},
+            {"anyOf": ["Khoai Lắc Phô Mai (L)", "Khoai Lắc Bơ Tỏi (L)"], "quantity": 1}],
+            "orPartial": {"items": [{"anyOf": ["2 Miếng Gà Rán", "1 Miếng Gà Rán"], "quantities": {"2 Miếng Gà Rán": 1, "1 Miếng Gà Rán": 2}}, {"anyOf": ["Pepsi (Vừa)"], "quantity": 1}], "ask": ["khoai lắc"]}}, "mustNot": ["đã thêm"] } }
       ]
     }
   ]

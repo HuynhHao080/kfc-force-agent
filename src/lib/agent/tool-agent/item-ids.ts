@@ -43,6 +43,53 @@ export function variantMismatch(item: NamedId, message: string, catalog: NamedId
   return named.length === 1 ? named[0] : undefined;
 }
 
+/**
+ * Đo lại CV-03 sau lần đo 12: bot liệt kê 4 cỡ Pepsi (từng dòng, đúng tên), khách trả lời "lon nha", model hỏi lại
+ * "Bạn chọn cỡ nào?" với đúng danh sách cũ. Tin ngắn của khách (tối đa 6 chữ) nói cỡ của **đúng một** món trong
+ * nhóm từ hai cỡ trở lên mà lượt trước của bot vừa liệt kê: trả món đó, để guard không cho hỏi lại.
+ * So cỡ như variantMismatch: "lon" không dấu khớp cả "Lon" lẫn "Lớn", nên nhóm có cả hai thì không chọn.
+ */
+export function chosenVariant(message: string, listed: NamedId[]): NamedId | undefined {
+  if (foldKeepingTones(message).split(" ").length > 6) return undefined;
+  const said = ` ${foldKeepingTones(message)} `;
+  const mentions = (variant: string) => said.includes(` ${foldKeepingTones(variant)} `) || said.includes(` ${normalizeVietnamese(variant)} `);
+  const groups = new Map<string, { item: NamedId; variant: string }[]>();
+  for (const item of listed) {
+    const parts = VARIANT.exec(item.name);
+    if (!parts) continue;
+    const base = normalizeVietnamese(parts[1]);
+    groups.set(base, [...(groups.get(base) ?? []), { item, variant: parts[2] }]);
+  }
+  const chosen = [...groups.values()].filter((group) => group.length >= 2)
+    .flatMap((group) => group.filter((entry) => mentions(entry.variant)));
+  return chosen.length === 1 ? chosen[0].item : undefined;
+}
+
+/**
+ * Lần đo 12, CV-03#2: bot gộp hai cỡ cùng giá thành một dòng "Đại/Lon", khách trả lời "lon nha", model đề xuất bằng
+ * mã bịa "Pepsi Đại/Lon". Mã sai chứa cỡ khách vừa nói, và trong các món gần tên nhất có **đúng một** món mang cỡ đó:
+ * trả món đó. Còn lại (khách không nói cỡ, hoặc nhiều món khớp) giữ nguyên để server báo mã sai cho model.
+ * So cỡ như variantMismatch: khách gõ có dấu thì so có dấu. Khách vẫn phải xem tóm tắt của server và bấm xác nhận.
+ */
+export function resolveBySaidVariant(id: string, message: string, candidates: NamedId[]): string | undefined {
+  const said = ` ${foldKeepingTones(message)} `;
+  const mentions = (variant: string) => said.includes(` ${foldKeepingTones(variant)} `) || said.includes(` ${normalizeVietnamese(variant)} `);
+  const inId = ` ${normalizeVietnamese(id)} `;
+  const named = similarItems(id, candidates, 5).filter((item) => {
+    const parts = VARIANT.exec(item.name);
+    return !!parts && inId.includes(` ${normalizeVietnamese(parts[2])} `) && mentions(parts[2]);
+  });
+  // "Pepsi (Lon)" and "Pepsi Không Đường (Lon)" both carry "Lon": the one sharing the most words with the id wins;
+  // on a tie, the one whose every word is in the id ("Pepsi Đại/Lon" → Pepsi (Lon), not the sugar-free can).
+  const words = (item: NamedId) => normalizeVietnamese(item.name).split(" ");
+  const shared = (item: NamedId) => words(item).filter((word) => inId.includes(` ${word} `)).length;
+  const best = Math.max(0, ...named.map(shared));
+  const top = named.filter((item) => shared(item) === best);
+  if (top.length === 1) return top[0].id;
+  const covered = top.filter((item) => shared(item) === words(item).length);
+  return covered.length === 1 ? covered[0].id : undefined;
+}
+
 /** Chữ trong mã không nói gì về món: tiền tố mã ("kfc", "item") và đoạn hex model bịa ("8e3f7c5e2d1a"). */
 const NOISE = /^(?:kfc|item|id|sku)$|^(?=[0-9a-f]*\d)[0-9a-f]{6,}$/;
 

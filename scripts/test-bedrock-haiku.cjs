@@ -15,8 +15,8 @@ function transport(){
  }}};
 }
 function withRegion(region,fn){const prev=process.env.AWS_REGION;process.env.AWS_REGION=region;return Promise.resolve(fn()).finally(()=>{if(prev===undefined)delete process.env.AWS_REGION;else process.env.AWS_REGION=prev;});}
-test('01 documented defaults match the team Haiku 5.5 / Singapore standard',()=>{
- assert.equal(DEFAULT_HAIKU_MODEL_ID,expectedId);assert.equal(DEFAULT_BEDROCK_REGION,'ap-southeast-1');
+test('01 documented defaults match the thesis model Haiku 4.5 / Singapore (decided 04/12/2026)',()=>{
+ assert.equal(DEFAULT_HAIKU_MODEL_ID,'global.anthropic.claude-haiku-4-5-20251001-v1:0');assert.equal(DEFAULT_BEDROCK_REGION,'ap-southeast-1');
  assert.equal(getOfflineLlmStatus({}).provider,'mock');
 });
 test('02 resolve never invents model or region (fail-closed)',()=>{

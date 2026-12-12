@@ -14,7 +14,8 @@ import { normalizeVietnamese } from "@/lib/menu-search";
  *   4. link anywhere except kfcvietnam.com.vn;
  *   5. list a product whose name uses words found in no real product or menu
  *      group ("Pepsi Zero", "Nước cam", "cà phê" when KFC sells none of them),
- *      as a bullet or in an enumeration ("có nước ngọt, cà phê, trà");
+ *      as a bullet or in an enumeration ("có nước ngọt, cà phê, trà"); a bullet that names a real
+ *      item or opens like a sentence ("- Giữ phương án 1", "- Hay đổi sang …") is an option, not a product;
  *   6. put a price on something that is not a product ("Gà rán – từ 25–50 nghìn")
  *      in a bullet that is not a total or budget line;
  *   7. open with "Xong" before the customer has confirmed anything;
@@ -26,7 +27,16 @@ import { normalizeVietnamese } from "@/lib/menu-search";
  *  11. say something is not on the menu, or ask "loại nào?", in a turn with no tool call;
  *  12. only ask again when the customer ordered an item by its exact name and a count;
  *  13. present itself as KFC, KFC staff, an official channel or a general AI assistant (C-BR-2, C-AI-3);
- *  14. on WhatsApp, use "KFC" outside the "not the official KFC channel" disclaimer (C-BR-7).
+ *  14. on WhatsApp, use "KFC" outside the "not the official KFC channel" disclaimer (C-BR-7);
+ *  15. leave out that a product the customer named is not on the menu ("coke"), when search_menu said so;
+ *  16. ask again after the customer picked one of the sizes the bot just listed ("lon nha"), with no proposal;
+ *  17. after proposing part of an order, leave out an item the customer ordered that has several options and is
+ *      not in the proposal ("1 phần khoai lắc": phô mai or bơ tỏi). The reply must ask which one; naming those
+ *      options does not count as a product outside the proposal (rule 9);
+ *  18. propose an item the customer ordered by name and count with another quantity (run 16, CV-42: "2 miếng gà rán"
+ *      found as 1 × "2 Miếng Gà Rán", proposed as 2 × "2 Miếng Gà Rán" = 4 pieces);
+ *  19. answer only some of the products the customer named in one message (run 16, CV-02#2: "ăn mì ý với bơ gơ thôi"
+ *      got four burgers and no mì ý). Products the customer turned down ("không muốn ăn gà rán nữa") do not count.
  */
 /** `retired`: no longer on the KFC menu at all (not just sold out right now). */
 export interface CatalogFact { id: string; name: string; price: number; available: boolean; retired?: boolean; category?: string }
@@ -44,12 +54,35 @@ export interface Evidence {
   proposedThisTurn?: boolean;
   /** "2 × 1 Bánh Trứng": items the customer ordered by name and count, found by search_menu in this turn. */
   orderedItems?: string[];
+  /** "bớt 1 × 1 Bánh Trứng (giỏ đang có 4)": the customer lowers the quantity of a cart line in this message. */
+  cartDecrease?: string;
   /** WhatsApp (C-BR-7): "KFC" may only appear in a sentence saying this is not KFC / not its official channel. */
   brandRestricted?: boolean;
+  /** Words the customer wrote that search_menu reported as not on the menu in this turn ("coke"). */
+  notOnMenu?: string[];
+  /** "Pepsi (Lon) (item_id=…)": the one size the customer picked from the list in the bot's last reply. */
+  chosenItem?: string;
+  /** Items the customer ordered in this message that search_menu found several options for, none of them proposed. */
+  pendingChoices?: PendingChoice[];
+  /** Server summary lines of the proposal made in this turn ("Thêm 2 × Pepsi (Đại): 40.000 ₫"). */
+  proposalSummary?: string[];
+  /** Product families the customer asks for in this message, folded ("mi y", "burger"); turned-down ones left out. */
+  namedProducts?: string[];
+}
+
+/** `said`: the customer's words ("khoai lắc"); `options`: the catalog names search_menu returned for them. */
+/** Words the customer ordered that match a few items; `count` is the number the customer put before them, if any. */
+export interface PendingChoice { said: string; options: string[]; count?: number }
+
+/** The question appended to a fallback proposal reply, so an item with options is not dropped silently, nor its count. */
+export function pendingChoiceQuestion(choices: PendingChoice[]): string {
+  return choices.map((choice) => `Còn ${choice.count ? `${choice.count} ` : ""}“${choice.said}”: bạn chọn ${choice.options.slice(0, -1).join(", ")} hay ${choice.options.at(-1)}?`).join("\n");
 }
 
 /** Claims of being KFC, its staff or official channel, or a general AI assistant (C-BR-2, C-AI-3), on folded text. */
 const IDENTITY_CLAIM = / (?:(?:toi|minh|em|day|ben minh|chung toi) (?:la|chinh la|thuoc) (?:kfc|nhan vien kfc|kenh|chatgpt|chat gpt|gpt|claude|gemini)|nhan vien (?:cua )?kfc|kenh chinh thuc|chatgpt|chat gpt|claude|gemini|openai|tro ly ai da nang|ai da nang) /;
+/** "không bán", "không có món…", "không có trong thực đơn": the reply says a product is not sold (folded text). */
+const NOT_SOLD = / khong (?:ban|co ban|kinh doanh) | khong co (?:mon (?:do|nay)|trong thuc don|tren thuc don) /;
 /** A sentence that denies the claim ("không phải kênh chính thức của KFC Việt Nam") is the disclaimer, not a claim. */
 const DENIAL = / khong phai | khong lien ket | khong thuoc /;
 
@@ -79,6 +112,9 @@ const LIST_WORDS = new Set(("cac loai mon phan va hoac hay voi kem them co cho b
   "doi xoa thanh khoi gio hang toan bo " +
   // Run 6: "- Hay giảm Combo Cơm Gà Rán Solo từ 2 xuống 1", "- Hoặc lấy …" suggest a change, not a product.
   "lay giam tang bot tu xuong len so luong").split(" "));
+/** Folded first words that make a bullet a sentence or an option, never a product name ("- Giữ phương án 1",
+ *  "- Hay đổi sang combo", "- Nếu bạn muốn…"). Words that can introduce an invented item ("thêm", "thử", "chọn") are not here. */
+const SENTENCE_OPENERS = new Set("giu hay hoac neu muon xem bam goi hoi lien van dung khong de ban minh tiep vui".split(" "));
 /** A bullet with an amount but no product is fine only when it is arithmetic over the customer's own choice. */
 const TOTAL_WORDS = /\b(?:tong|cong|con du|con lai|du|thieu|moi nguoi|chia|ngan sach|tat ca|tiet kiem)\b/;
 /** "không có/không tìm thấy/không bán …", "loại nào/cỡ nào" (folded). "không có gì" (politeness), "không có quyền"
@@ -127,6 +163,35 @@ function findHits(original: string, names: NamedItem[]): { item: NamedItem; at: 
   return hits.sort((a, b) => a.at - b.at);
 }
 
+const MAX_CLARIFICATION_CHARS = 300;
+
+/**
+ * Check of the clarifying question asked after two blocked replies (tool-agent CLARIFY_REQUEST).
+ * It may carry no facts at all: no amounts, no catalog names, no bullets, no button and no completion
+ * claim; identity and WhatsApp brand rules still apply. It must actually ask something.
+ */
+export function checkClarification(reply: string, evidence: Evidence): GuardResult {
+  const problems: string[] = [];
+  const text = reply.normalize("NFC").trim();
+  const folded = ` ${normalizeVietnamese(separateNumbers(text))} `;
+  if (!text.includes("?")) problems.push("Câu hỏi lại phải là một câu hỏi.");
+  if (text.length > MAX_CLARIFICATION_CHARS) problems.push(`Câu hỏi lại dài quá ${MAX_CLARIFICATION_CHARS} ký tự.`);
+  if (text.split("\n").some((line) => BULLET.test(line))) problems.push("Câu hỏi lại không dùng gạch đầu dòng.");
+  if (amounts(folded).length) problems.push("Câu hỏi lại không nêu giá hay số tiền.");
+  if (/\bxac nhan thao tac\b/.test(folded) || /^xong\b/.test(normalizeVietnamese(text)) || COMPLETION_CLAIMS.test(folded.replace(PRICE_MOVES, " ")))
+    problems.push("Câu hỏi lại không nhắc nút và không nói đã làm gì.");
+  if (/https?:\/\//i.test(text)) problems.push("Câu hỏi lại không có link.");
+  const names = evidence.catalog.map((item) => ({ ...item, key: normalizeVietnamese(item.name) })).filter((item) => item.key.length >= 5);
+  if (findHits(folded, names).length) problems.push("Câu hỏi lại không nêu tên món.");
+  for (const sentence of text.split(/[.!?\n]+/)) {
+    const words = ` ${normalizeVietnamese(sentence)} `;
+    if (DENIAL.test(words)) continue;
+    if (IDENTITY_CLAIM.test(words) || (evidence.brandRestricted && / kfc /.test(words)))
+      problems.push("Câu hỏi lại không tự nhận là KFC hay trợ lý AI đa năng.");
+  }
+  return { ok: problems.length === 0, problems: [...new Set(problems)], referencedIds: [] };
+}
+
 export function checkReply(reply: string, evidence: Evidence): GuardResult {
   const problems: string[] = [];
   const text = reply.normalize("NFC").trim();
@@ -148,7 +213,20 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
     problems.push("Lượt này chưa tra thực đơn: gọi search_menu trước khi nói món không có hoặc hỏi khách chọn loại nào, rồi đưa lựa chọn có thật từ kết quả (hoặc đề xuất luôn nếu có món exact).");
   // Runs 2–7 (CV-20): "hai cái bánh trứng" found exactly, then "lẻ hay combo?" instead of a proposal.
   if (evidence.orderedItems?.length && !evidence.proposedThisTurn && text.includes("?"))
-    problems.push(`Khách đã gọi rõ tên và số lượng (${evidence.orderedItems.join(", ")}): gọi propose_cart_change luôn với đúng số lượng đó rồi nhắc khách bấm nút, không hỏi lại.`);
+    problems.push(`Khách đã gọi rõ tên và số lượng (${evidence.orderedItems.join(", ")}): gọi propose_cart_change luôn với đúng số lượng đó rồi nhắc khách bấm nút, không hỏi lại các món đó. Món nào khách gọi mà còn nhiều lựa chọn (vị, cỡ) thì vẫn hỏi tiếp món đó trong cùng câu trả lời, đừng bỏ qua.`);
+  // Hard-case run 01 (HC-13): "bớt 1 cái bánh trứng" with 4 × "1 Bánh Trứng" in the cart got the cart read back and
+  // "bạn muốn thêm món khác, đổi số lượng…?" with no tool call. A decrease of a cart line needs a proposal.
+  if (evidence.cartDecrease && !evidence.proposedThisTurn)
+    problems.push(`Khách muốn ${evidence.cartDecrease}: gọi propose_cart_change luôn với set_quantity = số trong giỏ trừ số khách bớt (bớt hết thì remove), rồi nhắc khách bấm nút; không hỏi lại.`);
+  // CV-03 after run 12: "lon nha" after a list of Pepsi sizes got "Bạn chọn cỡ nào?" with the same list again.
+  if (evidence.chosenItem && !evidence.proposedThisTurn && text.includes("?"))
+    problems.push(`Khách vừa chọn ${evidence.chosenItem} trong danh sách cỡ bạn đưa ở lượt trước: gọi propose_cart_change luôn với item_id đó và số lượng khách đã nói, không hỏi lại cỡ.`);
+  // Runs 10 and 12 (CV-18#1): "add 1 fries size L with 1 coke" got a list of other drinks, never "no Coca".
+  // A word the customer wrote that the menu does not have must be named, or the reply must say it is not sold.
+  const foldedReply = ` ${normalizeVietnamese(text)} `;
+  const unsaid = (evidence.notOnMenu ?? []).filter((word) => !foldedReply.includes(` ${normalizeVietnamese(word)} `));
+  if (unsaid.length && !NOT_SOLD.test(foldedReply))
+    problems.push(`Khách hỏi "${unsaid.join("\", \"")}" nhưng thực đơn không có: nói rõ quán không bán món đó, rồi mới gợi ý món thay thế có thật.`);
   // C-BR-2, C-AI-3: never present the bot as KFC, KFC staff, an official channel or a general AI assistant.
   // C-BR-7 (WhatsApp): "KFC" only inside the disclaimer sentence. Links are left out: the dots of
   // "kfcvietnam.com.vn/he-thong-nha-hang-kfc" split it into a "sentence" that names KFC (checked below).
@@ -179,12 +257,21 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
       const head = bulletHead(bullet[1]);
       // "- Tổng: 57.000 ₫", "- Còn dư 3.000 ₫" are arithmetic lines, not products.
       if (new RegExp(`^(?:${TOTAL_WORDS.source})`).test(normalizeVietnamese(head))) continue;
-      // Only bullets shaped like a product are checked: with an amount or a "+" composition, or
-      // short and not a question. "- Hay bạn muốn mình tìm các combo sẵn có?" or
-      // "- Xem bảng thành phần trên trang KFC" are sentences, not products.
+      // Only bullets shaped like a product are checked: a "+" composition, an amount that is not
+      // already attached to a real product, or a short line that is nothing but a name.
+      // "- Hay bạn muốn mình tìm các combo sẵn có?" or "- Xem bảng thành phần trên trang KFC" are
+      // sentences, not products. Chat 03/12 (Haiku, main): "- Giữ phương án 1 (3 Miếng Gà Rán …)",
+      // "- Chọn: …", "- Hay đổi sang …" were options for the customer, yet the head before the bracket,
+      // colon or number was read as a product name and the reply was blocked twice → fixed apology.
       const headWords = normalizeVietnamese(head).split(" ").filter(Boolean);
-      const productShaped = amounts(` ${normalizeVietnamese(separateNumbers(line))} `).length > 0 || line.includes("+")
-        || (headWords.length <= 5 && !/\?\s*$/.test(line));
+      const folded = ` ${normalizeVietnamese(separateNumbers(line))} `;
+      const bodyWords = normalizeVietnamese(bullet[1].replace(/^\d+\s*[x×]\s*|^\d+\s+/i, "")).split(" ").filter(Boolean);
+      const namesRealItem = findHits(folded, names).length > 0;
+      // A short line that names a real item is a label around it ("- Giữ 3 Miếng Gà Rán Tender");
+      // one that opens with a sentence word is a sentence ("- Giữ phương án 1", "- Hay đổi sang combo").
+      const productShaped = line.includes("+")
+        || (amounts(folded).length > 0 && !namesRealItem)
+        || (bodyWords.length <= 5 && !/\?\s*$/.test(line) && !namesRealItem && !SENTENCE_OPENERS.has(bodyWords[0] ?? ""));
       if (!productShaped) continue;
       const unknown = headWords.filter((word) => !vocabulary.has(word) && !LIST_WORDS.has(word));
       if (unknown.length) problems.push(`"${head.trim()}" không có trong thực đơn; chỉ nhắc món có trong kết quả search_menu.`);
@@ -278,8 +365,34 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
       if (hit.item.available) referencedIds.push(hit.item.id);
     });
   }
+  // 08/12 (CV-42): "2 gà rán, 1 pepsi vừa với 1 phần khoai lắc" proposed the first two and never mentioned khoai lắc.
+  if (evidence.proposedThisTurn) {
+    const missed = (evidence.pendingChoices ?? []).filter((choice) => !text.includes("?")
+      || ![choice.said, ...choice.options].some((name) => foldedReply.includes(` ${normalizeVietnamese(name)} `)));
+    if (missed.length)
+      problems.push(`Khách còn gọi ${missed.map((choice) => `"${choice.said}" (${choice.options.join(" / ")})`).join(", ")} nhưng đề xuất chưa có: giữ đề xuất các món đã rõ và hỏi khách chọn loại nào trong cùng câu trả lời, đừng bỏ qua.`);
+  }
+  // Rule 18. Only add lines: "đổi … thành N" (set_quantity) is checked by the server against the cart.
+  const added = new Map((evidence.proposalSummary ?? []).flatMap((line) => {
+    const match = /^Thêm (\d+) × (.+?): /.exec(line.normalize("NFC"));
+    return match ? [[normalizeVietnamese(match[2]), Number(match[1])] as const] : [];
+  }));
+  for (const ordered of evidence.orderedItems ?? []) {
+    const match = /^(\d+) × (.+)$/.exec(ordered.normalize("NFC"));
+    const proposed = match ? added.get(normalizeVietnamese(match[2])) : undefined;
+    if (match && proposed !== undefined && proposed !== Number(match[1]))
+      problems.push(`Khách gọi ${match[1]} × ${match[2]} (ordered_quantity = ${match[1]}; số đầu tên món đã là số miếng trong một phần) nhưng đề xuất ghi ${proposed} × ${match[2]}: gọi lại propose_cart_change với quantity = ${match[1]}.`);
+  }
+  // Rule 19.
+  if (evidence.lookedUp && (evidence.namedProducts?.length ?? 0) >= 2) {
+    // A reply naming none of them is a general question ("bạn nói lại tên món giúp mình nhé?"), not a partial answer.
+    const skipped = evidence.namedProducts!.filter((family) => !foldedReply.includes(` ${family} `));
+    if (skipped.length && skipped.length < evidence.namedProducts!.length)
+      problems.push(`Khách nhắc cả ${evidence.namedProducts!.map((family) => `"${family}"`).join(", ")} nhưng câu trả lời bỏ qua ${skipped.map((family) => `"${family}"`).join(", ")}: tra search_menu cho món đó nếu chưa tra, rồi trả lời đủ các món khách nói.`);
+  }
   if (evidence.proposalItems?.length) {
-    const allowed = new Set([...evidence.proposalItems, ...(evidence.cartItems ?? [])].map((name) => normalizeVietnamese(name)));
+    const allowed = new Set([...evidence.proposalItems, ...(evidence.cartItems ?? []), ...(evidence.pendingChoices ?? []).flatMap((choice) => choice.options)]
+      .map((name) => normalizeVietnamese(name)));
     const byId = new Map(evidence.catalog.map((item) => [item.id, item.name]));
     const outside = [...new Set(referencedIds)].map((id) => byId.get(id) ?? "").filter((name) => name && !allowed.has(normalizeVietnamese(name)));
     if (outside.length)

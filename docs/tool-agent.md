@@ -17,10 +17,13 @@ khách nói ─► ToolAgent ─► Haiku (tool-use) ─┬─► search_menu   
                  │                                     │
                  └──── kết quả công cụ ◄──────────────┘
 Haiku viết câu trả lời ─► reply-guard ─► khách
-                             │ sai → báo lỗi cho model viết lại 1 lần → vẫn sai → câu an toàn
+                             │ sai → báo lỗi cho model viết lại 1 lần → vẫn sai → model hỏi lại khách 1 câu
+                             │ (checkClarification) → vẫn sai → câu dự phòng kèm giỏ hiện tại
 ```
 
 - Tối đa **4 lần gọi model** mỗi lượt khách; mỗi lần gọi trừ 1 vào giới hạn ngày (`BEDROCK_DAILY_REQUEST_LIMIT`).
+- Hết 4 lần gọi hoặc câu trả lời bị chặn tới cùng mà chưa có đề xuất: server gửi "Xin lỗi, mình chưa trả lời chắc chắn được." kèm giỏ hiện tại do server đọc (từng dòng, giá, tổng; hoặc "giỏ đang trống") và gợi ý khách nói từng việc một (`unresolvedReply`, test 52–53). Giỏ không đổi. Đã có đề xuất thì gửi tóm tắt đề xuất của server kèm nút xác nhận.
+- Câu viết lại sau khi bị chặn không được cảm ơn hay xin lỗi khách vì lần chặn (khách không thấy): prompt nói rõ, và server bỏ cụm mở đầu ngắn kiểu "Cảm ơn lưu ý! Mình sửa lại:" (`dropSelfCorrection`, test 54).
 - `propose_cart_change` đi qua đúng `executeProposedActions` + `PolicyEngine` + lưu đề xuất (token, hạn 10 phút, chữ ký giỏ/menu) như luồng cũ. Khách vẫn phải bấm **“Xác nhận thao tác”**; chữ "ok" không thực thi.
 - Câu hỏi dị ứng/nhà hàng/giờ mở cửa: model gọi `official_info` (chế độ tools không định tuyến bằng từ khoá).
 

@@ -150,6 +150,12 @@ Tin bị chặn được ghi `OUTBOUND_BLOCKED` kèm mã quy tắc. Nhật ký t
 - `WHATSAPP_ENV`: `test` (mặc định) hoặc `live` (cần người dùng duyệt).
 - `WHATSAPP_TEST_RECIPIENT_ALLOWLIST`: số WhatsApp hoặc mã `wa_…`, phân tách bằng dấu phẩy; chỉ thêm sau khi người tham gia đồng ý bằng văn bản (C-DP-7).
 - `WHATSAPP_ALLOW_TEMPLATES`: mặc định `0`.
+- `WHATSAPP_PILOT_ALLOWLIST`: cổng đầu vào (C-WA-10), số hoặc mã `wa_…` của người tham gia. Chỉ tin của họ được lưu và gửi tới agent; người khác nhắn vào bị bỏ qua, không tốn lượt Bedrock. Bỏ trống khi `WHATSAPP_ENV=test` thì dùng `WHATSAPP_TEST_RECIPIENT_ALLOWLIST`; khi `live` phải điền, rỗng thì không xử lý ai.
+- `WHATSAPP_INBOUND_OPEN`: `1` thì bỏ cổng đầu vào, ai nhắn cũng được xử lý. Chỉ dùng khi người dùng duyệt.
+
+**Giới hạn chi phí cho đợt thử 5 người** (người dùng duyệt 2026-12-12, chưa deploy):
+- Mỗi khách: 10 lượt/10 phút, 40 lượt/ngày (`AGENT_RATE_LIMIT`, C-SEC-8). Mỗi lượt gọi model 1–4 lần.
+- Cả hệ thống: đặt `BEDROCK_DAILY_REQUEST_LIMIT=200` lượt gọi/ngày khi deploy (mặc định trong code vẫn là 25). Với giá ước tính ~0,008 USD/lượt gọi Haiku 4.5, trần này giữ chi phí tối đa khoảng 1,6 USD/ngày.
 
 Lỗi 190 của Graph API (token hết hạn hoặc bị thu hồi) không được thử lại và log báo cần tạo System User token mới (C-SEC-3). Secret scan của `npm run team:check` bắt thêm token Meta (`EAA…`) và số di động Việt Nam thật; số giả cho test dùng dải `+84900000xxx` (C-SEC-1, C-DP-8).
 
