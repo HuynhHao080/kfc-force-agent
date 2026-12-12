@@ -68,6 +68,12 @@ const COUNT_WORDS: Record<string, number> = { mot: 1, hai: 2, ba: 3, bon: 4, nam
 /** A count later in the message; spelled-out counts that are also common words ("sau", "nam", "bay") are left out. */
 const LATER_COUNT = / (?:\d+|mot|hai|ba|bon)(?= )/g;
 /**
+ * Menu-name words that are also units, sizes or "không": after a later count they do not start another item.
+ * Held-out v2 (HO-43, 2026-12-12): in "1 burger gà yo, ờ không, cho 2 cái đi", "cái" is also in "Bắp Cải", so the
+ * change to 2 was read as a new item and the model's proposal of 2 was held back three times as "not 1".
+ */
+const GENERIC_MENU_WORDS = new Set(["cai", "phan", "mieng", "lon", "hop", "suat", "ly", "chai", "vua", "khong"]);
+/**
  * The count a customer put right before a name ("hai cái bánh trứng", "4 bánh trứng"); `said` is folded and space-padded.
  * `menuWords` are the words of every catalog name (folded).
  *
@@ -86,7 +92,7 @@ function countSaidBefore(said: string, bareName: string, menuWords: ReadonlySet<
   const after = said.slice(match.index + match[0].length - 1);
   for (const later of after.matchAll(LATER_COUNT)) {
     const next = after.slice(later.index! + later[0].length).trim().split(" ").slice(0, 3);
-    if (!next.some((word) => menuWords.has(word) && !own.has(word))) return undefined;
+    if (!next.some((word) => menuWords.has(word) && !own.has(word) && !GENERIC_MENU_WORDS.has(word))) return undefined;
   }
   return COUNT_WORDS[match[1]] ?? Number(match[1]);
 }

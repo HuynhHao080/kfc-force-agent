@@ -1729,3 +1729,27 @@ test("79 policy 2026-12-12: stop and erase asked in one turn → the erasure que
   const r = await turn(scripted([tools(["request_staff", {}], ["stop_messages", {}])]), user(), "gặp người thật hoặc thôi đừng nhắn", { platform: "whatsapp" });
   assert.equal(r.channelRequest, "human");
 });
+
+test("80 HO-43 (held-out v2): a unit or size word after a later count ('2 cái', '3 phần') is a change, not another item", async () => {
+  const yo = await catalogItem("Burger Gà Yo");
+  const shrimp = await catalogItem("Burger Tôm");
+  const ordered = async (message, query, item) => {
+    let found;
+    await turn(scripted([tool("search_menu", { query }), (m) => { found = lastToolResult(m); return text("Bạn muốn mấy phần ạ?"); }]), user(), message);
+    return found.items.find((i) => i.id === item.id)?.ordered_quantity;
+  };
+  // "cái" is also in "Bắp Cải", "phần"/"vừa" in other names: none of them starts another item.
+  for (const message of ["1 burger gà yo, ờ không, cho 2 cái đi", "cho 1 burger gà yo, à 3 phần nha", "lấy 2 burger gà yo nha, thôi 1 cái thôi", "cho 1 burger gà yo, mà 2 hộp không"])
+    assert.equal(await ordered(message, "burger gà yo", yo), undefined, message);
+  // A real menu word after the unit still starts another item, and the first count holds.
+  assert.equal(await ordered("cho 1 burger tôm với 2 cái bắp cải trộn", "burger tôm", shrimp), 1);
+  assert.equal(await ordered("cho 1 burger tôm với 2 phần gà rán", "burger tôm", shrimp), 1);
+  // End to end: the model's proposal of 2 goes through.
+  let proposal;
+  const r = await turn(scripted([tool("search_menu", { query: "burger gà yo" }),
+    tool("propose_cart_change", { changes: [{ action: "add", item_id: yo.id, quantity: 2 }] }),
+    (m) => { proposal = lastToolResult(m); return text("Mình đề xuất thêm 2 × Burger Gà Yo, bạn bấm “Xác nhận thao tác” nhé."); }]),
+  user(), "1 burger gà yo, ờ không, cho 2 cái đi");
+  assert.equal(proposal.status, "awaiting_customer_confirmation");
+  assert.equal(r.requiresConfirmation, true);
+});
