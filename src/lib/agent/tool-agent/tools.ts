@@ -163,6 +163,8 @@ export interface SearchResult {
   similar?: MenuHit[];
   /** Items whose names miss one word of the search, when it found one or two items, none named exactly (HO-97). */
   near?: MenuHit[];
+  /** Items the known words of a search describe when its other words (still in notOnMenu) are not on the menu (held-out v4). */
+  described?: MenuHit[];
   categories?: string[]; note?: string;
   /** Why items matched a property their names do not show ("gà không xương", "gà cay"). */
   concepts?: string[];

@@ -1820,3 +1820,45 @@ test("82 HO-97 (held-out v3): a described product that found one item brings the
   assert.match(r.reply.normalize("NFC"), /4 Phô Mai Viên 38\.000 ₫, 6 Phô Mai Viên 53\.000 ₫/);
   assert.equal(r.requiresConfirmation, false);
 });
+
+test("83 held-out v4 (HO-115/116/117): known words next to unknown ones bring the items they describe; the unknown words stay not on the menu", async () => {
+  const names = (list) => (list ?? []).map((i) => i.name.normalize("NFC"));
+  const nfc = (list) => (list ?? []).map((w) => w.normalize("NFC"));
+  const search = async (queries, message, reply) => {
+    const out = [];
+    const steps = queries.map((query, k) => (m) => { if (k) out.push(lastToolResult(m)); return tool("search_menu", { query }); });
+    const r = await turn(scripted([...steps, (m) => { out.push(lastToolResult(m)); return text(reply); }]), user(), message);
+    return { out, r };
+  };
+  // Described: the known words name items on sale, offered next to the words the menu does not have.
+  const a = await search(["bánh nướng nhân trứng", "canh rong biển", "cơm gà sốt mắm tỏi"], "bánh nướng nhân trứng với canh rong biển, thêm cơm gà sốt mắm tỏi",
+    "Thực đơn không có bánh nướng nhân trứng hay canh rong biển, nhưng có 1 Bánh Trứng 20.000 ₫ và Súp Rong Biển 20.000 ₫; 1 Phần Cơm Gà Xốt Mắm Tỏi 52.000 ₫. Có phải món bạn muốn không?");
+  const [egg, soup, rice] = a.out;
+  assert.deepEqual(names(egg.described), ["1 Bánh Trứng", "4 Bánh Trứng"]);
+  assert.ok(nfc(egg.notOnMenu).includes("nướng"), JSON.stringify(egg.notOnMenu));
+  assert.doesNotMatch(egg.note, /KFC không bán/);
+  assert.match(egg.note.normalize("NFC"), /"nướng"/);
+  assert.ok(names(soup.described).includes("Súp Rong Biển"), names(soup.described).join(", "));
+  assert.ok(soup.notOnMenu.includes("canh"));
+  // "sốt" is the menu's "Xốt": the dish is a normal hit.
+  assert.ok(names(rice.items).includes("1 Phần Cơm Gà Xốt Mắm Tỏi"), names(rice.items).join(", "));
+  assert.deepEqual(rice.notOnMenu, []);
+  assert.equal(rice.described, undefined);
+  assert.match(a.r.reply.normalize("NFC"), /nhưng có 1 Bánh Trứng 20\.000 ₫/);
+  // Held-out HO-16: wings are not sold; the dish with the same sauce is offered next to that.
+  const w = await search(["cánh gà chiên nước mắm", "burger gà sốt"], "cho 2 cánh gà chiên nước mắm", "Quán không bán cánh gà, nhưng có 1 Miếng Gà Xốt Mắm Tỏi 40.000 ₫ nhé.");
+  const [wingsSauce, burgerSauce] = w.out;
+  assert.ok(wingsSauce.notOnMenu.includes("canh"));
+  assert.ok(names(wingsSauce.described).includes("1 Miếng Gà Xốt Mắm Tỏi"), names(wingsSauce.described).join(", "));
+  assert.ok(!nfc(burgerSauce.notOnMenu).includes("sốt"), "sốt is xốt, not a word with the wrong accents");
+  // Unchanged: one known word with an unknown one (CV-18 "coke", HC-17 "burger bò", wings) gets no suggestion.
+  const b = await search(["cánh gà", "burger bò", "coke"], "có cánh gà, burger bò với coke không", "Quán không bán cánh gà, burger bò hay coke bạn nhé.");
+  const [wings, beef, coke] = b.out;
+  assert.ok(wings.notOnMenu.length > 0 && wings.described === undefined, JSON.stringify(wings.notOnMenu));
+  assert.ok(nfc(beef.notOnMenu).includes("bò") && beef.described === undefined);
+  assert.ok(coke.notOnMenu.includes("coke") && coke.described === undefined);
+  assert.match(coke.note, /KFC không bán/);
+  const c = await search(["gà nướng mật ong"], "có gà nướng mật ong không", "Quán không bán gà nướng mật ong bạn nhé.");
+  assert.equal(c.out[0].described, undefined);
+  assert.ok(c.out[0].notOnMenu.length > 0);
+});
