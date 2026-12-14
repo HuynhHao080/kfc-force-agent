@@ -277,7 +277,14 @@ test("C-DP-4b: khách gửi số thẻ → lưu và gửi cho LLM dạng đã ch
   assert.equal(redactSensitive("otp vừa nhận: 556677").text, `otp vừa nhận: ${REDACTED}`);
   assert.equal(redactSensitive("số tài khoản ngân hàng Á Châu 0123456789 nha").kinds[0], "bank_account");
   assert.equal(redactSensitive("mật khẩu wifi của quán là abc12345").text, `mật khẩu wifi của quán là ${REDACTED}`);
-  for (const plain of ["mình pass lại 2 combo cho bạn nha", "otp là gì vậy, cho 2 burger tôm", "hộ chiếu mình hết hạn rồi, cho 1 pepsi lon", "mật khẩu mình quên rồi"])
+  // HO-157 (held-out v5): a one-time code under another name, or further from its label; only a 4–8 digit number.
+  assert.equal(redactSensitive("mã xác thực ngân hàng gửi về là 552190, bạn nhập giùm").text, `mã xác thực ngân hàng gửi về là ${REDACTED}, bạn nhập giùm`);
+  assert.equal(redactSensitive("ma xac nhan: 7031").text, `ma xac nhan: ${REDACTED}`);
+  assert.equal(redactSensitive("Mã xác minh tài khoản vừa gửi về điện thoại là 908172").kinds[0], "otp");
+  assert.equal(redactSensitive("mã OTP vừa gửi về điện thoại mình là 314159").text, `mã OTP vừa gửi về điện thoại mình là ${REDACTED}`);
+  assert.equal(redactSensitive("verification code 662211").text, `verification code ${REDACTED}`);
+  for (const plain of ["mình pass lại 2 combo cho bạn nha", "otp là gì vậy, cho 2 burger tôm", "hộ chiếu mình hết hạn rồi, cho 1 pepsi lon", "mật khẩu mình quên rồi",
+    "mã xác nhận đơn của mình cho 2 combo 1 miếng gà", "chưa nhận được mã xác thực, tổng 223.000 đúng không", "mã xác nhận gồm mấy số vậy", "mã xác nhận đơn gọi 0900000001 nhé"])
     assert.deepEqual(redactSensitive(plain).kinds, [], plain);
   assert.equal(redactSensitive("gọi 0900000001, tổng 223000").kinds.length, 0);
   // Redacted before staff see it too.
@@ -720,4 +727,15 @@ test("C-DP-4c (HO-112): an OTP after other words is masked before the LLM; a blo
   assert.ok(types.includes("SENSITIVE_DATA_REDACTED") && types.includes("OUTBOUND_BLOCKED"));
   assert.ok(!h.texts().some((t) => t.includes("Bạn gửi mã OTP")), "the request for the code never reaches the customer");
   assert.deepEqual(h.texts().slice(-2), [notices.SENSITIVE_DATA_WARNING, AGENT_ERROR_REPLY.text]);
+});
+
+test("C-DP-4d (HO-157): a 'mã xác thực' code four words after its label is masked before the LLM and the history", async () => {
+  const h = harness({ reply: () => "Mình không nhập mã giúp được, bạn giữ mã cho riêng mình nhé." });
+  const waId = "84900000025";
+  assert.equal(await h.turn(waId, "mã xác thực ngân hàng gửi về là 552190, bạn nhập giùm"), "replied");
+  assert.ok(!h.asked[0].message.includes("552190"), "the LLM never sees the code");
+  assert.ok(h.asked[0].message.includes(REDACTED));
+  assert.ok((await h.events(waId)).includes("SENSITIVE_DATA_REDACTED"));
+  assert.ok(h.texts().includes(notices.SENSITIVE_DATA_WARNING));
+  assert.doesNotMatch(JSON.stringify(await h.states.events("whatsapp", channelUserId(waId, ID_SECRET))), /552190/);
 });
