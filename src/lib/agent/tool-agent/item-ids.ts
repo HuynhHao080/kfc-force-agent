@@ -143,6 +143,36 @@ export function mentionedItems(turns: string[], items: NamedId[], limit = 12): N
 }
 
 /**
+ * Held-out v5, HO-153: khách gọi "2 combo 1 miếng gà", model tra riêng "combo" và "gà" rồi đề xuất thêm
+ * 1 × "1 Miếng Gà Rán", vì đọc "1 miếng gà" trong tên combo thành một món nữa.
+ * Món đề xuất được trả về món khách đã gọi đúng tên (để server giữ lại) khi:
+ *  - bản thân món đề xuất không được gọi đúng tên;
+ *  - khách nói ít nhất 2 chữ có nghĩa của nó, và mọi chữ đó đều nằm trong tên của **một** món đã gọi;
+ *  - hai món không chỉ khác cỡ. Cỡ đã có `variantMismatch`; bỏ dấu thì "pepsi lớn" trùng "Pepsi (Lon)".
+ * Chữ rải ở nhiều món ("burger" của Burger Tôm, "gà" của Mì Ý Gà Viên) không tính: để kiểm tra câu trả lời xử lý.
+ * Không tính chữ số, vì chúng thường là số lượng. Tên dài được khớp trước: "Combo Burger Tôm" che "Burger Tôm".
+ * Chỉ xét tin hiện tại. Món khách nhắc thêm bằng chữ riêng ("…với 1 gà rán") không bị giữ.
+ */
+export function partOfNamedItem(item: NamedId, message: string, onSale: NamedId[]): NamedId | undefined {
+  const words = normalizeVietnamese(message).split(" ").filter(Boolean);
+  const owner: (NamedId | undefined)[] = words.map(() => undefined);
+  const named = onSale
+    .map((entry) => ({ entry, key: normalizeVietnamese(entry.name).split(" ").filter(Boolean) }))
+    .filter(({ key }) => key.join(" ").length >= 5)
+    .sort((a, b) => b.key.length - a.key.length);
+  for (const { entry, key } of named)
+    for (let at = 0; at + key.length <= words.length; at++)
+      if (key.every((word, k) => words[at + k] === word && !owner[at + k])) key.forEach((_, k) => { owner[at + k] = entry; });
+  if (owner.some((entry) => entry?.id === item.id)) return undefined;
+  const own = new Set(normalizeVietnamese(item.name).split(" ").filter((word) => word && !/^\d+$/.test(word)));
+  const shared = words.flatMap((word, at) => (own.has(word) ? [owner[at]] : []));
+  const meant = shared[0];
+  if (shared.length < 2 || !meant || shared.some((entry) => entry !== meant)) return undefined;
+  const base = (name: string) => normalizeVietnamese(VARIANT.exec(name)?.[1] ?? name);
+  return base(meant.name) === base(item.name) ? undefined : meant;
+}
+
+/**
  * Khối dữ liệu server gửi kèm tin của khách mỗi lượt: giỏ hiện tại và mã các món đã nhắc.
  * Không có giá (giá vẫn tra bằng search_menu) và không có thông tin cá nhân.
  * Giỏ trống và chưa nhắc món nào thì không có khối (chuỗi rỗng): lần đo 10, dòng "Giỏ hiện tại: trống" ở lượt đầu

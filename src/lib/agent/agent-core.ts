@@ -46,7 +46,7 @@ import { groundedReply } from "./understanding/grounded-reply";
 import { accentMismatches, conceptNotes, describedMenuItems, nearMenuItems, partySize, rankMenuCandidates, servesGroup } from "./understanding/menu-resolver";
 import { ToolAgent, unresolvedOutcome } from "./tool-agent/agent";
 import { officialKfcSources } from "@/lib/catalog/official-sources";
-import { resolveBySaidVariant, resolveItemId, similarItems, variantMismatch } from "./tool-agent/item-ids";
+import { partOfNamedItem, resolveBySaidVariant, resolveItemId, similarItems, variantMismatch } from "./tool-agent/item-ids";
 import type { CartChange, ToolAgentDeps } from "./tool-agent/tools";
 import { officialAnswer } from "./official-answer";
 import { chatProducts } from "./chat-products";
@@ -914,7 +914,15 @@ async function runToolAgent(
         const item = ordered !== undefined ? catalogNames.find((entry) => entry.id === change.item_id) : undefined;
         return item && ordered !== undefined && change.quantity !== ordered ? [{ item, ordered, proposed: change.quantity }] : [];
       });
-      const held = (change: CartChange) => wrongQuantity.length > 0 || wrongSize.some((entry) => entry.change === change);
+      // Held-out v5, HO-153: "cho 2 combo 1 miếng gà" was proposed as 2 × Combo 1 Miếng Gà plus 1 × "1 Miếng Gà Rán".
+      // An addition the customer only "named" with words of another item they ordered by its full name is held back.
+      const partOfName = changes.flatMap((change) => {
+        const item = change.action === "add" ? catalogNames.find((entry) => entry.id === change.item_id) : undefined;
+        const named = item ? partOfNamedItem(item, message, onSale) : undefined;
+        return item && named ? [{ change, item, named }] : [];
+      });
+      const held = (change: CartChange) => wrongQuantity.length > 0 || wrongSize.some((entry) => entry.change === change)
+        || partOfName.some((entry) => entry.change === change);
       const actions: ProposedAction[] = changes.filter((change) => !held(change)).map((change) => ({
         id: randomUUID(),
         type: change.action === "add" ? "ADD_TO_CART" : change.action === "set_quantity" ? "UPDATE_CART"
@@ -932,6 +940,7 @@ async function runToolAgent(
       const blocked = [
         ...(clearOnEmpty ? ["Giỏ đang trống nên không có gì để xoá: đề xuất khách chưa bấm xác nhận không nằm trong giỏ, và đề xuất mới tự thay đề xuất cũ. Chỉ đề xuất thêm món khách muốn."] : []),
         ...wrongSize.map(({ item, meant }) => `Khách vừa nói cỡ của "${meant.name}" (item_id=${meant.id}), không phải "${item.name}": chưa đề xuất món này; gọi lại propose_cart_change với đúng item_id đó.`),
+        ...partOfName.map(({ item, named }) => `Khách không gọi "${item.name}": các chữ đó nằm trong tên "${named.name}" khách đã gọi, không phải món riêng. Chưa đề xuất "${item.name}"; chỉ nói về các món khách gọi.`),
         ...wrongQuantity.map(({ item, ordered, proposed }) => `Khách gọi ${ordered} × "${item.name}" (ordered_quantity; số đầu tên món đã là số miếng trong một phần), không phải ${proposed}: chưa đề xuất gì. Gọi lại propose_cart_change với đủ các món, "${item.name}" quantity = ${ordered}.`),
         ...unknownIds.map((id) => {
           // Close names with their real ids, so the next call can fix the proposal without another search.
