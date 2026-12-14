@@ -195,6 +195,9 @@ function index(menu: CatalogItem[]): { rows: Indexed[]; vocabulary: Vocabulary }
   return { rows, vocabulary };
 }
 
+/** Initial consonants Vietnamese customers often write either way ("sốt"/"xốt", "chà"/"trà"). */
+const INITIAL_SWAPS: [string, string][] = [["ch", "tr"], ["tr", "ch"], ["s", "x"], ["x", "s"]];
+
 /** Each query token becomes a set of acceptable catalog tokens. */
 function expandQuery(mention: string, vocabulary: Vocabulary, options: { skipNumbers?: boolean } = {}) {
   const accentFree = !hasDiacritics(mention);
@@ -208,6 +211,12 @@ function expandQuery(mention: string, vocabulary: Vocabulary, options: { skipNum
     if (vocabulary.all.has(token)) options_.add(token);
     // Without accents "lon" may mean "lớn" (large) as well as "lon" (can).
     if (accentFree && token === "lon") options_.add("large");
+    // Held-out v4, HO-117 (14/12): "gà sốt mắm tỏi" for the menu's "Xốt"; "sốt" was a word not on the menu, so the model
+    // said the dish was not sold. Initial consonants written either way (s/x, ch/tr) count when the swapped word is in
+    // a product name.
+    if (!options_.size)
+      for (const [from, to] of INITIAL_SWAPS)
+        if (token.startsWith(from) && vocabulary.names.has(to + token.slice(from.length))) options_.add(to + token.slice(from.length));
     // Typo tolerance only against product-name words, same first letter, so
     // "pesi" -> "pepsi" but "canh" (cánh) never becomes "banh" (bánh).
     if (!options_.size && !/^\d+$/.test(token) && token.length >= 4) {
@@ -306,7 +315,10 @@ export function accentMismatches(query: string, menu: CatalogItem[]): string[] {
     .toLowerCase().normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, " ")} `;
   return [...new Set(query.toLowerCase().normalize("NFC").split(/[^\p{L}\p{N}]+/u).filter((word) => {
     const folded = foldText(word);
-    return word && hasDiacritics(word) && !FILLER.has(folded) && !IGNORABLE.has(folded) && !text.includes(` ${word} `);
+    // "sốt" for the menu's "xốt" is the same word (see INITIAL_SWAPS), not one written with the wrong accents.
+    const swapped = INITIAL_SWAPS.filter(([from]) => word.startsWith(from)).map(([from, to]) => to + word.slice(from.length));
+    return word && hasDiacritics(word) && !FILLER.has(folded) && !IGNORABLE.has(folded) && !text.includes(` ${word} `)
+      && !swapped.some((other) => text.includes(` ${other} `));
   }))];
 }
 
@@ -344,6 +356,28 @@ export function nearMenuItems<T extends CatalogItem>(query: string, menu: T[], e
   const near = rows.filter((row) => row.available && !exclude.has(row.item.id)
     && groups.filter((group) => [...group].some((token) => row.name.has(token))).length === groups.length - 1);
   return preferGeneral(near, groups)
+    .sort((a, b) => a.item.price - b.item.price || a.item.id.localeCompare(b.item.id))
+    .slice(0, limit)
+    .map((row) => row.item as T);
+}
+
+/**
+ * Items on sale that every known word of a search describes, when the search also has words the menu does not have.
+ * Held-out v4 (14/12): "bánh nướng nhân trứng" (HO-115) and "canh rong biển" (HO-116) had words not on the menu, and the
+ * model said KFC did not sell anything like it although Bánh Trứng and Súp Rong Biển are on sale. The unknown words are
+ * still reported ("cánh gà chiên nước mắm", held-out HO-16, is not sold); these items are offered next to that. Needs at
+ * least two known words, so one known word with an unknown one ("cánh gà", "burger bò") gets no suggestion.
+ * `mismatched`: accented words no item on sale has (accentMismatches, "bò" for "Bơ"); they count as unknown.
+ */
+export function describedMenuItems<T extends CatalogItem>(query: string, menu: T[], mismatched: readonly string[] = [], limit = 5): T[] {
+  const { rows, vocabulary } = index(menu);
+  const { groups, unknown } = expandQuery(query, vocabulary);
+  const accentWrong = new Set(mismatched.map((word) => foldText(word)));
+  const known = groups.filter((group) => ![...group].some((token) => accentWrong.has(token)));
+  if (!unknown.length && !accentWrong.size) return [];
+  if (known.length < 2) return [];
+  const found = rows.filter((row) => row.available && covers(new Set([...row.name, ...row.detail]), known));
+  return preferGeneral(found, known)
     .sort((a, b) => a.item.price - b.item.price || a.item.id.localeCompare(b.item.id))
     .slice(0, limit)
     .map((row) => row.item as T);

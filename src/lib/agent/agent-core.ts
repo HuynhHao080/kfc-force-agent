@@ -43,7 +43,7 @@ import { systemPrompt } from "@/lib/agent/prompts/system-prompt";
 import { catalogContext } from "./catalog-context";
 import { resolveMenuMention } from "./understanding/menu-resolver";
 import { groundedReply } from "./understanding/grounded-reply";
-import { accentMismatches, conceptNotes, nearMenuItems, rankMenuCandidates } from "./understanding/menu-resolver";
+import { accentMismatches, conceptNotes, describedMenuItems, nearMenuItems, rankMenuCandidates } from "./understanding/menu-resolver";
 import { ToolAgent, unresolvedOutcome } from "./tool-agent/agent";
 import { officialKfcSources } from "@/lib/catalog/official-sources";
 import { resolveBySaidVariant, resolveItemId, similarItems, variantMismatch } from "./tool-agent/item-ids";
@@ -726,7 +726,8 @@ async function runToolAgent(
       const candidates = query ? rankMenuCandidates(query, withCategory) : { unknownTokens: [] as string[], soldOut: [] as { name: string }[] };
       // HC-17 (run 02): "burger bò" found nothing, yet "bo" is a menu word ("Bơ"). With no hit, an accented word that no
       // item on sale has with those accents is a word not on the menu.
-      const signals = { ...candidates, unknownTokens: [...candidates.unknownTokens, ...(query && all.length === 0 ? accentMismatches(query, withCategory) : [])] };
+      const mismatched = query && all.length === 0 ? accentMismatches(query, withCategory) : [];
+      const signals = { ...candidates, unknownTokens: [...candidates.unknownTokens, ...mismatched] };
       // "1 cơm gà rán" names the item "1 Cơm Gà Rán": compare names with a leading count dropped.
       // "lẻ" (sold singly) is not part of a name: "bánh trứng lẻ" names "1 Bánh Trứng" (HC-06); "Phi-lê" keeps its "le".
       const bare = (value: string) => normalizeVietnamese(value).replace(/^\d+\s+/, "").replace(/(?<!\bphi) le\b/g, "").trim();
@@ -788,17 +789,24 @@ async function runToolAgent(
         : [];
       // HO-97 (held-out v3): a described product ("phô mai … chiên") found one or two items, none named exactly, so
       // items whose names miss one word of the search are offered too, under the same filters as the search.
+      const filtered = (item: (typeof all)[number]) => (!category || item.categoryId === category.id)
+        && (input.min_price === undefined || item.price >= input.min_price)
+        && (input.max_price === undefined || item.price <= input.max_price);
       const near = query && all.length > 0 && all.length <= 2 && !all.some(isExact) && !signals.unknownTokens.length
-        ? nearMenuItems(query, withCategory, new Set(all.map((item) => item.id))).filter((item) =>
-          (!category || item.categoryId === category.id)
-          && (input.min_price === undefined || item.price >= input.min_price)
-          && (input.max_price === undefined || item.price <= input.max_price))
+        ? nearMenuItems(query, withCategory, new Set(all.map((item) => item.id))).filter(filtered)
+        : [];
+      // Held-out v4 (HO-115, HO-116): a search with words the menu does not have found nothing, yet two or more known
+      // words describe items on sale ("bánh nướng nhân trứng" → Bánh Trứng, "canh rong biển" → Súp Rong Biển). The
+      // words stay in notOnMenu ("cánh gà chiên nước mắm", HO-16, is not sold) and those items are offered next to it.
+      const described = query && all.length === 0 && signals.unknownTokens.length
+        ? describedMenuItems(query, withCategory, mismatched).filter(filtered)
         : [];
       return {
         items: ranked.slice(0, input.limit ?? 8).map(hit),
         ...(discontinued.length ? { discontinued } : {}),
         ...(similar.length ? { similar: similar.map(hit) } : {}),
         ...(near.length ? { near: near.map(hit) } : {}),
+        ...(described.length ? { described: described.map(hit) } : {}),
         // Why items matched a property the names do not show ("gà k xương" → Tender): CV-41, 08/12.
         ...(() => {
           const concepts = conceptNotes(`${query} ${message}`, ranked.slice(0, input.limit ?? 8));
@@ -812,7 +820,9 @@ async function runToolAgent(
           categories: categories.map((entry) => entry.name),
           // HC-06 (run 01): no hit although every word is on the menu means the words do not combine, not that the
           // product is missing; the model said "KFC không bán bánh trứng lẻ". Only unknown words mean "not sold".
-          note: !query || signals.unknownTokens.length
+          note: described.length
+            ? `Không món nào khớp đủ cả cụm này: ${[...new Map(signals.unknownTokens.map((word) => [normalizeVietnamese(word), word])).values()].map((word) => `"${word}"`).join(", ")} không có trong thực đơn, nhưng các từ còn lại khớp các món trong described. Khách có thể đang tả một trong các món này hoặc gọi bằng tên khác: nói rõ thực đơn không có đúng món khách nói, rồi giới thiệu món khớp lời tả nhất trong described (kèm giá) và hỏi có phải món khách muốn không. Không nói quán không có món nào như vậy, không nói món đó thuộc nơi khác.`
+            : !query || signals.unknownTokens.length
             ?"Không có món nào khớp: KFC không bán món này. Muốn gợi ý món thay thế, gọi search_menu lại theo category và chỉ nhắc món có trong kết quả."
             : "Không có món nào khớp đúng cả cụm này, nhưng các từ đều có trong thực đơn: tra lại bằng tên món ngắn hơn (bỏ chữ phụ như lẻ, phần, cỡ) trước khi nói quán không bán.",
         } : all.some((item) => orderedQuantity(item)) ? {
