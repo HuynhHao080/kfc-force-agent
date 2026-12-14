@@ -43,7 +43,7 @@ import { systemPrompt } from "@/lib/agent/prompts/system-prompt";
 import { catalogContext } from "./catalog-context";
 import { resolveMenuMention } from "./understanding/menu-resolver";
 import { groundedReply } from "./understanding/grounded-reply";
-import { accentMismatches, conceptNotes, describedMenuItems, nearMenuItems, rankMenuCandidates } from "./understanding/menu-resolver";
+import { accentMismatches, conceptNotes, describedMenuItems, nearMenuItems, partySize, rankMenuCandidates, servesGroup } from "./understanding/menu-resolver";
 import { ToolAgent, unresolvedOutcome } from "./tool-agent/agent";
 import { officialKfcSources } from "@/lib/catalog/official-sources";
 import { resolveBySaidVariant, resolveItemId, similarItems, variantMismatch } from "./tool-agent/item-ids";
@@ -764,7 +764,12 @@ async function runToolAgent(
         if (stated === undefined) return undefined;
         return portion === undefined ? stated : portion === stated ? 1 : portion === 1 ? stated : undefined;
       };
-      const ranked = [...all.filter(isExact), ...all.filter((item) => !isExact(item))];
+      // HO-123, HO-146 (held-out v4/v5): for a group ("đi 6 người") the cheapest eight of many matches were all one-person
+      // combos. Items made for several people now come first, still in the asked order. Not when the search names an item
+      // exactly: "nhà có 3 đứa nhỏ, lấy 3 burger gà yo…" (held-out HO-56) orders those items, it does not ask for advice.
+      const party = all.some(isExact) ? undefined : partySize(message);
+      const forGroup = (item: (typeof all)[number]) => party !== undefined && servesGroup({ ...item, categoryName: categoryName.get(item.categoryId) });
+      const ranked = [...all.filter(isExact), ...all.filter((item) => !isExact(item) && forGroup(item)), ...all.filter((item) => !isExact(item) && !forGroup(item))];
       const hit = (item: (typeof all)[number]) => {
         const ordered = orderedQuantity(item);
         if (ordered) orderedQuantities.set(item.id, ordered);
@@ -774,6 +779,7 @@ async function runToolAgent(
           description: item.description?.slice(0, 160),
           ...(isExact(item) ? { exact: true } : {}),
           ...(ordered ? { ordered_quantity: ordered } : {}),
+          ...(forGroup(item) ? { for_group: true } : {}),
         };
       };
       // Removed items the customer or the query names, and what is on sale under the same name without
@@ -807,6 +813,9 @@ async function runToolAgent(
         ...(similar.length ? { similar: similar.map(hit) } : {}),
         ...(near.length ? { near: near.map(hit) } : {}),
         ...(described.length ? { described: described.map(hit) } : {}),
+        ...(party !== undefined && all.some(forGroup) ? {
+          party: `Khách đặt cho ${party} người: món có for_group (combo nhóm, xô, món có từ 2 phần nước) được xếp trước. Gợi ý ưu tiên các món này cho vừa số người và ngân sách (có thể thêm món lẻ), nói giá từng món và tổng; totalMatches lớn hơn số món nhận được thì tra thêm theo category "Combo Nhóm" hoặc "Ưu Đãi".`,
+        } : {}),
         // Why items matched a property the names do not show ("gà k xương" → Tender): CV-41, 08/12.
         ...(() => {
           const concepts = conceptNotes(`${query} ${message}`, ranked.slice(0, input.limit ?? 8));

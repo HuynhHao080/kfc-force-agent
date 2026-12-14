@@ -1883,3 +1883,36 @@ test("84 held-out v5 (HO-138/142): 'bánh mì kẹp' is a burger; three known wo
     (m) => { more.push(lastToolResult(m)); return text("Quán không bán kem ốc quế hay trà đào cam sả bạn nhé."); }]), user(), "có kem ốc quế với trà đào cam sả không");
   for (const result of more) assert.ok(result.described === undefined && result.notOnMenu.length > 0, JSON.stringify(result.notOnMenu));
 });
+
+test("85 HO-123/HO-146 (held-out v4/v5): for a group, items made for several people come first; an exactly named item or no party size changes nothing", async () => {
+  const { partySize, servesGroup } = require("../src/lib/agent/understanding/menu-resolver.ts");
+  assert.equal(partySize("đi 6 người, ai cũng mê gà, dưới 400 nghìn thì lấy gì"), 6);
+  assert.equal(partySize("tụi mình năm đứa"), 5);
+  assert.equal(partySize("nhóm 4 đứa ăn gì ngon"), 4);
+  for (const plain of ["cho 2 burger tôm", "mình đi 1 người", "cho 2 miếng gà rán", "lấy 3 combo 1 miếng gà"]) assert.equal(partySize(plain), undefined, plain);
+  assert.equal(servesGroup({ categoryName: "Combo Nhóm", description: "" }), true);
+  assert.equal(servesGroup({ categoryName: "ĐỒNG GIÁ SIÊU HỜI", description: "3 Burger Tôm + 3 Ly Pepsi (Tiêu chuẩn)" }), true);
+  assert.equal(servesGroup({ categoryName: "Combo 1 Người", description: "1 Miếng gà + 1 Khoai tây chiên (Vừa) + 1 Ly Pepsi (tiêu chuẩn)" }), false);
+  const out = [];
+  const search = (input) => () => tool("search_menu", input);
+  await turn(scripted([search({ query: "combo gà", max_price: 400000 }), (m) => { out.push(lastToolResult(m)); return text("Bạn có thể lấy Combo Gà No 279k (279.000 ₫) nhé."); }]),
+    user(), "đi 6 người, ai cũng mê gà, dưới 400 nghìn thì lấy gì");
+  await turn(scripted([search({ query: "combo gà", max_price: 400000 }), (m) => { out.push(lastToolResult(m)); return text("Combo 1 Miếng Gà giá 59.000 ₫ nhé."); }]),
+    user(), "combo gà nào dưới 400 nghìn");
+  await turn(scripted([search({ query: "combo 1 miếng gà" }), (m) => { out.push(lastToolResult(m)); return text("Combo 1 Miếng Gà giá 59.000 ₫ nhé."); }]),
+    user(), "nhóm 4 người, lấy 4 combo 1 miếng gà");
+  const [group, single, named] = out;
+  assert.ok(group.items.slice(0, 3).every((i) => i.for_group), group.items.map((i) => i.name).join(", "));
+  assert.ok(group.items.some((i) => i.name.normalize("NFC").startsWith("Combo Nhóm")), group.items.map((i) => i.name).join(", "));
+  assert.ok(group.items.every((i) => i.price <= 400000));
+  assert.match(group.party, /6 người/);
+  // No party size: same order as before (cheapest first), no flags, no note.
+  assert.equal(single.party, undefined);
+  assert.ok(single.items.every((i) => !i.for_group));
+  assert.deepEqual(single.items.map((i) => i.price), [...single.items.map((i) => i.price)].sort((a, b) => a - b));
+  // An item named exactly (held-out HO-56: "nhà có 3 đứa nhỏ, lấy 3 burger gà yo…") is an order, not a request for advice.
+  assert.equal(named.items[0].name.normalize("NFC"), "Combo 1 Miếng Gà");
+  assert.equal(named.items[0].exact, true);
+  assert.equal(named.party, undefined);
+  assert.ok(named.items.every((i) => !i.for_group));
+});

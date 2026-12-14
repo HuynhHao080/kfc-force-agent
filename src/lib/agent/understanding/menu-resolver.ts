@@ -120,6 +120,32 @@ export function conceptNotes(text: string, items: Pick<MenuItem, "name" | "descr
     .map((concept) => concept.note);
 }
 
+const COUNT_WORDS: Record<string, number> = { hai: 2, ba: 3, bon: 4, tu: 4, nam: 5, sau: 6, bay: 7, tam: 8, chin: 9, muoi: 10 };
+const PARTY = /(?:^| )(?:(\d{1,2}|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi) (?:nguoi|dua|thanh vien)|nhom (\d{1,2}|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi))(?= |$)/;
+
+/**
+ * How many people the customer orders for ("đi 6 người", "tụi mình 5 đứa", "nhóm 4 đứa"), when two or more.
+ * Held-out v4/v5 (HO-123, HO-146): asked for a group under a budget, the model searched "combo" and got the eight
+ * cheapest of twenty matches, all for one person, so it never offered a group combo or a bucket.
+ */
+export function partySize(message: string): number | undefined {
+  const match = PARTY.exec(foldText(message).replace(/[^a-z0-9]+/g, " "));
+  const word = match?.[1] ?? match?.[2];
+  const size = word === undefined ? undefined : /^\d+$/.test(word) ? Number(word) : COUNT_WORDS[word];
+  return size !== undefined && size >= 2 ? size : undefined;
+}
+
+/**
+ * Whether an item is made for several people: the group and deal menus ("Combo Nhóm", buckets in "Ưu Đãi"), or a
+ * description with two or more drinks ("… + 2 Ly Pepsi"). Catalog data only; no portion is guessed.
+ */
+export function servesGroup(item: Pick<CatalogItem, "description" | "categoryName">): boolean {
+  if (/(?:^| )(?:combo nhom|uu dai)(?: |$)/.test(foldText(item.categoryName ?? ""))) return true;
+  const drinks = [...foldText(item.description ?? "").replace(/[^a-z0-9]+/g, " ").matchAll(/(?:^| )(\d+) (?:ly|lon|chai)(?= |$)/g)]
+    .reduce((sum, match) => sum + Number(match[1]), 0);
+  return drinks >= 2;
+}
+
 /** Single-token category aliases produced by PHRASE_ALIASES. */
 const CATEGORY_WORDS = new Set(["douong", "anvat", "trangmieng"]);
 
