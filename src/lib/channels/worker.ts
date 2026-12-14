@@ -166,12 +166,19 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
         // Một bộ gửi cho cả lượt: tối đa 5 tin (C-WA-9). Trả false nếu tin không tới được khách.
         const turnGuard = guard.turn();
         const deliver = async (list: OutboundMessage[], options?: SendOptions): Promise<boolean> => {
-          for (const reply of list) {
+          for (const message of list) {
+            let reply = message;
             let result: Awaited<ReturnType<OutboundGuard["send"]>> = { ok: false };
-            try {
-              result = await turnGuard.send(state, reply, options);
-            } catch (error) {
-              console.error("channel_send_failed", error instanceof Error ? error.name : "unknown");
+            for (;;) {
+              try {
+                result = await turnGuard.send(state, reply, options);
+              } catch (error) {
+                console.error("channel_send_failed", error instanceof Error ? error.name : "unknown");
+              }
+              // C-DP-4a: a reply that reads like a request for card/OTP data is never sent, but the customer is not left
+              // without an answer either (held-out v3, HO-112): the fixed apology goes out instead, once.
+              if (result.blocked !== "C-DP-4" || reply === AGENT_ERROR_REPLY) break;
+              reply = AGENT_ERROR_REPLY;
             }
             // Quá 5 tin trong một lượt: cắt phần còn lại, các tin trước đã tới khách.
             if (result.blocked === "C-WA-9") return true;
