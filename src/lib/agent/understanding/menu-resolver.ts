@@ -328,6 +328,28 @@ export function matchMenuItems<T extends CatalogItem>(query: string, menu: T[]):
 }
 
 /**
+ * Items on sale whose name has every word of the search but one, for a customer who describes a product instead of
+ * naming it. Held-out v3, HO-97 (14/12): "cái món phô mai tròn tròn chiên giòn" was searched as "phô mai chiên"; only
+ * "Khoai Lắc Phô Mai" has "chiên" (in its description), so "4/6 Phô Mai Viên" never reached the model, which said the
+ * shop had one cheese item. Needs at least two known words, no unknown word (an unknown word still means the product
+ * is not sold) and no item on sale whose name has every word (then the customer named it). Singles beat bundles as
+ * in cart resolution; at most `limit`, cheapest first.
+ */
+export function nearMenuItems<T extends CatalogItem>(query: string, menu: T[], exclude: ReadonlySet<string>, limit = 5): T[] {
+  const { rows, vocabulary } = index(menu);
+  const { groups, unknown } = expandQuery(query, vocabulary);
+  if (groups.length < 2 || unknown.length) return [];
+  // A name with every word ("khoai lắc phô mai") means the customer named the product: nothing to add.
+  if (rows.some((row) => row.available && covers(row.name, groups))) return [];
+  const near = rows.filter((row) => row.available && !exclude.has(row.item.id)
+    && groups.filter((group) => [...group].some((token) => row.name.has(token))).length === groups.length - 1);
+  return preferGeneral(near, groups)
+    .sort((a, b) => a.item.price - b.item.price || a.item.id.localeCompare(b.item.id))
+    .slice(0, limit)
+    .map((row) => row.item as T);
+}
+
+/**
  * Ranks available catalog items for the model context. Name hits weigh more
  * than description/category hits. Returns noMatch instead of padding the list
  * with unrelated items, so the model is never handed a misleading shortlist.

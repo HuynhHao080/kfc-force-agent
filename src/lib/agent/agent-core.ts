@@ -43,7 +43,7 @@ import { systemPrompt } from "@/lib/agent/prompts/system-prompt";
 import { catalogContext } from "./catalog-context";
 import { resolveMenuMention } from "./understanding/menu-resolver";
 import { groundedReply } from "./understanding/grounded-reply";
-import { accentMismatches, conceptNotes, rankMenuCandidates } from "./understanding/menu-resolver";
+import { accentMismatches, conceptNotes, nearMenuItems, rankMenuCandidates } from "./understanding/menu-resolver";
 import { ToolAgent, unresolvedOutcome } from "./tool-agent/agent";
 import { officialKfcSources } from "@/lib/catalog/official-sources";
 import { resolveBySaidVariant, resolveItemId, similarItems, variantMismatch } from "./tool-agent/item-ids";
@@ -786,10 +786,19 @@ async function runToolAgent(
       const similar = similarQuery
         ? (await services.menuService.searchMenuItemsForCustomer(similarQuery, { sort: "price_asc" })).slice(0, 5)
         : [];
+      // HO-97 (held-out v3): a described product ("phô mai … chiên") found one or two items, none named exactly, so
+      // items whose names miss one word of the search are offered too, under the same filters as the search.
+      const near = query && all.length > 0 && all.length <= 2 && !all.some(isExact) && !signals.unknownTokens.length
+        ? nearMenuItems(query, withCategory, new Set(all.map((item) => item.id))).filter((item) =>
+          (!category || item.categoryId === category.id)
+          && (input.min_price === undefined || item.price >= input.min_price)
+          && (input.max_price === undefined || item.price <= input.max_price))
+        : [];
       return {
         items: ranked.slice(0, input.limit ?? 8).map(hit),
         ...(discontinued.length ? { discontinued } : {}),
         ...(similar.length ? { similar: similar.map(hit) } : {}),
+        ...(near.length ? { near: near.map(hit) } : {}),
         // Why items matched a property the names do not show ("gà k xương" → Tender): CV-41, 08/12.
         ...(() => {
           const concepts = conceptNotes(`${query} ${message}`, ranked.slice(0, input.limit ?? 8));
@@ -811,6 +820,8 @@ async function runToolAgent(
         } : all.some(isExact) ? {
           // Runs 2–5 (CV-20, CV-24): the item was marked exact, yet the model still asked "single or combo?".
           note: "Món có exact: true trùng tên khách gọi. Khách muốn đặt thì đề xuất luôn với số lượng khách nói (không nói thì 1), không hỏi thêm combo hay đồ uống. Số đầu tên món là số miếng trong một phần (\"1 Bánh Trứng\", \"4 Bánh Trứng\"): khách nói N cái thì lấy phần đúng N nếu có, không thì lấy phần \"1 …\" với quantity N.",
+        } : near.length ? {
+          note: "Ít món khớp đủ mọi từ đã tra. near là món có tên khớp gần đủ (thiếu một từ): nếu khách đang tả món bằng lời, đọc tên và mô tả trong items và near rồi trả lời theo món khớp lời tả nhất (nói đủ các cỡ/loại và giá của món đó); không chắc thì hỏi lại kèm lựa chọn có thật.",
         } : {}),
       };
     },

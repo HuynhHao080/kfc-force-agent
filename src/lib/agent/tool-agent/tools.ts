@@ -161,6 +161,8 @@ export interface SearchResult {
   discontinued?: string[];
   /** Items on sale found after dropping price tokens ("159k") when the full query found nothing. */
   similar?: MenuHit[];
+  /** Items whose names miss one word of the search, when it found one or two items, none named exactly (HO-97). */
+  near?: MenuHit[];
   categories?: string[]; note?: string;
   /** Why items matched a property their names do not show ("gà không xương", "gà cay"). */
   concepts?: string[];

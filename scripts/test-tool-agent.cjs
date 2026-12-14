@@ -1786,3 +1786,37 @@ test("81 HO-71 (held-out v2): on WhatsApp a staff request is a tool call; a repl
   const w = await turn(scripted([text("Mình hiểu bạn muốn gặp nhân viên.")]), user(), "cho mình gặp nhân viên");
   assert.equal(w.channelRequest, undefined);
 });
+
+test("82 HO-97 (held-out v3): a described product that found one item brings the items whose names miss one word", async () => {
+  const names = (list) => (list ?? []).map((i) => i.name.normalize("NFC"));
+  let described, exact, broad, unknown;
+  const r = await turn(scripted([
+    tool("search_menu", { query: "phô mai chiên" }),
+    (m) => { described = lastToolResult(m); return tool("search_menu", { query: "khoai lắc phô mai" }); },
+    (m) => { exact = lastToolResult(m); return tool("search_menu", { query: "gà rán" }); },
+    (m) => { broad = lastToolResult(m); return text("Món đó là Phô Mai Viên nha: 4 Phô Mai Viên 38.000 ₫, 6 Phô Mai Viên 53.000 ₫."); },
+  ]), user(), "cái món phô mai tròn tròn chiên giòn á, có mấy loại, giá sao");
+  await turn(scripted([tool("search_menu", { query: "phô mai sầu riêng" }),
+    (m) => { unknown = lastToolResult(m); return text("KFC chưa có món phô mai sầu riêng bạn nhé."); }]), user(), "có phô mai sầu riêng không");
+  // Only "Khoai Lắc Phô Mai" has "chiên" (in its description); the cheese balls come as near items.
+  assert.deepEqual(names(described.items), ["Khoai Lắc Phô Mai (L)"]);
+  assert.ok(names(described.near).includes("4 Phô Mai Viên") && names(described.near).includes("6 Phô Mai Viên"), names(described.near).join(", "));
+  assert.ok(!names(described.near).includes("Khoai Lắc Phô Mai (L)"), "an item already found is not repeated");
+  assert.match(described.note, /near/);
+  assert.ok(described.near.every((i) => !i.exact && !i.ordered_quantity), "a near item is never exact or ordered");
+  // An item named exactly, a broad search and a word the menu does not have get no near items.
+  assert.equal(exact.near, undefined);
+  assert.ok(broad.items.length > 2 && broad.near === undefined);
+  assert.equal(unknown.near, undefined);
+  // The only other search in the past Bedrock reports that finds one or two items without every word in a name:
+  // the size the customer said is named exactly, so its other sizes are not offered.
+  let sized;
+  await turn(scripted([tool("search_menu", { query: "khoai tây chiên lon" }),
+    (m) => { sized = lastToolResult(m); return text("Khoai Tây Chiên (Lớn) giá " + sized.items[0].price.toLocaleString("vi-VN") + " ₫ nhé."); }]), user(), "cho 1 khoai tây chiên lớn");
+  assert.equal(sized.items.length, 1);
+  assert.equal(sized.items[0].exact, true);
+  assert.equal(sized.near, undefined);
+  // The answer naming the near items and their catalog prices is sent as written.
+  assert.match(r.reply.normalize("NFC"), /4 Phô Mai Viên 38\.000 ₫, 6 Phô Mai Viên 53\.000 ₫/);
+  assert.equal(r.requiresConfirmation, false);
+});
