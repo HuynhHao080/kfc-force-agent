@@ -154,7 +154,8 @@ export type CartChange = z.infer<typeof changeSchema>;
 
 /** `exact`: the item's name is exactly what the customer asked for (leading count aside).
  *  `ordered_quantity`: the customer ordered this item with a count ("hai cái bánh trứng"); propose that quantity. */
-export interface MenuHit { id: string; name: string; price: number; category?: string; description?: string; exact?: boolean; ordered_quantity?: number }
+/** `for_group`: made for several people (group or deal menu, two or more drinks); set only when the customer said how many. */
+export interface MenuHit { id: string; name: string; price: number; category?: string; description?: string; exact?: boolean; ordered_quantity?: number; for_group?: boolean }
 export interface SearchResult {
   items: MenuHit[]; totalMatches: number; notOnMenu: string[]; soldOut: string[];
   /** Items KFC has removed from the menu that match the query. */
@@ -163,6 +164,8 @@ export interface SearchResult {
   similar?: MenuHit[];
   /** Items whose names miss one word of the search, when it found one or two items, none named exactly (HO-97). */
   near?: MenuHit[];
+  /** The customer orders for this many people: items for a group come first (held-out HO-123, HO-146). */
+  party?: string;
   /** Items the known words of a search describe when its other words (still in notOnMenu) are not on the menu (held-out v4). */
   described?: MenuHit[];
   categories?: string[]; note?: string;
