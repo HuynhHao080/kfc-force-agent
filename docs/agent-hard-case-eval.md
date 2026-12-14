@@ -52,3 +52,22 @@ Lượt 2026-12-12 tốn khoảng 1,8 USD tổng cộng (ước tính). Điểm 
 - **Lỗi HO-43:** quy tắc `ordered_quantity` (`agent-core.ts`) coi mọi từ có trong tên món, đứng sau một số đếm về sau, là dấu hiệu bắt đầu món khác. "Cái" có trong "Bắp Cải", nên câu sửa "cho 2 cái" bị hiểu là món mới.
 - **Cách sửa:** các từ chỉ đơn vị, kích cỡ và "không" (cái, phần, miếng, lon, hộp, suất, ly, chai, vừa, không) không còn được tính là bắt đầu món khác. Test: `scripts/test-tool-agent.cjs` số 80. Test này trượt khi bỏ bản sửa.
 - **Lưu ý:** lỗi được phát hiện từ bộ giữ riêng v2. Vì vậy bộ v2 không còn khách quan với kiểu câu "đổi số bằng đơn vị". Muốn xác nhận bản sửa cần một bộ giữ riêng mới (v3).
+- **Lỗi HO-71:** khách xin gặp người thật, nhưng model trả lời bằng lời và bảo khách bấm một nút “Gọi nhân viên” không có, thay vì gọi `request_staff`. Prompt dùng chung cho web và WhatsApp chỉ ghi bot hỗ trợ "cách gặp nhân viên".
+- **Cách sửa HO-71, hai lớp:**
+  1. Prompt trên WhatsApp có thêm một đoạn (`WHATSAPP_PROMPT_ADDENDUM`): muốn gặp nhân viên, dừng nhận tin hoặc xoá dữ liệu thì gọi đúng công cụ; không nhắc nút nào ngoài “Xác nhận thao tác” và “Chốt đơn”. Prompt web không đổi.
+  2. Lưới an toàn phía server, chỉ trên WhatsApp: tin của khách có nhắc nhân viên hoặc người thật, câu trả lời của model nói về gặp, gọi hay kết nối nhân viên, và không có đề xuất nào. Khi đủ ba điều kiện đó, server hỏi lại bằng 3 nút như khi model gọi `request_staff`. Nếu đoán sai, khách chỉ cần bấm “Tiếp tục đặt món”.
+- **Test:** `scripts/test-tool-agent.cjs` số 81. Test này trượt khi tắt lưới an toàn.
+- **Lưu ý:** cũng phát hiện từ bộ giữ riêng v2. Prompt WhatsApp đổi, nên prompt sha trong báo cáo sau sẽ khác.
+
+## Kiểm tra sau sửa, 2026-12-14 (trên `e456b98` cộng bản sửa HO-71 chưa commit)
+
+Đây không phải đo khách quan, vì HO-43 và HO-71 đã lộ từ bộ giữ riêng v2.
+
+| Lượt | Kết quả | Lượt gọi |
+|---|---|---|
+| HO-43 + HO-71, chạy 3 lần | 2/2 cả 3 lần | 8/12 mỗi lần |
+| 8 câu WhatsApp của bộ tinh chỉnh (HC-23, HC-37..43) | 8/8 | 8/20 |
+
+- Ở cả 3 lần, HO-71 được model gọi `request_staff` trực tiếp. Lưới an toàn phía server không phải dùng tới.
+- Tổng 32 lượt gọi, khoảng 0,27 USD (ước tính).
+- Từ lượt này, báo cáo ghi thêm `whatsappPromptSha256`, vì trước đó `promptSha256` chỉ băm prompt chung.

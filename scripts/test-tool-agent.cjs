@@ -1753,3 +1753,36 @@ test("80 HO-43 (held-out v2): a unit or size word after a later count ('2 cái',
   assert.equal(proposal.status, "awaiting_customer_confirmation");
   assert.equal(r.requiresConfirmation, true);
 });
+
+test("81 HO-71 (held-out v2): on WhatsApp a staff request is a tool call; a reply that only talks about reaching staff becomes the choice question", async () => {
+  const notices = require("../src/lib/channels/notices.ts");
+  const { TOOL_AGENT_PROMPT, WHATSAPP_PROMPT_ADDENDUM } = require("../src/lib/agent/tool-agent/agent.ts");
+  // The WhatsApp prompt names the tools; the web prompt is unchanged.
+  const wa = scripted([text("Bạn muốn gọi món gì ạ?")]);
+  await turn(wa, user(), "chào bạn", { platform: "whatsapp" });
+  assert.equal(wa.calls[0].system, TOOL_AGENT_PROMPT + WHATSAPP_PROMPT_ADDENDUM);
+  assert.match(WHATSAPP_PROMPT_ADDENDUM, /request_staff/);
+  const web = scripted([text("Bạn muốn gọi món gì ạ?")]);
+  await turn(web, user(), "chào bạn");
+  assert.equal(web.calls[0].system, TOOL_AGENT_PROMPT);
+  // Safety net: the customer asks for a person and the model answers in words instead of calling request_staff.
+  for (const [message, reply] of [
+    ["mình muốn nói chuyện với người thật, không phải bot", "Mình hiểu bạn muốn gặp nhân viên. Bạn bấm nút “Gọi nhân viên” nhé."],
+    ["cho mình gặp nhân viên với, khó hiểu quá", "Để liên hệ với nhân viên, bạn gõ đúng cụm từ “gặp nhân viên” nhé."],
+    ["có người thật nào trực không bạn", "Mình sẽ kết nối bạn với người thật ngay nhé."],
+  ]) {
+    const model = scripted([text(reply)]);
+    const r = await turn(model, user(), message, { platform: "whatsapp" });
+    assert.equal(r.channelRequest, "human", message);
+    assert.equal(r.reply, notices.CHANNEL_CHOICE, "the worker asks with the three buttons");
+    assert.equal(model.calls.length, 1, "no extra model call");
+  }
+  // Not a staff request: "nhân viên ơi" to order, or a reply that does not route to staff.
+  const order = await turn(scripted([text("Bạn muốn mấy miếng gà ạ?")]), user(), "nhân viên ơi cho mình gà rán", { platform: "whatsapp" });
+  assert.equal(order.channelRequest, undefined);
+  const info = await turn(scripted([text("Mình là trợ lý đặt món thử nghiệm, bạn cần gì cứ nói nhé.")]), user(), "bạn là người thật hả", { platform: "whatsapp" });
+  assert.equal(info.channelRequest, undefined);
+  // Web has no channel requests: the same reply stays as it is.
+  const w = await turn(scripted([text("Mình hiểu bạn muốn gặp nhân viên.")]), user(), "cho mình gặp nhân viên");
+  assert.equal(w.channelRequest, undefined);
+});
