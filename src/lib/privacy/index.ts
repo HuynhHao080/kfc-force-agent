@@ -28,18 +28,22 @@ export type SensitiveKind = "card_or_id_number" | "bank_account" | "otp" | "pass
  */
 export function redactSensitive(text: string): { text: string; kinds: SensitiveKind[] } {
   const kinds = new Set<SensitiveKind>();
-  const labelled: { kind: SensitiveKind; label: RegExp }[] = [
-    { kind: "id_document", label: /(?:cccd|cmnd|c[aă]n c[uư][oớ]c|h[oộ] chi[eế]u|passport)/ },
-    { kind: "bank_account", label: /(?:stk|s[oố] t[aà]i kho[aả]n|t[aà]i kho[aả]n ng[aâ]n h[aà]ng)/ },
-    { kind: "otp", label: /(?:m[aã] otp|otp)/ },
-    { kind: "password", label: /(?:m[aậ]t kh[aẩ]u|password|pass)/ },
+  // `words`: how many words may stand between the label and the value ("mã OTP ngân hàng của mình là 482913",
+  // "otp vừa nhận: 556677"). Held-out v3 (HO-112, 2026-12-14): with none, that OTP reached the LLM and the history.
+  // "pass" alone is common slang ("pass lại 2 combo"), so it only takes the value right after it.
+  const labelled: { kind: SensitiveKind; label: RegExp; words: number }[] = [
+    { kind: "id_document", label: /(?:cccd|cmnd|c[aă]n c[uư][oớ]c|h[oộ] chi[eế]u|passport)/, words: 3 },
+    { kind: "bank_account", label: /(?:stk|s[oố] t[aà]i kho[aả]n|t[aà]i kho[aả]n ng[aâ]n h[aà]ng)/, words: 3 },
+    { kind: "otp", label: /(?:m[aã] otp|otp)/, words: 3 },
+    { kind: "password", label: /(?:m[aậ]t kh[aẩ]u|password)/, words: 3 },
+    { kind: "password", label: /pass/, words: 0 },
   ];
   let result = text;
-  for (const { kind, label } of labelled) {
+  for (const { kind, label, words } of labelled) {
     // Nhãn (đứng riêng, không nằm trong từ khác) rồi tuỳ chọn "của mình", ":", "là", "=" rồi giá trị:
     // một cụm chữ/số liền nhau có ít nhất một chữ số. "mật khẩu mình quên rồi" không có giá trị nên giữ nguyên.
     const gap = String.raw`\s*(?:(?:của|cua)\s+(?:mình|minh|tôi|toi|em|anh|chị|chi)\s*)?(?::|=|là|la)?\s*`;
-    const pattern = new RegExp(`(?<!\\p{L})(${label.source})(?!\\p{L})(${gap})([A-Za-z0-9][A-Za-z0-9 .\\-]{2,40}?\\d[A-Za-z0-9]*)`, "giu");
+    const pattern = new RegExp(`(?<!\\p{L})(${label.source})(?!\\p{L})((?:\\s+\\p{L}+){0,${words}}${gap})([A-Za-z0-9][A-Za-z0-9 .\\-]{2,40}?\\d[A-Za-z0-9]*)`, "giu");
     result = result.replace(pattern, (_match, name: string, gap: string) => {
       kinds.add(kind);
       return `${name}${gap}${REDACTED}`;

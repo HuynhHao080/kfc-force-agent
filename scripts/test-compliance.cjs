@@ -7,7 +7,7 @@ const crypto = require("node:crypto");
 const path = require("node:path");
 const { ChannelStateService } = require("../src/lib/channels/state-service.ts");
 const { MockChannelRepository } = require("../src/lib/db/repositories/implementations/mock-repository.ts");
-const { createChannelWorker } = require("../src/lib/channels/worker.ts");
+const { createChannelWorker, AGENT_ERROR_REPLY } = require("../src/lib/channels/worker.ts");
 const { createOutboundGuard, asksForSensitiveData, MAX_MESSAGES_PER_TURN } = require("../src/lib/channels/outbound-guard.ts");
 const { gateKeyword } = require("../src/lib/channels/compliance-gate.ts");
 const notices = require("../src/lib/channels/notices.ts");
@@ -250,7 +250,8 @@ test("C-DP-4a: bot và nhân viên không bao giờ hỏi số thẻ/CCCD/tài k
   const waId = "84900000021";
   await h.turn(waId, "xin chào");
   assert.ok(!h.texts().includes("Bạn cho mình số thẻ để thanh toán nhé"), "the agent's request for a card number never reaches the customer");
-  assert.deepEqual(h.texts(), [notices.GREETING_NOTICE], "only the notice (which warns not to send card numbers) was delivered");
+  // HO-112 (held-out v3): the blocked reply is replaced by the fixed apology, so the customer is never left with nothing.
+  assert.deepEqual(h.texts(), [notices.GREETING_NOTICE, AGENT_ERROR_REPLY.text], "the notice, then the apology instead of the blocked reply");
   const blocked = (await h.states.events("whatsapp", channelUserId(waId, ID_SECRET))).find((e) => e.type === "OUTBOUND_BLOCKED");
   assert.equal(blocked.detail, "C-DP-4");
 });
@@ -271,6 +272,13 @@ test("C-DP-4b: khách gửi số thẻ → lưu và gửi cho LLM dạng đã ch
   assert.equal(redactSensitive("CCCD: 079201001234").text, `CCCD: ${REDACTED}`);
   assert.equal(redactSensitive("stk của mình là 0123456789").text, `stk của mình là ${REDACTED}`);
   assert.equal(redactSensitive("mã OTP 123456").text, `mã OTP ${REDACTED}`);
+  // HO-112 (held-out v3): words between the label and the value.
+  assert.equal(redactSensitive("mã OTP ngân hàng của mình là 482913 nè").text, `mã OTP ngân hàng của mình là ${REDACTED} nè`);
+  assert.equal(redactSensitive("otp vừa nhận: 556677").text, `otp vừa nhận: ${REDACTED}`);
+  assert.equal(redactSensitive("số tài khoản ngân hàng Á Châu 0123456789 nha").kinds[0], "bank_account");
+  assert.equal(redactSensitive("mật khẩu wifi của quán là abc12345").text, `mật khẩu wifi của quán là ${REDACTED}`);
+  for (const plain of ["mình pass lại 2 combo cho bạn nha", "otp là gì vậy, cho 2 burger tôm", "hộ chiếu mình hết hạn rồi, cho 1 pepsi lon", "mật khẩu mình quên rồi"])
+    assert.deepEqual(redactSensitive(plain).kinds, [], plain);
   assert.equal(redactSensitive("gọi 0900000001, tổng 223000").kinds.length, 0);
   // Redacted before staff see it too.
   await h.turn(waId, "gặp nhân viên");
@@ -701,4 +709,15 @@ test("C-WA-3, C-WA-6, C-DP-3: yêu cầu bằng lời mà agent nhận ra (chann
   // Không có channelRequest: trả lời như thường.
   assert.equal(await say("84900000084", "nhân viên ơi cho 2 miếng gà"), "replied");
   assert.equal(h.sent.at(-1).out.text, "văn bản của agent");
+});
+
+test("C-DP-4c (HO-112): an OTP after other words is masked before the LLM; a blocked reply becomes the apology, never silence", async () => {
+  const h = harness({ reply: () => "Bạn gửi mã OTP để mình xác nhận thanh toán nhé" });
+  const waId = "84900000024";
+  assert.equal(await h.turn(waId, "mã OTP ngân hàng của mình là 482913 nè, bạn xác nhận thanh toán giùm"), "replied");
+  assert.ok(!h.asked[0].message.includes("482913"), "the LLM never sees the code");
+  const types = await h.events(waId);
+  assert.ok(types.includes("SENSITIVE_DATA_REDACTED") && types.includes("OUTBOUND_BLOCKED"));
+  assert.ok(!h.texts().some((t) => t.includes("Bạn gửi mã OTP")), "the request for the code never reaches the customer");
+  assert.deepEqual(h.texts().slice(-2), [notices.SENSITIVE_DATA_WARNING, AGENT_ERROR_REPLY.text]);
 });
