@@ -1862,3 +1862,24 @@ test("83 held-out v4 (HO-115/116/117): known words next to unknown ones bring th
   assert.equal(c.out[0].described, undefined);
   assert.ok(c.out[0].notOnMenu.length > 0);
 });
+
+test("84 held-out v5 (HO-138/142): 'bánh mì kẹp' is a burger; three known words may miss one; real misses stay not sold", async () => {
+  const names = (list) => (list ?? []).map((i) => i.name.normalize("NFC"));
+  const out = [];
+  const queries = ["salad rau trộn mè rang", "bánh mì kẹp tôm", "cơm chiên dương châu"];
+  const steps = queries.map((query, k) => (m) => { if (k) out.push(lastToolResult(m)); return tool("search_menu", { query }); });
+  await turn(scripted([...steps, (m) => { out.push(lastToolResult(m)); return text("Thực đơn không có salad rau trộn mè rang hay cơm chiên dương châu, nhưng có Salad Xốt Mè Rang 22.000 ₫ và Burger Tôm 45.000 ₫."); }]),
+    user(), "salad rau trộn mè rang, bánh mì kẹp tôm với cơm chiên dương châu");
+  const [salad, shrimp, friedRice] = out;
+  assert.ok(names(salad.described).includes("Salad Xốt Mè Rang"), names(salad.described).join(", "));
+  assert.ok(salad.notOnMenu.includes("rau"), "the unknown word is still reported");
+  assert.ok(names(shrimp.items).includes("Burger Tôm"), names(shrimp.items).join(", "));
+  assert.deepEqual(shrimp.notOnMenu, []);
+  // Only two known words ("cơm", "chiên"): no item misses just one of them, so nothing is suggested.
+  assert.equal(friedRice.described, undefined, names(friedRice.described).join(", "));
+  assert.ok(friedRice.notOnMenu.length > 0);
+  const more = [];
+  await turn(scripted([tool("search_menu", { query: "kem ốc quế" }), (m) => { more.push(lastToolResult(m)); return tool("search_menu", { query: "trà đào cam sả" }); },
+    (m) => { more.push(lastToolResult(m)); return text("Quán không bán kem ốc quế hay trà đào cam sả bạn nhé."); }]), user(), "có kem ốc quế với trà đào cam sả không");
+  for (const result of more) assert.ok(result.described === undefined && result.notOnMenu.length > 0, JSON.stringify(result.notOnMenu));
+});

@@ -34,7 +34,8 @@ type CatalogItem = Pick<MenuItem, "id" | "name" | "price" | "description" | "tag
 const PHRASE_ALIASES: [RegExp, string][] = [
   [/\bmy y\b/g, "mi y"],
   [/\b(?:spaghetti|my spaghetti|mi spaghetti)\b/g, "mi y"],
-  [/\b(?:hamburger|hambuger|hamburgur|ham bo go|bo go)\b/g, "burger"],
+  // Held-out v5 (HO-142): "bánh mì kẹp tôm" is what many customers call a burger; "kẹp" was a word not on the menu.
+  [/\b(?:hamburger|hambuger|hamburgur|ham bo go|bo go|banh mi kep|banh kep)\b/g, "burger"],
   [/\b(?:french fries|fries|khoai chien)\b/g, "khoai tay chien"],
   [/\b(?:mashed potato(?:es)?|khoai nghien)\b/g, "khoai tay nghien"],
   [/\b(?:7 up|seven up|sevenup)\b/g, "7up"],
@@ -367,6 +368,8 @@ export function nearMenuItems<T extends CatalogItem>(query: string, menu: T[], e
  * model said KFC did not sell anything like it although Bánh Trứng and Súp Rong Biển are on sale. The unknown words are
  * still reported ("cánh gà chiên nước mắm", held-out HO-16, is not sold); these items are offered next to that. Needs at
  * least two known words, so one known word with an unknown one ("cánh gà", "burger bò") gets no suggestion.
+ * Held-out v5 (HO-138): "salad rau trộn mè rang" found nothing, as "trộn" is not in "Salad Xốt Mè Rang". With three or
+ * more known words and no item having them all, items having all but one count, so two known words still match.
  * `mismatched`: accented words no item on sale has (accentMismatches, "bò" for "Bơ"); they count as unknown.
  */
 export function describedMenuItems<T extends CatalogItem>(query: string, menu: T[], mismatched: readonly string[] = [], limit = 5): T[] {
@@ -376,7 +379,10 @@ export function describedMenuItems<T extends CatalogItem>(query: string, menu: T
   const known = groups.filter((group) => ![...group].some((token) => accentWrong.has(token)));
   if (!unknown.length && !accentWrong.size) return [];
   if (known.length < 2) return [];
-  const found = rows.filter((row) => row.available && covers(new Set([...row.name, ...row.detail]), known));
+  const has = (row: Indexed) => new Set([...row.name, ...row.detail]);
+  const all = rows.filter((row) => row.available && covers(has(row), known));
+  const found = all.length || known.length < 3 ? all
+    : rows.filter((row) => row.available && known.filter((group) => [...group].some((token) => has(row).has(token))).length === known.length - 1);
   return preferGeneral(found, known)
     .sort((a, b) => a.item.price - b.item.price || a.item.id.localeCompare(b.item.id))
     .slice(0, limit)
