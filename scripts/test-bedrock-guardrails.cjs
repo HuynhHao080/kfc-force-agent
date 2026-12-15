@@ -147,7 +147,9 @@ check("Haiku 5.5: unsupported settings fail before transport", async () => {
 
 check("Canary: model selection is explicit and unknown profiles are rejected", () => {
   const { parseArgs } = require("./aws-canary.cjs");
-  assert.equal(parseArgs([]).model, "global.anthropic.claude-haiku-5-5");
+  assert.equal(parseArgs([]).model, "global.anthropic.claude-haiku-4-5-20251001-v1:0");
+  // The default is the profile the EC2 IAM policy grants (infra/aws/build-template.py).
+  assert.ok(JSON.stringify(require("../infra/aws/stack.json")).includes("inference-profile/" + parseArgs([]).model));
   assert.equal(parseArgs([]).region, "ap-southeast-1");
   assert.throws(() => parseArgs(["--region", "us-west-2"]));
   const profile = "us.anthropic.claude-haiku-4-5-20251001-v1:0";

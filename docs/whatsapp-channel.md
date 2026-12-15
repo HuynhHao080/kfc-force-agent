@@ -159,6 +159,36 @@ Tin bị chặn được ghi `OUTBOUND_BLOCKED` kèm mã quy tắc. Nhật ký t
 
 Lỗi 190 của Graph API (token hết hạn hoặc bị thu hồi) không được thử lại và log báo cần tạo System User token mới (C-SEC-3). Secret scan của `npm run team:check` bắt thêm token Meta (`EAA…`) và số di động Việt Nam thật; số giả cho test dùng dải `+84900000xxx` (C-SEC-1, C-DP-8).
 
+## Chạy trên AWS (stack EC2 một tiến trình)
+
+Đã code và test offline (`scripts/test-aws-package.py`), **chưa deploy**.
+
+Trên stack `infra/aws`, webhook chạy ngay trong ứng dụng Next.js với hàng đợi trong tiến trình (`CHANNEL_QUEUE_DRIVER=local`). Tin WhatsApp, agent, giỏ, đơn và bảng bếp dùng chung dữ liệu JSON trên ổ EBS. `infra/aws/runtime-config.py` đặt sẵn:
+- `KFC_AGENT_MODE=tools`, `KFC_CATALOG=kfc`, `KFC_PURCHASE_ASSISTANT=0`;
+- `WHATSAPP_ENV=test`, `WHATSAPP_ALLOW_TEMPLATES=0`, `WHATSAPP_INBOUND_OPEN=0`. Muốn đổi các giá trị này cần duyệt mới.
+
+Stack tạo ba secret trong Secrets Manager, đều giữ lại khi xoá stack:
+
+| Secret | Giá trị | Ai đặt |
+|---|---|---|
+| `ChannelIdSecret` | 64 ký tự, dùng làm khoá băm mã khách `wa_…`. Phải giữ nguyên suốt đợt thử, nếu không khách thành người mới | AWS tự sinh |
+| `WhatsAppVerifySecret` | 64 ký tự, là `WHATSAPP_VERIFY_TOKEN` | AWS tự sinh; chủ dự án mở trong Secrets Manager để dán vào trang webhook của Meta |
+| `WhatsAppSecret` | JSON `accessToken`, `appSecret`, `phoneNumberId`, `graphVersion`, `testRecipientAllowlist` | Chủ dự án tự điền sau khi deploy, trong Secrets Manager. Không gửi qua chat, không đưa vào Git |
+
+Trường JSON còn trống thì WhatsApp tạm tắt: webhook trả 503, còn web vẫn chạy. Khi chạy release, `runtime-config.py` in ra `WhatsApp: configured`, hoặc liệt kê các trường còn thiếu. Lỗi định dạng chỉ nêu tên trường, không in giá trị.
+
+Ràng buộc định dạng:
+- `accessToken`: chữ và số. Dùng System User token, vì token tạm của Meta hết hạn sau khoảng 24 giờ.
+- `appSecret`: 32 ký tự hex.
+- `graphVersion`: dạng `v25.0`.
+- `testRecipientAllowlist`: tối đa 5 số hoặc mã `wa_…`, phân tách bằng dấu phẩy. Chỉ thêm số của người đã ký phiếu đồng ý (C-DP-7).
+
+Sửa secret xong, giá trị mới chỉ có hiệu lực khi container được tạo lại. Docker chỉ đọc `/etc/kfc/runtime.env` lúc tạo container, nên khởi động lại container là chưa đủ.
+
+Cách làm: chạy lại `infra/aws/release.sh` của bản đang chạy trên máy qua SSM, tức `bash /opt/kfc/releases/<sha>/infra/aws/release.sh`. Script này đọc lại secret, build image rồi thay container. Đây là thao tác ghi trên AWS nên cần duyệt.
+
+Không dùng lại lệnh `aws-deploy.cjs release` với cùng gói, vì lệnh này từ chối tải đè gói đã có trên S3.
+
 ## Giới hạn đã biết
 
 - Hàng đợi và bộ gộp tin local chỉ chạy trong một tiến trình, giống local JSON và budget Bedrock. Tắt tiến trình khi còn tin chờ gộp thì mất các tin đó; Meta không gửi lại vì đã nhận 200. Chạy thật dùng SQS.

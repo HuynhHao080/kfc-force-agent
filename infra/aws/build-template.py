@@ -26,10 +26,18 @@ resource('Artifacts', 'AWS::S3::Bucket', {'VersioningConfiguration': {'Status': 
     DeletionPolicy='Retain', UpdateReplacePolicy='Retain')
 resource('ArtifactPolicy', 'AWS::S3::BucketPolicy', {'Bucket': ref('Artifacts'), 'PolicyDocument': {'Version': '2012-10-17', 'Statement': [
     {'Effect': 'Deny', 'Principal': '*', 'Action': 's3:*', 'Resource': [attr('Artifacts', 'Arn'), sub('${Artifacts.Arn}/*')], 'Condition': {'Bool': {'aws:SecureTransport': 'false'}}}]}})
-for name in ['AdminSecret', 'SessionSecret', 'OriginSecret']:
+# Generated 64-character values. ChannelIdSecret keys the hashed WhatsApp customer ids, so it must outlive the stack.
+generated_secrets = ['AdminSecret', 'SessionSecret', 'OriginSecret', 'ChannelIdSecret', 'WhatsAppVerifySecret']
+for name in generated_secrets:
     resource(name, 'AWS::SecretsManager::Secret', {'Description': 'KFC graduation ' + name,
         'GenerateSecretString': {'PasswordLength': 64, 'ExcludePunctuation': True}}, DeletionPolicy='Retain', UpdateReplacePolicy='Retain')
-model = 'anthropic.claude-haiku-5-5'
+# Values from Meta and the consenting participants, filled in by the owner after deploy. Empty fields keep WhatsApp off.
+whatsapp_fields = {'accessToken': '', 'appSecret': '', 'phoneNumberId': '', 'graphVersion': '', 'testRecipientAllowlist': ''}
+resource('WhatsAppSecret', 'AWS::SecretsManager::Secret', {'Description': 'KFC graduation WhatsApp values set by the owner',
+    'GenerateSecretString': {'SecretStringTemplate': json.dumps(whatsapp_fields, separators=(',', ':')), 'GenerateStringKey': 'unused',
+        'PasswordLength': 16, 'ExcludePunctuation': True}}, DeletionPolicy='Retain', UpdateReplacePolicy='Retain')
+runtime_secrets = generated_secrets + ['WhatsAppSecret']
+model = 'anthropic.claude-haiku-4-5-20251001-v1:0'
 profile_arn = sub('arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.' + model)
 resource('HostRole', 'AWS::IAM::Role', {'AssumeRolePolicyDocument': {'Version': '2012-10-17', 'Statement': [
     {'Effect': 'Allow', 'Principal': {'Service': 'ec2.amazonaws.com'}, 'Action': 'sts:AssumeRole'}]},
@@ -44,7 +52,7 @@ resource('HostRole', 'AWS::IAM::Role', {'AssumeRolePolicyDocument': {'Version': 
         {'Sid': 'InvokeGlobalModelThroughProfile', 'Effect': 'Allow', 'Action': ['bedrock:InvokeModel'],
             'Resource': [sub('arn:${AWS::Partition}:bedrock:::foundation-model/' + model)],
             'Condition': {'StringEquals': {'aws:RequestedRegion': 'unspecified', 'bedrock:InferenceProfileArn': profile_arn}}},
-        {'Effect': 'Allow', 'Action': ['secretsmanager:GetSecretValue'], 'Resource': [ref(name) for name in ['AdminSecret', 'SessionSecret', 'OriginSecret']]},
+        {'Effect': 'Allow', 'Action': ['secretsmanager:GetSecretValue'], 'Resource': [ref(name) for name in runtime_secrets]},
         {'Effect': 'Allow', 'Action': ['s3:GetObjectVersion'], 'Resource': [sub('${Artifacts.Arn}/releases/*')]}
     ]}}]})
 resource('HostProfile', 'AWS::IAM::InstanceProfile', {'Roles': [ref('HostRole')]})
@@ -53,6 +61,8 @@ resource('DataVolume', 'AWS::EC2::Volume', {'AvailabilityZone': {'Fn::Select': [
 config_parts = ['#!/bin/bash\nset -euo pipefail\numask 077\nmkdir -p /etc/kfc\ncat > /etc/kfc/config.json <<\'KFCCONFIG\'\n',
     '{"region":"', ref('AWS::Region'), '","volume":"', ref('DataVolume'), '","adminSecret":"', ref('AdminSecret'),
     '","sessionSecret":"', ref('SessionSecret'), '","originSecret":"', ref('OriginSecret'),
+    '","channelIdSecret":"', ref('ChannelIdSecret'), '","whatsappVerifySecret":"', ref('WhatsAppVerifySecret'),
+    '","whatsappSecret":"', ref('WhatsAppSecret'),
     '","model":"global.' + model + '","dailyLimit":', ref('DailyRequestLimit'), '}\nKFCCONFIG\n',
     (ROOT / 'bootstrap.sh').read_text(encoding='utf-8-sig')]
 resource('Host', 'AWS::EC2::Instance', {'ImageId': ref('AmiId'), 'InstanceType': ref('InstanceType'),
@@ -85,6 +95,7 @@ template = {'AWSTemplateFormatVersion': '2010-09-09', 'Description': 'KFC gradua
     'Resources': resources,
     'Outputs': {'Url': {'Value': sub('https://${Distribution.DomainName}')}, 'HostId': {'Value': ref('Host')},
         'ArtifactBucket': {'Value': ref('Artifacts')}, 'DataVolumeId': {'Value': ref('DataVolume')},
-        'AdminSecretArn': {'Value': ref('AdminSecret')}, 'DistributionId': {'Value': ref('Distribution')}}}
+        'AdminSecretArn': {'Value': ref('AdminSecret')}, 'DistributionId': {'Value': ref('Distribution')},
+        'WhatsAppSecretArn': {'Value': ref('WhatsAppSecret')}, 'WhatsAppVerifySecretArn': {'Value': ref('WhatsAppVerifySecret')}}}
 (ROOT / 'stack.json').write_text(json.dumps(template, indent=2) + '\n', encoding='utf-8')
 print('Wrote infra/aws/stack.json locally with ' + str(len(resources)) + ' resources.')

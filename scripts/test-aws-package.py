@@ -15,6 +15,58 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('aws_release', ROOT / 'scripts/build-aws-release.py')
 package = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(package)
+runtime_spec = importlib.util.spec_from_file_location('aws_runtime_config', ROOT / 'infra/aws/runtime-config.py')
+runtime = importlib.util.module_from_spec(runtime_spec)
+runtime_spec.loader.exec_module(runtime)
+
+GENERATED = {'admin': 'A' * 64, 'session': 'S' * 64, 'channel': 'C' * 64, 'verify': 'V' * 64}
+RUNTIME_CONFIG = {'region': 'ap-southeast-1', 'model': 'global.anthropic.claude-haiku-4-5-20251001-v1:0', 'dailyLimit': 200,
+                  'adminSecret': 'admin', 'sessionSecret': 'session', 'channelIdSecret': 'channel',
+                  'whatsappVerifySecret': 'verify', 'whatsappSecret': 'whatsapp'}
+# Synthetic values in the shape Meta uses; the numbers are in the fake +84900000xxx range (C-DP-8).
+FILLED = {'accessToken': 'EAA' + 'x1' * 40, 'appSecret': 'ab' * 16, 'phoneNumberId': '1234567890',
+          'graphVersion': 'v25.0', 'testRecipientAllowlist': '84900000001, +84900000002', 'unused': 'random'}
+
+def environment_for(whatsapp):
+    secrets = {**GENERATED, 'whatsapp': json.dumps(whatsapp)}
+    return runtime.build_environment(RUNTIME_CONFIG, lambda arn: secrets[arn])
+
+class RuntimeConfigTests(unittest.TestCase):
+    def test_tool_agent_catalog_and_whatsapp_on_the_local_queue(self):
+        environment, missing = environment_for(FILLED)
+        self.assertEqual(missing, [])
+        self.assertEqual(environment['KFC_AGENT_MODE'], 'tools')
+        self.assertEqual(environment['KFC_CATALOG'], 'kfc')
+        self.assertEqual(environment['KFC_PURCHASE_ASSISTANT'], '0')
+        self.assertEqual(environment['CHANNEL_QUEUE_DRIVER'], 'local')
+        self.assertEqual(environment['BEDROCK_MODEL_ID'], 'global.anthropic.claude-haiku-4-5-20251001-v1:0')
+        self.assertEqual(environment['BEDROCK_DAILY_REQUEST_LIMIT'], '200')
+        self.assertEqual(environment['CHANNEL_ID_SECRET'], 'C' * 64)
+        self.assertEqual(environment['WHATSAPP_VERIFY_TOKEN'], 'V' * 64)
+        self.assertEqual(environment['WHATSAPP_ACCESS_TOKEN'], FILLED['accessToken'])
+        self.assertEqual(environment['WHATSAPP_TEST_RECIPIENT_ALLOWLIST'], '84900000001,84900000002')
+        # Only the approved test mode: replies to the allowlist only, no templates, no open inbox.
+        self.assertEqual((environment['WHATSAPP_ENV'], environment['WHATSAPP_ALLOW_TEMPLATES'], environment['WHATSAPP_INBOUND_OPEN']), ('test', '0', '0'))
+        self.assertNotIn('unused', ''.join(environment))
+        self.assertTrue(all('\n' not in value and '=' not in key for key, value in environment.items()))
+
+    def test_empty_whatsapp_secret_keeps_the_web_app_and_turns_whatsapp_off(self):
+        empty = {field: '' for field in runtime.WHATSAPP_FIELDS}
+        environment, missing = environment_for({**empty, 'unused': 'random'})
+        self.assertEqual(missing, list(runtime.WHATSAPP_FIELDS))
+        self.assertFalse(any(key in environment for key in ['WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_APP_SECRET', 'WHATSAPP_PHONE_NUMBER_ID']))
+        self.assertEqual(environment['ADMIN_PASSWORD'], 'A' * 64)
+
+    def test_malformed_values_name_the_field_but_never_the_value(self):
+        cases = {'accessToken': 'EAA token with spaces!', 'appSecret': 'not-hex', 'phoneNumberId': '+1 555',
+                 'graphVersion': '25', 'testRecipientAllowlist': ','.join('8490000000' + str(n) for n in range(6))}
+        for field, bad in cases.items():
+            with self.subTest(field=field), self.assertRaises(ValueError) as caught:
+                environment_for({**FILLED, field: bad})
+            self.assertIn(field, str(caught.exception))
+            self.assertNotIn(bad, str(caught.exception))
+        with self.assertRaises(ValueError):
+            runtime.build_environment(RUNTIME_CONFIG, lambda arn: {**GENERATED, 'channel': 'short', 'whatsapp': json.dumps(FILLED)}[arn])
 
 class AwsPreparationTests(unittest.TestCase):
     def test_reviewed_network_and_runtime_scope(self):
@@ -33,7 +85,7 @@ class AwsPreparationTests(unittest.TestCase):
         statements = resources['HostRole']['Properties']['Policies'][0]['PolicyDocument']['Statement']
         grants = [statement for statement in statements if statement['Action'] == ['bedrock:InvokeModel']]
         self.assertEqual(len(grants), 3)
-        model = 'anthropic.claude-haiku-5-5'
+        model = 'anthropic.claude-haiku-4-5-20251001-v1:0'
         profile = {'Fn::Sub': 'arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.' + model}
         self.assertEqual(grants[0]['Resource'], [profile])
         self.assertEqual(grants[0]['Condition']['StringEquals'], {'aws:RequestedRegion': {'Ref': 'AWS::Region'}})
@@ -46,8 +98,19 @@ class AwsPreparationTests(unittest.TestCase):
         self.assertTrue(all(statement['Effect'] == 'Allow' for statement in grants))
         bootstrap = resources['Host']['Properties']['UserData']['Fn::Base64']['Fn::Join'][1]
         self.assertTrue(any(isinstance(part, str) and '"model":"global.' + model + '"' in part for part in bootstrap))
-        for name in ['AdminSecret', 'SessionSecret', 'OriginSecret']:
+        for name in ['AdminSecret', 'SessionSecret', 'OriginSecret', 'ChannelIdSecret', 'WhatsAppVerifySecret']:
             self.assertEqual(resources[name]['Properties']['GenerateSecretString']['PasswordLength'], 64)
+        # The WhatsApp secret starts with empty fields that the owner fills in; all secrets outlive the stack
+        # (ChannelIdSecret keys the hashed customer ids) and the host may read exactly these six.
+        template = json.loads(resources['WhatsAppSecret']['Properties']['GenerateSecretString']['SecretStringTemplate'])
+        self.assertEqual(template, {field: '' for field in runtime.WHATSAPP_FIELDS})
+        secrets = ['AdminSecret', 'SessionSecret', 'OriginSecret', 'ChannelIdSecret', 'WhatsAppVerifySecret', 'WhatsAppSecret']
+        self.assertTrue(all(resources[name]['DeletionPolicy'] == 'Retain' for name in secrets))
+        readable = [statement for statement in statements if statement['Action'] == ['secretsmanager:GetSecretValue']]
+        self.assertEqual(readable[0]['Resource'], [{'Ref': name} for name in secrets])
+        for key, name in [('channelIdSecret', 'ChannelIdSecret'), ('whatsappVerifySecret', 'WhatsAppVerifySecret'), ('whatsappSecret', 'WhatsAppSecret')]:
+            index = next(i for i, part in enumerate(bootstrap) if isinstance(part, str) and part.endswith('"' + key + '":"'))
+            self.assertEqual(bootstrap[index + 1], {'Ref': name})
 
     def test_committed_template_matches_generator(self):
         with patch.object(Path, 'write_text') as write, contextlib.redirect_stdout(io.StringIO()):
