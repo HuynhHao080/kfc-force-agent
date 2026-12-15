@@ -45,22 +45,33 @@ export class CustomerErasureService {
   }
 
   /**
-   * Dọn hội thoại không có tin mới quá RETENTION_DAYS ngày (chạy định kỳ: scripts/purge-expired.cjs).
-   * Khách còn đơn đang xử lý được giữ lại tới lần chạy sau.
+   * Dọn hội thoại không có tin mới quá RETENTION_DAYS ngày (lịch trong tiến trình: retention-schedule.ts;
+   * chạy tay: scripts/purge-expired.cjs). Khách còn đơn đang xử lý được giữ lại tới lần chạy sau.
+   *
+   * `lock`: khoá theo khách mà worker kênh dùng (local: withUserLock). Mỗi khách được đọc lại trong khoá, nên một
+   * khách vừa nhắn lại (tin đang được xử lý hoặc vừa xong) không bị xoá theo bản danh sách đọc trước đó.
    */
   async purgeExpired(
     channel: ChannelId = "whatsapp",
     days = RETENTION_DAYS,
-    options: { dryRun?: boolean } = {},
+    options: { dryRun?: boolean; lock?: <T>(key: string, run: () => Promise<T>) => Promise<T> } = {},
   ): Promise<{ erased: number; kept: number; dryRun: boolean }> {
     const cutoff = this.now().getTime() - days * 24 * 60 * 60 * 1000;
-    const states = await this.repositories.channelRepository.listConversationStates(channel, 1000);
+    const { channelRepository } = this.repositories;
+    const lock = options.lock ?? (<T>(_key: string, run: () => Promise<T>) => run());
+    const states = await channelRepository.listConversationStates(channel, 1000);
     let erased = 0, kept = 0;
-    for (const state of states) {
-      if (Date.parse(state.lastInboundAt) >= cutoff) continue;
-      if (await this.activeOrders(state.customerId)) { kept++; continue; }
-      if (!options.dryRun) await this.erase(channel, state.customerId, `retention_${days}d`);
-      erased++;
+    for (const listed of states) {
+      if (Date.parse(listed.lastInboundAt) >= cutoff) continue;
+      const outcome = await lock(listed.customerId, async () => {
+        const state = await channelRepository.getConversationState(channel, listed.customerId);
+        if (!state || Date.parse(state.lastInboundAt) >= cutoff) return "skipped" as const;
+        if (await this.activeOrders(state.customerId)) return "kept" as const;
+        if (!options.dryRun) await this.erase(channel, state.customerId, `retention_${days}d`);
+        return "erased" as const;
+      });
+      if (outcome === "kept") kept++;
+      if (outcome === "erased") erased++;
     }
     return { erased, kept, dryRun: !!options.dryRun };
   }

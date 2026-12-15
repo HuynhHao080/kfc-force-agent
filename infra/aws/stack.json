@@ -19,9 +19,9 @@
     },
     "DailyRequestLimit": {
       "Type": "Number",
-      "Default": 25,
+      "Default": 200,
       "MinValue": 0,
-      "MaxValue": 1000
+      "MaxValue": 200
     }
   },
   "Resources": {

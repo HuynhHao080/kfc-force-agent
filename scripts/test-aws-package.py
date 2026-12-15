@@ -39,6 +39,8 @@ class RuntimeConfigTests(unittest.TestCase):
         self.assertEqual(environment['KFC_CATALOG'], 'kfc')
         self.assertEqual(environment['KFC_PURCHASE_ASSISTANT'], '0')
         self.assertEqual(environment['CHANNEL_QUEUE_DRIVER'], 'local')
+        # C-DP-5: the 90-day purge runs inside the one process that holds the local JSON data.
+        self.assertEqual(environment['CHANNEL_PURGE_AUTO'], '1')
         self.assertEqual(environment['BEDROCK_MODEL_ID'], 'global.anthropic.claude-haiku-4-5-20251001-v1:0')
         self.assertEqual(environment['BEDROCK_DAILY_REQUEST_LIMIT'], '200')
         self.assertEqual(environment['CHANNEL_ID_SECRET'], 'C' * 64)
@@ -98,6 +100,9 @@ class AwsPreparationTests(unittest.TestCase):
         self.assertTrue(all(statement['Effect'] == 'Allow' for statement in grants))
         bootstrap = resources['Host']['Properties']['UserData']['Fn::Base64']['Fn::Join'][1]
         self.assertTrue(any(isinstance(part, str) and '"model":"global.' + model + '"' in part for part in bootstrap))
+        # Trial cap approved 2026-12-12: 200 Bedrock calls a day, and the stack cannot be given more.
+        limit = json.loads((ROOT / 'infra/aws/stack.json').read_text())['Parameters']['DailyRequestLimit']
+        self.assertEqual((limit['Default'], limit['MinValue'], limit['MaxValue']), (200, 0, 200))
         for name in ['AdminSecret', 'SessionSecret', 'OriginSecret', 'ChannelIdSecret', 'WhatsAppVerifySecret']:
             self.assertEqual(resources[name]['Properties']['GenerateSecretString']['PasswordLength'], 64)
         # The WhatsApp secret starts with empty fields that the owner fills in; all secrets outlive the stack

@@ -7,5 +7,8 @@ export async function register() {
       "./lib/catalog/catalog-refresh"
     );
     startCatalogRefresh();
+    // C-DP-5: xoá hội thoại WhatsApp quá 90 ngày, trong chính tiến trình giữ dữ liệu local JSON.
+    const { startRetentionPurge } = await import("./lib/privacy/retention-schedule");
+    startRetentionPurge();
   }
 }
