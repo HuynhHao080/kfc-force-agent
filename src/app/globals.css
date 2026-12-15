@@ -4259,3 +4259,15 @@ dialog::backdrop {
   color: #625852;
   box-shadow: none;
 }
+
+/* Trang chính sách quyền riêng tư (/privacy): văn bản dài, dễ đọc trên điện thoại. */
+.policy-page { width: min(760px, 100% - 32px); margin: 40px auto 64px; line-height: 1.7; font-size: 15px; overflow-wrap: anywhere; }
+.policy-page header { border-bottom: 1px solid var(--line); padding-bottom: 18px; margin-bottom: 8px; }
+.policy-page h1 { font-size: 30px; line-height: 1.25; margin: 4px 0 6px; }
+.policy-page h2 { font-size: 19px; line-height: 1.35; margin: 32px 0 8px; }
+.policy-page .policy-meta { color: var(--muted); font-size: 13px; margin: 0; }
+.policy-page ul { padding-left: 20px; display: grid; gap: 6px; }
+.policy-page .policy-table { overflow-x: auto; }
+.policy-page table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.policy-page th, .policy-page td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+.policy-page th { background: #f2ede4; }
