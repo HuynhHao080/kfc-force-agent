@@ -42,7 +42,7 @@ Làm theo đúng thứ tự. Gỡ số khỏi allowlist trước thì hệ thố
 
 1. Người tham gia gõ "xóa dữ liệu" trong WhatsApp và bấm **Xóa dữ liệu**. Nếu họ còn đơn chưa xong, hoàn tất hoặc huỷ đơn đó trên bảng bếp rồi nhờ họ gõ lại.
 2. Gỡ số khỏi `testRecipientAllowlist` và tạo lại container.
-3. Xoá câu trả lời form và câu trả lời khảo sát của mã đó; ghi ngày xoá vào sổ.
+3. Xoá câu trả lời form, câu trả lời khảo sát và phiếu ghi quan sát của mã đó; ghi ngày xoá vào sổ.
 4. Không dùng đoạn trích hay ảnh chụp của người đó. Nếu số liệu tổng hợp chưa chốt thì loại người đó khỏi số liệu.
 
 Giới hạn hiện tại: chưa có nút xoá dữ liệu phía nhân viên. Nếu người tham gia không tự gõ được (ví dụ mất điện thoại), ghi lại trong sổ và xoá khi kết thúc dự án; cần xoá sớm hơn thì phải làm thêm công cụ.
@@ -53,7 +53,7 @@ Giới hạn hiện tại: chưa có nút xoá dữ liệu phía nhân viên. N�
 
 1. Xoá dữ liệu của người tham gia trên máy chủ. Đây là thao tác xoá trên AWS, cần duyệt riêng.
 2. Gỡ số test hoặc xoá app trên Meta và thu hồi token (C-SEC-7).
-3. Xoá form, câu trả lời khảo sát và sổ người tham gia.
+3. Xoá form, câu trả lời khảo sát, phiếu ghi quan sát và sổ người tham gia.
 4. Chỉ giữ số liệu tổng hợp và đoạn trích đã ẩn danh nằm trong báo cáo.
 
 ## Phần 2. Nội dung phiếu
@@ -74,9 +74,9 @@ Force Agent Demo là trợ lý đặt món thử nghiệm qua WhatsApp, dùng AI
 
 #### Bạn sẽ làm gì
 
-- Nhắn tin với "Force Agent Demo" trên WhatsApp: đặt vài đơn theo kịch bản nhóm gửi, và một đơn theo ý bạn.
-- Trả lời một phiếu khảo sát ngắn, khoảng 5 phút, sau khi dùng.
-- Tổng thời gian khoảng [20–30] phút, trong khoảng từ [ngày bắt đầu] đến [ngày kết thúc].
+- Nhắn tin với "Force Agent Demo" trên WhatsApp: làm 6 nhiệm vụ ngắn nhóm đưa (đặt vài đơn, hỏi thông tin, gặp nhân viên), và đặt một đơn theo ý bạn. Một thành viên nhóm ngồi cạnh hoặc gọi thoại để quan sát; không quay màn hình, không ghi âm.
+- Trả lời một phiếu khảo sát ngắn, khoảng 7 phút, sau khi dùng.
+- Tổng thời gian khoảng [35–40] phút, trong khoảng từ [ngày bắt đầu] đến [ngày kết thúc].
 
 Không có mua bán thật: không thanh toán, không giao món, không ai gọi cho bạn để giao hàng. Đơn chỉ hiện trên bảng bếp của bản demo. Khi chốt đơn giao hàng, bạn có thể dùng tên gọi khác và một địa chỉ không có thật.
 
@@ -85,7 +85,7 @@ Không có mua bán thật: không thanh toán, không giao món, không ai gọ
 - Số WhatsApp và tên hiển thị WhatsApp của bạn.
 - Nội dung tin nhắn và các nút bạn bấm.
 - Đơn thử nghiệm: món, số lượng, tổng tiền tham khảo, tên người nhận, ghi chú, và địa chỉ nếu bạn chọn giao hàng.
-- Câu trả lời khảo sát, gắn với mã người tham gia (ví dụ P3), không gắn với tên.
+- Câu trả lời khảo sát và ghi chú quan sát của thành viên nhóm (thời gian làm, hoàn thành nhiệm vụ hay không, nhận xét), gắn với mã người tham gia (ví dụ P3), không gắn với tên.
 - Phiếu này: họ tên, số WhatsApp và thời điểm bạn gửi phiếu.
 
 Nhóm **không** hỏi và không lưu số thẻ, số tài khoản ngân hàng, số CCCD, mật khẩu hay mã OTP. Nếu bạn lỡ gửi, hệ thống che phần đó trước khi lưu và trước khi chuyển cho AI. Nhóm cũng không thu email, ngày sinh hay vị trí của bạn.
