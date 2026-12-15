@@ -48,6 +48,7 @@ import { ToolAgent, unresolvedOutcome } from "./tool-agent/agent";
 import { officialKfcSources } from "@/lib/catalog/official-sources";
 import { partOfNamedItem, resolveBySaidVariant, resolveItemId, similarItems, variantMismatch } from "./tool-agent/item-ids";
 import type { CartChange, ToolAgentDeps } from "./tool-agent/tools";
+import { alternativesFor, soldOutNotice, unavailableItems } from "@/lib/sold-out";
 import { officialAnswer } from "./official-answer";
 import { chatProducts } from "./chat-products";
 import { ReadOnlyAgent } from "@/lib/agent/read-only/agent";
@@ -271,7 +272,15 @@ export async function agentCore(
         ProposedActionSchema.parse(action),
       );
       const menuSignature = await proposalMenuSignature(actions);
+      // Staff marked an item sold out while the proposal waited behind the button: name it and close items on sale,
+      // not only "đã thay đổi", so the customer knows what to ask for next. Nothing of the proposal is executed.
+      const addedIds = actions
+        .filter((action) => action.type === "ADD_TO_CART")
+        .map((action) => String(action.parameters.itemId ?? action.parameters.menuItemId ?? ""));
+      const menu = addedIds.length ? await services.menuService.getMenuItems() : [];
+      const unavailable = unavailableItems(addedIds, menu);
       if (
+        unavailable.length ||
         (view?.signature ?? null) !== saved?.context.pendingCartSignature ||
         menuSignature !== saved?.context.pendingMenuSignature
       ) {
@@ -285,8 +294,9 @@ export async function agentCore(
           updatedAt: new Date().toISOString(),
         });
         return {
-          reply:
-            "Giỏ hàng hoặc giá đã thay đổi. Vui lòng gửi lại yêu cầu để xem đề xuất mới.",
+          reply: unavailable.length
+            ? soldOutNotice(unavailable, menu, "", "Mình chưa thay đổi giỏ hàng; bạn nhắn lại món muốn đặt để mình đề xuất lại nhé.")
+            : "Giỏ hàng hoặc giá đã thay đổi. Vui lòng gửi lại yêu cầu để xem đề xuất mới.",
           sessionId,
           actions: [],
           requiresConfirmation: false,
@@ -700,13 +710,20 @@ async function runToolAgent(
   sessionId: string,
   channel: "web" | "whatsapp" = "web",
 ): Promise<AgentCoreResult> {
-  const [catalogItems, categories] = await Promise.all([
+  const [firstRead, categories] = await Promise.all([
     services.menuService.getMenuItems(),
     services.menuService.getCategories(),
   ]);
   const categoryName = new Map(categories.map((category) => [category.id, category.name]));
-  const withCategory = catalogItems.map((item) => ({ ...item, categoryName: categoryName.get(item.categoryId) }));
+  let catalogItems = firstRead;
+  let withCategory = catalogItems.map((item) => ({ ...item, categoryName: categoryName.get(item.categoryId) }));
   const menuWords = new Set(catalogItems.flatMap((item) => normalizeVietnamese(item.name).replace(/[^a-z0-9 ]/g, " ").split(" ").filter(Boolean)));
+  // A turn takes several model calls (seconds). Staff can mark an item sold out meanwhile, so every tool reads the
+  // catalog again instead of the copy from the start of the turn (one process, in-memory store: cheap).
+  const readCatalog = async () => {
+    catalogItems = await services.menuService.getMenuItems();
+    withCategory = catalogItems.map((item) => ({ ...item, categoryName: categoryName.get(item.categoryId) }));
+  };
   let pendingConfirmation: PendingConfirmation | null = null;
   let proposedActions: ProposedAction[] = [];
   let proposalExecution: ActionExecutionResult[] = [];
@@ -716,6 +733,7 @@ async function runToolAgent(
   const deps: ToolAgentDeps = {
     channel,
     async searchMenu(input) {
+      await readCatalog();
       const query = input.query?.trim() ?? "";
       const wanted = input.category ? normalizeVietnamese(input.category) : "";
       const category = wanted ? categories.find((entry) => normalizeVietnamese(entry.name) === wanted)
@@ -853,6 +871,7 @@ async function runToolAgent(
       return { lines, total: lines.reduce((sum, line) => sum + line.subtotal, 0) };
     },
     async recentOrders() {
+      await readCatalog();
       // Only this customer's orders; each line is checked against today's catalog so the model never
       // re-offers a removed item or an old price. No name, phone or address leaves the order.
       const orders = (await services.orderService.getUserOrders(userId))
@@ -881,6 +900,7 @@ async function runToolAgent(
     async proposeChanges(requested: CartChange[]) {
       // Run 7 (CV-02#3): the model proposed "xoá toàn bộ giỏ" on an empty cart, taking an unconfirmed
       // proposal for cart content. Clearing an empty cart is dropped and the model is told why.
+      await readCatalog();
       const cartLines = (await services.cartService.getCartView(userId))?.items ?? [];
       const clearOnEmpty = !cartLines.length && requested.some((change) => change.action === "clear");
       // Runs 6–9: an id spelled from the item's name ("mi-y-ga-vien") maps back when it names exactly one
@@ -921,8 +941,14 @@ async function runToolAgent(
         const named = item ? partOfNamedItem(item, message, onSale) : undefined;
         return item && named ? [{ change, item, named }] : [];
       });
+      // An addition of an item staff marked sold out (perhaps after this turn's search): held back with its name and
+      // close items on sale, instead of the policy's generic "không có sẵn" that does not say which item.
+      const soldOut = changes.flatMap((change) => {
+        const [entry] = change.action === "add" && change.item_id ? unavailableItems([change.item_id], catalogItems) : [];
+        return entry ? [{ change, entry }] : [];
+      });
       const held = (change: CartChange) => wrongQuantity.length > 0 || wrongSize.some((entry) => entry.change === change)
-        || partOfName.some((entry) => entry.change === change);
+        || partOfName.some((entry) => entry.change === change) || soldOut.some((entry) => entry.change === change);
       const actions: ProposedAction[] = changes.filter((change) => !held(change)).map((change) => ({
         id: randomUUID(),
         type: change.action === "add" ? "ADD_TO_CART" : change.action === "set_quantity" ? "UPDATE_CART"
@@ -941,6 +967,11 @@ async function runToolAgent(
         ...(clearOnEmpty ? ["Giỏ đang trống nên không có gì để xoá: đề xuất khách chưa bấm xác nhận không nằm trong giỏ, và đề xuất mới tự thay đề xuất cũ. Chỉ đề xuất thêm món khách muốn."] : []),
         ...wrongSize.map(({ item, meant }) => `Khách vừa nói cỡ của "${meant.name}" (item_id=${meant.id}), không phải "${item.name}": chưa đề xuất món này; gọi lại propose_cart_change với đúng item_id đó.`),
         ...partOfName.map(({ item, named }) => `Khách không gọi "${item.name}": các chữ đó nằm trong tên "${named.name}" khách đã gọi, không phải món riêng. Chưa đề xuất "${item.name}"; chỉ nói về các món khách gọi.`),
+        ...soldOut.map(({ entry }) => {
+          const close = alternativesFor([entry], catalogItems);
+          return `"${entry.name}" ${entry.reason === "sold_out" ? "đang tạm hết" : "đã ngừng bán"}: chưa đề xuất món này. Nói rõ với khách`
+            + (close.length ? `; món gần giống đang bán: ${close.map((item) => `${item.name} (item_id=${item.id})`).join("; ")}. Chỉ đề xuất món thay khi khách chọn.` : ".");
+        }),
         ...wrongQuantity.map(({ item, ordered, proposed }) => `Khách gọi ${ordered} × "${item.name}" (ordered_quantity; số đầu tên món đã là số miếng trong một phần), không phải ${proposed}: chưa đề xuất gì. Gọi lại propose_cart_change với đủ các món, "${item.name}" quantity = ${ordered}.`),
         ...unknownIds.map((id) => {
           // Close names with their real ids, so the next call can fix the proposal without another search.
@@ -999,6 +1030,7 @@ async function runToolAgent(
       return Number.isFinite(expiresAt) && expiresAt > Date.now();
     },
     async catalog() {
+      await readCatalog();
       return catalogItems.map((item) => ({ id: item.id, name: item.name, price: item.price, available: item.isActive && item.isAvailable, retired: !item.isActive, category: categoryName.get(item.categoryId) }));
     },
   };

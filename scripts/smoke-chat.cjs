@@ -1138,6 +1138,41 @@ async function main() {
       },
     );
     await check(
+      "kitchen 'Hết món' changes only availability; customers follow at once; bad and retired requests are refused",
+      async () => {
+        const catalog = (await request(staffCookie, "/api/admin/menu")).data;
+        const fields = {
+          name: `Gà thử hết món ${crypto.randomUUID().slice(0, 8)}`,
+          description: "Món minh hoạ",
+          price: 39000,
+          categoryId: catalog.categories.find((category) => category.isActive).id,
+          imageUrl: "/images/burger.svg",
+          isActive: true,
+          isAvailable: true,
+        };
+        const item = (await request(staffCookie, "/api/admin/menu", "POST", fields)).data.item;
+        const toggle = (cookie, body) => request(cookie, "/api/admin/menu/availability", "PATCH", body);
+        assert.equal((await toggle("", { itemId: item.id, isAvailable: false })).status, 401);
+        assert.equal((await toggle(staffCookie, { itemId: item.id, isAvailable: false, price: 1 })).status, 400, "only the flag can change");
+        assert.equal((await toggle(staffCookie, { itemId: item.id })).status, 400);
+        const off = await toggle(staffCookie, { itemId: item.id, isAvailable: false });
+        assert.equal(off.status, 200);
+        assert.equal(off.data.item.isAvailable, false);
+        assert.equal(off.data.item.price, 39000);
+        assert.equal(off.data.item.name, fields.name);
+        assert.equal((await fetch(`${base}/api/menu?itemId=${item.id}`)).status, 404, "customers stop seeing it at once");
+        assert.equal((await request(otherCookie, "/api/cart", "POST", { menuItemId: item.id, quantity: 1 })).status, 404);
+        assert.equal((await toggle(staffCookie, { itemId: item.id, isAvailable: false })).status, 200, "a repeated tap is harmless");
+        assert.equal((await toggle(staffCookie, { itemId: item.id, isAvailable: true })).status, 200);
+        assert.equal((await fetch(`${base}/api/menu?itemId=${item.id}`)).status, 200, "back on sale");
+        const retired = (await request(staffCookie, "/api/admin/menu", "POST", { ...fields, name: fields.name + " cũ", isActive: false })).data.item;
+        const refused = await toggle(staffCookie, { itemId: retired.id, isAvailable: true });
+        assert.equal(refused.status, 409);
+        assert.equal(refused.data.code, "ITEM_RETIRED");
+        assert.equal((await toggle(staffCookie, { itemId: "menu_missing", isAvailable: true })).status, 404);
+      },
+    );
+    await check(
       "staff logout revokes its token and login attempts are rate limited",
       async () => {
         assert.equal(

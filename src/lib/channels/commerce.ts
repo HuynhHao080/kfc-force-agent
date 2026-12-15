@@ -24,10 +24,12 @@ export interface ChannelQuote {
 export interface ChannelCommercePort {
   /** Giỏ hiện tại; null khi trống. */
   cart(userId: string): Promise<{ lines: ChannelCartLine[]; subtotal: number } | null>;
+  /** Lời báo cho khách khi giỏ có món vừa hết hoặc đã ngừng bán (theo menu lúc này); undefined khi không có. */
+  soldOut?(userId: string): Promise<string | undefined>;
   pendingConfirmation(userId: string): Promise<PendingConfirmation | null>;
   /** Như DELETE /api/chat: chỉ bỏ đúng đề xuất khách đang thấy. */
   skipProposal(userId: string, confirmationId: string): Promise<"skipped" | "changed" | "none">;
-  /** Ném DomainError khi giỏ trống, cửa hàng đóng hoặc chưa đủ tiền tối thiểu. */
+  /** Ném DomainError khi giỏ trống, có món vừa hết (ITEM_UNAVAILABLE), cửa hàng đóng hoặc chưa đủ tiền tối thiểu. */
   quote(userId: string, fulfillment: "pickup" | "delivery"): Promise<ChannelQuote>;
   placeOrder(userId: string, input: {
     cartId: string; cartSignature: string; customerName: string; phone: string;
@@ -47,6 +49,16 @@ export function servicesCommercePort(): ChannelCommercePort {
     const saved = session ? await services.sessionService.getConversationContext(session.id) : null;
     return activeConfirmation(saved?.context);
   };
+  /** Món trong giỏ không còn bán được theo menu hiện tại (nhân viên vừa báo hết, hoặc món đã ngừng bán). */
+  const soldOutIn = async (view: { items: { menuItemId: string; nameSnapshot: string }[] }) => {
+    const [services, { soldOutNotice, unavailableItems }] = await Promise.all([load(), import("@/lib/sold-out")]);
+    const menu = await services.menuService.getMenuItems();
+    const unavailable = unavailableItems(view.items.map((line) => line.menuItemId), menu,
+      new Map(view.items.map((line) => [line.menuItemId, line.nameSnapshot])));
+    return unavailable.length
+      ? soldOutNotice(unavailable, menu, "Giỏ có món chưa đặt được: ", "Bạn nhắn để bỏ hoặc đổi món đó, rồi bấm “Chốt đơn” lại nhé.")
+      : undefined;
+  };
   return {
     async cart(userId) {
       const view = await (await load()).cartService.getCartView(userId);
@@ -55,6 +67,10 @@ export function servicesCommercePort(): ChannelCommercePort {
         lines: view.items.map((line) => ({ name: line.nameSnapshot, quantity: line.quantity, unitPrice: line.unitPrice })),
         subtotal: view.cart.subtotal,
       };
+    },
+    async soldOut(userId) {
+      const view = await (await load()).cartService.getCartView(userId);
+      return view?.items.length ? soldOutIn(view) : undefined;
     },
     pendingConfirmation: pendingOf,
     async skipProposal(userId, confirmationId) {
@@ -70,6 +86,9 @@ export function servicesCommercePort(): ChannelCommercePort {
       const { CartDomainError } = await import("@/lib/services/cart-service");
       const view = await services.cartService.getCartView(userId);
       if (!view?.items.length) throw new CartDomainError("EMPTY_CART", "Giỏ hàng đang trống.");
+      // Không đưa nút "Đặt đơn" cho giỏ có món vừa hết: checkout sẽ từ chối và khách bị vòng lại đúng bước này.
+      const soldOut = await soldOutIn(view);
+      if (soldOut) throw new CartDomainError("ITEM_UNAVAILABLE", soldOut);
       // Lấy điều kiện cửa hàng hiện tại; checkout sau đó kiểm lại đúng revision này.
       const shop = await services.shopService.view();
       const terms = await services.shopService.checkoutTerms(fulfillment, view.cart.subtotal, shop.settings.revision);

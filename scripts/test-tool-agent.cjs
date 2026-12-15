@@ -338,7 +338,13 @@ test("20 real-time availability: admin marks an item sold out → agent, guard a
 
     // 3. The old proposal can no longer add the item.
     const stale = await services.chatService.processChat({ platform: "web", userId, sessionId: "s", message: "Xác nhận", confirm: true, confirmationId: before.pendingConfirmation.id });
-    assert.match(stale.reply.normalize("NFC"), /đã thay đổi/, "the menu signature in the proposal no longer matches");
+    // The customer is told which item went out and what is close, not only that "something changed".
+    const staleReply = stale.reply.normalize("NFC");
+    assert.match(staleReply, /^Pepsi \(Lon\) vừa tạm hết\./);
+    assert.match(staleReply, /Món gần giống đang có: .*Pepsi \(Đại\)/);
+    assert.doesNotMatch(staleReply.slice("Pepsi (Lon)".length), /Pepsi \(Lon\)/, "the sold-out item is not offered back");
+    assert.match(staleReply, /chưa thay đổi giỏ hàng/);
+    assert.equal(stale.requiresConfirmation, false);
     assert.equal((await services.cartService.getCartView(userId))?.items.length ?? 0, 0, "a sold-out item never reaches the cart");
 
     // 4. A new turn sees the change immediately: not in results, reported as sold out,
@@ -1953,4 +1959,100 @@ test("86 HO-153 (held-out v5): words inside the full name of an ordered item are
     text("Mình đề xuất thêm 2 × Combo 1 Miếng Gà và 1 × 1 Miếng Gà Rán, bạn bấm “Xác nhận thao tác” nhé."),
   ]), user(), "cho 2 combo 1 miếng gà với 1 gà rán");
   assert.equal(both.pendingConfirmation.summary.length, 2);
+});
+
+test("87 sold out during a turn: search saw it on sale; the proposal reads the menu again and holds it with close items; the fact check follows", async () => {
+  const item = (await services.menuService.getMenuItems()).find((i) => i.name.normalize("NFC") === "Pepsi (Lon)");
+  assert.ok(item?.isAvailable, "fixture item starts available");
+  try {
+    const result = await turn(scripted([
+      tool("search_menu", { query: "pepsi lon" }),
+      async (messages) => {
+        assert.ok(lastToolResult(messages).items.some((i) => i.id === item.id), "on sale when searched");
+        await services.adminService.setAvailability(item.id, false); // the kitchen taps "Hết món" while the model works
+        return tool("propose_cart_change", { changes: [{ action: "add", item_id: item.id, quantity: 1 }] });
+      },
+      (messages) => {
+        const result = lastToolResult(messages);
+        assert.equal(result.status, "blocked");
+        const note = result.blocked.join(" ").normalize("NFC");
+        assert.match(note, /"Pepsi \(Lon\)" đang tạm hết: chưa đề xuất món này/);
+        assert.match(note, /Pepsi \(Đại\) \(item_id=/, "close items come with their real ids");
+        assert.doesNotMatch(note, /không tồn tại hoặc không có sẵn/, "held before the policy, so not its generic reason as well");
+        return text(`${item.name} còn nhé, 20.000 ₫.`);
+      },
+      (messages) => {
+        assert.match(messages.at(-1).content, /tạm hết/, "the fact check uses the menu as it is now, not the turn's first read");
+        return text(`${item.name} vừa tạm hết, bạn thử Pepsi (Đại) cùng giá 20.000 ₫ nhé?`);
+      },
+    ]), user(), "cho mình 1 pepsi lon");
+    assert.equal(result.requiresConfirmation, false);
+    assert.match(result.reply.normalize("NFC"), /tạm hết/);
+  } finally {
+    await services.adminService.setAvailability(item.id, true);
+  }
+});
+
+test("88 kitchen 'Hết món' (setAvailability): only the flag changes, after an order in progress, with an audit entry; retired items are refused", async () => {
+  const { withUserLock } = require("../src/lib/server/user-lock.ts");
+  const { SHOP_ORDER_GATE } = require("../src/lib/services/shop-service.ts");
+  const item = (await services.menuService.getMenuItems()).find((i) => i.isActive && i.isAvailable && i.name.normalize("NFC") === "Pepsi (Vừa)");
+  assert.ok(item, "fixture item");
+  const audits = async () => (await services.adminService.catalogHistory()).filter((entry) => entry.entityId === item.id).length;
+  try {
+    const before = await services.menuService.getMenuItemById(item.id);
+    const audited = await audits();
+    // An order holding the gate finishes first: the toggle never lands in the middle of a checkout.
+    let release, orderDone = false;
+    const order = withUserLock(SHOP_ORDER_GATE, () => new Promise((resolve) => { release = resolve; }));
+    const toggled = services.adminService.setAvailability(item.id, false).then((saved) => ({ saved, afterOrder: orderDone }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.ok(release, "the order holds the gate");
+    orderDone = true;
+    release();
+    await order;
+    const { saved, afterOrder } = await toggled;
+    assert.equal(afterOrder, true, "the toggle waited for the order in progress");
+    assert.equal(saved.isAvailable, false);
+    for (const key of ["name", "price", "categoryId", "isActive", "description", "imageUrl", "createdAt"])
+      assert.deepEqual(saved[key], before[key], key + " is unchanged");
+    assert.equal((await services.menuService.getMenuItemById(item.id)).isAvailable, false);
+    assert.equal(await audits(), audited + 1, "one audit entry");
+    const again = await services.adminService.setAvailability(item.id, false);
+    assert.equal(again.isAvailable, false);
+    assert.equal(await audits(), audited + 1, "a repeated tap changes nothing");
+
+    const category = (await services.menuService.getCategories()).find((entry) => entry.isActive);
+    const retired = await services.adminService.saveMenu({ name: "Món ngừng bán thử " + crypto.randomUUID().slice(0, 6), description: "",
+      categoryId: category.id, price: 30000, isActive: false, isAvailable: false, imageUrl: "/images/burger.svg" });
+    await assert.rejects(services.adminService.setAvailability(retired.id, true), { code: "ITEM_RETIRED" });
+    await assert.rejects(services.adminService.setAvailability("menu_missing", true), { code: "ITEM_NOT_FOUND" });
+  } finally {
+    await services.adminService.setAvailability(item.id, true);
+  }
+});
+
+test("89 sold-out notice: names each item with the right wording, offers close items on sale only, skips ids it cannot name", () => {
+  const { alternativesFor, soldOutNotice, unavailableItems } = require("../src/lib/sold-out.ts");
+  const menu = [
+    { id: "a", name: "Gà Cay 1 Miếng", categoryId: "c1", isActive: true, isAvailable: false },
+    { id: "b", name: "Gà Cay 2 Miếng", categoryId: "c1", isActive: true, isAvailable: true },
+    { id: "c", name: "Gà Rán 1 Miếng", categoryId: "c1", isActive: true, isAvailable: true },
+    { id: "d", name: "Pepsi (Lon)", categoryId: "c2", isActive: false, isAvailable: true },
+    { id: "e", name: "Pepsi (Đại)", categoryId: "c2", isActive: true, isAvailable: true },
+    { id: "f", name: "Pepsi (Vừa)", categoryId: "c2", isActive: true, isAvailable: false },
+  ];
+  assert.deepEqual(unavailableItems(["b", "c", "e"], menu), [], "items on sale are not reported");
+  const out = unavailableItems(["a", "b", "d", "a", "gone", "nameless"], menu, new Map([["gone", "Món Cũ"]]));
+  assert.deepEqual(out, [
+    { id: "a", name: "Gà Cay 1 Miếng", reason: "sold_out" },
+    { id: "d", name: "Pepsi (Lon)", reason: "discontinued" },
+    { id: "gone", name: "Món Cũ", reason: "discontinued" },
+  ]);
+  const close = alternativesFor(out, menu).map((item) => item.id);
+  assert.ok(close.includes("b") && close.includes("e"), close.join());
+  assert.ok(!close.some((id) => ["a", "d", "f"].includes(id)), "never an item that is out itself");
+  assert.equal(soldOutNotice([out[0]], menu, "Giỏ có món chưa đặt được: ", "Bạn nhắn để bỏ hoặc đổi món đó."),
+    "Giỏ có món chưa đặt được: Gà Cay 1 Miếng vừa tạm hết. Món gần giống đang có: Gà Cay 2 Miếng, Gà Rán 1 Miếng. Bạn nhắn để bỏ hoặc đổi món đó.");
+  assert.equal(soldOutNotice([out[2]], menu, "", "Bạn nhắn lại nhé."), "Món Cũ hiện không còn bán. Bạn nhắn lại nhé.", "no close item: no empty list");
 });
