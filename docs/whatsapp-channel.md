@@ -173,6 +173,8 @@ Trên stack `infra/aws`, webhook chạy ngay trong ứng dụng Next.js với h�
 - `KFC_AGENT_MODE=tools`, `KFC_CATALOG=kfc`, `KFC_PURCHASE_ASSISTANT=0`;
 - `WHATSAPP_ENV=test`, `WHATSAPP_ALLOW_TEMPLATES=0`, `WHATSAPP_INBOUND_OPEN=0`. Muốn đổi các giá trị này cần duyệt mới.
 
+**Chính sách quyền riêng tư.** Meta cần một URL công khai để publish app. Trang `/privacy` (`src/app/privacy/page.tsx`) mở được không cần đăng nhập, nên URL là `https://<tên miền CloudFront>/privacy`. Nội dung trang phải khớp với hành vi thật: dữ liệu thu (C-DP-2), che dữ liệu nhạy cảm (C-DP-4), lưu tối đa 90 ngày (C-DP-5, lấy từ `RETENTION_DAYS`) và lệnh "xóa dữ liệu", "dừng", "gặp nhân viên". Đổi một trong các hành vi này thì phải sửa trang trong cùng PR.
+
 Stack tạo ba secret trong Secrets Manager, đều giữ lại khi xoá stack:
 
 | Secret | Giá trị | Ai đặt |

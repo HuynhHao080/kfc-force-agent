@@ -266,6 +266,22 @@ async function main() {
       },
     );
     await check(
+      "the privacy policy page (Meta app publishing) is public and states the commands, retention and processors",
+      async () => {
+        const response = await fetch(`${base}/privacy`);
+        assert.equal(response.status, 200, "no login or cookie needed");
+        assert.match(response.headers.get("content-type") ?? "", /text\/html/);
+        assert.equal(response.headers.get("set-cookie"), null, "reading the policy sets no cookie");
+        const html = (await response.text()).normalize("NFC");
+        const title = /<title>([^<]*)<\/title>/.exec(html)?.[1] ?? "";
+        assert.match(title, /Force Agent Demo/);
+        assert.doesNotMatch(title, /KFC/, "C-BR: the page is not branded as KFC");
+        for (const phrase of ["không phải kênh chính thức của KFC Việt Nam", "xóa dữ liệu", "dừng", "gặp nhân viên",
+          "tối đa 90 ngày", "Meta (WhatsApp Business Platform)", "Amazon Bedrock", "từ 18 tuổi trở lên", "Summary in English"])
+          assert.ok(html.includes(phrase), "policy mentions: " + phrase);
+      },
+    );
+    await check(
       "invalid JSON, invalid message and cross-site mutation are rejected",
       async () => {
         const malformed = await fetch(`${base}/api/chat`, {
