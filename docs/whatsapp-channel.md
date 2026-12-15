@@ -161,7 +161,7 @@ Tin bị chặn được ghi `OUTBOUND_BLOCKED` kèm mã quy tắc. Nhật ký t
 
 **Giới hạn chi phí cho đợt thử 5 người** (người dùng duyệt 2026-12-12, chưa deploy):
 - Mỗi khách: 10 lượt/10 phút, 40 lượt/ngày (`AGENT_RATE_LIMIT`, C-SEC-8). Mỗi lượt gọi model 1–4 lần.
-- Cả hệ thống: đặt `BEDROCK_DAILY_REQUEST_LIMIT=200` lượt gọi/ngày khi deploy (mặc định trong code vẫn là 25). Với giá ước tính ~0,008 USD/lượt gọi Haiku 4.5, trần này giữ chi phí tối đa khoảng 1,6 USD/ngày.
+- Cả hệ thống: `BEDROCK_DAILY_REQUEST_LIMIT=200` lượt gọi/ngày trên stack EC2. `infra/aws/target.example.json` và tham số `DailyRequestLimit` của template mặc định 200; template và `scripts/aws-deploy.cjs` không nhận giá trị lớn hơn 200, nên nâng trần phải duyệt mới và sửa code. Chạy local, mặc định trong code vẫn là 25. Với giá ước tính ~0,008 USD/lượt gọi Haiku 4.5, trần 200 giữ chi phí tối đa khoảng 1,6 USD/ngày.
 
 Lỗi 190 của Graph API (token hết hạn hoặc bị thu hồi) không được thử lại và log báo cần tạo System User token mới (C-SEC-3). Secret scan của `npm run team:check` bắt thêm token Meta (`EAA…`) và số di động Việt Nam thật; số giả cho test dùng dải `+84900000xxx` (C-SEC-1, C-DP-8).
 
@@ -172,6 +172,7 @@ Lỗi 190 của Graph API (token hết hạn hoặc bị thu hồi) không đư�
 Trên stack `infra/aws`, webhook chạy ngay trong ứng dụng Next.js với hàng đợi trong tiến trình (`CHANNEL_QUEUE_DRIVER=local`). Tin WhatsApp, agent, giỏ, đơn và bảng bếp dùng chung dữ liệu JSON trên ổ EBS. `infra/aws/runtime-config.py` đặt sẵn:
 - `KFC_AGENT_MODE=tools`, `KFC_CATALOG=kfc`, `KFC_PURCHASE_ASSISTANT=0`;
 - `WHATSAPP_ENV=test`, `WHATSAPP_ALLOW_TEMPLATES=0`, `WHATSAPP_INBOUND_OPEN=0`. Muốn đổi các giá trị này cần duyệt mới.
+- `CHANNEL_PURGE_AUTO=1`: tiến trình Next tự xoá hội thoại WhatsApp quá 90 ngày, 10 phút sau khi khởi động rồi mỗi 24 giờ (C-DP-5). Không chạy `npm run channel:purge -- --apply` trên host khi ứng dụng đang chạy: đó là tiến trình thứ hai ghi vào cùng dữ liệu JSON.
 
 **Chính sách quyền riêng tư.** Meta cần một URL công khai để publish app. Trang `/privacy` (`src/app/privacy/page.tsx`) mở được không cần đăng nhập, nên URL là `https://<tên miền CloudFront>/privacy`. Nội dung trang phải khớp với hành vi thật: dữ liệu thu (C-DP-2), che dữ liệu nhạy cảm (C-DP-4), lưu tối đa 90 ngày (C-DP-5, lấy từ `RETENTION_DAYS`) và lệnh "xóa dữ liệu", "dừng", "gặp nhân viên". Đổi một trong các hành vi này thì phải sửa trang trong cùng PR.
 

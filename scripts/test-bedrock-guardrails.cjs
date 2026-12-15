@@ -190,11 +190,16 @@ check("Deployment target: Singapore settings are consistent and stale regional t
   const target = loadTarget(path.join(ROOT, "infra/aws/target.example.json"));
   assert.equal(target.region, "ap-southeast-1");
   assert.equal(target.cloudFrontPrefixListId, "pl-31a34658");
+  assert.equal(target.dailyRequestLimit, 200, "trial cap approved 2026-12-12");
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "kfc-region-test-"));
   try {
     const filename = path.join(directory, "target.json");
     fs.writeFileSync(filename, JSON.stringify({ ...target, region: "us-west-2" }));
     assert.throws(() => loadTarget(filename));
+    fs.writeFileSync(filename, JSON.stringify({ ...target, dailyRequestLimit: 201 }));
+    assert.throws(() => loadTarget(filename), /Invalid target/, "a higher cap needs a new approval");
+    fs.writeFileSync(filename, JSON.stringify({ ...target, dailyRequestLimit: 0 }));
+    assert.doesNotThrow(() => loadTarget(filename), "0 turns inference off");
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }

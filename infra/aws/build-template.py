@@ -91,7 +91,7 @@ template = {'AWSTemplateFormatVersion': '2010-09-09', 'Description': 'KFC gradua
         'AmiId': {'Type': 'AWS::EC2::Image::Id', 'Description': 'Explicitly reviewed Amazon Linux 2023 x86_64 AMI ID'},
         'CloudFrontPrefixListId': {'Type': 'String', 'AllowedPattern': '^pl-[a-f0-9]+$'},
         'InstanceType': {'Type': 'String', 'Default': 't3.medium', 'AllowedValues': ['t3.medium']},
-        'DailyRequestLimit': {'Type': 'Number', 'Default': 25, 'MinValue': 0, 'MaxValue': 1000}},
+        'DailyRequestLimit': {'Type': 'Number', 'Default': 200, 'MinValue': 0, 'MaxValue': 200}},
     'Resources': resources,
     'Outputs': {'Url': {'Value': sub('https://${Distribution.DomainName}')}, 'HostId': {'Value': ref('Host')},
         'ArtifactBucket': {'Value': ref('Artifacts')}, 'DataVolumeId': {'Value': ref('DataVolume')},

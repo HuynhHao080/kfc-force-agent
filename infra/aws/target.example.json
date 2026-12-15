@@ -6,5 +6,5 @@
   "amiId": "",
   "cloudFrontPrefixListId": "pl-31a34658",
   "instanceType": "t3.medium",
-  "dailyRequestLimit": 25
+  "dailyRequestLimit": 200
 }

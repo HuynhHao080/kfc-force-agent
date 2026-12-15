@@ -53,6 +53,8 @@ def build_environment(config, read_secret):
                    'SESSION_SECRET': generated(read_secret(config['sessionSecret'])),
                    'KFC_AGENT_MODE': 'tools', 'KFC_CATALOG': 'kfc', 'KFC_PURCHASE_ASSISTANT': '0',
                    'CHANNEL_QUEUE_DRIVER': 'local',
+                   # C-DP-5: delete WhatsApp conversations older than 90 days, inside this process (local JSON).
+                   'CHANNEL_PURGE_AUTO': '1',
                    'CHANNEL_ID_SECRET': generated(read_secret(config['channelIdSecret'])),
                    'WHATSAPP_VERIFY_TOKEN': generated(read_secret(config['whatsappVerifySecret'])),
                    # Test mode: replies go only to the allowlist (C-WA-2). "live", templates or an open inbox need a new approval.

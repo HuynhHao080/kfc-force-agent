@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Retention job (C-DP-5, docs/compliance.md): erase WhatsApp conversations older than 90 days. */
 // Usage: npm run channel:purge            (dry run: counts only, writes nothing)
 //        npm run channel:purge -- --apply (erases; with PERSISTENCE_DRIVER=dynamodb this writes to AWS and needs approval)
+// With local JSON the web process holds the data in memory: do not --apply while it runs (two writers). The EC2 stack
+// runs the same purge inside that process instead (src/lib/privacy/retention-schedule.ts, CHANNEL_PURGE_AUTO=1).
 const path = require("node:path");
 require("@next/env").loadEnvConfig(path.resolve(__dirname, ".."));
 require("./register-typescript.cjs");

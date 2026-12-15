@@ -561,6 +561,89 @@ test("C-DP-5: bản ghi 91 ngày bị xóa, 89 ngày còn; đơn đang xử lý 
   assert.deepEqual([event.type, event.detail], ["ERASURE_COMPLETED", "retention_90d"]);
 });
 
+test("C-DP-5c: lịch xoá dùng khoá theo khách và đọc lại trong khoá; khách vừa nhắn lại không bị xoá", async () => {
+  const { withUserLock } = require("../src/lib/server/user-lock.ts");
+  const DAY = 24 * HOUR;
+  const now = T0 + 200 * DAY;
+  const repositories = {
+    channelRepository: new MockChannelRepository(), sessionRepository: new MockSessionRepository(),
+    cartRepository: new MockCartRepository(),
+  };
+  repositories.orderRepository = new MockOrderRepository(repositories.cartRepository);
+  const add = async (waId, daysAgo) => {
+    const userId = channelUserId(waId, ID_SECRET), at = new Date(now - daysAgo * DAY).toISOString();
+    await repositories.channelRepository.saveConversationState({ channel: "whatsapp", customerId: userId, externalUserId: waId, mode: "AI",
+      lastInboundAt: at, createdAt: at, updatedAt: at, revision: "r" }, null);
+    return userId;
+  };
+  const service = new CustomerErasureService(repositories, () => new Date(now));
+
+  // 1. The customer writes again after the list was read: inside the lock the fresh state is not expired.
+  const back = await add("84900000083", 120);
+  const keys = [];
+  const writesFirst = async (key, run) => {
+    keys.push(key);
+    const state = await repositories.channelRepository.getConversationState("whatsapp", key);
+    await repositories.channelRepository.saveConversationState({ ...state, lastInboundAt: new Date(now).toISOString(), revision: "r2" }, "r");
+    return run();
+  };
+  assert.deepEqual(await service.purgeExpired("whatsapp", 90, { lock: writesFirst }), { erased: 0, kept: 0, dryRun: false });
+  assert.deepEqual(keys, [back], "the lock key is the customer id, as the WhatsApp worker uses");
+  assert.ok(await repositories.channelRepository.getConversationState("whatsapp", back), "not erased");
+
+  // 2. A message of this customer is being processed (lock held): the purge waits, then erases.
+  const quiet = await add("84900000084", 120);
+  let release;
+  const turn = withUserLock(quiet, () => new Promise((resolve) => { release = resolve; }));
+  const purge = service.purgeExpired("whatsapp", 90, { lock: withUserLock });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(await repositories.channelRepository.getConversationState("whatsapp", quiet), "nothing erased while the turn holds the lock");
+  release();
+  await turn;
+  assert.deepEqual(await purge, { erased: 1, kept: 0, dryRun: false });
+  assert.equal(await repositories.channelRepository.getConversationState("whatsapp", quiet), null);
+});
+
+test("C-DP-5d: lịch xoá trong tiến trình chỉ bật với CHANNEL_PURGE_AUTO=1 và local JSON; log chỉ có số đếm; không chạy chồng", async () => {
+  const { retentionPurgeEnabled, retentionPurgeTask, PURGE_INTERVAL_MS, FIRST_RUN_DELAY_MS } = require("../src/lib/privacy/retention-schedule.ts");
+  assert.equal(retentionPurgeEnabled({ CHANNEL_PURGE_AUTO: "1" }), true, "local is the default driver");
+  assert.equal(retentionPurgeEnabled({ CHANNEL_PURGE_AUTO: "1", PERSISTENCE_DRIVER: "local" }), true);
+  assert.equal(retentionPurgeEnabled({ CHANNEL_PURGE_AUTO: "1", PERSISTENCE_DRIVER: "dynamodb" }), false, "DynamoDB uses TTL and the script");
+  assert.equal(retentionPurgeEnabled({}), false, "off unless turned on");
+  assert.equal(PURGE_INTERVAL_MS, 24 * HOUR);
+  assert.ok(FIRST_RUN_DELAY_MS > 0 && FIRST_RUN_DELAY_MS < HOUR);
+
+  const lines = [];
+  let finish;
+  const task = retentionPurgeTask(() => new Promise((resolve) => { finish = resolve; }), (line) => lines.push(line));
+  const first = task();
+  assert.equal(await task(), null, "a second run while the first is going does nothing");
+  finish({ erased: 2, kept: 1, dryRun: false, customerId: "wa_secret" });
+  assert.deepEqual(await first, { erased: 2, kept: 1, dryRun: false, customerId: "wa_secret" });
+  assert.deepEqual(lines, ['retention_purge {"erased":2,"kept":1}'], "counts only (C-DP-6)");
+
+  const failing = retentionPurgeTask(async () => { throw new TypeError("84900000085 broke"); }, (line) => lines.push(line));
+  assert.equal(await failing(), null);
+  assert.equal(lines.at(-1), "retention_purge_failed TypeError", "the error name only, never its message");
+
+  // Started once per process (as the catalog refresh); the timers do not keep the process alive.
+  const { startRetentionPurge } = require("../src/lib/privacy/retention-schedule.ts");
+  const saved = { auto: process.env.CHANNEL_PURGE_AUTO, driver: process.env.PERSISTENCE_DRIVER };
+  try {
+    delete process.env.CHANNEL_PURGE_AUTO;
+    assert.equal(startRetentionPurge(), false, "off by default");
+    process.env.CHANNEL_PURGE_AUTO = "1";
+    process.env.PERSISTENCE_DRIVER = "local";
+    assert.equal(startRetentionPurge(), true);
+    assert.equal(startRetentionPurge(), false, "a second start does not add timers");
+    assert.ok(globalThis.kfcRetentionPurgeTimers.every((timer) => !timer.hasRef()));
+  } finally {
+    for (const timer of globalThis.kfcRetentionPurgeTimers ?? []) clearTimeout(timer);
+    if (saved.auto === undefined) delete process.env.CHANNEL_PURGE_AUTO; else process.env.CHANNEL_PURGE_AUTO = saved.auto;
+    if (saved.driver === undefined) delete process.env.PERSISTENCE_DRIVER; else process.env.PERSISTENCE_DRIVER = saved.driver;
+  }
+});
+
 // ---- C-SEC-8: giới hạn lượt gọi agent theo khách; C-DP-5: TTL DynamoDB ----
 
 test("C-SEC-8a: quá số lượt trong cửa sổ → báo một lần, không gọi agent; \"gặp nhân viên\" vẫn chạy; hết cửa sổ thì mở lại", async () => {

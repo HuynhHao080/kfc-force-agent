@@ -4,6 +4,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
+// Trần lượt gọi Bedrock mỗi ngày cho đợt thử 5 người (duyệt 2026-12-12, ~1,6 USD/ngày). Nâng trần cần duyệt mới và sửa ở đây.
+const MAX_DAILY_REQUESTS = 200;
 function loadTarget(filename) {
   const target = JSON.parse(fs.readFileSync(filename, 'utf8').replace(/^\uFEFF/, ''));
   const fields = ['profile', 'region', 'stackName', 'expectedAccount', 'amiId', 'cloudFrontPrefixListId', 'instanceType', 'dailyRequestLimit'];
@@ -12,7 +14,7 @@ function loadTarget(filename) {
       !/^kfc-[a-z0-9-]{1,50}$/.test(target.stackName) || !/^(\d{12})?$/.test(target.expectedAccount) ||
       !/^(ami-[a-f0-9]{17})?$/.test(target.amiId) ||
       !/^pl-[a-f0-9]+$/.test(target.cloudFrontPrefixListId) || target.instanceType !== 't3.medium' ||
-      !Number.isInteger(target.dailyRequestLimit) || target.dailyRequestLimit < 0 || target.dailyRequestLimit > 1000)
+      !Number.isInteger(target.dailyRequestLimit) || target.dailyRequestLimit < 0 || target.dailyRequestLimit > MAX_DAILY_REQUESTS)
     throw new Error('Invalid target. Copy infra/aws/target.example.json and set the confirmed account.');
   return target;
 }
