@@ -237,6 +237,29 @@ export class AdminService {
       return this.saveMenuUnlocked(input, id, expectedRevision);
     });
   }
+  /**
+   * Kitchen "Hết món / Có lại": changes only `isAvailable`, read and written under the same gate as checkout,
+   * so an order placed after this returns never contains the item. Setting the current value is a no-op (a retry
+   * or a double tap). A retired item is not toggled here: it is not on sale at all (the menu editor owns it).
+   */
+  async setAvailability(
+    id: string,
+    isAvailable: boolean,
+    beforeSave?: () => Promise<void>,
+  ): Promise<MenuItem> {
+    return withUserLock(SHOP_ORDER_GATE, async () => {
+      await beforeSave?.();
+      const previous = await this.menu.getMenuItemById(id);
+      if (!previous)
+        throw new DomainError("ITEM_NOT_FOUND", "Không tìm thấy món.", 404);
+      if (!previous.isActive)
+        throw new DomainError("ITEM_RETIRED", "Món đã ngừng bán. Bật lại món trong mục Thực đơn trước.", 409);
+      if (previous.isAvailable === isAvailable) return previous;
+      const item: MenuItem = { ...previous, isAvailable, updatedAt: new Date().toISOString() };
+      await this.menu.saveMenuItem(item, catalogAudit("menu", item, previous));
+      return item;
+    });
+  }
   private async saveMenuUnlocked(
     input: z.infer<typeof adminMenuSchema>,
     id?: string,

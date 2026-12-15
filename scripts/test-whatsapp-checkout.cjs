@@ -309,3 +309,65 @@ test("10 buttons, the purchase-assistant mode, checkout expiry and the AgentCore
   assert.deepEqual(await port.chat({ userId: "wa_x", message: "Xác nhận", confirm: true, confirmationId: id }), { reply: "ok", pendingConfirmation: { id, summary: ["Thêm 1 × Pepsi"] } });
   assert.deepEqual(payloads[0], { userId: "wa_x", message: "Xác nhận", platform: "whatsapp", confirm: true, confirmationId: id });
 });
+
+test("11 the kitchen marks an item sold out: a waiting proposal names it; 'Chốt đơn' and an old 'Đặt đơn' stop with its name, no loop, no order", async () => {
+  const pendingItem = async (waId) => {
+    const session = await services.sessionService.getActiveSession(userOf(waId));
+    const action = (await services.sessionService.getConversationContext(session.id)).context.pendingActions[0];
+    return services.menuService.getMenuItemById(action.parameters.itemId ?? action.parameters.menuItemId);
+  };
+  const soldOutLine = (name) => new RegExp(name.replace(/[()]/g, "\\$&") + " vừa tạm hết");
+  let item, inCart;
+  try {
+    // 1. A proposal waits behind the button while the kitchen taps "Hết món".
+    const waId = "84900000111";
+    const proposed = await say(waId, "Thêm 1 Pepsi");
+    item = await pendingItem(waId);
+    await services.adminService.setAvailability(item.id, false);
+    const confirm = button(proposed, "confirm:");
+    const stale = textOf(await say(waId, { id: confirm.id, title: confirm.title })).normalize("NFC");
+    assert.match(stale, soldOutLine(item.name.normalize("NFC")));
+    assert.match(stale, /chưa thay đổi giỏ hàng/);
+    assert.equal((await cartOf(waId)).length, 0, "nothing of the proposal is executed");
+    await services.adminService.setAvailability(item.id, true);
+
+    // 2. The item is already in the cart when it goes out: "Chốt đơn" says so before asking anything.
+    const buyer = "84900000112";
+    await cartWithPepsi(buyer);
+    inCart = await services.menuService.getMenuItemById((await cartOf(buyer))[0].menuItemId);
+    await services.adminService.setAvailability(inCart.id, false);
+    const start = await say(buyer, { id: BUTTON.checkout, title: "Chốt đơn" });
+    assert.match(textOf(start).normalize("NFC"), /^Giỏ có món chưa đặt được: /);
+    assert.match(textOf(start).normalize("NFC"), soldOutLine(inCart.name.normalize("NFC")));
+    assert.equal(button(start, "order:"), undefined, "no 'Đặt đơn' for this cart");
+    assert.equal(button(start, BUTTON.pickup), undefined, "no fulfillment question either");
+    assert.equal((await services.channelStateService.get("whatsapp", userOf(buyer))).checkout, null);
+
+    // 3. Back on sale, the customer reaches the review; it goes out again before "Đặt đơn" is pressed.
+    await services.adminService.setAvailability(inCart.id, true);
+    await say(buyer, { id: BUTTON.checkout, title: "Chốt đơn" });
+    await say(buyer, { id: BUTTON.pickup, title: "Nhận tại quán" });
+    const review = await say(buyer, { id: BUTTON.profileName, title: "Dùng tên này" });
+    const order = button(review, "order:");
+    assert.ok(order, "review with 'Đặt đơn'");
+    await services.adminService.setAvailability(inCart.id, false);
+    const refused = await say(buyer, { id: order.id, title: "Đặt đơn" });
+    assert.match(textOf(refused).normalize("NFC"), soldOutLine(inCart.name.normalize("NFC")));
+    assert.equal(button(refused, "order:"), undefined, "the same review is not sent again (no loop)");
+    const pressedAgain = await say(buyer, { id: order.id, title: "Đặt đơn" });
+    assert.equal(button(pressedAgain, "order:"), undefined);
+    assert.equal((await services.orderService.getUserOrders(userOf(buyer))).length, 0, "no order with a sold-out item");
+
+    // 4. On sale again: the normal path still places exactly one order.
+    await services.adminService.setAvailability(inCart.id, true);
+    await say(buyer, { id: BUTTON.checkout, title: "Chốt đơn" });
+    await say(buyer, { id: BUTTON.pickup, title: "Nhận tại quán" });
+    const fresh = button(await say(buyer, { id: BUTTON.profileName, title: "Dùng tên này" }), "order:");
+    assert.match(textOf(await say(buyer, { id: fresh.id, title: "Đặt đơn" })), /Đặt đơn thành công/);
+    const orders = await services.orderService.getUserOrders(userOf(buyer));
+    assert.equal(orders.length, 1);
+    assert.equal(orders[0].status, "CONFIRMED");
+  } finally {
+    for (const one of [item, inCart]) if (one) await services.adminService.setAvailability(one.id, true);
+  }
+});

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, RequestError } from "@/lib/storefront-types";
 import { nextOrderStatuses } from "@/lib/order-workflow";
 import { kitchenStatuses, type KitchenBoard, type KitchenCard, type KitchenStatus } from "@/lib/types/kitchen";
+import { SoldOutPanel } from "./sold-out-panel";
 
 const labels: Record<KitchenStatus, string> = {
   CONFIRMED: "Chờ chuẩn bị", PREPARING: "Đang chuẩn bị", READY: "Sẵn sàng nhận", DELIVERING: "Đang giao demo",
@@ -10,10 +11,12 @@ const labels: Record<KitchenStatus, string> = {
 const actions: Record<KitchenStatus, string> = {
   CONFIRMED: "Bắt đầu chuẩn bị", PREPARING: "Món đã chuẩn bị xong", READY: "Đã giao món cho khách", DELIVERING: "Hoàn tất giao demo",
 };
-export function KitchenBoardPanel({ onExpired, onOpenOrder, locked }: {
+export function KitchenBoardPanel({ onExpired, onOpenOrder, onMenuChanged, locked }: {
   locked: boolean;
   onExpired: () => void;
   onOpenOrder: (id: string) => void;
+  /** Bếp vừa báo hết hoặc mở bán lại một món. */
+  onMenuChanged?: () => void;
 }) {
   const [fulfillment, setFulfillment] = useState<KitchenBoard["fulfillment"]>("all");
   const [reload, setReload] = useState(0);
@@ -114,6 +117,7 @@ export function KitchenBoardPanel({ onExpired, onOpenOrder, locked }: {
           <option value="all">Tất cả hình thức</option><option value="pickup">Nhận tại cửa hàng</option><option value="delivery">Giao hàng</option>
         </select>
       </label>
+      <SoldOutPanel locked={locked} onExpired={onExpired} onChanged={onMenuChanged} />
       {notice && <p role="status" className="notice-box">{notice}</p>}
       {actionError && <p role="alert" className="error-box">{actionError}</p>}
       {error ? <p role="alert" className="error-box">{error}</p> : !board ? <p role="status">Đang tải bảng bếp…</p> : <>

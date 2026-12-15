@@ -63,6 +63,12 @@ Khi bấm "Đặt đơn", server gọi `checkoutService.checkout` với cùng sc
 - "Huỷ chốt đơn" giữ nguyên giỏ. Bản nháp chốt đơn hết hạn sau 30 phút.
 - Chế độ `KFC_PURCHASE_ASSISTANT=1` (chuyển sang website KFC) không nhận đặt đơn qua WhatsApp.
 
+**Món hết giữa chừng.** Bếp báo "Hết món" hoặc "Có lại" bằng một lần bấm ở mục "Món tạm hết" trên bảng bếp (`PATCH /api/admin/menu/availability`). Lệnh này chỉ đổi cờ còn món (`isAvailable`), ghi lịch sử thay đổi thực đơn và chạy dưới cùng khoá `SHOP_ORDER_GATE` với bước đặt đơn. Dữ liệu menu chỉ có một nguồn là kho của server, không có cache riêng.
+
+- **Agent:** mỗi công cụ (tìm món, đơn cũ, tạo đề xuất) và bước kiểm tra câu trả lời đều đọc lại menu, không dùng bản đọc lúc đầu lượt. Món vừa hết bị giữ lại khỏi đề xuất; model nhận tên món và các món gần giống đang bán.
+- **Đề xuất đang chờ nút:** nếu món trong đề xuất vừa hết, bấm "Xác nhận thao tác" không thực thi gì. Khách nhận câu nêu đúng món hết và món gần giống, thay vì câu chung "đã thay đổi".
+- **Món đã nằm trong giỏ:** bấm "Chốt đơn" thì được báo ngay món nào hết, trước khi hỏi hình thức nhận. Nếu món hết sau bước xem lại, nút "Đặt đơn" bị từ chối kèm tên món và bản nháp chốt đơn bị huỷ. Khách không nhận lại đúng bản xem lại đó nữa (trước đây có thể lặp). Khách nhắn để bỏ hoặc đổi món rồi chốt lại.
+
 **Báo trạng thái đơn.** Khi admin chuyển đơn sang PREPARING, READY, DELIVERING, COMPLETED hoặc CANCELLED (kèm lý do), khách WhatsApp được nhắn nếu còn trong 24 giờ kể từ tin gần nhất. Ngoài 24 giờ, WhatsApp chỉ cho gửi template đã duyệt, nên hệ thống không gửi. Việc báo chạy nền sau khi chuyển trạng thái thành công và không bao giờ làm hỏng việc chuyển trạng thái. Hiện việc này chỉ nối ở route admin của bản local; trên AWS dự kiến dùng Step Functions (giai đoạn 7).
 
 | | Local (Next.js) | AWS |

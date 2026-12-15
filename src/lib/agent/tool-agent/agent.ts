@@ -398,6 +398,8 @@ export class ToolAgent {
         continue;
       }
       evidence.pendingChoices = openChoices();
+      // The fact check uses the catalog as it is now: an item marked sold out during this turn is not "on sale".
+      evidence.catalog = await deps.catalog();
       const check = clarifyAsked ? checkClarification(reply, evidence) : checkReply(reply, evidence);
       // Local diagnosis only (TOOL_AGENT_DEBUG=1): which fact check failed.
       // Problems name catalog items and prices, never the customer's message.

@@ -93,6 +93,9 @@ async function advance(ctx: FlowContext, draft: CheckoutDraft, note?: string): P
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
     if (error.code === "EMPTY_CART") return { patch: { checkout: null }, replies: [text("Giỏ hàng đang trống. Bạn chọn món trước rồi chốt đơn nhé.")] };
+    // Giỏ có món vừa hết: dừng chốt đơn và nói món nào (lời báo đã nêu món và việc khách cần làm). Không đưa nút
+    // "Đặt đơn" cho giỏ này, nếu không khách bấm, bị từ chối rồi lại thấy đúng bước xem lại đó.
+    if (error.code === "ITEM_UNAVAILABLE") return { patch: { checkout: null }, replies: [text(error.message)] };
     // Cửa hàng đóng, tắt hình thức này hoặc chưa đủ tiền tối thiểu: cho chọn lại hình thức nhận.
     return advance(ctx, { ...draft, fulfillment: undefined, address: undefined }, prefix + error.message);
   }
@@ -105,6 +108,9 @@ export async function startCheckout(ctx: FlowContext): Promise<FlowResult> {
   if (!ctx.commerce.orderingEnabled())
     return { replies: [text("Hiện cửa hàng chưa nhận đặt đơn qua WhatsApp. Bạn có thể tiếp tục hỏi món nhé.")] };
   if (!(await ctx.commerce.cart(ctx.userId))) return { replies: [text("Giỏ hàng đang trống. Bạn chọn món trước rồi chốt đơn nhé.")] };
+  // Báo món vừa hết ngay khi khách bấm "Chốt đơn", trước khi hỏi hình thức nhận, tên, số điện thoại.
+  const soldOut = await ctx.commerce.soldOut?.(ctx.userId);
+  if (soldOut) return { patch: { checkout: null }, replies: [text(soldOut)] };
   const now = (ctx.now ?? (() => new Date()))();
   return advance(ctx, { step: "fulfillment", startedAt: now.toISOString() });
 }
