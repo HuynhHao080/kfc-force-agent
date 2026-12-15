@@ -5,27 +5,77 @@ import re
 import subprocess
 from pathlib import Path
 
-config = json.loads(Path('/etc/kfc/config.json').read_text())
+GENERATED = re.compile(r'[A-Za-z0-9]{64}')
+PARTICIPANT = r'(?:\d{8,15}|wa_[A-Za-z0-9_-]{8,64})'
+# Values the owner pastes into the WhatsApp secret after deploy. Empty keeps WhatsApp off (the webhook answers 503).
+# At most five participants, the limit of the Meta test number and of the approved trial (C-DP-7).
+WHATSAPP_FIELDS = {
+    'accessToken': ('WHATSAPP_ACCESS_TOKEN', re.compile(r'[A-Za-z0-9]{20,2048}')),
+    'appSecret': ('WHATSAPP_APP_SECRET', re.compile(r'[a-f0-9]{32}')),
+    'phoneNumberId': ('WHATSAPP_PHONE_NUMBER_ID', re.compile(r'\d{5,20}')),
+    'graphVersion': ('WHATSAPP_GRAPH_VERSION', re.compile(r'v\d{1,3}\.\d')),
+    'testRecipientAllowlist': ('WHATSAPP_TEST_RECIPIENT_ALLOWLIST', re.compile(PARTICIPANT + '(?:,' + PARTICIPANT + '){0,4}')),
+}
 
-def secret(arn):
-    result = subprocess.run(['aws', 'secretsmanager', 'get-secret-value', '--secret-id', arn,
-                             '--region', config['region'], '--output', 'json', '--no-cli-pager'],
-                            check=True, capture_output=True, text=True)
-    value = json.loads(result.stdout)['SecretString']
-    if not re.fullmatch(r'[A-Za-z0-9]{64}', value):
+
+def generated(value):
+    if not GENERATED.fullmatch(value):
         raise ValueError('Unexpected secret format')
     return value
 
-admin = secret(config['adminSecret'])
-session = secret(config['sessionSecret'])
-origin = secret(config['originSecret'])
-environment = {'AI_PROVIDER': 'bedrock', 'PERSISTENCE_DRIVER': 'local', 'LOCAL_DATA_DIR': '/data',
-               'AWS_REGION': config['region'], 'BEDROCK_MODEL_ID': config['model'],
-               'BEDROCK_DAILY_REQUEST_LIMIT': str(config['dailyLimit']),
-               'ADMIN_PASSWORD': admin, 'SESSION_SECRET': session}
-Path('/etc/kfc/runtime.env').write_text(''.join(f'{key}={value}\n' for key, value in environment.items()))
-os.chmod('/etc/kfc/runtime.env', 0o600)
-nginx = '''events { worker_connections 256; }
+
+def whatsapp_environment(raw):
+    """Map the owner-filled WhatsApp secret (JSON) to environment variables. Errors name the field, never the value."""
+    values = json.loads(raw)
+    if not isinstance(values, dict):
+        raise ValueError('WhatsApp secret must be a JSON object')
+    environment = {}
+    for field, (name, pattern) in WHATSAPP_FIELDS.items():
+        value = values.get(field, '')
+        if not isinstance(value, str):
+            raise ValueError('Unexpected WhatsApp secret format: ' + field)
+        value = value.strip().replace(' ', '').replace('+', '')
+        if value and not pattern.fullmatch(value):
+            raise ValueError('Unexpected WhatsApp secret format: ' + field)
+        if value:
+            environment[name] = value
+    missing = [field for field, (name, _) in WHATSAPP_FIELDS.items() if name not in environment]
+    return environment, missing
+
+
+def build_environment(config, read_secret):
+    """Runtime environment of the single Next.js process: tool agent, real KFC catalog, WhatsApp on the in-process queue."""
+    whatsapp, missing = whatsapp_environment(read_secret(config['whatsappSecret']))
+    environment = {'AI_PROVIDER': 'bedrock', 'PERSISTENCE_DRIVER': 'local', 'LOCAL_DATA_DIR': '/data',
+                   'AWS_REGION': config['region'], 'BEDROCK_MODEL_ID': config['model'],
+                   'BEDROCK_DAILY_REQUEST_LIMIT': str(config['dailyLimit']),
+                   'ADMIN_PASSWORD': generated(read_secret(config['adminSecret'])),
+                   'SESSION_SECRET': generated(read_secret(config['sessionSecret'])),
+                   'KFC_AGENT_MODE': 'tools', 'KFC_CATALOG': 'kfc', 'KFC_PURCHASE_ASSISTANT': '0',
+                   'CHANNEL_QUEUE_DRIVER': 'local',
+                   'CHANNEL_ID_SECRET': generated(read_secret(config['channelIdSecret'])),
+                   'WHATSAPP_VERIFY_TOKEN': generated(read_secret(config['whatsappVerifySecret'])),
+                   # Test mode: replies go only to the allowlist (C-WA-2). "live", templates or an open inbox need a new approval.
+                   'WHATSAPP_ENV': 'test', 'WHATSAPP_ALLOW_TEMPLATES': '0', 'WHATSAPP_INBOUND_OPEN': '0',
+                   **whatsapp}
+    return environment, missing
+
+
+def main():
+    config = json.loads(Path('/etc/kfc/config.json').read_text())
+
+    def read_secret(arn):
+        result = subprocess.run(['aws', 'secretsmanager', 'get-secret-value', '--secret-id', arn,
+                                 '--region', config['region'], '--output', 'json', '--no-cli-pager'],
+                                check=True, capture_output=True, text=True)
+        return json.loads(result.stdout)['SecretString']
+
+    environment, missing = build_environment(config, read_secret)
+    origin = generated(read_secret(config['originSecret']))
+    Path('/etc/kfc/runtime.env').write_text(''.join(f'{key}={value}\n' for key, value in environment.items()))
+    os.chmod('/etc/kfc/runtime.env', 0o600)
+    print('WhatsApp: configured' if not missing else 'WhatsApp: off until the WhatsApp secret has ' + ', '.join(missing))
+    nginx = '''events { worker_connections 256; }
 http {
   access_log off;
   server {
@@ -44,5 +94,9 @@ http {
   }
 }
 '''
-Path('/etc/kfc/nginx.conf').write_text(nginx.replace('ORIGIN_TOKEN', origin))
-os.chmod('/etc/kfc/nginx.conf', 0o600)
+    Path('/etc/kfc/nginx.conf').write_text(nginx.replace('ORIGIN_TOKEN', origin))
+    os.chmod('/etc/kfc/nginx.conf', 0o600)
+
+
+if __name__ == '__main__':
+    main()
