@@ -4146,6 +4146,18 @@ dialog::backdrop {
   padding: 8px 18px;
   font-size: 14px;
 }
+.conversation-checkout {
+  padding: 14px;
+  border-top: 1px solid var(--line);
+  background: #fffaf2;
+  overflow-wrap: anywhere;
+}
+.conversation-checkout .full-width {
+  margin-top: 12px;
+}
+.conversation-checkout .checkout-fields > [hidden] {
+  display: none;
+}
 .conversation-view .chat-input {
   margin: 10px 14px 12px;
   border-radius: 12px;
