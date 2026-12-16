@@ -2,6 +2,8 @@
 
 Khách đặt món ngay trong khung chat, không cần cài app hay tạo tài khoản. AI chỉ đề xuất; policy và nút xác nhận của khách mới quyết định thay đổi giỏ. Đơn được tạo ở trạng thái CONFIRMED rồi chuyển lên kitchen board để nhân viên xử lý. Thực đơn gồm 101 món thuộc chín nhóm, được TinyFish thu thập từ KFC Việt Nam. Công nghệ: Next.js 16.4.5, React 19, TypeScript, Tailwind CSS 4, Amazon Bedrock và Bedrock AgentCore.
 
+Mẫu cấu hình Bedrock dùng Claude Haiku 4.5 tại Singapore. Xem [AgentCore runtime](docs/agentcore-runtime.md) để biết các lần đo theo từng phiên bản.
+
 > "KFC" là nhãn hiệu của chủ sở hữu tương ứng. Đề tài là sản phẩm học thuật độc lập, không liên kết, không được tài trợ hay xác nhận bởi KFC Việt Nam. Thực đơn và giá được thu thập từ website công khai chỉ nhằm mục đích nghiên cứu.
 
 Trên WhatsApp, bot mang tên **Force Agent Demo** và không tự nhận là KFC. Quy tắc tuân thủ (chính sách WhatsApp, dữ liệu cá nhân, thương hiệu, bảo mật) và hiện trạng từng quy tắc: [tuân thủ](docs/compliance.md).
@@ -56,7 +58,7 @@ npm run build
 npm start
 ```
 
-Mẫu cấu hình hiện dùng `AI_PROVIDER=bedrock`, `KFC_PURCHASE_ASSISTANT=1` và `PERSISTENCE_DRIVER=local`. Cần AWS profile có quyền gọi model đã cấu hình. Catalog công khai đi kèm source có ảnh gốc từ KFC. Test/CI thiết lập provider mock và dữ liệu riêng để chạy offline. Nếu cần quản lý catalog bằng trang admin, thiết lập credential riêng bằng `npm run admin:setup`.
+Mẫu cấu hình hiện dùng `AI_PROVIDER=bedrock`, `KFC_PURCHASE_ASSISTANT=0` và `PERSISTENCE_DRIVER=local`. Cần AWS profile có quyền gọi model đã cấu hình. Catalog công khai đi kèm source có ảnh gốc từ KFC. Test/CI thiết lập provider mock và dữ liệu riêng để chạy offline. Nếu cần quản lý catalog bằng trang admin, thiết lập credential riêng bằng `npm run admin:setup`.
 
 ## Chức năng
 
@@ -116,10 +118,9 @@ Bộ hiểu câu offline hỗ trợ các mẫu trên và cách nói “Cho mình
 | `LOCAL_DATA_DIR`      | `.local`         | Thư mục ghi dữ liệu local và secret phiên                         |
 | `SESSION_SECRET`      | Tạo và lưu local | Chuỗi riêng tư tối thiểu 32 ký tự; cần giữ ổn định khi triển khai |
 | `AWS_REGION`          | `ap-southeast-1` | Chỉ dùng khi tích hợp AWS                                         |
-| `BEDROCK_MODEL_ID`    | Cần cấu hình khi dùng Bedrock | `global.anthropic.claude-haiku-5-5`, vùng gọi `ap-southeast-1` |
+| `BEDROCK_MODEL_ID`    | Cần cấu hình khi dùng Bedrock | Mẫu cấu hình dùng `global.anthropic.claude-haiku-4-5-20251001-v1:0` ở `ap-southeast-1` |
 | `DYNAMODB_TABLE_NAME` | `KfcForceAgent`  | Bảng DynamoDB đã được chuẩn bị                                    |
 | `BEDROCK_DAILY_REQUEST_LIMIT` | `25` | Trần lượt gọi thật/ngày UTC cho một tiến trình; 0 tắt inference, không phải trần USD |
-| `BEDROCK_MODEL_ID`    | `mock-model`     | Phải đặt ID model thực khi chọn Bedrock                           |
 
 `.local/store.json` chứa thông tin liên hệ demo và đơn hàng. `.local/session-secret` dùng ký cookie. Cả thư mục đã bị Git và server tracing loại trừ; đừng chia sẻ hoặc đưa vào public. Sao lưu cả thư mục nếu cần giữ dữ liệu và phiên. Thay secret sẽ làm phiên cũ hết hiệu lực.
 
