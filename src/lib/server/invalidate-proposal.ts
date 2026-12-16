@@ -12,6 +12,7 @@ export async function invalidateProposal(userId: string) {
       pendingActions: [],
       pendingConfirmation: null,
       pendingCartSignature: null,
+      pendingTaskBudgetVnd: null,
     },
     updatedAt: new Date().toISOString(),
   });

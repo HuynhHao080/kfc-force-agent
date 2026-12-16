@@ -4,7 +4,7 @@ import {
 } from "@aws-sdk/client-bedrock-runtime";
 import { z } from "zod";
 import type { ConversationTurn } from "@/lib/types/agent";
-import { reserveInvocation } from "./invocation-budget";
+import { reserveInvocation, BedrockBudgetError } from "./invocation-budget";
 export interface BedrockConfig {
   modelId: string;
   maxTokens?: number;
@@ -20,6 +20,7 @@ export interface BedrockResponse {
   usage?: { inputTokens?: number; outputTokens?: number };
 }
 export interface BedrockError {
+  code?: "AI_DAILY_LIMIT" | "AI_DISABLED";
   message: string;
   type: "validation_error" | "bedrock_error" | "model_error";
 }
@@ -74,6 +75,7 @@ export class BedrockService {
     systemPrompt: string,
     userPrompt: string,
     conversationHistory?: ConversationTurn[],
+    options?: { timeoutMs?: number },
   ): Promise<
     | { success: true; response: BedrockResponse }
     | { success: false; error: BedrockError }
@@ -161,7 +163,7 @@ export class BedrockService {
         body,
       });
       const response = await this.client.send(command, {
-        abortSignal: AbortSignal.timeout(15000),
+        abortSignal: AbortSignal.timeout(Math.min(15000, Math.max(1, Math.floor(options?.timeoutMs ?? 15000)))),
       });
       const parsed = modelReplySchema.safeParse(
         JSON.parse(new TextDecoder().decode(response.body)),
@@ -207,6 +209,7 @@ export class BedrockService {
       return {
         success: false,
         error: {
+          ...(error instanceof BedrockBudgetError ? { code: error.code } : {}),
           message:
             error instanceof Error
               ? error.message

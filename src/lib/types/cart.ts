@@ -33,7 +33,7 @@ export interface CartItem {
  * Totals derived from a cart's line items. Always computed from
  * authoritative line-item data, never supplied by the LLM or the client.
  */
-export function calculateCartTotals(items: CartItem[]): {
+export function calculateCartTotals(items: ReadonlyArray<Pick<CartItem, "unitPrice" | "quantity">>): {
   subtotal: number;
   discount: number;
   deliveryFee: number;

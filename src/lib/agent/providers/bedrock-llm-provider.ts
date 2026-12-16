@@ -3,6 +3,7 @@ import { ConversationTurn } from "@/lib/types/agent";
 import { BedrockService } from "@/lib/aws/bedrock";
 
 export class BedrockLLMProvider extends BaseLLMProvider {
+  readonly supportsToolFeedback = true;
   private bedrockService: BedrockService;
 
   constructor(bedrockService: BedrockService) {
@@ -14,6 +15,7 @@ export class BedrockLLMProvider extends BaseLLMProvider {
     systemPrompt: string,
     userPrompt: string,
     conversationHistory?: ConversationTurn[],
+    options?: { timeoutMs?: number },
   ): Promise<LLMResult> {
     try {
       // Use Bedrock service to generate response
@@ -21,6 +23,7 @@ export class BedrockLLMProvider extends BaseLLMProvider {
         systemPrompt,
         userPrompt,
         conversationHistory,
+        options,
       );
 
       if (!bedrockResponse.success) {
@@ -43,7 +46,7 @@ export class BedrockLLMProvider extends BaseLLMProvider {
       ) {
         return {
           success: true,
-          response: this.validateAgentResponse(this.clarification()),
+          response: this.validateAgentResponse({ ...this.clarification(), taskBudgetVnd: validatedResponse.taskBudgetVnd, budgetEvidence: validatedResponse.budgetEvidence }),
         };
       }
       return { success: true, response: validatedResponse };
@@ -94,6 +97,6 @@ export class BedrockLLMProvider extends BaseLLMProvider {
   }
 }
 
-function toLLMError(error: { message: string; type: string }): LLMError {
-  return { message: error.message, type: error.type };
+function toLLMError(error: { message: string; type: string; code?: LLMError["code"] }): LLMError {
+  return { message: error.message, type: error.type, code: error.code };
 }

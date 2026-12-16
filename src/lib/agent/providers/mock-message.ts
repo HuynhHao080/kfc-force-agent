@@ -36,7 +36,7 @@ function tens(tokens: string[]): number | undefined {
     if (unit !== undefined) return digit[tokens[0]] * 10 + unit;
   }
 }
-function writtenNumber(phrase: string): number | undefined {
+export function writtenNumber(phrase: string): number | undefined {
   const tokens = normalizeVietnamese(phrase).split(" ");
   const sign = tokens[0] === "am" ? (tokens.shift(), -1) : 1;
   let value: number | undefined;

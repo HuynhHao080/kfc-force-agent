@@ -15,6 +15,9 @@ export interface Message {
   productIds?: string[];
   /** "staff": tin nhân viên gửi khi tiếp quản hội thoại (role assistant). Không có = AI hoặc khách. */
   sender?: "staff";
+  plan?: import("@/lib/agent/plan-summary").AgentPlanSummary;
+  steps?: import("@/lib/agent/execution-steps").AgentStep[];
+  failureCode?: import("./assistant-status").ChatFailureCode;
   createdAt: string;
 }
 

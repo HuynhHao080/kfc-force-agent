@@ -35,7 +35,11 @@ import {
 } from "@/lib/types/agent";
 import { MockLLMProvider } from "@/lib/agent/providers/mock-llm-provider";
 import { BedrockLLMProvider } from "@/lib/agent/providers/bedrock-llm-provider";
-import { LLMProvider, type LLMResult } from "@/lib/agent/providers/llm-provider";
+import {
+  LLMProvider,
+  type LLMResult,
+  type LLMError,
+} from "@/lib/agent/providers/llm-provider";
 import { ToolExecutionContext, ToolResult } from "@/lib/agent/tools/agent-tool";
 import { toolRegistry } from "@/lib/agent/tools/tool-registry";
 import { getToolMapping, PolicyEngine } from "@/lib/policy/policy-engine";
@@ -51,6 +55,23 @@ import type { CartChange, ToolAgentDeps } from "./tool-agent/tools";
 import { alternativesFor, soldOutNotice, unavailableItems } from "@/lib/sold-out";
 import { officialAnswer } from "./official-answer";
 import { chatProducts } from "./chat-products";
+import { productFollowup } from "./product-followup";
+import { runPlanningLoop } from "./planning-loop";
+import { startAgentRun, updateAgentRun } from "./run-status";
+import {
+  buildPlanSummary,
+  planReply,
+  type AgentPlanSummary,
+} from "./plan-summary";
+import {
+  readShoppingTask,
+  updateShoppingTask,
+  shoppingTaskContext,
+  taskBudgetViolation,
+  projectedCartTotal,
+} from "./shopping-task";
+import { withUserLock } from "@/lib/server/user-lock";
+import { SHOP_ORDER_GATE } from "@/lib/services/shop-service";
 import { ReadOnlyAgent } from "@/lib/agent/read-only/agent";
 import type { ReadOnlyTrace } from "@/lib/agent/read-only/contract";
 import { ChannelStateService } from "@/lib/channels/state-service";
@@ -99,6 +120,8 @@ function countSaidBefore(said: string, bareName: string, menuWords: ReadonlySet<
 }
 
 export interface AgentCoreResult {
+  plan?: AgentPlanSummary;
+  failureCode?: import("@/lib/types/assistant-status").ChatFailureCode;
   reply: string;
   sessionId: string;
   actions: ProposedAction[];
@@ -158,7 +181,10 @@ export class ServiceContainer {
     this.sessionService = new SessionService(repositories.sessionRepository);
     this.userService = new UserService(repositories.userRepository);
     this.menuService = new MenuService(repositories.menuRepository);
-    this.favoritesService = new FavoritesService(repositories.userRepository, this.menuService);
+    this.favoritesService = new FavoritesService(
+      repositories.userRepository,
+      this.menuService,
+    );
     this.cartService = new CartService(
       repositories.cartRepository,
       this.menuService,
@@ -225,6 +251,31 @@ function createLLMProvider(bedrockService: BedrockService): LLMProvider {
 
 export const services = new ServiceContainer();
 
+function providerFailure(
+  error: LLMError,
+  sessionId: string,
+  execution: ActionExecutionResult[] = [],
+): AgentCoreResult {
+  console.error("LLM provider failure:", error.type);
+  const failureCode = error.code ?? "AI_UNAVAILABLE";
+  const replies = {
+    AI_DAILY_LIMIT:
+      "Hạn mức AI chung hôm nay đã hết. Bạn có thể tiếp tục chọn món trên thực đơn và dùng các thẻ món đã có.",
+    AI_DISABLED:
+      "AI đang được tắt theo cấu hình hạn mức. Bạn có thể tiếp tục tìm và chọn món trên thực đơn.",
+    AI_UNAVAILABLE:
+      "Dịch vụ AI đang gặp sự cố. Bạn có thể thử gửi lại hoặc tiếp tục chọn món trên thực đơn.",
+  };
+  return {
+    reply: replies[failureCode],
+    failureCode,
+    sessionId,
+    actions: [],
+    requiresConfirmation: false,
+    execution,
+  };
+}
+
 /**
  * AgentCore entry point.
  *
@@ -237,102 +288,191 @@ export const services = new ServiceContainer();
 export async function agentCore(
   request: AgentRequest,
 ): Promise<AgentCoreResult> {
+  const runId = startAgentRun(request.userId, request.confirm === true);
+  try {
+    const result = await runAgentCore(request, runId);
+    updateAgentRun(
+      request.userId,
+      runId,
+      result.failureCode
+        ? "failed"
+        : result.requiresConfirmation
+          ? "awaiting_confirmation"
+          : "completed",
+    );
+    return result;
+  } catch (error) {
+    updateAgentRun(request.userId, runId, "failed");
+    throw error;
+  }
+}
+
+async function runAgentCore(
+  request: AgentRequest,
+  runId: string,
+): Promise<AgentCoreResult> {
   const sessionId = request.sessionId || `session_${Date.now()}`;
+  const planningDeadline = Date.now() + 17000;
 
   try {
     // A confirmation executes the stored proposal, without asking the model
     // to reconstruct a mutation from conversation text.
     const saved =
       await services.sessionService.getConversationContext(sessionId);
-    if (request.confirm === true) {
-      const confirmation = activeConfirmation(saved?.context);
-      const pending = saved?.context.pendingActions;
-      if (!confirmation || !Array.isArray(pending) || pending.length === 0) {
-        return {
-          reply: "Không có thao tác đang chờ xác nhận.",
-          sessionId,
-          actions: [],
-          requiresConfirmation: false,
-          execution: [],
-        };
-      }
-      if (request.confirmationId !== confirmation.id) {
-        return {
-          reply:
-            "Đề xuất đã thay đổi ở tab khác. Hãy xem lại nội dung mới và xác nhận lần nữa.",
-          sessionId,
-          actions: [],
-          requiresConfirmation: true,
-          pendingConfirmation: confirmation,
-          execution: [],
-        };
-      }
-      const view = await services.cartService.getCartView(request.userId);
-      const actions = pending.map((action) =>
-        ProposedActionSchema.parse(action),
+    const resetTask =
+      !request.confirm &&
+      !request.selectedProduct &&
+      ["bat dau nhiem vu moi", "tao nhiem vu moi"].includes(
+        normalizeVietnamese(request.message),
       );
-      const menuSignature = await proposalMenuSignature(actions);
-      // Staff marked an item sold out while the proposal waited behind the button: name it and close items on sale,
-      // not only "đã thay đổi", so the customer knows what to ask for next. Nothing of the proposal is executed.
-      const addedIds = actions
-        .filter((action) => action.type === "ADD_TO_CART")
-        .map((action) => String(action.parameters.itemId ?? action.parameters.menuItemId ?? ""));
-      const menu = addedIds.length ? await services.menuService.getMenuItems() : [];
-      const unavailable = unavailableItems(addedIds, menu);
-      if (
-        unavailable.length ||
-        (view?.signature ?? null) !== saved?.context.pendingCartSignature ||
-        menuSignature !== saved?.context.pendingMenuSignature
-      ) {
+    let shoppingTask = resetTask
+      ? null
+      : readShoppingTask(saved?.context.shoppingTask);
+    if (request.confirm === true) {
+      return await withUserLock(SHOP_ORDER_GATE, async () => {
+        const confirmation = activeConfirmation(saved?.context);
+        const pending = saved?.context.pendingActions;
+        if (!confirmation || !Array.isArray(pending) || pending.length === 0) {
+          return {
+            reply: "Không có thao tác đang chờ xác nhận.",
+            sessionId,
+            actions: [],
+            requiresConfirmation: false,
+            execution: [],
+          };
+        }
+        if (request.confirmationId !== confirmation.id) {
+          return {
+            reply:
+              "Đề xuất đã thay đổi ở tab khác. Hãy xem lại nội dung mới và xác nhận lần nữa.",
+            sessionId,
+            actions: [],
+            requiresConfirmation: true,
+            pendingConfirmation: confirmation,
+            execution: [],
+          };
+        }
+        const view = await services.cartService.getCartView(request.userId);
+        const actions = pending.map((action) =>
+          ProposedActionSchema.parse(action),
+        );
+        const menuSignature = await proposalMenuSignature(actions);
+        // Staff marked an item sold out while the proposal waited behind the button: name it and close items on sale,
+        // not only "đã thay đổi", so the customer knows what to ask for next. Nothing of the proposal is executed.
+        const addedIds = actions
+          .filter((action) => action.type === "ADD_TO_CART")
+          .map((action) => String(action.parameters.itemId ?? action.parameters.menuItemId ?? ""));
+        const menu = addedIds.length ? await services.menuService.getMenuItems() : [];
+        const unavailable = unavailableItems(addedIds, menu);
+        if (
+          unavailable.length ||
+          (view?.signature ?? null) !== saved?.context.pendingCartSignature ||
+          menuSignature !== saved?.context.pendingMenuSignature
+        ) {
+          await services.sessionService.saveConversationContext({
+            sessionId,
+            context: {
+              ...saved?.context,
+              pendingActions: [],
+              pendingConfirmation: null,
+              pendingTaskBudgetVnd: null,
+            },
+            updatedAt: new Date().toISOString(),
+          });
+          return {
+            reply: unavailable.length
+              ? soldOutNotice(unavailable, menu, "", "Mình chưa thay đổi giỏ hàng; bạn nhắn lại món muốn đặt để mình đề xuất lại nhé.")
+              : "Giỏ hàng hoặc giá đã thay đổi. Vui lòng gửi lại yêu cầu để xem đề xuất mới.",
+            sessionId,
+            actions: [],
+            requiresConfirmation: false,
+            execution: [],
+          };
+        }
+        const boundBudget = saved?.context.pendingTaskBudgetVnd;
+        if (typeof boundBudget === "number") {
+          const violation = taskBudgetViolation(
+            boundBudget,
+            actions,
+            view?.items ?? [],
+            await services.menuService.getAvailableMenuItems(),
+          );
+          if (violation) {
+            await services.sessionService.saveConversationContext({
+              sessionId,
+              context: {
+                ...saved?.context,
+                pendingActions: [],
+                pendingConfirmation: null,
+                pendingTaskBudgetVnd: null,
+              },
+              updatedAt: new Date().toISOString(),
+            });
+            return {
+              reply: violation,
+              sessionId,
+              actions: [],
+              execution: [],
+              requiresConfirmation: false,
+            };
+          }
+        }
+        // Consume before execution so a sequential duplicate cannot replay it.
         await services.sessionService.saveConversationContext({
           sessionId,
           context: {
             ...saved?.context,
             pendingActions: [],
             pendingConfirmation: null,
+            pendingTaskBudgetVnd: null,
           },
           updatedAt: new Date().toISOString(),
         });
-        return {
-          reply: unavailable.length
-            ? soldOutNotice(unavailable, menu, "", "Mình chưa thay đổi giỏ hàng; bạn nhắn lại món muốn đặt để mình đề xuất lại nhé.")
-            : "Giỏ hàng hoặc giá đã thay đổi. Vui lòng gửi lại yêu cầu để xem đề xuất mới.",
+        const execution = await executeProposedActions(actions, {
+          userId: request.userId,
           sessionId,
-          actions: [],
+          confirmed: true,
+        });
+        updateAgentRun(request.userId, runId, "applying", execution);
+        if (shoppingTask) {
+          const actual = await services.cartService.getCartView(request.userId);
+          const consumed =
+            await services.sessionService.getConversationContext(sessionId);
+          shoppingTask = {
+            ...shoppingTask,
+            status: execution.every((step) => step.executed)
+              ? "approved"
+              : "needs_input",
+            selection: (actual?.items ?? [])
+              .slice(0, 20)
+              .map((item) => ({
+                itemId: item.menuItemId,
+                quantity: item.quantity,
+              })),
+            updatedAt: new Date().toISOString(),
+          };
+          await services.sessionService.saveConversationContext({
+            sessionId,
+            context: { ...consumed?.context, shoppingTask },
+            updatedAt: new Date().toISOString(),
+          });
+        }
+        return {
+          reply: composeReply(
+            {
+              message: "Kết quả xác nhận:",
+              intent: "CONFIRMATION",
+              actions,
+              requiresConfirmation: false,
+            },
+            execution,
+          ),
+          sessionId,
+          actions,
           requiresConfirmation: false,
-          execution: [],
-        };
-      }
-      // Consume before execution so a sequential duplicate cannot replay it.
-      await services.sessionService.saveConversationContext({
-        sessionId,
-        context: {
-          ...saved?.context,
-          pendingActions: [],
-          pendingConfirmation: null,
-        },
-        updatedAt: new Date().toISOString(),
-      });
-      const execution = await executeProposedActions(actions, {
-        userId: request.userId,
-        sessionId,
-        confirmed: true,
-      });
-      return {
-        reply: composeReply(
-          {
-            message: "Kết quả xác nhận:",
-            intent: "CONFIRMATION",
-            actions,
-            requiresConfirmation: false,
-          },
           execution,
-        ),
-        sessionId,
-        actions,
-        requiresConfirmation: false,
-        execution,
-      };
+        };
+      });
     }
     // Typing assent never grants execution permission, and should not remove
     // the button the customer still needs to use for this exact proposal.
@@ -360,13 +500,63 @@ export async function agentCore(
         ...saved?.context,
         pendingActions: [],
         pendingConfirmation: null,
+        pendingTaskBudgetVnd: null,
       },
       updatedAt: new Date().toISOString(),
     });
+    if (resetTask) {
+      await services.sessionService.saveConversationContext({
+        sessionId,
+        context: {
+          ...saved?.context,
+          shoppingTask: null,
+          turns: [],
+          pendingActions: [],
+          pendingConfirmation: null,
+          pendingTaskBudgetVnd: null,
+        },
+        updatedAt: new Date().toISOString(),
+      });
+      return {
+        reply:
+          "Đã bắt đầu nhiệm vụ mới. Bạn muốn chuẩn bị món gì và ngân sách tổng giỏ là bao nhiêu?",
+        sessionId,
+        actions: [],
+        execution: [],
+        requiresConfirmation: false,
+      };
+    }
+    if (
+      !request.selectedProduct &&
+      [
+        "bo qua",
+        "thoi bo qua",
+        "huy de xuat",
+        "bo de xuat",
+        "huy thao tac",
+        "khong them nua",
+      ].includes(normalizeVietnamese(request.message))
+    ) {
+      return {
+        reply: displayed
+          ? "Mình đã bỏ đề xuất đang chờ. Giỏ hàng được giữ nguyên."
+          : "Hiện không có đề xuất đang chờ. Bạn muốn tìm món gì tiếp?",
+        sessionId,
+        actions: [],
+        requiresConfirmation: false,
+        execution: [],
+      };
+    }
     const conversation = await loadConversation(sessionId);
     const sourceAnswer = request.selectedProduct || services.toolAgent ? undefined : officialAnswer(request.message);
     if (sourceAnswer) {
-      return { reply: sourceAnswer, sessionId, actions: [], requiresConfirmation: false, execution: [] };
+      return {
+        reply: sourceAnswer,
+        sessionId,
+        actions: [],
+        requiresConfirmation: false,
+        execution: [],
+      };
     }
     if (services.readOnlyAgent && !request.selectedProduct) {
       const result = await services.readOnlyAgent.run(request.message, conversation, {
@@ -393,32 +583,95 @@ export async function agentCore(
       services.cartService.getCartView(request.userId),
     ]);
     const recentMessages = await services.sessionService.getMessages(sessionId);
-    const lastProducts = recentMessages.findLast(message => message.role === "assistant" && !!message.productIds?.length)?.productIds ?? [];
-    const shownProducts = chatProducts(lastProducts, menu).map((item, index) => ({ position: index + 1, id: item.id, name: item.name, priceVnd: item.price }));
-    const userPrompt = catalogContext(request.message, catalogItems, basket?.items ?? [], categories) + "\nDISPLAYED_PRODUCTS_JSON:" + JSON.stringify(shownProducts) + "\n" + buildUserPrompt(request.message);
-
-    let llmResponse: LLMResult;
-    if (request.selectedProduct) {
-      // Explicit card clicks already identify the SKU. Policy still owns validation
-      // and confirmation, so this path needs no paid model interpretation.
-      llmResponse = { success: true, response: {
-        message: "Bạn đã chọn món. Hãy kiểm tra đề xuất trước khi xác nhận.",
-        intent: "ADD_TO_CART", confidence: 1, requiresConfirmation: true,
-        actions: [{ id: randomUUID(), type: "ADD_TO_CART", parameters: { ...request.selectedProduct }, requiresConfirmation: true }],
-      } };
-    } else {
-      llmResponse = await services.llmProvider.generateResponse(systemPrompt, userPrompt, conversation);
-    }
-
-    if (!llmResponse.success) {
-      console.error("LLM provider failure:", llmResponse.error);
+    const followup = request.selectedProduct
+      ? null
+      : productFollowup(request.message, recentMessages, menu);
+    if (followup && "clarification" in followup) {
       return {
-        reply: "Xin lỗi, hệ thống AI đang gặp sự cố. Vui lòng thử lại sau.",
+        reply: followup.clarification,
         sessionId,
         actions: [],
         requiresConfirmation: false,
         execution: [],
       };
+    }
+    const lastProducts =
+      recentMessages
+        .slice(-50)
+        .findLast(
+          (message) =>
+            message.role === "assistant" && !!message.productIds?.length,
+        )?.productIds ?? [];
+    const shownProducts = lastProducts
+      .slice(0, 6)
+      .flatMap((id, index) =>
+        chatProducts([id], menu).map((item) => ({
+          position: index + 1,
+          id: item.id,
+          name: item.name,
+          priceVnd: item.price,
+        })),
+      );
+    const userPrompt =
+      catalogContext(request.message, catalogItems, basket?.items ?? [], categories) +
+      "\n" +
+      shoppingTaskContext(shoppingTask, menu) +
+      "\nDISPLAYED_PRODUCTS_JSON:" +
+      JSON.stringify(shownProducts) +
+      "\n" +
+      buildUserPrompt(request.message);
+
+    let llmResponse: LLMResult;
+    if (request.selectedProduct) {
+      // Explicit card clicks already identify the SKU. Policy still owns validation
+      // and confirmation, so this path needs no paid model interpretation.
+      llmResponse = {
+        success: true,
+        response: {
+          message: "Bạn đã chọn món. Hãy kiểm tra đề xuất trước khi xác nhận.",
+          intent: "ADD_TO_CART",
+          confidence: 1,
+          requiresConfirmation: true,
+          actions: [
+            {
+              id: randomUUID(),
+              type: "ADD_TO_CART",
+              parameters: { ...request.selectedProduct },
+              requiresConfirmation: true,
+            },
+          ],
+        },
+      };
+    } else if (followup) {
+      const { type, ...parameters } = followup;
+      llmResponse = {
+        success: true,
+        response: {
+          message: "Mình đã đối chiếu món bạn vừa xem.",
+          intent: type,
+          confidence: 1,
+          requiresConfirmation: type === "ADD_TO_CART",
+          actions: [
+            {
+              id: randomUUID(),
+              type,
+              parameters,
+              requiresConfirmation: type === "ADD_TO_CART",
+            },
+          ],
+        },
+      };
+    } else {
+      llmResponse = await services.llmProvider.generateResponse(
+        systemPrompt,
+        userPrompt,
+        conversation,
+        { timeoutMs: Math.max(1, planningDeadline - Date.now()) },
+      );
+    }
+
+    if (!llmResponse.success) {
+      return providerFailure(llmResponse.error, sessionId);
     }
 
     let agentResponse: AgentResponse;
@@ -440,7 +693,7 @@ export async function agentCore(
     // The provider's generic "chưa hiểu" (intent UNKNOWN, no action) hides any
     // useful answer. Replace it with a reply written from verified catalog data
     // only; the model's free text is still never shown to the customer.
-    if (agentResponse.actions.length === 0 && agentResponse.intent === "UNKNOWN") {
+    if (agentResponse.actions.length === 0 && agentResponse.intent === "UNKNOWN" && agentResponse.taskBudgetVnd === undefined) {
       const grounded = groundedReply(request.message, catalogItems, categories, basket?.items ?? []);
       // Defence in depth: even if a provider forwards model text here, it is not shown.
       return {
@@ -449,31 +702,236 @@ export async function agentCore(
       };
     }
 
-    const execution = await executeProposedActions(agentResponse.actions, {
+    const executionContext = {
       userId: request.userId,
       sessionId,
       confirmed: false,
-    });
-
-    const pendingActions = agentResponse.actions.filter((action) =>
-      execution.some(
-        (entry) =>
-          entry.actionId === action.id &&
-          entry.decision === "REQUIRE_CONFIRMATION",
-      ),
-    );
-    const pendingConfirmation = await storePendingProposal(sessionId, request.userId, pendingActions);
-
-    return {
-      reply: composeReply(agentResponse, execution),
-      pendingConfirmation,
-      sessionId,
-      actions: agentResponse.actions,
-      requiresConfirmation: execution.some(
-        (entry) => entry.decision === "REQUIRE_CONFIRMATION",
-      ),
-      execution,
     };
+    if (
+      agentResponse.intent === "SHOPPING_PLAN" ||
+      agentResponse.taskBudgetVnd !== undefined
+    ) {
+      try {
+        shoppingTask = updateShoppingTask(
+          shoppingTask,
+          agentResponse,
+          request.message,
+        );
+      } catch {
+        return {
+          reply:
+            "Bạn ghi rõ mức ngân sách cho tổng giỏ giúp mình nhé, ví dụ “Ngân sách 120.000đ”.",
+          sessionId,
+          actions: [],
+          execution: [],
+          requiresConfirmation: false,
+        };
+      }
+      if (!agentResponse.actions.length) shoppingTask.status = "needs_input";
+      await services.sessionService.saveConversationContext({
+        sessionId,
+        context: {
+          ...saved?.context,
+          shoppingTask,
+          pendingActions: [],
+          pendingConfirmation: null,
+          pendingTaskBudgetVnd: null,
+        },
+        updatedAt: new Date().toISOString(),
+      });
+      if (
+        !agentResponse.actions.length &&
+        agentResponse.taskBudgetVnd !== undefined
+      ) {
+        return {
+          reply: `Mình đã ghi nhận ngân sách tổng giỏ ${new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(shoppingTask.maxCartTotalVnd ?? agentResponse.taskBudgetVnd)}. Bạn muốn điều chỉnh hoặc chọn món gì tiếp?`,
+          sessionId,
+          actions: [],
+          execution: [],
+          requiresConfirmation: false,
+        };
+      }
+    }
+    let observed: ActionExecutionResult[] = [];
+    let remainingActions = agentResponse.actions;
+    let planningNotice: string | undefined;
+    let planned = false;
+    if (
+      services.llmProvider.supportsToolFeedback &&
+      agentResponse.intent === "SHOPPING_PLAN" &&
+      !request.selectedProduct &&
+      !followup
+    ) {
+      planned = true;
+      const plan = await runPlanningLoop({
+        initial: agentResponse,
+        executeReads: async (actions) => {
+          updateAgentRun(request.userId, runId, "reading");
+          const results = await executeProposedActions(
+            actions,
+            executionContext,
+          );
+          updateAgentRun(request.userId, runId, "planning", results);
+          return results;
+        },
+        next: (observations, timeoutMs) => {
+          updateAgentRun(request.userId, runId, "planning");
+          return services.llmProvider.generateResponse(
+            systemPrompt,
+            catalogContext(request.message, catalogItems, basket?.items ?? [], categories) +
+              "\n" +
+              shoppingTaskContext(shoppingTask, menu) +
+              "\nTOOL_OBSERVATIONS_JSON:" +
+              JSON.stringify(observations) +
+              "\n" +
+              buildUserPrompt(request.message),
+            conversation,
+            { timeoutMs },
+          );
+        },
+        deadline: planningDeadline,
+      });
+      if (plan.error)
+        return providerFailure(plan.error, sessionId, plan.execution);
+      agentResponse = plan.response;
+      observed = plan.execution;
+      remainingActions = plan.remainingActions;
+      planningNotice = plan.stopped;
+    }
+    // Lock order remains customer -> shop. No model call runs inside this gate.
+    return await withUserLock(SHOP_ORDER_GATE, async () => {
+      const [quoteMenu, quoteBasket] = await Promise.all([
+        services.menuService.getAvailableMenuItems(),
+        services.cartService.getCartView(request.userId),
+      ]);
+      const latestExecution = await executeProposedActions(
+        remainingActions,
+        executionContext,
+      );
+      let execution = [...observed, ...latestExecution];
+      const candidates = agentResponse.actions.filter((action) =>
+        execution.some(
+          (step) =>
+            step.actionId === action.id &&
+            step.decision === "REQUIRE_CONFIRMATION",
+        ),
+      );
+      const violation = taskBudgetViolation(
+        shoppingTask?.maxCartTotalVnd ?? null,
+        candidates,
+        quoteBasket?.items ?? [],
+        quoteMenu,
+      );
+      if (violation) {
+        const rejected = new Set(candidates.map((action) => action.id));
+        execution = execution.map((step) =>
+          rejected.has(step.actionId)
+            ? { ...step, decision: "BLOCK", executed: false, reason: violation }
+            : step,
+        );
+      }
+      updateAgentRun(
+        request.userId,
+        runId,
+        "reading",
+        execution.slice(observed.length),
+      );
+
+      const pendingActions = agentResponse.actions.filter((action) =>
+        execution.some(
+          (entry) =>
+            entry.actionId === action.id &&
+            entry.decision === "REQUIRE_CONFIRMATION",
+        ),
+      );
+      const view = pendingActions.length
+        ? await services.cartService.getCartView(request.userId)
+        : null;
+      const pendingMenuSignature = pendingActions.length
+        ? await proposalMenuSignature(pendingActions)
+        : null;
+      const pendingConfirmation: PendingConfirmation | null =
+        pendingActions.length
+          ? {
+              id: randomUUID(),
+              expiresAt: new Date(
+                Date.now() + CONFIRMATION_TTL_MS,
+              ).toISOString(),
+              summary: await describeActions(pendingActions, request.userId),
+            }
+          : null;
+      const plan =
+        (planned || shoppingTask) &&
+        pendingConfirmation &&
+        execution.every(
+          (entry) =>
+            entry.executed || entry.decision === "REQUIRE_CONFIRMATION",
+        )
+          ? buildPlanSummary(pendingActions, execution, quoteMenu)
+          : undefined;
+      if (plan && shoppingTask?.maxCartTotalVnd) {
+        plan.budgetVnd = shoppingTask.maxCartTotalVnd;
+        plan.projectedCartTotalVnd =
+          projectedCartTotal(
+            pendingActions,
+            quoteBasket?.items ?? [],
+            quoteMenu,
+          ) ?? undefined;
+      }
+      if (shoppingTask)
+        shoppingTask = {
+          ...shoppingTask,
+          status: pendingConfirmation ? "proposed" : "needs_input",
+          selection: plan
+            ? plan.items
+                .map((item) => ({ itemId: item.id, quantity: item.quantity }))
+                .slice(0, 20)
+            : shoppingTask.selection,
+          updatedAt: new Date().toISOString(),
+        };
+      let reply = composeReply(agentResponse, execution);
+      if (plan) reply = planReply(plan);
+      else if (
+        pendingConfirmation &&
+        execution.every(
+          (entry) =>
+            entry.executed || entry.decision === "REQUIRE_CONFIRMATION",
+        )
+      ) {
+        reply = [
+          "Mình đã chuẩn bị đề xuất này cho bạn.",
+          ...pendingConfirmation.summary,
+          "Bạn duyệt phương án để cập nhật giỏ nhé.",
+        ].join("\n");
+      }
+      await services.sessionService.saveConversationContext({
+        sessionId,
+        context: {
+          ...saved?.context,
+          pendingActions,
+          pendingConfirmation,
+          pendingCartSignature: view?.signature ?? null,
+          pendingMenuSignature,
+          shoppingTask,
+          pendingTaskBudgetVnd: pendingActions.length
+            ? (shoppingTask?.maxCartTotalVnd ?? null)
+            : null,
+        },
+        updatedAt: new Date().toISOString(),
+      });
+
+      return {
+        reply: [reply, planningNotice].filter(Boolean).join("\n"),
+        plan,
+        pendingConfirmation,
+        sessionId,
+        actions: agentResponse.actions,
+        requiresConfirmation: execution.some(
+          (entry) => entry.decision === "REQUIRE_CONFIRMATION",
+        ),
+        execution,
+      };
+    });
   } catch (error) {
     console.error("AgentCore error:", error);
     return {
@@ -1066,7 +1524,7 @@ function composeReply(
 ): string {
   const types = agentResponse.actions.map((action) => action.type);
   const businessMessage = types.some((type) => getToolMapping(type)?.mutating)
-    ? "Mình đã kiểm tra yêu cầu thay đổi giỏ hàng."
+    ? ""
     : types.some((type) =>
           ["SEARCH_MENU", "LIST_MENU", "GET_MENU_ITEM"].includes(type),
         )
@@ -1075,7 +1533,7 @@ function composeReply(
         ? "Giỏ hàng hiện tại của bạn:"
         : agentResponse.message;
   // Model prose is not proof of a mutation or an authoritative menu price.
-  const lines: string[] = [businessMessage];
+  const lines: string[] = businessMessage ? [businessMessage] : [];
 
   for (const entry of execution) {
     if (entry.executed) {
@@ -1116,7 +1574,9 @@ function formatToolResult(data: unknown): string | undefined {
   const lines = result.message ? [result.message] : [];
   if (result.item?.name)
     lines.push(`${result.item.name}: ${money(result.item.price ?? 0)}`);
-  const displayedItems = result.cart ? result.items ?? [] : (result.items ?? []).slice(0, 6);
+  const displayedItems = result.cart
+    ? (result.items ?? [])
+    : (result.items ?? []).slice(0, 6);
   for (const item of displayedItems) {
     if (item.nameSnapshot !== undefined) {
       lines.push(
@@ -1126,7 +1586,10 @@ function formatToolResult(data: unknown): string | undefined {
       lines.push(`${item.name}: ${money(item.price ?? 0)}`);
     }
   }
-  if (!result.cart && (result.items?.length ?? 0) > 6) lines.push(`Còn ${(result.items?.length ?? 0) - 6} món khác. Bạn có thể nói tên món hoặc khoảng giá để mình lọc tiếp.`);
+  if (!result.cart && (result.items?.length ?? 0) > 6)
+    lines.push(
+      `Còn ${(result.items?.length ?? 0) - 6} món khác. Bạn có thể nói tên món hoặc khoảng giá để mình lọc tiếp.`,
+    );
   if (result.cart) lines.push(`Tổng cộng: ${money(result.cart.total)}`);
   return lines.length ? lines.join("\n") : undefined;
 }

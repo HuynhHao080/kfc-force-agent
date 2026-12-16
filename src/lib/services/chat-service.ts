@@ -2,6 +2,7 @@ import { SessionService } from "@/lib/services/session-service";
 import { Message, Session } from "@/lib/types/session";
 import { agentCore, persistConversation, services } from "@/lib/agent/agent-core";
 import { chatProducts, resultProductIds } from "@/lib/agent/chat-products";
+import { executionSteps } from "@/lib/agent/execution-steps";
 import { ChatRequest, ChatResponse } from "@/lib/types/domain";
 
 export class ChatService {
@@ -53,6 +54,9 @@ export class ChatService {
       sessionId: session.id,
       role: "assistant",
       content: agentResult.reply,
+      failureCode: agentResult.failureCode,
+      steps: executionSteps(agentResult.execution),
+      plan: agentResult.plan,
       productIds: products.map(product => product.id),
       createdAt: new Date().toISOString(),
     };
@@ -67,6 +71,8 @@ export class ChatService {
     // 6. Return the structured response
     return {
       products,
+      plan: agentResult.plan,
+      failureCode: agentResult.failureCode,
       reply: agentResult.reply,
       sessionId: agentResult.sessionId,
       actions: agentResult.actions,

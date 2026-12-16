@@ -244,6 +244,112 @@ check("InvocationBudget: vượt limit thì ném lỗi", () => {
   }
 });
 
+check("Budget-only model responses preserve validated task metadata without transaction claims", async () => {
+  const { BedrockLLMProvider } = require("../src/lib/agent/providers/bedrock-llm-provider.ts");
+  const service = new BedrockService({ modelId: "global.anthropic.claude-haiku-5-5" }, {
+    send: async () => ({ body: Buffer.from(JSON.stringify({ content: [{ type: "text", text: JSON.stringify({ message: "Forged purchase success", intent: "SHOPPING_PLAN", taskBudgetVnd: 120000, budgetEvidence: "Ngân sách 120k", actions: [], requiresConfirmation: false }) }] })) }),
+  });
+  const result = await new BedrockLLMProvider(service).generateResponse("synthetic", "Ngân sách 120k");
+  assert.equal(result.success, true);
+  assert.equal(result.response.taskBudgetVnd, 120000);
+  assert.equal(result.response.budgetEvidence, "Ngân sách 120k");
+  assert.equal(result.response.message.includes("Forged"), false);
+  assert.deepEqual(result.response.actions, []);
+});
+
+check("Bedrock transport receives the remaining planning deadline", async () => {
+  const service = new BedrockService(
+    { modelId: "global.anthropic.claude-haiku-5-5" },
+    { send: async (_command, options) => {
+      assert.ok(options.abortSignal instanceof AbortSignal);
+      await new Promise(resolve => setTimeout(resolve, 30));
+      assert.equal(options.abortSignal.aborted, true);
+      throw new Error("synthetic deadline reached");
+    } },
+  );
+  const result = await service.generateResponse("synthetic", "synthetic", [], { timeoutMs: 5 });
+  assert.equal(result.success, false);
+  assert.equal(result.error.type, "bedrock_error");
+});
+
+check("Budget status is read-only, handles UTC rollover and fails closed", () => {
+  const { readBedrockBudget } = require("../src/lib/aws/invocation-budget.ts");
+  const { assistantUsage } = require("../src/lib/server/assistant-usage.ts");
+  const keys = ["BEDROCK_DAILY_REQUEST_LIMIT", "LOCAL_DATA_DIR", "AI_PROVIDER"];
+  const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+  const directory = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "kfc-budget-status-")), "absent");
+  const now = new Date("2026-11-16T23:59:59Z");
+  try {
+    process.env.BEDROCK_DAILY_REQUEST_LIMIT = "25";
+    process.env.LOCAL_DATA_DIR = directory;
+    process.env.AI_PROVIDER = "bedrock";
+    assert.deepEqual(readBedrockBudget(directory, now), {
+      day: "2026-11-16", used: 0, limit: 25, remaining: 25,
+      resetsAt: "2026-11-17T00:00:00.000Z",
+    });
+    assert.equal(fs.existsSync(directory), false);
+    fs.mkdirSync(directory);
+    const file = path.join(directory, "bedrock-usage.json");
+    const saved = JSON.stringify({ day: "2026-11-16", used: 25 });
+    fs.writeFileSync(file, saved);
+    assert.equal(readBedrockBudget(directory, now).remaining, 0);
+    assert.equal(readBedrockBudget(directory, new Date("2026-11-17T00:00:00Z")).used, 0);
+    assert.equal(fs.readFileSync(file, "utf8"), saved);
+    for (const malformed of ["private-fixture-invalid-json", '{"day":"2026-02-30","used":0}', '{"day":"2099-01-01","used":0}']) {
+      fs.writeFileSync(file, malformed);
+      assert.throws(() => readBedrockBudget(directory, now));
+      const status = assistantUsage();
+      assert.equal(status.state, "unavailable");
+      assert.equal(status.remaining, null);
+      assert.equal(JSON.stringify(status).includes("private-fixture"), false);
+      assert.equal(fs.readFileSync(file, "utf8"), malformed);
+    }
+    fs.writeFileSync(file, JSON.stringify({ day: new Date().toISOString().slice(0, 10), used: 25 }));
+    assert.equal(assistantUsage().state, "limit_reached");
+    process.env.BEDROCK_DAILY_REQUEST_LIMIT = "0";
+    assert.equal(assistantUsage().state, "disabled");
+    process.env.AI_PROVIDER = "mock";
+    assert.equal(assistantUsage().state, "mock");
+  } finally {
+    for (const key of keys) {
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+    }
+  }
+});
+
+check("Quota failure codes reach the provider without a transport call or budget rewrite", async () => {
+  const { BedrockLLMProvider } = require("../src/lib/agent/providers/bedrock-llm-provider.ts");
+  const keys = ["AWS_REGION", "BEDROCK_DAILY_REQUEST_LIMIT", "LOCAL_DATA_DIR"];
+  const previous = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "kfc-quota-provider-"));
+  try {
+    process.env.AWS_REGION = "ap-southeast-1";
+    process.env.LOCAL_DATA_DIR = directory;
+    const file = path.join(directory, "bedrock-usage.json");
+    const saved = JSON.stringify({ day: new Date().toISOString().slice(0, 10), used: 25 });
+    fs.writeFileSync(file, saved);
+    let calls = 0;
+    const service = new BedrockService({ modelId: "global.anthropic.claude-haiku-5-5" });
+    // Replace transport after construction so the real reservation path stays active.
+    service.client = { send: async () => { calls++; throw new Error("transport must stay unused"); } };
+    const provider = new BedrockLLMProvider(service);
+    for (const [limit, code] of [["25", "AI_DAILY_LIMIT"], ["0", "AI_DISABLED"]]) {
+      process.env.BEDROCK_DAILY_REQUEST_LIMIT = limit;
+      const response = await provider.generateResponse("synthetic", "synthetic");
+      assert.equal(response.success, false);
+      assert.equal(response.error.code, code);
+      assert.equal(fs.readFileSync(file, "utf8"), saved);
+    }
+    assert.equal(calls, 0);
+  } finally {
+    for (const key of keys) {
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+    }
+  }
+});
+
 // P1: Không ghi prompt, secrets hoặc credentials vào log (kiểm tra source không có console.log với sensitive data)
 check("Guardrails: không có console.log ghi prompt/credentials", () => {
   const bedrockSrc = fs.readFileSync(path.join(ROOT, "src/lib/aws/bedrock.ts"), "utf8");

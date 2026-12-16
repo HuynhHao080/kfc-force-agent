@@ -10,6 +10,8 @@ import { services } from "@/lib/agent/agent-core";
 import { kfcPurchaseAssistantEnabled } from "@/lib/purchase-mode";
 import { catalogFingerprint } from "@/lib/catalog/catalog-fingerprint";
 import { hydrateChatMessages } from "@/lib/agent/chat-products";
+import { assistantUsage } from "@/lib/server/assistant-usage";
+import { readShoppingTask } from "@/lib/agent/shopping-task";
 
 export async function GET(request: Request) {
   try {
@@ -46,9 +48,11 @@ export async function GET(request: Request) {
           purchaseMode: kfcPurchaseAssistantEnabled() ? "kfc-assistant" : "internal",
           shop: await services.shopService.view(),
           ownerId: userId,
+          assistantUsage: assistantUsage(),
           addressBook,
           favorites: await services.favoritesService.view(userId),
           session: {
+            shoppingTask: readShoppingTask(saved?.context.shoppingTask),
             profile,
             messages: hydrateChatMessages(messages.slice(-50), items),
             requiresConfirmation: !!pending,

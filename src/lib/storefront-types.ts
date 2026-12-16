@@ -5,6 +5,7 @@ import type { MenuCategory, MenuItem } from "./types/menu";
 import type { PendingConfirmation } from "./agent/confirmation";
 import type { AddressBook } from "./types/address-book";
 export interface StorefrontSnapshot {
+  assistantUsage?: import("./types/assistant-status").AssistantUsage;
   purchaseMode?: "kfc-assistant" | "internal";
   shop: import("./types/shop").ShopView;
   addressBook: AddressBook | null;
@@ -12,6 +13,7 @@ export interface StorefrontSnapshot {
   catalogVersion?: string;
   ownerId: string;
   session: {
+    shoppingTask?: import("./agent/shopping-task").ShoppingTask | null;
     profile: CustomerProfile | null;
     messages: ChatTurn[];
     requiresConfirmation: boolean;
@@ -28,7 +30,7 @@ export interface Basket {
   items: CartItem[];
 }
 export type OrderDetail = Order & { items: OrderItem[]; events: OrderEvent[] };
-export type ChatTurn = { role: "user" | "assistant"; content: string; products?: import("./types/chat-product").ChatProduct[] };
+export type ChatTurn = { role: "user" | "assistant"; content: string; products?: import("./types/chat-product").ChatProduct[]; failureCode?: import("./types/assistant-status").ChatFailureCode; steps?: import("./agent/execution-steps").AgentStep[]; plan?: import("./agent/plan-summary").AgentPlanSummary };
 export const money = (value: number) =>
   new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(
     value,
