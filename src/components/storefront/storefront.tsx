@@ -922,6 +922,19 @@ export function Storefront() {
     await customerRequest(`/api/chat?confirmationId=${encodeURIComponent(pending.id)}`, { method: "DELETE" });
     setPending(null);
   });
+  const switchMobileTab = (nextTab: "chat" | "menu" | "orders") => {
+    setCartOpen(false);
+    setTab(nextTab);
+    window.requestAnimationFrame(() => {
+      const targetId =
+        nextTab === "menu"
+          ? "menu-title"
+          : nextTab === "orders"
+            ? "orders-title"
+            : "main-content";
+      document.getElementById(targetId)?.scrollIntoView({ block: "start" });
+    });
+  };
   return (
     <div className={purchaseAssistant ? "storefront purchase-storefront" : "storefront"}>
       <a href="#main-content" className="skip-link">
@@ -943,7 +956,10 @@ export function Storefront() {
               KFC<span>FORCE AGENT</span>
             </strong>
           </Link>
-          <nav aria-label="Điều hướng chính">
+          <nav
+            className={!purchaseAssistant ? "desktop-customer-nav" : undefined}
+            aria-label="Điều hướng chính"
+          >
             {!purchaseAssistant && <button
               className={view === "chat" ? "active" : ""}
               aria-current={view === "chat" ? "page" : undefined}
@@ -1677,6 +1693,51 @@ export function Storefront() {
         busy={busy} error={error} stale={clearCartDraft.signature !== (basket.signature ?? "empty")}
         onConfirm={() => void clearBasket()}
         onClose={() => { setClearCartDraft(null); setCartOpen(true); cartTriggerRef.current?.focus(); }} />}
+      {!purchaseAssistant && (
+        <nav className="mobile-customer-nav" aria-label="Điều hướng mua hàng">
+          <button
+            type="button"
+            aria-label={pending ? "Trò chuyện, có đề xuất chờ xác nhận" : "Trò chuyện"}
+            aria-current={view === "chat" ? "page" : undefined}
+            onClick={() => switchMobileTab("chat")}
+          >
+            <span className="mobile-customer-nav-icon" aria-hidden="true">✦</span>
+            <span>Chat</span>
+            {pending && <span className="mobile-nav-badge" aria-hidden="true">1</span>}
+          </button>
+          <button
+            type="button"
+            aria-current={view === "menu" ? "page" : undefined}
+            onClick={() => switchMobileTab("menu")}
+          >
+            <span className="mobile-customer-nav-icon" aria-hidden="true">☷</span>
+            <span>Thực đơn</span>
+          </button>
+          <button
+            type="button"
+            aria-label={orders.length ? `Đơn của tôi, ${orders.length} đơn` : "Đơn của tôi"}
+            aria-current={view === "orders" ? "page" : undefined}
+            onClick={() => switchMobileTab("orders")}
+          >
+            <span className="mobile-customer-nav-icon" aria-hidden="true">▤</span>
+            <span>Đơn hàng</span>
+            {orders.length > 0 && (
+              <span className="mobile-nav-badge" aria-hidden="true">{orders.length}</span>
+            )}
+          </button>
+          <button
+            type="button"
+            className="mobile-customer-cart"
+            aria-label={`Giỏ hàng, ${count} món, ${money(basket.cart?.total ?? 0)}`}
+            aria-expanded={cartOpen}
+            aria-controls="cart-dropdown"
+            onClick={() => setCartOpen((open) => !open)}
+          >
+            <span>Giỏ hàng</span>
+            <strong>{count} món · {money(basket.cart?.total ?? 0)}</strong>
+          </button>
+        </nav>
+      )}
       {purchaseAssistant && <>
         <nav className="mobile-shopping-nav" aria-label="Điều hướng mua hàng">
           <button type="button" onClick={() => { setTab("menu"); document.getElementById("menu-title")?.scrollIntoView({ behavior: "smooth" }); }}>
