@@ -22,7 +22,10 @@ export interface CheckoutInput {
   promotionCode?: string;
   promotionRevision?: string;
 }
+const checkoutSteps = ["Cách nhận món", "Thông tin nhận món", "Xem lại đơn"] as const;
+
 export function CheckoutDialog({
+  inConversation = false,
   basket,
   profile,
   savedAddresses,
@@ -34,6 +37,7 @@ export function CheckoutDialog({
   onQuote,
   onCheckOrder,
 }: {
+  inConversation?: boolean;
   basket: Basket;
   profile: CustomerProfile | null;
   savedAddresses: Address[];
@@ -52,6 +56,8 @@ export function CheckoutDialog({
   }) => Promise<CheckoutQuote>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [step, setStep] = useState<0 | 1 | 2>(0);
   const initialAddress = savedAddresses.find((entry) => entry.isDefault);
   const startsWithDelivery = !!shop && !shop.availability.canPickup && shop.availability.canDelivery;
   const [selectedAddress, setSelectedAddress] = useState(
@@ -62,6 +68,7 @@ export function CheckoutDialog({
   const [address, setAddress] = useState(
     initialAddress ? formatSavedAddress(initialAddress) : "",
   );
+  const [note, setNote] = useState("");
   const appliedDelivery = useRef(startsWithDelivery);
   const [code, setCode] = useState("");
   const quoteContext = `${basket.cart?.id ?? ""}:${basket.signature ?? ""}:${shop?.settings.revision ?? ""}:${shop?.availability.canPickup}:${shop?.availability.canDelivery}`;
@@ -87,8 +94,16 @@ export function CheckoutDialog({
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
+  useEffect(() => {
+    if (inConversation) heading.current?.focus();
+  }, [inConversation, step]);
   const deliveryFee = shop?.settings.deliveryFee ?? 15000;
   const allowed = !!shop && (fulfillment === "pickup" ? shop.availability.canPickup : shop.availability.canDelivery) && (basket.cart?.subtotal ?? 0) >= shop.settings.minimumSubtotal;
+  const showFulfillment = !inConversation || step === 0;
+  const showDetails = !inConversation || step === 1;
+  const showReview = !inConversation || step === 2;
+  const needsPromotion = !inConversation || step !== 0;
+  const canContinue = !busy && !applying && allowed && basket.items.length > 0 && (!needsPromotion || !code.trim() || !!applied);
   const total =
     (basket.cart?.subtotal ?? 0) -
     (applied?.discount ?? 0) +
@@ -118,29 +133,35 @@ export function CheckoutDialog({
       setApplying(false);
     }
   };
-  return (
-    <dialog
-      ref={dialog}
-      className="checkout-dialog customer-checkout-dialog"
-      aria-labelledby="checkout-title"
-      onCancel={(event) => {
-        if (busy || applying) event.preventDefault();
-      }}
-      onClose={onClose}
-    >
+  const form = (
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (busy || !allowed || applyingRef.current || (code.trim() && !applied)) return;
-          const form = new FormData(event.currentTarget);
+          if (!canContinue || applyingRef.current) return;
+          if (inConversation && step === 0) {
+            setStep(1);
+            return;
+          }
+          const fields = new FormData(event.currentTarget);
+          const contact = showDetails ? {
+            customerName: String(fields.get("customerName") ?? ""),
+            phone: String(fields.get("phone") ?? ""),
+            address: String(fields.get("address") ?? ""),
+            note: String(fields.get("note") ?? ""),
+          } : { customerName, phone, address: fulfillment === "delivery" ? address : "", note };
+          if (inConversation && step === 1) {
+            setCustomerName(contact.customerName);
+            setPhone(contact.phone);
+            setAddress(contact.address);
+            setNote(contact.note);
+            setStep(2);
+            return;
+          }
           onSubmit({
             cartId: basket.cart?.id ?? "",
             cartSignature: basket.signature ?? "",
-            customerName: String(form.get("customerName")),
-            phone: String(form.get("phone")),
             fulfillment,
-            address: String(form.get("address") ?? ""),
-            note: String(form.get("note") ?? ""),
+            ...contact,
             expectedTotal: total,
             confirm: true,
             shopRevision: shop?.settings.revision,
@@ -155,15 +176,17 @@ export function CheckoutDialog({
       >
         <div className="section-heading">
           <div>
-            <span className="eyebrow">BƯỚC CUỐI CÙNG</span>
-            <h2 id="checkout-title">Chốt đơn, lên món!</h2>
+            <span className="eyebrow">{inConversation ? `Bước ${step + 1}/3` : "BƯỚC CUỐI CÙNG"}</span>
+            <h2 id="checkout-title" ref={heading} tabIndex={inConversation ? -1 : undefined}>
+              {inConversation ? checkoutSteps[step] : "Chốt đơn, lên món!"}
+            </h2>
           </div>
           <button
             type="button"
             className="icon-button"
             aria-label="Đóng thanh toán"
             disabled={busy || applying}
-            onClick={() => dialog.current?.close()}
+            onClick={inConversation ? onClose : () => dialog.current?.close()}
           >
             ×
           </button>
@@ -174,10 +197,11 @@ export function CheckoutDialog({
         </p>
         <fieldset disabled={busy || applying || !basket.items.length} className="checkout-fields">
           <legend className="sr-only">Thông tin nhận món</legend>
-          <label>
+          <label hidden={!showDetails}>
             Họ và tên
             <input
               name="customerName"
+              disabled={!showDetails}
               value={customerName}
               onChange={(event) => setCustomerName(event.target.value)}
               autoComplete="name"
@@ -187,10 +211,11 @@ export function CheckoutDialog({
               placeholder="Nguyễn Minh Anh"
             />
           </label>
-          <label>
+          <label hidden={!showDetails}>
             Số điện thoại
             <input
               name="phone"
+              disabled={!showDetails}
               value={phone}
               onChange={(event) => setPhone(event.target.value)}
               type="tel"
@@ -204,6 +229,7 @@ export function CheckoutDialog({
             className="fulfillment-toggle"
             role="group"
             aria-label="Cách nhận món"
+            hidden={!showFulfillment}
           >
             <button
               type="button"
@@ -228,6 +254,7 @@ export function CheckoutDialog({
               Giao tận nơi · {money(deliveryFee)}
             </button>
           </div>
+          {showDetails && <>
           {fulfillment === "delivery" && (
             <>
               {!!savedAddresses.length && (
@@ -267,6 +294,8 @@ export function CheckoutDialog({
             Ghi chú <span className="muted">(không bắt buộc)</span>
             <textarea
               name="note"
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
               maxLength={300}
               placeholder="Bạn muốn dặn thêm điều gì?"
             />
@@ -328,6 +357,16 @@ export function CheckoutDialog({
               </p>
             )}
           </div>
+          </>}
+          {showReview && <>
+          {inConversation && (
+            <p className="notice-box">
+              <strong>{fulfillment === "delivery" ? "Giao tận nơi" : "Tự đến lấy"}</strong>
+              <br />{customerName} · {phone}
+              <br />{fulfillment === "delivery" ? address : shop?.settings.address}
+              {note && <><br />Ghi chú: {note}</>}
+            </p>
+          )}
           {basket.items.length ? <div className="checkout-summary">
             {basket.items.map((item) => (
               <div key={item.id}>
@@ -367,7 +406,11 @@ export function CheckoutDialog({
             />{" "}
             Tôi đã kiểm tra món và thông tin nhận hàng.
           </label>
+          </>}
         </fieldset>
+        {inConversation && showReview && code.trim() && !applied && (
+          <p role="status" className="notice-box">Giỏ đã thay đổi. Quay lại để áp dụng lại hoặc bỏ mã giảm giá.</p>
+        )}
         {!allowed && <p role="status" className="notice-box">{!shop ? "Chưa kiểm tra được cửa hàng. Hãy làm mới dữ liệu." :
           !shop.availability.open ? shop.availability.message : !(fulfillment === "pickup" ? shop.availability.canPickup : shop.availability.canDelivery) ? "Hình thức nhận món này đang tạm tắt. Hãy chọn hình thức khác nếu có." :
           "Tiền món tối thiểu: " + money(shop.settings.minimumSubtotal)}</p>}
@@ -381,20 +424,32 @@ export function CheckoutDialog({
             Kiểm tra đơn vừa gửi
           </button>
         )}
-        <button
-          type="submit"
-          disabled={
-            busy ||
-            applying ||
-            !allowed ||
-            !basket.items.length ||
-            (!!code.trim() && !applied)
-          }
-          className="button primary full-width"
-        >
-          {busy ? "Đang xử lý…" : !basket.items.length ? "Giỏ hiện tại đang trống" : `Xác nhận đặt đơn · ${money(total)}`}
+        {inConversation && step !== 0 && (
+          <button type="button" className="text-button" disabled={busy || applying} onClick={() => setStep(step === 2 ? 1 : 0)}>
+            Quay lại
+          </button>
+        )}
+        <button type="submit" disabled={!canContinue} className="button primary full-width">
+          {busy ? "Đang xử lý…" : !basket.items.length ? "Giỏ hiện tại đang trống" : showReview
+            ? `Xác nhận đặt đơn · ${money(total)}`
+            : step === 0 ? "Tiếp tục" : "Xem lại đơn"}
         </button>
       </form>
+  );
+
+  if (inConversation) return <section className="conversation-checkout" aria-labelledby="checkout-title">{form}</section>;
+
+  return (
+    <dialog
+      ref={dialog}
+      className="checkout-dialog customer-checkout-dialog"
+      aria-labelledby="checkout-title"
+      onCancel={(event) => {
+        if (busy || applying) event.preventDefault();
+      }}
+      onClose={onClose}
+    >
+      {form}
     </dialog>
   );
 }

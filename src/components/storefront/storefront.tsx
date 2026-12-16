@@ -91,7 +91,7 @@ export function Storefront() {
   const [noticeLeaving, setNoticeLeaving] = useState(false);
   const [noticeHovered, setNoticeHovered] = useState(false);
   const [checkoutError, setCheckoutError] = useState("");
-  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [checkoutMode, setCheckoutMode] = useState<"dialog" | "conversation" | null>(null);
   const [feedbackDraft, setFeedbackDraft] = useState<{ orderId: string; feedback: OrderFeedback | null } | null>(null);
   const [reorder, setReorder] = useState<ReorderPreview | null>(null);
   const [reorderError, setReorderError] = useState("");
@@ -105,6 +105,7 @@ export function Storefront() {
   const [query, setQuery] = useState("");
   // #25: the conversation is the main screen; the menu and order history are secondary views.
   const [tab, setTab] = useState<"chat" | "menu" | "orders">("chat");
+  const checkoutOpen = checkoutMode === "dialog" || (checkoutMode === "conversation" && tab === "chat" && purchaseMode === "internal");
   const [activeCategoryInView, setActiveCategoryInView] = useState<string | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [mobileAssistantOpen, setMobileAssistantOpen] = useState(false);
@@ -210,7 +211,7 @@ export function Storefront() {
     refreshVersion.current++;
     owner.current = null;
     setConversationOwner(null);
-    setCheckoutOpen(false);
+    setCheckoutMode(null);
     setReorder(null);
     setFeedbackDraft(null);
     setReorderError("");
@@ -587,7 +588,7 @@ export function Storefront() {
   const finishCheckout = async (order: OrderDetail, recovered = false) => {
     selectedId.current = order.id;
     setSelected(order);
-    setCheckoutOpen(false);
+    setCheckoutMode(null);
     setCheckoutError("");
     setPending(null);
     // Ordered from the conversation: stay there, the order's status card appears in it.
@@ -922,9 +923,13 @@ export function Storefront() {
     await customerRequest(`/api/chat?confirmationId=${encodeURIComponent(pending.id)}`, { method: "DELETE" });
     setPending(null);
   });
+  const switchCustomerTab = (nextTab: "chat" | "menu" | "orders") => {
+    if (nextTab !== "chat" && checkoutMode === "conversation") setCheckoutMode(null);
+    setTab(nextTab);
+  };
   const switchMobileTab = (nextTab: "chat" | "menu" | "orders") => {
     setCartOpen(false);
-    setTab(nextTab);
+    switchCustomerTab(nextTab);
     window.requestAnimationFrame(() => {
       const targetId =
         nextTab === "menu"
@@ -935,6 +940,42 @@ export function Storefront() {
       document.getElementById(targetId)?.scrollIntoView({ block: "start" });
     });
   };
+  const checkout = checkoutOpen ? (
+    <CheckoutDialog
+      inConversation={checkoutMode === "conversation"}
+      basket={basket}
+      profile={profile}
+      savedAddresses={addressBook?.addresses ?? []}
+      shop={shop}
+      onQuote={(input) => {
+        setCheckoutError("");
+        return customerRequest<CheckoutQuote>("/api/checkout/quote", {
+          method: "POST",
+          body: JSON.stringify(input),
+        }).catch(async (err) => {
+          if (
+            err instanceof RequestError &&
+            (err.status === 401 || err.code === "IDENTITY_CHANGED")
+          ) {
+            clearIdentityView();
+            void refresh().catch(() => {});
+          }
+          if (err instanceof RequestError && err.code === "SHOP_CHANGED") await refresh().catch(() => {});
+          throw err;
+        });
+      }}
+      busy={busy}
+      error={checkoutError}
+      onClose={() => {
+        setCheckoutMode(null);
+        if (checkoutMode === "conversation") {
+          requestAnimationFrame(() => document.getElementById("conversation-checkout-button")?.focus());
+        }
+      }}
+      onSubmit={(input) => void submitOrder(input)}
+      onCheckOrder={checkoutAttempt ? () => void checkCheckout() : undefined}
+    />
+  ) : null;
   return (
     <div className={purchaseAssistant ? "storefront purchase-storefront" : "storefront"}>
       <a href="#main-content" className="skip-link">
@@ -971,7 +1012,7 @@ export function Storefront() {
             <button
               className={view === "menu" ? "active" : ""}
               aria-current={view === "menu" ? "page" : undefined}
-              onClick={() => setTab("menu")}
+              onClick={() => switchCustomerTab("menu")}
             >
               <span className="nav-icon" aria-hidden="true">☷</span> Thực đơn
             </button>
@@ -979,7 +1020,7 @@ export function Storefront() {
             {!purchaseAssistant && <button
               className={view === "orders" ? "active" : ""}
               aria-current={view === "orders" ? "page" : undefined}
-              onClick={() => setTab("orders")}
+              onClick={() => switchCustomerTab("orders")}
             >
               <span className="nav-icon" aria-hidden="true">▤</span> Đơn của tôi{" "}
               {orders.length > 0 && (
@@ -1048,7 +1089,7 @@ export function Storefront() {
                   onCheckout={() => {
                     setCheckoutError("");
                     if (purchaseAssistant) void prepareHandoff();
-                    else { setCartOpen(false); setCheckoutOpen(true); }
+                    else { setCartOpen(false); setCheckoutMode(view === "chat" ? "conversation" : "dialog"); }
                   }}
                   onClose={() => {
                     setCartOpen(false);
@@ -1258,9 +1299,10 @@ export function Storefront() {
             onChooseProduct={id => { const item = items.find(item => item.id === id); if (item) sendMessage(`Thêm 1 ${item.name}`, undefined, { itemId: id, quantity: 1 }); }}
             onViewProduct={id => { const item = items.find(item => item.id === id); if (item) setProduct(item); }}
             onOpenCart={() => { setCartOpen(true); requestAnimationFrame(() => cartTriggerRef.current?.focus()); }}
-            onCheckout={() => { setCheckoutError(""); setCheckoutOpen(true); }}
+            checkout={checkoutMode === "conversation" ? checkout : undefined}
+            onCheckout={() => { setCheckoutError(""); setCheckoutMode("conversation"); }}
             onOpenOrder={openOrder}
-            onOpenMenu={() => setTab("menu")}
+            onOpenMenu={() => switchCustomerTab("menu")}
           />
         ) : (
         <div className="content-grid">
@@ -1607,36 +1649,7 @@ export function Storefront() {
           setFeedbackDraft(null); showNotice("Đã lưu đánh giá riêng cho cửa hàng."); changes.current?.postMessage("changed");
           void refresh().catch(() => setError("Đánh giá đã lưu. Chưa tải được dữ liệu mới; hãy làm mới khi có kết nối."));
         }} />}
-      {checkoutOpen && (
-        <CheckoutDialog
-          basket={basket}
-          profile={profile}
-          savedAddresses={addressBook?.addresses ?? []}
-          shop={shop}
-          onQuote={(input) => {
-            setCheckoutError("");
-            return customerRequest<CheckoutQuote>("/api/checkout/quote", {
-              method: "POST",
-              body: JSON.stringify(input),
-            }).catch(async (err) => {
-              if (
-                err instanceof RequestError &&
-                (err.status === 401 || err.code === "IDENTITY_CHANGED")
-              ) {
-                clearIdentityView();
-                void refresh().catch(() => {});
-              }
-              if (err instanceof RequestError && err.code === "SHOP_CHANGED") await refresh().catch(() => {});
-              throw err;
-            });
-          }}
-          busy={busy}
-          error={checkoutError}
-          onClose={() => setCheckoutOpen(false)}
-          onSubmit={(input) => void submitOrder(input)}
-          onCheckOrder={checkoutAttempt ? () => void checkCheckout() : undefined}
-        />
-      )}
+      {checkoutMode === "dialog" && checkout}
       <dialog
         ref={cancelDialog}
         className="confirm-dialog"

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import type { PendingConfirmation } from "@/lib/agent/confirmation";
 import { orderStatusLabels } from "@/lib/order-workflow";
 import { money, type ChatTurn } from "@/lib/storefront-types";
@@ -30,6 +31,7 @@ export function ConversationView({
   cartTotal,
   orders,
   checkoutDisabled,
+  checkout,
   onSend,
   onConfirm,
   onDismiss,
@@ -51,6 +53,7 @@ export function ConversationView({
   cartTotal: number;
   orders: Order[];
   checkoutDisabled: boolean;
+  checkout?: ReactNode;
   onSend: (message: string) => void;
   onConfirm: () => void;
   onDismiss: () => void;
@@ -62,6 +65,7 @@ export function ConversationView({
   onOpenMenu: () => void;
 }) {
   const active = activeOrders(orders);
+  const chatDisabled = disabled || !!checkout;
   return (
     <section className="panel conversation-view" aria-labelledby="conversation-title">
       <div className="conversation-heading">
@@ -82,24 +86,26 @@ export function ConversationView({
         messages={messages}
         onSendMessage={onSend}
         isLoading={busy}
-        disabled={disabled}
+        disabled={chatDisabled}
         onChooseProduct={onChooseProduct}
         onViewProduct={onViewProduct}
         readOnlyLlm={readOnlyLlm}
         beforeInput={
+          checkout ?? (
           <div className="conversation-cart" role="region" aria-label="Giỏ hàng">
-            <button type="button" className="conversation-cart-summary" onClick={onOpenCart} disabled={disabled}>
+            <button type="button" className="conversation-cart-summary" onClick={onOpenCart} disabled={chatDisabled}>
               <span>Giỏ hàng · {cartCount} món</span>
               <strong>{money(cartTotal)}</strong>
             </button>
-            <button type="button" className="button primary" onClick={onCheckout} disabled={disabled || checkoutDisabled || cartCount === 0}>
+            <button id="conversation-checkout-button" type="button" className="button primary" onClick={onCheckout} disabled={chatDisabled || checkoutDisabled || cartCount === 0}>
               Chốt đơn
             </button>
           </div>
+          )
         }
       >
         {pending && (
-          <ProposalCard className="pending-action conversation-card" pending={pending} disabled={disabled || busy}
+          <ProposalCard className="pending-action conversation-card" pending={pending} disabled={chatDisabled || busy}
             onConfirm={onConfirm} onDismiss={onDismiss} />
         )}
         {active.map((order) => (
@@ -118,9 +124,9 @@ export function ConversationView({
         ))}
       </ChatWindow>
       <div className="quick-prompts" aria-label="Gợi ý nhanh">
-        <button disabled={disabled || busy} onClick={() => onSend("Gợi ý giúp mình món cho 2 người dưới 200k")}>Gợi ý theo ngân sách</button>
-        <button disabled={disabled || busy} onClick={() => onSend("Xem giỏ hàng")}>Kiểm tra giỏ</button>
-        <button disabled={disabled || busy} onClick={() => onSend("Đặt lại như lần trước")}>Đặt lại như lần trước</button>
+        <button disabled={chatDisabled || busy} onClick={() => onSend("Gợi ý giúp mình món cho 2 người dưới 200k")}>Gợi ý theo ngân sách</button>
+        <button disabled={chatDisabled || busy} onClick={() => onSend("Xem giỏ hàng")}>Kiểm tra giỏ</button>
+        <button disabled={chatDisabled || busy} onClick={() => onSend("Đặt lại như lần trước")}>Đặt lại như lần trước</button>
       </div>
     </section>
   );
