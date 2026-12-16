@@ -121,7 +121,7 @@ export function CheckoutDialog({
   return (
     <dialog
       ref={dialog}
-      className="checkout-dialog"
+      className="checkout-dialog customer-checkout-dialog"
       aria-labelledby="checkout-title"
       onCancel={(event) => {
         if (busy || applying) event.preventDefault();
