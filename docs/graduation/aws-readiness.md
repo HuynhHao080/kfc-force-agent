@@ -157,7 +157,11 @@ node scripts/aws-deploy.cjs release-plan --config .local/aws-target.json --artif
 node scripts/aws-deploy.cjs release --config .local/aws-target.json --artifact <TAR_GZ_PATH> --sha256 <SHA256>
 ```
 
-Release upload đúng key theo SHA với if-none-match, lấy VersionId, gửi một SSM command vào HostId của stack. Máy tải đúng object version và kiểm tra SHA trước giải nén/build. Không tự gọi inference. Lưu CommandId, VersionId và image ID thực tế; kiểm tra SSM command thành công, container health và HTTPS riêng. Docker build thất bại phải dừng trước thay app; rollback container không đồng nghĩa rollback schema/dữ liệu đã ghi.
+Release upload đúng key theo SHA với if-none-match rồi đối chiếu VersionId và checksum AWS trả về trước khi gửi một SSM command vào HostId của stack. Máy tải đúng object version và kiểm tra SHA trước giải nén/build. Dùng gói tạo bằng phiên bản hiện tại của repo. Host chỉ ghi SHA mới sau khi app qua health check. Lưu CommandId, VersionId và image ID thực tế. Kiểm tra kết quả SSM và HTTPS riêng. Nếu upload hoặc SSM báo lỗi, kiểm tra lại trạng thái gói và lệnh trước khi quyết định cách phục hồi. Việc khôi phục container giữ nguyên dữ liệu đã ghi trên EBS.
+
+`release-plan` và `release` hỗ trợ cả stack mới ở `CREATE_COMPLETE` và stack đã cập nhật ở `UPDATE_COMPLETE`. Điền file đích bằng AMI, loại EC2, prefix list và hạn mức Bedrock thực tế của stack đã duyệt. CLI đối chiếu các giá trị này cùng template trước khi upload. Host kiểm tra lại hạn mức trong cấu hình máy trước khi ghi cấu hình ứng dụng. Quy trình tạo và thực thi hạ tầng trong CLI ở trên dành cho Change Set loại CREATE.
+
+Sau khi chủ dự án đã lưu secret WhatsApp, có thể [nạp lại cấu hình vào bản đang chạy](../whatsapp-channel.md#nạp-lại-cấu-hình-whatsapp). Cần phát hành một gói có hỗ trợ lệnh này trên EC2 trước.
 
 ## Danh mục nghiệm thu AWS
 

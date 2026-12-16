@@ -5,6 +5,8 @@ import importlib.util
 import io
 import json
 import runpy
+import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -70,7 +72,40 @@ class RuntimeConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             runtime.build_environment(RUNTIME_CONFIG, lambda arn: {**GENERATED, 'channel': 'short', 'whatsapp': json.dumps(FILLED)}[arn])
 
+    def test_whatsapp_refresh_writes_only_validated_runtime_values(self):
+        with tempfile.TemporaryDirectory(prefix='kfc-runtime-refresh-') as tmp:
+            directory = Path(tmp)
+            environ = directory / 'runtime.env'
+            nginx = directory / 'nginx.conf'
+            environ.write_text('EXISTING=keep\n')
+            nginx.write_text('existing proxy config\n')
+            incomplete = {**GENERATED, 'whatsapp': json.dumps({**FILLED, 'testRecipientAllowlist': ''})}
+            with self.assertRaisesRegex(ValueError, 'inference limit differs'):
+                runtime.write_runtime(RUNTIME_CONFIG, {}.__getitem__, directory, require_whatsapp=True, expected_daily_limit='25')
+            self.assertEqual(environ.read_text(), 'EXISTING=keep\n')
+            with self.assertRaisesRegex(ValueError, 'testRecipientAllowlist'):
+                runtime.write_runtime(RUNTIME_CONFIG, incomplete.__getitem__, directory, require_whatsapp=True)
+            self.assertEqual(environ.read_text(), 'EXISTING=keep\n')
+            complete = {**GENERATED, 'whatsapp': json.dumps(FILLED)}
+            self.assertEqual(runtime.write_runtime(RUNTIME_CONFIG, complete.__getitem__, directory, require_whatsapp=True,
+                                                   expected_daily_limit='200'), [])
+            self.assertIn('BEDROCK_DAILY_REQUEST_LIMIT=200\n', environ.read_text())
+            self.assertIn('WHATSAPP_INBOUND_OPEN=0\n', environ.read_text())
+            self.assertEqual(nginx.read_text(), 'existing proxy config\n')
+            self.assertEqual({entry.name for entry in directory.iterdir()}, {'nginx.conf', 'runtime.env'})
+
+
 class AwsPreparationTests(unittest.TestCase):
+    def test_release_cli_offline(self):
+        result = subprocess.run(['node', '--test', str(ROOT / 'scripts/test-aws-release.cjs')], cwd=ROOT, capture_output=True, text=True, encoding='utf-8')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_whatsapp_refresh_shell_offline(self):
+        result = subprocess.run([sys.executable, str(ROOT / 'scripts/test-aws-release-shell.py')], cwd=ROOT, capture_output=True, text=True, encoding='utf-8')
+        if result.returncode == 77:
+            self.skipTest(result.stdout.strip())
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_reviewed_network_and_runtime_scope(self):
         resources = json.loads((ROOT / 'infra/aws/stack.json').read_text())['Resources']
         ingress = resources['OriginSecurityGroup']['Properties']['SecurityGroupIngress']
