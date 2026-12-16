@@ -153,7 +153,7 @@ export function startCatalogRefresh() {
   )
     throw new Error("CATALOG_CONFIG_INVALID");
   const scheduler = new CatalogRefresh(
-    resolve(process.env.LOCAL_DATA_DIR || ".local"),
+    resolve(/* turbopackIgnore: true */ process.env.LOCAL_DATA_DIR || ".local"),
     intervalMinutes * 60000,
     dailyLimit,
   );

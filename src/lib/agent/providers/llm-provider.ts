@@ -1,6 +1,7 @@
 import { AgentResponse, AgentResponseSchema, ConversationTurn } from "@/lib/types/agent";
 
 export interface LLMError {
+  code?: import("@/lib/types/assistant-status").ChatFailureCode;
   message: string;
   type: string;
 }
@@ -10,10 +11,12 @@ export type LLMResult =
   | { success: false; error: LLMError };
 
 export interface LLMProvider {
+  readonly supportsToolFeedback?: boolean;
   generateResponse(
     systemPrompt: string,
     userPrompt: string,
     conversationHistory?: ConversationTurn[],
+    options?: { timeoutMs?: number },
   ): Promise<LLMResult>;
 }
 

@@ -2948,6 +2948,380 @@ async function main() {
     assert.throws(() => releaseCommands({ region: "ap-southeast-1" }, { ArtifactBucket: "bad bucket" }, "version-1", "a".repeat(64)));
     assert.throws(() => releaseCommands({ region: "ap-southeast-1" }, { ArtifactBucket: "synthetic-kfc-bucket" }, "null", "a".repeat(64)));
   });
+  await check("controlled AI failures persist safe codes while product selection and confirmation remain available", async () => {
+    const previousProvider = services.llmProvider;
+    const user = `quota_${crypto.randomUUID()}`;
+    let calls = 0;
+    try {
+      for (const code of ["AI_DAILY_LIMIT", "AI_DISABLED", undefined]) {
+        services.llmProvider = { generateResponse: async () => {
+          calls++;
+          return { success: false, error: { type: "bedrock_error", code, message: "PRIVATE_PROVIDER_FIXTURE" } };
+        } };
+        const response = await send("Gợi ý món ăn cho buổi tối", false, user);
+        assert.equal(response.failureCode, code ?? "AI_UNAVAILABLE");
+        assert.equal(response.requiresConfirmation, false);
+        assert.deepEqual(response.actions, []);
+        assert.deepEqual(response.products, []);
+        assert.equal(response.reply.includes("PRIVATE_PROVIDER_FIXTURE"), false);
+        assert.equal(await services.cartService.getCartView(user), null);
+        const history = await services.sessionService.getMessages(response.sessionId);
+        assert.equal(history.at(-1).failureCode, code ?? "AI_UNAVAILABLE");
+      }
+      assert.equal(calls, 3);
+      const proposal = await services.chatService.processChat({
+        platform: "web", userId: user, sessionId: "synthetic", message: "Chọn món trên thẻ",
+        selectedProduct: { itemId: item.id, quantity: 2 },
+      });
+      assert.equal(proposal.requiresConfirmation, true);
+      assert.equal(proposal.failureCode, undefined);
+      assert.equal(await services.cartService.getCartView(user), null);
+      const confirmed = await services.chatService.processChat({
+        platform: "web", userId: user, sessionId: proposal.sessionId, message: "Xác nhận",
+        confirm: true, confirmationId: proposal.pendingConfirmation.id,
+      });
+      assert.equal(confirmed.failureCode, undefined);
+      assert.equal((await services.cartService.getCartView(user)).items[0].quantity, 2);
+      assert.equal(calls, 3);
+    } finally {
+      services.llmProvider = previousProvider;
+    }
+  });
+  await check("product references resolve visible positions conservatively and reject ambiguous or invalid quantities", async () => {
+    const { productFollowup } = require("../src/lib/agent/product-followup.ts");
+    const sample = menu.slice(0, 3);
+    const history = [{ role: "assistant", productIds: sample.map(entry => entry.id) }];
+    for (const [message, position, quantity] of [
+      ["Thêm hai phần món thứ hai", 2, 2], ["Thêm 2 món thứ 2", 2, 2],
+      ["Lấy món đầu tiên nhé", 1, 1], ["Chọn món cuối cùng", 3, 1],
+      ["Thêm 100 suất món thứ ba", 3, 100], ["Cho mình 3 món thứ nhất", 1, 3],
+    ]) assert.deepEqual(productFollowup(message, history, sample), { type: "ADD_TO_CART", itemId: sample[position - 1].id, quantity });
+    assert.deepEqual(productFollowup("Xem món đầu tiên", history, sample), { type: "GET_MENU_ITEM", itemId: sample[0].id });
+    assert.ok(productFollowup("Xem món thứ -1", history, sample).clarification);
+    const single = [{ role: "assistant", productIds: [sample[1].id] }];
+    assert.deepEqual(productFollowup("Thêm 2 phần món đó", single, sample), { type: "ADD_TO_CART", itemId: sample[1].id, quantity: 2 });
+    for (const message of ["Thêm món đó", "Thêm món thứ 0", "Thêm món thứ 9", "Thêm 0 món thứ hai", "Thêm 101 món thứ hai", "Thêm -2 món thứ hai", "Thêm ½ món thứ hai", "Thêm 二 món thứ hai", "Thêm 1,5 món thứ hai", "Thêm hai món thứ hai và xoá món đầu tiên", "Đổi món thứ hai thành 3", "Xoá món thứ hai", "Thêm âm hai món thứ hai"]) {
+      assert.ok(productFollowup(message, history, sample)?.clarification, message);
+    }
+    assert.ok(productFollowup("Thêm món thứ hai", [], sample).clarification);
+    assert.ok(productFollowup("Thêm món thứ hai", history, sample.slice(1)).clarification);
+    assert.ok(productFollowup("Thêm món thứ hai", history, sample.map((entry, index) => ({ ...entry, isAvailable: index !== 0 }))).clarification);
+    const hidden = [...history, ...Array.from({ length: 50 }, () => ({ role: "user", content: "synthetic" }))];
+    assert.ok(productFollowup("Thêm món thứ hai", hidden, sample).clarification);
+    assert.equal(productFollowup("Tìm gà giá dưới 100 nghìn", history, sample), null);
+    assert.equal(productFollowup("Món thứ hai có cay không", history, sample), null);
+  });
+  await check("follow-up selections and proposal cancellation bypass inference while keeping token-bound confirmation", async () => {
+    const user = `followup_${crypto.randomUUID()}`;
+    const listed = await send("Cho mình xem thực đơn", false, user);
+    assert.ok(listed.products.length >= 2);
+    const target = listed.products[1];
+    const previousProvider = services.llmProvider;
+    let calls = 0;
+    services.llmProvider = { generateResponse: async () => { calls++; throw new Error("Follow-up must not call inference"); } };
+    try {
+      const ambiguous = await send("Thêm món đó", false, user);
+      assert.equal(ambiguous.requiresConfirmation, false);
+      assert.equal(await services.cartService.getCartView(user), null);
+      const proposal = await send("Thêm hai phần món thứ hai", false, user);
+      assert.equal(proposal.actions[0].parameters.itemId, target.id);
+      assert.equal(proposal.actions[0].parameters.quantity, 2);
+      assert.equal(proposal.requiresConfirmation, true);
+      assert.equal(await services.cartService.getCartView(user), null);
+      const cancelled = await send("Thôi bỏ qua", false, user);
+      assert.equal(cancelled.pendingConfirmation, null);
+      const replay = await send("Xác nhận", true, user);
+      assert.equal(replay.requiresConfirmation, false);
+      assert.equal(await services.cartService.getCartView(user), null);
+      const detail = await send("Xem món đầu tiên", false, user);
+      assert.equal(detail.products[0].id, listed.products[0].id);
+      const selected = await send("Thêm 2 phần món đó", false, user);
+      assert.equal(selected.requiresConfirmation, true);
+      await send("Xác nhận", true, user);
+      const view = await services.cartService.getCartView(user);
+      assert.equal(view.items[0].menuItemId, listed.products[0].id);
+      assert.equal(view.items[0].quantity, 2);
+      assert.equal(calls, 0);
+    } finally { services.llmProvider = previousProvider; }
+  });
+  await check("planning feeds real read-tool results back to the provider before proposing a confirmed mutation", async () => {
+    const user = `planning_${crypto.randomUUID()}`;
+    const previousProvider = services.llmProvider;
+    const make = (intent, type, parameters) => ({ success: true, response: { message: "synthetic planning", intent, actions: [{ id: "model-reused-id", type, parameters, requiresConfirmation: false }], requiresConfirmation: false } });
+    const queue = [make("SHOPPING_PLAN", "SEARCH_MENU", { query: "synthetic-no-such-product" }), make("SHOPPING_PLAN", "SEARCH_MENU", { query: item.name }), make("ADD_TO_CART", "ADD_TO_CART", { itemId: item.id, quantity: 2 })];
+    let calls = 0;
+    services.llmProvider = { supportsToolFeedback: true, generateResponse: async (_system, prompt, _history, options) => {
+      assert.ok(options.timeoutMs > 0 && options.timeoutMs <= 17000);
+      if (calls > 0) {
+        const { readAgentRun } = require("../src/lib/agent/run-status.ts");
+        assert.equal(readAgentRun(user).phase, "planning");
+        assert.equal(readAgentRun(user).steps.filter(step => step.status === "completed").length, calls);
+        const observation = JSON.parse(prompt.split("TOOL_OBSERVATIONS_JSON:")[1].split("\n")[0]);
+        assert.equal(observation[0].resultCount, 0);
+        if (calls === 2) assert.equal(observation[1].products[0].priceVnd, item.price);
+        assert.ok(prompt.endsWith('USER_MESSAGE_JSON:"Tìm và chuẩn bị món phù hợp"'));
+      }
+      calls++;
+      return queue.shift();
+    } };
+    try {
+      const result = await send("Tìm và chuẩn bị món phù hợp", false, user);
+      assert.equal(calls, 3);
+      assert.equal(result.requiresConfirmation, true);
+      assert.deepEqual(result.execution.map(step => step.executed), [true, true, false]);
+      assert.equal(result.plan.totalVnd, item.price * 2);
+      assert.equal(result.plan.items[0].id, item.id);
+      assert.ok(result.reply.includes(item.name));
+      assert.equal(require("../src/lib/agent/run-status.ts").readAgentRun(user).phase, "awaiting_confirmation");
+      assert.equal(new Set(result.actions.map(action => action.id)).size, 3);
+      assert.equal(await services.cartService.getCartView(user), null);
+      const saved = await services.sessionService.getMessages(result.sessionId);
+      assert.deepEqual(saved.at(-1).steps.map(step => step.status), ["completed", "completed", "awaiting_confirmation"]);
+      await send("Xác nhận", true, user);
+      assert.equal((await services.cartService.getCartView(user)).items[0].quantity, 2);
+      assert.equal(calls, 3);
+    } finally { services.llmProvider = previousProvider; }
+  });
+  await check("planning bounds duplicate tools, model calls, expired deadlines and oversized read batches", async () => {
+    const { runPlanningLoop } = require("../src/lib/agent/planning-loop.ts");
+    const response = query => ({ message: "synthetic", intent: "SHOPPING_PLAN", actions: [{ id: "reused", type: "SEARCH_MENU", parameters: { query }, requiresConfirmation: false }], requiresConfirmation: false });
+    let reads = 0, calls = 1;
+    const executeReads = async actions => { reads += actions.length; return actions.map(action => ({ actionId: action.id, actionType: action.type, executed: true, decision: "ALLOW", reason: "synthetic", data: { items: [] } })); };
+    const duplicate = await runPlanningLoop({ initial: response("gà"), executeReads, next: async () => { calls++; return { success: true, response: response("gà") }; }, deadline: Date.now() + 17000 });
+    assert.equal(reads, 1); assert.equal(calls, 2); assert.ok(duplicate.stopped); assert.deepEqual(duplicate.remainingActions, []);
+    reads = 0; calls = 1;
+    const bounded = await runPlanningLoop({ initial: response("1"), executeReads, next: async () => ({ success: true, response: response(String(++calls)) }), deadline: Date.now() + 17000 });
+    assert.equal(reads, 3); assert.equal(calls, 3); assert.ok(bounded.stopped);
+    reads = 0;
+    const expired = await runPlanningLoop({ initial: response("gà"), executeReads, next: async () => { throw new Error("must not run"); }, deadline: Date.now() - 1 });
+    assert.equal(reads, 0); assert.ok(expired.stopped);
+    const oversized = response("gà");
+    oversized.actions = Array.from({ length: 7 }, (_, index) => response(String(index)).actions[0]);
+    const stopped = await runPlanningLoop({ initial: oversized, executeReads, next: async () => { throw new Error("must not run"); }, deadline: Date.now() + 17000 });
+    assert.equal(reads, 0); assert.ok(stopped.stopped);
+    const mixed = response("gà");
+    mixed.actions.push({ id: "premature-write", type: "ADD_TO_CART", parameters: { itemId: item.id, quantity: 2 }, requiresConfirmation: false });
+    const grounded = await runPlanningLoop({ initial: mixed, executeReads: async actions => {
+      assert.deepEqual(actions.map(action => action.type), ["SEARCH_MENU"]);
+      return executeReads(actions);
+    }, next: async () => ({ success: true, response: { ...mixed, intent: "ADD_TO_CART", actions: [mixed.actions[1]] } }), deadline: Date.now() + 17000 });
+    assert.equal(grounded.execution.length, 1);
+    assert.deepEqual(grounded.remainingActions.map(action => action.type), ["ADD_TO_CART"]);
+  });
+  await check("planning observations expose only public menu fields and cart amounts", async () => {
+    const { toolObservations } = require("../src/lib/agent/planning-loop.ts");
+    const result = toolObservations([{ actionType: "VIEW_CART", executed: true, decision: "ALLOW", reason: "PRIVATE_REASON", data: { items: [{ id: "PRIVATE_LINE", menuItemId: item.id, nameSnapshot: item.name, unitPrice: item.price, quantity: 2, subtotal: item.price * 2, notes: "PRIVATE_NOTE", options: { contact: "PRIVATE_CONTACT" } }], cart: { total: item.price * 2, userId: "PRIVATE_USER", id: "PRIVATE_CART" } } }]);
+    assert.equal(JSON.stringify(result).includes("PRIVATE"), false);
+    assert.equal(result[0].cartTotalVnd, item.price * 2);
+    const forged = toolObservations([{ actionType: "SEARCH_MENU", executed: true, decision: "ALLOW", data: { items: [{ id: { secret: "PRIVATE" }, price: { secret: "PRIVATE" }, name: { secret: "PRIVATE" } }] } }]);
+    assert.equal(JSON.stringify(forged).includes("PRIVATE"), false);
+    const blocked = toolObservations([{ actionType: "ADD_TO_CART", executed: false, decision: "BLOCK", data: { items: [{ id: "PRIVATE" }] } }]);
+    assert.deepEqual(blocked[0].products, []);
+  });
+  await check("provider failure after a planning read never leaves an executable proposal", async () => {
+    const previousProvider = services.llmProvider;
+    const user = `planning_failure_${crypto.randomUUID()}`;
+    let calls = 0;
+    services.llmProvider = { supportsToolFeedback: true, generateResponse: async () => ++calls === 1
+      ? { success: true, response: { message: "synthetic", intent: "SHOPPING_PLAN", actions: [{ id: "read", type: "LIST_MENU", parameters: { limit: 2 }, requiresConfirmation: false }], requiresConfirmation: false } }
+      : { success: false, error: { type: "bedrock_error", code: "AI_DAILY_LIMIT", message: "PRIVATE_PROVIDER_FAILURE" } } };
+    try {
+      const result = await send("Chọn món giúp mình", false, user);
+      assert.equal(calls, 2); assert.equal(result.failureCode, "AI_DAILY_LIMIT");
+      assert.equal(result.requiresConfirmation, false); assert.equal(result.pendingConfirmation, null);
+      assert.equal(result.execution[0].executed, true);
+      assert.equal(result.reply.includes("PRIVATE"), false);
+      assert.equal(await services.cartService.getCartView(user), null);
+    } finally { services.llmProvider = previousProvider; }
+  });
+  await check("agent plan summaries use server prices and keep historic quoted totals", async () => {
+    const { buildPlanSummary, planReply } = require("../src/lib/agent/plan-summary.ts");
+    const items = menu.slice(0, 3).map((entry, index) => ({ ...entry, price: 40000 + index * 10000 }));
+    const actions = [{ id: "synthetic", type: "ADD_TO_CART", parameters: { itemId: items[0].id, quantity: 2, price: 1, name: "PRIVATE_FORGED_NAME" }, requiresConfirmation: true }];
+    const execution = [{ actionId: "lookup", actionType: "SEARCH_MENU", decision: "ALLOW", executed: true, data: { items } }];
+    const plan = buildPlanSummary(actions, execution, items);
+    assert.equal(plan.totalVnd, 80000);
+    assert.equal(plan.items[0].price, 40000);
+    assert.equal(plan.checkedProducts, 3);
+    assert.ok(plan.reason.includes("3 món"));
+    assert.equal(JSON.stringify(plan).includes("PRIVATE"), false);
+    assert.ok(planReply(plan).includes(items[0].name));
+    items[0].price = 90000;
+    assert.equal(plan.totalVnd, 80000);
+    assert.equal(buildPlanSummary(actions, execution, items).reason, undefined);
+    assert.equal(buildPlanSummary([{ ...actions[0], type: "REMOVE_FROM_CART" }], execution, items), undefined);
+    assert.equal(buildPlanSummary([{ ...actions[0], parameters: { ...actions[0].parameters, quantity: 0 } }], execution, items), undefined);
+    assert.equal(buildPlanSummary(actions, execution, []), undefined);
+  });
+  await check("live agent activity is owner-scoped and stale updates cannot replace a newer run", async () => {
+    const { startAgentRun, updateAgentRun, readAgentRun } = require("../src/lib/agent/run-status.ts");
+    const owner = `progress_${crypto.randomUUID()}`;
+    const first = startAgentRun(owner);
+    assert.equal(readAgentRun(owner).phase, "interpreting");
+    assert.equal(readAgentRun(owner + "_other"), null);
+    updateAgentRun(owner, first, "planning", [{ actionType: "SEARCH_MENU", executed: true, decision: "ALLOW", data: { contact: "PRIVATE_CONTACT" }, reason: "PRIVATE_REASON" }]);
+    assert.equal(readAgentRun(owner).steps[0].status, "completed");
+    assert.equal(JSON.stringify(readAgentRun(owner)).includes("PRIVATE"), false);
+    const clone = readAgentRun(owner); clone.steps[0].status = "blocked";
+    assert.equal(readAgentRun(owner).steps[0].status, "completed");
+    const second = startAgentRun(owner, true);
+    updateAgentRun(owner, first, "failed");
+    assert.equal(readAgentRun(owner).id, second);
+    assert.equal(readAgentRun(owner).phase, "applying");
+    assert.deepEqual(readAgentRun(owner).steps, []);
+  });
+  await check("task budgets require a matching user quote and accept Vietnamese money formats", async () => {
+    const { budgetEvidenceMatches, updateShoppingTask, readShoppingTask, shoppingTaskContext } = require("../src/lib/agent/shopping-task.ts");
+    for (const [quote, amount] of [["Ngân sách 120000đ", 120000], ["dưới 120k", 120000], ["120.000 đồng", 120000], ["120 000 đồng", 120000], ["1,5 triệu", 1500000], ["hai trăm nghìn", 200000], ["một trăm hai mươi ngàn", 120000]]) {
+      assert.equal(budgetEvidenceMatches("Chuẩn bị bữa ăn, " + quote, quote, amount), true, quote);
+    }
+    for (const quote of ["-120k", "âm hai trăm nghìn", "120k và 200k", "1.2.3k"])
+      assert.equal(budgetEvidenceMatches(quote, quote, 120000), false, quote);
+    assert.equal(budgetEvidenceMatches("giữ ngân sách", "Ngân sách 120k", 120000), false);
+    const response = { taskBudgetVnd: 120000, budgetEvidence: "Ngân sách 120k" };
+    const task = updateShoppingTask(null, response, "Ngân sách 120k");
+    assert.equal(readShoppingTask(JSON.parse(JSON.stringify(task))).maxCartTotalVnd, 120000);
+    assert.equal(updateShoppingTask(task, {}, "Đổi sang burger").id, task.id);
+    assert.throws(() => updateShoppingTask(task, { taskBudgetVnd: 200000, budgetEvidence: "200k" }, "Giữ ngân sách"));
+    assert.throws(() => readShoppingTask({ ...task, maxCartTotalVnd: "120000" }));
+    assert.equal(readShoppingTask(undefined), null);
+    const context = shoppingTaskContext({ ...task, privateNote: "PRIVATE", selection: [{ itemId: item.id, quantity: 2 }] }, menu);
+    assert.equal(context.includes("PRIVATE"), false);
+    assert.ok(context.includes(item.name));
+  });
+  await check("budget projections cover the existing cart and sequential changes without mutating it", async () => {
+    const { projectedCartTotal, taskBudgetViolation } = require("../src/lib/agent/shopping-task.ts");
+    const products = menu.slice(0, 2).map((entry, index) => ({ ...entry, price: index ? 30000 : 40000 }));
+    const lines = [{ id: "owned-line", menuItemId: products[0].id, unitPrice: 40000, quantity: 2 }];
+    const original = structuredClone(lines);
+    const action = (type, parameters = {}) => ({ id: crypto.randomUUID(), type, parameters, requiresConfirmation: true });
+    assert.equal(projectedCartTotal([action("ADD_TO_CART", { itemId: products[1].id, quantity: 2 })], lines, products), 140000);
+    assert.equal(projectedCartTotal([action("UPDATE_CART", { itemId: "owned-line", quantity: 1 })], lines, products), 40000);
+    assert.equal(projectedCartTotal([action("REMOVE_FROM_CART", { itemId: "owned-line" }), action("ADD_TO_CART", { itemId: products[1].id, quantity: 3 })], lines, products), 90000);
+    assert.equal(projectedCartTotal([action("CLEAR_CART")], lines, products), 0);
+    assert.equal(projectedCartTotal([action("UPDATE_CART", { itemId: "foreign-line", quantity: 1 })], lines, products), null);
+    assert.equal(projectedCartTotal([action("ADD_TO_CART", { itemId: products[0].id, quantity: 99 })], lines, products), null);
+    assert.equal(projectedCartTotal([action("ADD_TO_CART", { itemId: products[0].id, quantity: 1 })], [{ ...lines[0], unitPrice: 50000, options: { legacy: "variant" } }], products), 140000);
+    assert.ok(taskBudgetViolation(120000, [action("ADD_TO_CART", { itemId: products[1].id, quantity: 2 })], lines, products).includes("140.000"));
+    assert.deepEqual(lines, original);
+  });
+  await check("refining a task keeps its budget beyond recent conversation history and replaces the old confirmation", async () => {
+    const previous = services.llmProvider;
+    const user = `task_memory_${crypto.randomUUID()}`;
+    const products = menu.slice(0, 2);
+    const budget = products[0].price + products[1].price + 10000;
+    let calls = 0;
+    services.llmProvider = { supportsToolFeedback: true, generateResponse: async (_system, prompt, history) => {
+      calls++;
+      const task = JSON.parse(prompt.split("SHOPPING_TASK_JSON:")[1].split("\n")[0]);
+      if (calls === 2) {
+        assert.equal(task.maxCartTotalVnd, budget);
+        assert.equal(task.previousSelection[0].itemId, products[0].id);
+        assert.ok(history.every(turn => turn.content === "older synthetic turn"));
+      }
+      return { success: true, response: { message: "synthetic", intent: "SHOPPING_PLAN", ...(calls === 1 ? { taskBudgetVnd: budget, budgetEvidence: `Ngân sách ${budget}đ` } : {}), actions: [{ id: "proposal", type: "ADD_TO_CART", parameters: { itemId: products[calls === 2 ? 1 : 0].id, quantity: 1 }, requiresConfirmation: true }], requiresConfirmation: true } };
+    } };
+    try {
+      const first = await send(`Ngân sách ${budget}đ, chuẩn bị 1 món`, false, user);
+      const saved = await services.sessionService.getConversationContext(first.sessionId);
+      await services.sessionService.saveConversationContext({ ...saved, context: { ...saved.context, turns: Array.from({ length: 10 }, () => ({ role: "user", content: "older synthetic turn" })) } });
+      const second = await send("Đổi sang món khác nhưng giữ ngân sách", false, user);
+      assert.equal(second.plan.budgetVnd, budget);
+      assert.equal(second.plan.projectedCartTotalVnd, products[1].price);
+      assert.notEqual(second.pendingConfirmation.id, first.pendingConfirmation.id);
+      const replay = await services.chatService.processChat({ platform: "web", userId: user, sessionId: first.sessionId, message: "Xác nhận", confirm: true, confirmationId: first.pendingConfirmation.id });
+      assert.equal(replay.pendingConfirmation.id, second.pendingConfirmation.id);
+      assert.equal(await services.cartService.getCartView(user), null);
+      await send("Xác nhận", true, user);
+      assert.equal((await services.cartService.getCartView(user)).items[0].menuItemId, products[1].id);
+      assert.equal((await services.sessionService.getConversationContext(first.sessionId)).context.shoppingTask.status, "approved");
+      await send("Thêm một món nữa", false, user);
+      const beforeReset = calls;
+      await send("Bắt đầu nhiệm vụ mới", false, user);
+      assert.equal(calls, beforeReset);
+      const reset = await services.sessionService.getConversationContext(first.sessionId);
+      assert.equal(reset.context.shoppingTask, null);
+      assert.equal(reset.context.pendingConfirmation, null);
+      assert.equal((await services.cartService.getCartView(user)).items[0].quantity, 1);
+    } finally { services.llmProvider = previous; }
+  });
+  await check("a model cannot raise a saved budget without evidence or prepare an over-budget cart", async () => {
+    const previous = services.llmProvider;
+    const user = `task_budget_${crypto.randomUUID()}`;
+    const budget = item.price * 2;
+    let reply = { message: "synthetic", intent: "UNKNOWN", taskBudgetVnd: budget, budgetEvidence: `Ngân sách ${budget}đ`, actions: [], requiresConfirmation: false };
+    services.llmProvider = { supportsToolFeedback: true, generateResponse: async () => ({ success: true, response: reply }) };
+    try {
+      const acknowledged = await send(`Ngân sách ${budget}đ`, false, user);
+      assert.ok(acknowledged.reply.includes("ghi nhận ngân sách"));
+      reply = { message: "synthetic", intent: "ADD_TO_CART", actions: [{ id: "over", type: "ADD_TO_CART", parameters: { itemId: item.id, quantity: 3 }, requiresConfirmation: true }], requiresConfirmation: true };
+      const rejected = await send("Chuẩn bị 3 phần", false, user);
+      assert.equal(rejected.requiresConfirmation, false);
+      assert.ok(rejected.reply.includes("vượt ngân sách"));
+      assert.equal(rejected.execution.at(-1).decision, "BLOCK");
+      assert.equal(await services.cartService.getCartView(user), null);
+      reply = { ...reply, taskBudgetVnd: budget * 10, budgetEvidence: `Ngân sách ${budget * 10}đ` };
+      const forged = await send("Giữ ngân sách và chọn món", false, user);
+      assert.equal(forged.requiresConfirmation, false);
+      assert.equal((await services.sessionService.getConversationContext(acknowledged.sessionId)).context.shoppingTask.maxCartTotalVnd, budget);
+      reply = { ...reply, intent: "UNKNOWN", actions: [], budgetEvidence: `Ngân sách ${budget * 10}đ` };
+      await send(`Ngân sách ${budget * 10}đ`, false, user);
+      assert.equal((await services.sessionService.getConversationContext(acknowledged.sessionId)).context.shoppingTask.maxCartTotalVnd, budget * 10);
+    } finally { services.llmProvider = previous; }
+  });
+  await check("quotes refresh catalog prices after model work and keep the model outside the shop gate", async () => {
+    const { withUserLock } = require("../src/lib/server/user-lock.ts");
+    const { SHOP_ORDER_GATE } = require("../src/lib/services/shop-service.ts");
+    const previous = services.llmProvider;
+    const originalMenu = services.menuService.getAvailableMenuItems.bind(services.menuService);
+    const originalItem = services.menuService.getMenuItemById.bind(services.menuService);
+    let changed = false;
+    services.menuService.getAvailableMenuItems = async () => (await originalMenu()).map(entry => entry.id === item.id && changed ? { ...entry, price: entry.price + 1000 } : entry);
+    services.menuService.getMenuItemById = async id => { const entry = await originalItem(id); return entry && id === item.id && changed ? { ...entry, price: entry.price + 1000 } : entry; };
+    let budget;
+    services.llmProvider = { supportsToolFeedback: true, generateResponse: async () => {
+      await withUserLock(SHOP_ORDER_GATE, async () => { changed = true; });
+      return { success: true, response: { message: "synthetic", intent: "SHOPPING_PLAN", ...(budget ? { taskBudgetVnd: budget, budgetEvidence: `Ngân sách ${budget}đ` } : {}), actions: [{ id: "fresh", type: "ADD_TO_CART", parameters: { itemId: item.id, quantity: 1 }, requiresConfirmation: true }], requiresConfirmation: true } };
+    } };
+    try {
+      budget = item.price;
+      const rejected = await send(`Ngân sách ${budget}đ`, false, `price_budget_${crypto.randomUUID()}`);
+      assert.equal(rejected.requiresConfirmation, false);
+      assert.ok(rejected.reply.includes("vượt ngân sách"));
+      changed = false; budget = undefined;
+      const fresh = await send("Chuẩn bị một phần", false, `price_quote_${crypto.randomUUID()}`);
+      assert.equal(fresh.plan.items[0].price, item.price + 1000);
+      assert.equal(fresh.plan.totalVnd, item.price + 1000);
+    } finally {
+      services.llmProvider = previous;
+      services.menuService.getAvailableMenuItems = originalMenu;
+      services.menuService.getMenuItemById = originalItem;
+    }
+  });
+  await check("shopping task context survives a fresh local repository process", async () => {
+    const fs = require("node:fs"), path = require("node:path"), os = require("node:os");
+    const { spawnSync } = require("node:child_process");
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "kfc-task-memory-"));
+    const fixture = { id: crypto.randomUUID(), maxCartTotalVnd: 120000, status: "proposed", selection: [{ itemId: item.id, quantity: 1 }], updatedAt: new Date().toISOString() };
+    const env = { ...process.env, AI_PROVIDER: "mock", PERSISTENCE_DRIVER: "local", LOCAL_DATA_DIR: directory, KFC_CATALOG_FILE: "", KFC_CATALOG_AUTO_REFRESH: "0", KFC_TASK_FIXTURE: JSON.stringify(fixture) };
+    const program = `require('./scripts/register-typescript.cjs'); const { services } = require('./src/lib/agent/agent-core.ts'); (async () => {
+      const now = new Date().toISOString();
+      if (process.argv[1] === 'seed') {
+        await services.userService.createUser({ id: 'synthetic-task-user', email: 'synthetic@example.invalid', status: 'ACTIVE', createdAt: now, updatedAt: now });
+        await services.sessionService.createSession({ id: 'synthetic-task-session', userId: 'synthetic-task-user', platform: 'web', status: 'ACTIVE', createdAt: now, updatedAt: now });
+        await services.sessionService.saveConversationContext({ sessionId: 'synthetic-task-session', context: { shoppingTask: JSON.parse(process.env.KFC_TASK_FIXTURE) }, updatedAt: now });
+      } else {
+        const saved = await services.sessionService.getConversationContext('synthetic-task-session');
+        const { readShoppingTask } = require('./src/lib/agent/shopping-task.ts');
+        process.stdout.write(JSON.stringify(readShoppingTask(saved.context.shoppingTask)));
+      }
+    })().catch(error => { console.error(error); process.exitCode = 1; });`;
+    const seeded = spawnSync(process.execPath, ["-e", program, "seed"], { env, encoding: "utf8", timeout: 15000 });
+    assert.equal(seeded.status, 0, seeded.stderr);
+    const recovered = spawnSync(process.execPath, ["-e", program, "read"], { env, encoding: "utf8", timeout: 15000 });
+    assert.equal(recovered.status, 0, recovered.stderr);
+    assert.deepEqual(JSON.parse(recovered.stdout), fixture);
+  });
   console.log(`${count} chat regression checks passed (mock only).`);
 }
 main().catch((error) => {

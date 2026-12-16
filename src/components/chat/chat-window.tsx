@@ -3,12 +3,13 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChatInput } from "./chat-input";
 import { ChatMessage } from "./chat-message";
 import type { ChatTurn } from "@/lib/storefront-types";
+import { AgentProgress } from "./agent-progress";
 interface ChatWindowProps {
   inputId?: string;
   messages: ChatTurn[];
   onChooseProduct?: (id: string) => void;
   onViewProduct?: (id: string) => void;
-  onSendMessage: (message: string) => void;
+  onSendMessage: (message: string) => void | Promise<boolean>;
   isLoading: boolean;
   disabled?: boolean;
   readOnlyLlm?: boolean;
@@ -30,6 +31,10 @@ export function ChatWindow({
   beforeInput,
 }: ChatWindowProps) {
   const [input, setInput] = useState("");
+  const fillTask = (message: string) => {
+    setInput(message);
+    requestAnimationFrame(() => document.getElementById(inputId ?? "assistant-message")?.focus());
+  };
   const log = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
@@ -44,7 +49,19 @@ export function ChatWindow({
         aria-live="polite"
         aria-busy={isLoading}
       >
-        {messages.map((message, index) => (
+        {messages.length === 1 && messages[0].role === "assistant" && !messages[0].products?.length && !messages[0].steps?.length ? (
+          <div className="agent-welcome">
+            <span className="agent-welcome-symbol" aria-hidden="true"><i/><i/><i/></span>
+            <h3>Bữa này bạn muốn ăn gì?</h3>
+            <p>Cho mình biết ngân sách và món bạn thích. Mình sẽ tìm, đối chiếu rồi chuẩn bị phương án.</p>
+            <div className="agent-task-examples">
+              <button disabled={disabled} onClick={() => fillTask(readOnlyLlm
+                ? "Tìm 3 combo gà dưới 150000đ và so sánh giá để mình chọn."
+                : "Tìm 3 combo gà dưới 150000đ, chọn combo rẻ nhất và đề xuất thêm 1 phần vào giỏ.")}>Chọn combo theo ngân sách <span aria-hidden="true">↗</span></button>
+              <button disabled={disabled} onClick={() => fillTask("Tìm các món burger đang có và so sánh giá để mình chọn.")}>So sánh các món burger <span aria-hidden="true">↗</span></button>
+            </div>
+          </div>
+        ) : messages.map((message, index) => (
           <ChatMessage
             key={index}
             {...message}
@@ -54,11 +71,7 @@ export function ChatWindow({
           />
         ))}
         {children}
-        {isLoading && (
-          <p className="typing-status" role="status">
-            Trợ lý đang trả lời<span aria-hidden="true"> ···</span>
-          </p>
-        )}
+        {isLoading && <AgentProgress/>}
       </div>
       {beforeInput}
       <ChatInput
@@ -66,14 +79,22 @@ export function ChatWindow({
         value={input}
         onChange={setInput}
         disabled={disabled || isLoading}
-        onSend={() => {
+        onSend={async () => {
           if (input.trim() && !isLoading) {
-            onSendMessage(input.trim());
+            const draft = input.trim();
             setInput("");
+            try {
+              const accepted = await onSendMessage(draft);
+              if (accepted === false) setInput((current) => current || draft);
+            } catch {
+              setInput((current) => current || draft);
+            }
           }
         }}
       />
-      <details className="chat-help">
+      <details className="chat-help" onToggle={() => {
+        if (log.current) log.current.scrollTop = log.current.scrollHeight;
+      }}>
         <summary>Cách nói với trợ lý</summary>
         {readOnlyLlm ? (
           <p>
@@ -91,6 +112,8 @@ export function ChatWindow({
           <li>Đổi Pepsi thành ba — đặt số lượng cuối là 3.</li>
           <li>Xoá Pepsi trong giỏ — xoá cả dòng Pepsi.</li>
           <li>Xoá toàn bộ giỏ hàng — xoá mọi món.</li>
+          <li>Sau khi xem thẻ món, nói “Thêm 2 phần món thứ hai”.</li>
+          <li>“Thôi bỏ qua” để bỏ đề xuất đang chờ.</li>
         </ul>
         <p>
           Đọc lại món, số lượng và giá rồi bấm xác nhận. Câu tăng/giảm tương đối

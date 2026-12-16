@@ -4,6 +4,10 @@ import type { PendingConfirmation } from "@/lib/agent/confirmation";
 import type { ChatTurn } from "@/lib/storefront-types";
 import { ChatWindow } from "@/components/chat/chat-window";
 import { ProposalCard } from "@/components/chat/proposal-card";
+import type { AssistantUsage as Usage } from "@/lib/types/assistant-status";
+import { AssistantUsage } from "./assistant-usage";
+import { money } from "@/lib/storefront-types";
+import type { ShoppingTask } from "@/lib/agent/shopping-task";
 
 export function AssistantPanel({
   id,
@@ -18,13 +22,17 @@ export function AssistantPanel({
   onChooseProduct,
   onViewProduct,
   readOnlyLlm,
+  usage,
+  task,
 }: {
   id: string;
   messages: ChatTurn[];
   pending: PendingConfirmation | null;
   busy: boolean;
   disabled: boolean;
-  onSend: (message: string) => void;
+  onSend: (message: string) => void | Promise<boolean>;
+  usage?: Usage;
+  task?: ShoppingTask | null;
   onConfirm: () => void;
   onDismiss: () => void;
   onClose?: () => void;
@@ -41,13 +49,19 @@ export function AssistantPanel({
     >
       <div className="assistant-heading">
         <span className="assistant-avatar" aria-hidden="true">
-          ✦
+          <i />
+          <i />
+          <i />
         </span>
         <div>
-          <h2 id={`${id}-title`}>Trợ lý chọn món</h2>
-          <p>
-            {busy ? "Đang xử lý yêu cầu…" : "Hỏi bằng chữ hoặc giọng nói"}
-          </p>
+          <h2 id={`${id}-title`}>KFC Agent</h2>
+          {busy ? (
+            <p>Đang xử lý yêu cầu…</p>
+          ) : usage ? (
+            <AssistantUsage usage={usage} />
+          ) : (
+            <p>Hỏi bằng chữ hoặc giọng nói</p>
+          )}
         </div>
         {onClose ? (
           <button
@@ -58,10 +72,29 @@ export function AssistantPanel({
           >
             ×
           </button>
-        ) : (
-          <span className="green-dot" aria-hidden="true" />
-        )}
+        ) : null}
       </div>
+      {task && (
+        <div className="agent-task-memory">
+          <div>
+            <span>
+              {task.maxCartTotalVnd
+                ? "Ngân sách tổng giỏ"
+                : "Nhiệm vụ đang theo dõi"}
+            </span>
+            {task.maxCartTotalVnd && (
+              <strong>{money(task.maxCartTotalVnd)}</strong>
+            )}
+          </div>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => onSend("Bắt đầu nhiệm vụ mới")}
+          >
+            Nhiệm vụ mới
+          </button>
+        </div>
+      )}
       <ChatWindow
         inputId={`${id}-message`}
         messages={messages}

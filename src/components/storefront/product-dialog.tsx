@@ -11,12 +11,16 @@ export function ProductDialog({
   error,
   onClose,
   onAdd,
+  additionBlocked = false,
+  onReviewCart,
 }: {
   item: MenuItem;
   busy: boolean;
   error: string;
   onClose: () => void;
   onAdd: (quantity: number) => void;
+  additionBlocked?: boolean;
+  onReviewCart?: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [quantity, setQuantity] = useState(1);
@@ -107,7 +111,7 @@ export function ProductDialog({
     <form
         onSubmit={(event) => {
           event.preventDefault();
-          onAdd(quantity);
+          if (!busy && !additionBlocked) onAdd(quantity);
         }}
       >
         <div className="product-quantity-row">
@@ -146,11 +150,18 @@ export function ProductDialog({
             {error}
           </p>
         )}
+        {additionBlocked && onReviewCart && (
+          <button type="button" className="button secondary full-width"
+            disabled={busy} onClick={onReviewCart}>
+            Kiểm tra giỏ đã lưu
+          </button>
+        )}
         <button
           className="button primary full-width"
           aria-busy={busy}
           disabled={
             busy ||
+            additionBlocked ||
             !item.isAvailable ||
             !item.isActive ||
             !Number.isInteger(quantity) ||

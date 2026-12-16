@@ -29,6 +29,9 @@ import { ProductDialog } from "./product-dialog";
 import { KfcHandoffDialog } from "./kfc-handoff-dialog";
 import { ClearCartDialog } from "./clear-cart-dialog";
 import type { CartReview } from "@/lib/types/cart-review";
+import type { AssistantUsage } from "@/lib/types/assistant-status";
+import { executionSteps } from "@/lib/agent/execution-steps";
+import type { ShoppingTask } from "@/lib/agent/shopping-task";
 import { CheckoutDialog, type CheckoutInput } from "./checkout-dialog";
 import { OrderPanel } from "./order-panel";
 import { FeedbackDialog } from "./feedback-dialog";
@@ -84,6 +87,9 @@ export function Storefront() {
   const [busy, setBusy] = useState(false);
   const [addingItemId, setAddingItemId] = useState<string | null>(null);
   const [chatBusy, setChatBusy] = useState(false);
+  const [cartRecoveryRequired, setCartRecoveryRequired] = useState(false);
+  const [assistantUsage, setAssistantUsage] = useState<AssistantUsage>();
+  const [shoppingTask, setShoppingTask] = useState<ShoppingTask | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [noticeIcon, setNoticeIcon] = useState<"check" | "cart">("check");
@@ -174,6 +180,7 @@ export function Storefront() {
           addressBook: loadedAddresses,
           favorites: loadedFavorites,
           catalogVersion: loadedCatalogVersion,
+          assistantUsage: loadedAssistantUsage,
         }) => {
           if (!active) return;
           owner.current = ownerId;
@@ -183,6 +190,8 @@ export function Storefront() {
           setAddressBook(loadedAddresses);
           setFavorites(loadedFavorites ?? null);
           setCatalogVersion(loadedCatalogVersion);
+          setAssistantUsage(loadedAssistantUsage);
+          setShoppingTask(session.shoppingTask ?? null);
           setProfile(session.profile);
           setItems(menu.items);
           setCategories(menu.categories);
@@ -231,6 +240,9 @@ export function Storefront() {
     checkoutKey.current = null;
     setCheckoutAttempt(null);
     setProfile(null);
+    setCartRecoveryRequired(false);
+    setAssistantUsage(undefined);
+    setShoppingTask(null);
     setSelected(null);
     setBasket({ cart: null, items: [] });
     setOrders([]);
@@ -259,6 +271,8 @@ export function Storefront() {
     setAddressBook(snapshot.addressBook);
     setFavorites(snapshot.favorites ?? null);
     setCatalogVersion(snapshot.catalogVersion);
+    setAssistantUsage(snapshot.assistantUsage);
+    setShoppingTask(session.shoppingTask ?? null);
     setBasket(updated);
     setOrders(history.orders);
     setProfile(session.profile);
@@ -490,8 +504,15 @@ export function Storefront() {
           body: body ? JSON.stringify(body) : undefined,
         });
       } catch (err) {
-        if (!(err instanceof RequestError) || err.status >= 500)
-          throw new Error("Chưa xác định được thao tác giỏ đã lưu hay chưa. Hãy tải lại trang và kiểm tra số lượng trước khi sửa tiếp.");
+        if (!(err instanceof RequestError) || err.status >= 500) {
+          setCartRecoveryRequired(true);
+          try {
+            await refresh();
+          } catch {
+            throw new Error("Phản hồi sửa giỏ bị gián đoạn và chưa đọc được kết quả đã lưu. Hãy kiểm tra lại giỏ khi có kết nối.");
+          }
+          throw new Error("Phản hồi sửa giỏ bị gián đoạn. Đã tải giỏ hiện tại, hãy kiểm tra số lượng trước khi thao tác tiếp.");
+        }
         throw err;
       }
       setBasket(updated);
@@ -501,6 +522,14 @@ export function Storefront() {
       if (message) showNotice(message, icon);
       onSaved?.();
     });
+  const reviewRecoveredCart = () => run(async () => {
+    await refresh();
+    setCartRecoveryRequired(false);
+    setProduct(null);
+    setCartOpen(true);
+    setNotice("Đã tải giỏ hiện tại. Hãy xem lại món và số lượng đã lưu.");
+    requestAnimationFrame(() => cartTriggerRef.current?.focus());
+  });
   const prepareHandoff = () => run(async () => {
     const readReview = (signature: string) => customerRequest<CartReview>("/api/cart/review", {
       method: "POST", headers: { "X-KFC-Cart-Signature": signature },
@@ -545,8 +574,9 @@ export function Storefront() {
     setCartOpen(true);
     requestAnimationFrame(() => cartTriggerRef.current?.focus());
   });
-  const sendMessage = (message: string, confirmation?: PendingConfirmation, selectedProduct?: { itemId: string; quantity: number }) =>
-    run(async () => {
+  const sendMessage = async (message: string, confirmation?: PendingConfirmation, selectedProduct?: { itemId: string; quantity: number }) => {
+    let accepted = false;
+    await run(async () => {
       setMessages((previous) => [
         ...previous,
         { role: "user", content: message },
@@ -564,13 +594,14 @@ export function Storefront() {
         });
         setMessages((previous) => [
           ...previous,
-          { role: "assistant", content: response.reply, products: response.products },
+          { role: "assistant", content: response.reply, products: response.products, failureCode: response.failureCode, steps: executionSteps(response.execution), plan: response.plan },
         ]);
         setPending(response.pendingConfirmation ?? null);
         setReadOnlyLlm(response.ai?.mode === "read_only");
         checkoutKey.current = null;
         setCheckoutAttempt(null);
         await refresh();
+        accepted = !response.failureCode;
       } catch (err) {
         if (!(err instanceof RequestError) || err.status >= 500) {
           setPending(null);
@@ -584,6 +615,8 @@ export function Storefront() {
         setChatBusy(false);
       }
     });
+    return accepted;
+  };
   const finishCheckout = async (order: OrderDetail, recovered = false) => {
     selectedId.current = order.id;
     setSelected(order);
@@ -684,7 +717,7 @@ export function Storefront() {
   if (menuSort === "name") filtered.sort((a, b) => a.name.localeCompare(b.name, "vi"));
   const revealKey = filtered.map(item => item.id).join("|");
   const count = basket.items.reduce((sum, item) => sum + item.quantity, 0);
-  const disabled = busy || !ready;
+  const disabled = busy || !ready || cartRecoveryRequired;
   const purchaseAssistant = purchaseMode === "kfc-assistant";
   const compared = items.filter(item => compareIds.includes(item.id));
   const favoriteCount = items.filter(item => favorites?.itemIds.includes(item.id)).length;
@@ -1120,20 +1153,21 @@ export function Storefront() {
           <div className="hero-copy">
             <span className="eyebrow light">{purchaseAssistant ? "Thực đơn KFC Việt Nam" : "GIÒN TỪ MIẾNG ĐẦU · NGON ĐẾN MIẾNG CUỐI"}</span>
             <h1>
-              {purchaseAssistant ? <>Chọn món KFC<span className="hero-title-continuation">cho bữa hôm nay.</span></> : <>Bụng đói?<br /><em>Có KFC đây.</em></>}
+              {purchaseAssistant ? <>Lên bữa KFC<span className="hero-title-continuation"> cùng agent.</span></> : <>Bụng đói?<br /><em>Có KFC đây.</em></>}
             </h1>
             <p>
-              {purchaseAssistant ? "Tìm món bạn thích. Chuẩn bị giỏ cùng trợ lý." : <>Chọn món bạn mê, thêm chút giòn vui.<br />Bữa ngon chỉ cách vài lần chạm.</>}
+              {purchaseAssistant ? "Nêu ngân sách và món bạn thích. Agent tra thực đơn, chọn phương án để bạn duyệt." : <>Chọn món bạn mê, thêm chút giòn vui.<br />Bữa ngon chỉ cách vài lần chạm.</>}
             </p>
             <div className="hero-actions">
-              <a
-                className="button cream"
-                href="#menu-title"
-                onClick={() => setTab("menu")}
-              >
-                Chọn món ngay <span aria-hidden="true">↗</span>
-              </a>
-              {!purchaseAssistant && <span className="hero-stamp">GIÒN<br /><b>HẾT Ý!</b></span>}
+            {purchaseAssistant && <button type="button" className="button cream" onClick={openAssistant}>Nhờ agent chọn <span aria-hidden="true">↗</span></button>}
+            <a
+              className={purchaseAssistant ? "hero-menu-link" : "button cream"}
+              href="#menu-title"
+              onClick={() => setTab("menu")}
+            >
+              {purchaseAssistant ? "Xem thực đơn" : "Chọn món ngay"} <span aria-hidden="true">↗</span>
+            </a>
+                {!purchaseAssistant && <span className="hero-stamp">GIÒN<br /><b>HẾT Ý!</b></span>}
             </div>
           </div>
           <div className="hero-art" aria-hidden="true">
@@ -1174,9 +1208,9 @@ export function Storefront() {
           </>}
         </div>
         </>}
-        {error && (
+        {(error || cartRecoveryRequired) && (
           <div role="alert" className="error-box page-alert scroll-reveal">
-            <span>{error}</span>
+            <span>{error || "Hãy kiểm tra món và số lượng đã lưu trước khi sửa giỏ tiếp."}</span>
             {!ready ? (
               <button
                 className="text-button"
@@ -1189,13 +1223,13 @@ export function Storefront() {
                 <button
                   disabled={busy}
                   className="text-button"
-                  onClick={() => run(refresh)}
+                  onClick={() => cartRecoveryRequired ? reviewRecoveredCart() : run(refresh)}
                 >
-                  Làm mới dữ liệu
+                  {cartRecoveryRequired ? "Kiểm tra giỏ đã lưu" : "Làm mới dữ liệu"}
                 </button>
-                <button className="text-button" onClick={() => setError("")}>
+                {!cartRecoveryRequired && <button className="text-button" onClick={() => setError("")}>
                   Đóng
-                </button>
+                </button>}
               </div>
             )}
           </div>
@@ -1512,7 +1546,7 @@ export function Storefront() {
             )}
           </div>
           <aside className="sidebar desktop-assistant scroll-reveal">
-            <AssistantPanel key={conversationOwner ?? "loading"} id="desktop-assistant" messages={messages} pending={pending} busy={chatBusy} readOnlyLlm={readOnlyLlm}
+            <AssistantPanel key={conversationOwner ?? "loading"} id="desktop-assistant" messages={messages} pending={pending} busy={chatBusy && !mobileAssistantOpen} usage={assistantUsage} task={shoppingTask} readOnlyLlm={readOnlyLlm}
               onChooseProduct={id => { const item = items.find(item => item.id === id); if (item) sendMessage(`Thêm 1 ${item.name}`, undefined, { itemId: id, quantity: 1 }); }}
               onViewProduct={id => { const item = items.find(item => item.id === id); if (item) setProduct(item); }}
               disabled={disabled || mobileAssistantOpen || !!clearCartDraft || handoffOpen} onSend={sendMessage} onConfirm={() => sendMessage("Xác nhận", pending ?? undefined)}
@@ -1682,6 +1716,7 @@ export function Storefront() {
       </dialog>
       {product && <ProductDialog key={product.id} item={items.find(item => item.id === product.id) ?? { ...product, isAvailable: false }}
         busy={busy} error={error} onClose={() => setProduct(null)}
+        additionBlocked={cartRecoveryRequired} onReviewCart={() => void reviewRecoveredCart()}
         onAdd={quantity => void mutateCart("/api/cart", "POST", { menuItemId: product.id, quantity },
           `Đã thêm ${quantity} × ${product.name} vào giỏ hàng thành công.`, () => setProduct(null), "cart")} />}
       {handoffOpen && handoffReview && <KfcHandoffDialog review={handoffReview} busy={busy}
@@ -1770,7 +1805,7 @@ export function Storefront() {
               first?.focus();
             }
           }}>
-          {mobileAssistantOpen && <AssistantPanel key={conversationOwner ?? "loading"} id="mobile-assistant" messages={messages} pending={pending} busy={chatBusy} readOnlyLlm={readOnlyLlm}
+          {mobileAssistantOpen && <AssistantPanel key={conversationOwner ?? "loading"} id="mobile-assistant" messages={messages} pending={pending} busy={chatBusy} usage={assistantUsage} task={shoppingTask} readOnlyLlm={readOnlyLlm}
             onChooseProduct={id => { const item = items.find(item => item.id === id); if (item) sendMessage(`Thêm 1 ${item.name}`, undefined, { itemId: id, quantity: 1 }); }}
             onViewProduct={id => { const item = items.find(item => item.id === id); if (item) setProduct(item); }}
             disabled={disabled || !!clearCartDraft || handoffOpen} onSend={sendMessage} onConfirm={() => sendMessage("Xác nhận", pending ?? undefined)}

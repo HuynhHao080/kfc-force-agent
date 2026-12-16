@@ -17,6 +17,9 @@ flowchart LR
   V --> POLICY[Policy Engine]
   POLICY --> CONF[UUID + hạn + signature]
   CONF --> TOOL[Tool Registry]
+  POLICY -->|Cho phép đọc| TOOL
+  TOOL -->|Kết quả đọc| OBS[Observation công khai]
+  OBS -->|SHOPPING_PLAN còn hạn| P
   TOOL --> SV
   SV --> RP[Repository Interfaces]
   RP --> LOCAL[Local: JSON snapshot]
@@ -84,6 +87,38 @@ sequenceDiagram
 ```
 
 Provider chỉ đề xuất. Giá, tên chính thức, quyền sở hữu, chuyển trạng thái và commit do server quyết định. Gõ “Xác nhận” không cấp quyền thực thi. Tab cũ không tự lấy mã mới rồi gửi lại mà phải cho khách xem lại.
+
+## Agent lập phương án nhiều bước
+
+Provider Bedrock hỗ trợ nhận kết quả công cụ. Với nhiệm vụ cần nhiều bước, model trả intent `SHOPPING_PLAN` và các hành động đọc. `planning-loop.ts` thực thi qua policy/tool hiện có, dựng observation công khai rồi đưa lại model để quyết định truy vấn tiếp hoặc đề xuất sửa giỏ. Câu hỏi tìm món đơn giản tiếp tục kết thúc sau một lượt model.
+
+Mỗi nhiệm vụ giới hạn tối đa ba lượt model gồm lượt đầu, sáu công cụ đọc và deadline khoảng 17 giây. Timeout của transport được thu hẹp theo thời gian còn lại để phù hợp timeout 20 giây của client. Truy vấn lặp bị dừng trước khi chạy lại. Lỗi provider hoặc hết hạn mức dừng vòng lập phương án. Từng lượt model được tính vào budget Bedrock hiện có là 25 lượt/ngày UTC.
+
+Observation chứa SKU/tên/giá công khai, số lượng, thành tiền và tổng giỏ. Trường liên hệ, ghi chú, ID phiên và ID dòng giỏ được loại khỏi dữ liệu gửi model. Nếu một phản hồi có cả đọc và ghi trong giai đoạn lập phương án, server chạy phần đọc và đưa kết quả về model trước. Đề xuất ghi đi qua luồng xác nhận, snapshot giá và owner như các thao tác giỏ hiện có.
+
+Lịch sử tin nhắn bổ sung metadata `steps` dạng optional gồm loại hành động và trạng thái. Các bước được dựng từ kết quả thực thi trên server và hiển thị trong phần mở rộng của câu trả lời. Lịch sử cũ tiếp tục đọc được. Các bước đang chạy được gom trong một HTTP request, kết quả từng bước được lưu vào lịch sử khi phản hồi hoàn tất.
+
+### Tiến độ trực tiếp và phương án có cấu trúc
+
+Cập nhật UI ngày 16/11/2026 bổ sung `GET /api/agent/status`. Route xác thực cookie và owner hiện tại, trả dữ liệu private/no-store. Việc đọc tiến độ lấy từ bộ nhớ và đi riêng với khoá request chat để quan sát được tác vụ đang chạy. Endpoint nhận người dùng từ phiên, từ chối query string và owner header khác phiên. Trạng thái gồm mã lượt, giai đoạn, danh sách loại công cụ/trạng thái và thời điểm cập nhật.
+
+`run-status.ts` giữ tối đa 500 lượt theo chủ thể, loại bản ghi sau năm phút và kiểm tra mã lượt trước cập nhật. Một response của lượt cũ không ghi đè lượt mới. Dữ liệu trả về là bản sao, chỉ chứa metadata bước. Khi giao diện bận, component `AgentProgress` đọc mỗi 750 ms, dừng lịch và huỷ request khi unmount. Nội dung tiến độ phản ánh giai đoạn trên server và số công cụ đã hoàn thành.
+
+Phương án mua hàng được dựng bởi `plan-summary.ts` từ các action thêm món đã qua policy, kết quả công cụ và giá catalog. Metadata `plan` dạng optional lưu ảnh/tên/SKU công khai, số lượng, giá từng phần và tạm tính. Căn cứ mức giá thấp nhất được tính bằng dữ liệu các món đã tra. Các phương án có bước bị chặn dùng phản hồi kết quả đầy đủ để người dùng xem vấn đề. Giá trong thẻ phương án là snapshot lúc lập, giao diện có nhãn thời điểm để phân biệt với thẻ thực đơn hiện tại.
+
+Tin nhắn, phản hồi chat và lịch sử storefront hỗ trợ trường optional mới. Giao diện hiển thị thẻ phương án, nhóm món nguồn có thể mở rộng và các bước thực thi. Các cập nhật này dùng mô hình một tiến trình local đang áp dụng. Tiến độ là dữ liệu tạm trong bộ nhớ, phương án và lịch sử bước được lưu cùng tin nhắn.
+
+### Bộ nhớ nhiệm vụ và ngân sách tổng giỏ
+
+`shopping-task.ts` định nghĩa nhiệm vụ có ID, ngân sách tổng giỏ, trạng thái và danh sách SKU/số lượng của lựa chọn trước. Nhiệm vụ được lưu trong `ConversationContext.shoppingTask`, độc lập với cửa sổ mười lượt hội thoại gần nhất. Model nhận `SHOPPING_TASK_JSON` gồm ngân sách và lựa chọn công khai được đối chiếu lại với catalog hiện tại. UI đọc nhiệm vụ từ snapshot theo đúng chủ thể và hiển thị ngân sách đang dùng.
+
+Model có thể trả hai trường optional `taskBudgetVnd` và `budgetEvidence`. Ngân sách mới được đối chiếu với đoạn trích nguyên văn từ tin nhắn hiện tại và giá trị số tiền trong đoạn đó. Các định dạng số, k/nghìn/ngàn/triệu và số chữ phổ biến được kiểm tra trước lưu. Nếu chỉ đổi loại món, ngân sách đã lưu được dùng tiếp. Đoạn trích chỉ phục vụ xác thực lần cập nhật, dữ liệu nhiệm vụ lưu ngân sách số và SKU/số lượng.
+
+Trước tạo đề xuất, server mô phỏng thêm, đổi số lượng, xoá dòng hoặc xoá giỏ trên các dòng thuộc chủ thể hiện tại. Tổng được tính lại qua `calculateCartTotals`, bao gồm món đã có trong giỏ. Phương án vượt ngân sách chuyển thành kết quả bị chặn, không có token duyệt cho thay đổi đó. Thẻ phương án ghi cả tạm tính món đề xuất, ngân sách tổng giỏ và tổng giỏ dự kiến sau duyệt.
+
+Bước chốt phương án và bước xác nhận lấy `SHOP_ORDER_GATE` bên trong khoá khách đang có, cùng thứ tự khách → shop → lưu dữ liệu. Lượt model chạy bên ngoài gate này. Chốt phương án đọc lại catalog và giỏ để tính ngân sách, tạm tính, mô tả và signature trên cùng trạng thái giá. Xác nhận kiểm tra lại hạn, signature và ngân sách gắn với đề xuất trước thực thi. Trạng thái approved lấy lựa chọn từ giỏ đã lưu sau thực thi.
+
+Nút “Nhiệm vụ mới” gửi yêu cầu quản lý nhiệm vụ, xoá bộ nhớ ràng buộc và đề xuất cũ, bắt đầu lại ngữ cảnh model ngắn hạn. Giỏ hàng và lịch sử tin nhắn vẫn là các bản ghi riêng. Trường optional mới cho phép đọc dữ liệu các phiên trước nâng cấp.
 
 ## Checkout
 

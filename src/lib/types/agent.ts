@@ -35,6 +35,8 @@ export type ProposedAction = z.infer<typeof ProposedActionSchema>;
 
 // AgentResponse schema
 export const AgentResponseSchema = z.object({
+  taskBudgetVnd: z.number().int().positive().max(1000000000).optional(),
+  budgetEvidence: z.string().min(1).max(100).optional(),
   message: z.string(),
   intent: z.string(),
   confidence: z.number().min(0).max(1).optional(),

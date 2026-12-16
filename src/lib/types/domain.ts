@@ -81,6 +81,8 @@ export interface ChatRequest {
 }
 
 export interface ChatResponse {
+  plan?: import("@/lib/agent/plan-summary").AgentPlanSummary;
+  failureCode?: import("./assistant-status").ChatFailureCode;
   products?: import("./chat-product").ChatProduct[];
   ai?: import("@/lib/agent/read-only/contract").ReadOnlyTrace;
   reply: string;
