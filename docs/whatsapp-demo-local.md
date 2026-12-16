@@ -10,7 +10,7 @@ Giao diện Meta có thể đổi tên mục; các bước chính:
 
 1. Vào developers.facebook.com, tạo app loại **Business**, rồi thêm sản phẩm **WhatsApp**.
 2. Mở **WhatsApp → API Setup**. Meta cấp sẵn một **số test** miễn phí.
-3. Ở mục "To", thêm **số điện thoại sẽ dùng để thử** (tối đa 5 số) và nhập mã xác minh Meta gửi tới số đó.
+3. Ở mục "To", thêm **số điện thoại của người đã đồng ý tham gia thử nghiệm** (tối đa 5 số) và nhập mã xác minh Meta gửi tới số đó. Giữ app và hồ sơ thử nghiệm dưới tên **Force Agent Demo**. Xem [quy trình xin đồng ý](graduation/participant-consent.md).
 4. Ghi lại 3 giá trị, **không dán vào chat, issue hay Git**:
    - **Temporary access token**, ở trang API Setup. Token này hết hạn sau khoảng 24 giờ; demo dài ngày thì tạo token của System User.
    - **Phone number ID** của số test, là dãy số, không phải số điện thoại.
@@ -31,7 +31,7 @@ Thêm vào `.env.local`. File này đã nằm trong `.gitignore`; không commit.
 # Dữ liệu demo riêng, không đụng dữ liệu khác
 PERSISTENCE_DRIVER=local
 LOCAL_DATA_DIR=.local/whatsapp-demo
-# Thực đơn KFC thật + đặt đơn xuống bếp (cần PR #17; chưa merge thì dùng thực đơn demo)
+# Thực đơn KFC từ snapshot trong repo và đặt đơn xuống bếp
 KFC_CATALOG=kfc
 KFC_PURCHASE_ASSISTANT=0
 # Lần thử đầu: AI mock, miễn phí
@@ -44,9 +44,13 @@ WHATSAPP_PHONE_NUMBER_ID=<phone number ID>
 WHATSAPP_GRAPH_VERSION=<vNN.N>
 CHANNEL_ID_SECRET=<chuỗi ngẫu nhiên 2, tối thiểu 32 ký tự; giữ cố định>
 CHANNEL_QUEUE_DRIVER=local
+WHATSAPP_ENV=test
+WHATSAPP_TEST_RECIPIENT_ALLOWLIST=<số người thử đã đồng ý, chỉ chữ số; nhiều số ngăn bằng dấu phẩy>
+WHATSAPP_INBOUND_OPEN=0
+WHATSAPP_ALLOW_TEMPLATES=0
 ```
 
-Thiếu một trong các giá trị WhatsApp thì webhook trả 503 và không nhận tin (fail closed).
+Webhook trả 503 khi thiếu cấu hình bắt buộc. Với cấu hình trên, để `WHATSAPP_PILOT_ALLOWLIST` trống để cổng đầu vào dùng cùng danh sách số với cổng gửi tin. Chỉ lưu danh sách số trong cấu hình riêng.
 
 ## 3. Chạy app và mở tunnel
 
@@ -93,7 +97,7 @@ AWS_PROFILE=<profile AWS của bạn>
 BEDROCK_DAILY_REQUEST_LIMIT=<số lượt đã duyệt>
 ```
 
-Mỗi tin khách tốn 2–4 lượt gọi model. Hết trần thì agent báo lỗi có kiểm soát, không chuyển sang mock.
+Một tin cần lập phương án có thể dùng đến 4 lượt gọi model trong chế độ tools. Agent trả lỗi có kiểm soát khi hết trần.
 
 ## 7. Bằng chứng và dữ liệu cá nhân
 

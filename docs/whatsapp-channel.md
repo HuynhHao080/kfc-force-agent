@@ -63,6 +63,12 @@ Khi bấm "Đặt đơn", server gọi `checkoutService.checkout` với cùng sc
 - "Huỷ chốt đơn" giữ nguyên giỏ. Bản nháp chốt đơn hết hạn sau 30 phút.
 - Chế độ `KFC_PURCHASE_ASSISTANT=1` (chuyển sang website KFC) không nhận đặt đơn qua WhatsApp.
 
+**Món hết giữa chừng.** Bếp báo "Hết món" hoặc "Có lại" bằng một lần bấm ở mục "Món tạm hết" trên bảng bếp (`PATCH /api/admin/menu/availability`). Lệnh này chỉ đổi cờ còn món (`isAvailable`), ghi lịch sử thay đổi thực đơn và chạy dưới cùng khoá `SHOP_ORDER_GATE` với bước đặt đơn. Dữ liệu menu chỉ có một nguồn là kho của server, không có cache riêng.
+
+- **Agent:** mỗi công cụ (tìm món, đơn cũ, tạo đề xuất) và bước kiểm tra câu trả lời đều đọc lại menu, không dùng bản đọc lúc đầu lượt. Món vừa hết bị giữ lại khỏi đề xuất; model nhận tên món và các món gần giống đang bán.
+- **Đề xuất đang chờ nút:** nếu món trong đề xuất vừa hết, bấm "Xác nhận thao tác" không thực thi gì. Khách nhận câu nêu đúng món hết và món gần giống, thay vì câu chung "đã thay đổi".
+- **Món đã nằm trong giỏ:** bấm "Chốt đơn" thì được báo ngay món nào hết, trước khi hỏi hình thức nhận. Nếu món hết sau bước xem lại, nút "Đặt đơn" bị từ chối kèm tên món và bản nháp chốt đơn bị huỷ. Khách không nhận lại đúng bản xem lại đó nữa (trước đây có thể lặp). Khách nhắn để bỏ hoặc đổi món rồi chốt lại.
+
 **Báo trạng thái đơn.** Khi admin chuyển đơn sang PREPARING, READY, DELIVERING, COMPLETED hoặc CANCELLED (kèm lý do), khách WhatsApp được nhắn nếu còn trong 24 giờ kể từ tin gần nhất. Ngoài 24 giờ, WhatsApp chỉ cho gửi template đã duyệt, nên hệ thống không gửi. Việc báo chạy nền sau khi chuyển trạng thái thành công và không bao giờ làm hỏng việc chuyển trạng thái. Hiện việc này chỉ nối ở route admin của bản local; trên AWS dự kiến dùng Step Functions (giai đoạn 7).
 
 | | Local (Next.js) | AWS |
@@ -103,8 +109,94 @@ Admin → tab **09 Hội thoại**: 50 hội thoại có tin gần nhất, lịc
 - Số WhatsApp là dữ liệu liên hệ. `userId` nội bộ là `wa_` + HMAC-SHA256 (khoá `CHANNEL_ID_SECRET`, tối thiểu 32 ký tự) nên không chứa số. Khoá này bắt buộc, vì không có khoá thì từ mã băm dò ngược ra số điện thoại được.
 - Số chỉ được lưu trong trạng thái hội thoại (`externalUserId`, cần để trả lời) và trong body tin SQS. Khi deploy, SQS và DynamoDB phải bật mã hoá. Khoá DynamoDB (`CHANNEL#whatsapp#<mã khách>`) và `MessageGroupId` SQS chỉ dùng mã băm.
 - Màn Hội thoại và API admin chỉ hiện số đã che; tên hiển thị WhatsApp và nội dung chat chỉ dành cho nhân viên đã đăng nhập (`private, no-store`).
-- Log chỉ ghi loại tin, kết quả, mã lỗi số và số đã che (`84******001`). Log không ghi token, App Secret, nội dung tin hay body phản hồi của Meta.
+- Log chỉ ghi loại tin, kết quả, mã lỗi số và số đã che (`+84******001`, `src/lib/privacy`). Log không ghi token, App Secret, nội dung tin hay body phản hồi của Meta.
 - Số Việt Nam (`84` + 9 số) được đổi sang `0…` để đặt đơn. Với số nước ngoài, checkout trong chat sẽ hỏi số (giai đoạn 4).
+- Khách ẩn số (chỉ có BSUID, ví dụ `VN.1349…`) được định danh bằng BSUID: mã khách là HMAC của BSUID với tiền tố riêng, và tin trả lời gửi bằng trường `recipient`. Khi chốt đơn, khách này phải nhập số điện thoại.
+
+## Tuân thủ: Compliance Gate và Outbound Guard (kế hoạch v2)
+
+Quy tắc đầy đủ và hiện trạng từng mã ở [tuân thủ](compliance.md). Hai điểm chặn bắt buộc:
+
+**Compliance Gate** (`compliance-gate.ts`, gọi trong `worker.ts`). Chạy cho mỗi lượt tin, trước agent, theo thứ tự:
+1. Che dữ liệu nhạy cảm (số thẻ/CCCD 12–19 chữ số; giá trị sau "STK", "OTP", "mật khẩu", "CCCD"…) thành `[đã che]`, trước khi lưu, ghi lịch sử hay gửi cho LLM. Khách nhận lời nhắc; ghi `SENSITIVE_DATA_REDACTED` (C-DP-4).
+2. "dừng"/"stop"/"hủy nhận tin"/"unsubscribe": ghi `optedOutAt`, gửi đúng một tin xác nhận cuối, ghi `OPT_OUT` (C-WA-3).
+3. Đang opt-out: chỉ nhận "bắt đầu"/"start" (ghi `OPT_IN_AGAIN`); tin khác bị bỏ qua, không lưu.
+4. "gặp nhân viên"/"nhân viên"/"người thật"/"human"/"agent": ghi `humanRequestedAt` và `HUMAN_REQUESTED`, báo khách, hiện badge trên tab Hội thoại. Bot không tự đặt món cho tới khi khách gõ "tiếp tục với bot" hoặc nhân viên bấm "Trả lại AI". Trong lúc chờ, khách được nhắc cách quay lại bot (C-WA-6).
+5. Mode HUMAN: như giai đoạn 6.
+6. Khách mới: gửi `GREETING_NOTICE` (danh tính "Force Agent Demo", không phải kênh chính thức của KFC Việt Nam, dữ liệu đi qua Meta và AWS, lưu 90 ngày, cách gặp nhân viên, cách dừng, cách xoá dữ liệu) trước phản hồi đầu tiên; ghi `NOTICE_SHOWN` (C-DP-1, C-BR-3, C-WA-7).
+
+Từ khoá chỉ khớp khi cả tin nhắn là từ khoá (cho phép vài từ đệm như "cho mình … nhé"). Không khớp chuỗi con, vì "dung" (dừng, gõ không dấu) trùng với "dùng", và "nhân viên ơi cho 2 gà" vẫn là gọi món.
+
+**Xoá dữ liệu (C-DP-3).** Khách gõ "xóa dữ liệu" / "xóa thông tin của tôi" / "delete my data" thì nhận nút **Xóa dữ liệu** / **Giữ lại** (nút có hiệu lực 30 phút; ghi `ERASURE_REQUESTED`). Bấm Xóa:
+- Khách còn đơn chưa hoàn tất hoặc chưa huỷ: không xoá, báo khách gõ lại sau khi đơn xong, vì bếp còn cần tên, số điện thoại, địa chỉ.
+- Không còn đơn đang xử lý: gửi câu "Đã xóa dữ liệu…" trước, rồi `CustomerErasureService` (`erasure-service.ts`):
+  - xoá trạng thái hội thoại (có số WhatsApp), mọi phiên/tin nhắn/ngữ cảnh chat và món trong giỏ;
+  - chuyển các đơn đã đặt sang mã `erased_…`, bỏ tên, số điện thoại, địa chỉ, ghi chú, đánh giá (chỉ còn món, tiền, trạng thái), nên "đặt lại như lần trước" không còn thấy đơn cũ;
+  - ghi `ERASURE_COMPLETED`. Nhật ký tuân thủ được giữ vì chỉ có mã băm.
+
+Yêu cầu xoá được xử lý trước bước opt-out, để khách đã "dừng" rồi "xóa dữ liệu" (rút lại đồng ý, C-DP-7) vẫn nhận được nút và kết quả. Các tin khác của khách đã opt-out vẫn bị im lặng.
+
+**Giới hạn lưu 90 ngày (C-DP-5).** `npm run channel:purge` liệt kê hội thoại không có tin mới quá 90 ngày; thêm `-- --apply` mới xoá (cùng cách xoá như trên, `ERASURE_COMPLETED` với `retention_90d`). Khách còn đơn đang xử lý được giữ tới lần chạy sau. Script dùng driver theo `PERSISTENCE_DRIVER`; chạy `--apply` với DynamoDB là ghi lên AWS, cần duyệt. Lịch chạy tự động và TTL DynamoDB làm ở giai đoạn 7.
+
+**Outbound Guard** (`outbound-guard.ts`). Là điểm duy nhất gọi Graph API. Worker, báo trạng thái đơn và tin của nhân viên đều đi qua guard. ESLint chặn import sender ở nơi khác (C-WA-9). Guard chặn tin khi:
+
+| Mã | Điều kiện chặn |
+|---|---|
+| C-WA-1 | Khách chưa từng nhắn |
+| C-WA-2 | Ngoài allowlist khi `WHATSAPP_ENV=test` (mặc định); allowlist rỗng thì không gửi cho ai |
+| C-WA-3 | Khách đã opt-out (trừ tin xác nhận cuối) |
+| C-WA-4 | Đã đủ 24 giờ kể từ tin gần nhất của khách |
+| C-WA-5 | Template, trừ khi `WHATSAPP_ALLOW_TEMPLATES=1` |
+| C-WA-9 | Tin thứ 6 trong một lượt |
+| C-DP-4 | Tin hỏi số thẻ, tài khoản, CCCD, mật khẩu hay OTP mà không phải câu phủ định |
+
+Tin bị chặn được ghi `OUTBOUND_BLOCKED` kèm mã quy tắc. Nhật ký tuân thủ (`ComplianceEvent`) lưu riêng: local và mock dùng map `complianceEvents`; DynamoDB dùng `PK = COMPLIANCE#<kênh>#<mã khách>`, `SK = EVENT#<thời điểm>#<id>`. Nhật ký không chứa số điện thoại hay nội dung chat.
+
+**Biến môi trường mới:**
+- `WHATSAPP_ENV`: `test` (mặc định) hoặc `live` (cần người dùng duyệt).
+- `WHATSAPP_TEST_RECIPIENT_ALLOWLIST`: số WhatsApp hoặc mã `wa_…`, phân tách bằng dấu phẩy; chỉ thêm sau khi người tham gia đồng ý bằng văn bản (C-DP-7).
+- `WHATSAPP_ALLOW_TEMPLATES`: mặc định `0`.
+- `WHATSAPP_PILOT_ALLOWLIST`: cổng đầu vào (C-WA-10), số hoặc mã `wa_…` của người tham gia. Chỉ tin của họ được lưu và gửi tới agent; người khác nhắn vào bị bỏ qua, không tốn lượt Bedrock. Bỏ trống khi `WHATSAPP_ENV=test` thì dùng `WHATSAPP_TEST_RECIPIENT_ALLOWLIST`; khi `live` phải điền, rỗng thì không xử lý ai.
+- `WHATSAPP_INBOUND_OPEN`: `1` thì bỏ cổng đầu vào, ai nhắn cũng được xử lý. Chỉ dùng khi người dùng duyệt.
+
+**Giới hạn chi phí cho đợt thử 5 người** (người dùng duyệt 2026-12-12, chưa deploy):
+- Mỗi khách: 10 lượt/10 phút, 40 lượt/ngày (`AGENT_RATE_LIMIT`, C-SEC-8). Mỗi lượt gọi model 1–4 lần.
+- Cả hệ thống: `BEDROCK_DAILY_REQUEST_LIMIT=200` lượt gọi/ngày trên stack EC2. `infra/aws/target.example.json` và tham số `DailyRequestLimit` của template mặc định 200; template và `scripts/aws-deploy.cjs` không nhận giá trị lớn hơn 200, nên nâng trần phải duyệt mới và sửa code. Chạy local, mặc định trong code vẫn là 25. Với giá ước tính ~0,008 USD/lượt gọi Haiku 4.5, trần 200 giữ chi phí tối đa khoảng 1,6 USD/ngày.
+
+Lỗi 190 của Graph API (token hết hạn hoặc bị thu hồi) không được thử lại và log báo cần tạo System User token mới (C-SEC-3). Secret scan của `npm run team:check` bắt thêm token Meta (`EAA…`) và số di động Việt Nam thật; số giả cho test dùng dải `+84900000xxx` (C-SEC-1, C-DP-8).
+
+## Chạy trên AWS (stack EC2 một tiến trình)
+
+Đã code và test offline (`scripts/test-aws-package.py`), **chưa deploy**.
+
+Trên stack `infra/aws`, webhook chạy ngay trong ứng dụng Next.js với hàng đợi trong tiến trình (`CHANNEL_QUEUE_DRIVER=local`). Tin WhatsApp, agent, giỏ, đơn và bảng bếp dùng chung dữ liệu JSON trên ổ EBS. `infra/aws/runtime-config.py` đặt sẵn:
+- `KFC_AGENT_MODE=tools`, `KFC_CATALOG=kfc`, `KFC_PURCHASE_ASSISTANT=0`;
+- `WHATSAPP_ENV=test`, `WHATSAPP_ALLOW_TEMPLATES=0`, `WHATSAPP_INBOUND_OPEN=0`. Muốn đổi các giá trị này cần duyệt mới.
+- `CHANNEL_PURGE_AUTO=1`: tiến trình Next tự xoá hội thoại WhatsApp quá 90 ngày, 10 phút sau khi khởi động rồi mỗi 24 giờ (C-DP-5). Không chạy `npm run channel:purge -- --apply` trên host khi ứng dụng đang chạy: đó là tiến trình thứ hai ghi vào cùng dữ liệu JSON.
+
+**Chính sách quyền riêng tư.** Meta cần một URL công khai để publish app. Trang `/privacy` (`src/app/privacy/page.tsx`) mở được không cần đăng nhập, nên URL là `https://<tên miền CloudFront>/privacy`. Nội dung trang phải khớp với hành vi thật: dữ liệu thu (C-DP-2), che dữ liệu nhạy cảm (C-DP-4), lưu tối đa 90 ngày (C-DP-5, lấy từ `RETENTION_DAYS`) và lệnh "xóa dữ liệu", "dừng", "gặp nhân viên". Đổi một trong các hành vi này thì phải sửa trang trong cùng PR.
+
+Stack tạo ba secret trong Secrets Manager, đều giữ lại khi xoá stack:
+
+| Secret | Giá trị | Ai đặt |
+|---|---|---|
+| `ChannelIdSecret` | 64 ký tự, dùng làm khoá băm mã khách `wa_…`. Phải giữ nguyên suốt đợt thử, nếu không khách thành người mới | AWS tự sinh |
+| `WhatsAppVerifySecret` | 64 ký tự, là `WHATSAPP_VERIFY_TOKEN` | AWS tự sinh; chủ dự án mở trong Secrets Manager để dán vào trang webhook của Meta |
+| `WhatsAppSecret` | JSON `accessToken`, `appSecret`, `phoneNumberId`, `graphVersion`, `testRecipientAllowlist` | Chủ dự án tự điền sau khi deploy, trong Secrets Manager. Không gửi qua chat, không đưa vào Git |
+
+Trường JSON còn trống thì WhatsApp tạm tắt: webhook trả 503, còn web vẫn chạy. Khi chạy release, `runtime-config.py` in ra `WhatsApp: configured`, hoặc liệt kê các trường còn thiếu. Lỗi định dạng chỉ nêu tên trường, không in giá trị.
+
+Ràng buộc định dạng:
+- `accessToken`: chữ và số. Dùng System User token, vì token tạm của Meta hết hạn sau khoảng 24 giờ.
+- `appSecret`: 32 ký tự hex.
+- `graphVersion`: dạng `v25.0`.
+- `testRecipientAllowlist`: tối đa 5 số hoặc mã `wa_…`, phân tách bằng dấu phẩy. Chỉ thêm số của người đã ký phiếu đồng ý (C-DP-7).
+
+Sửa secret xong, giá trị mới chỉ có hiệu lực khi container được tạo lại. Docker chỉ đọc `/etc/kfc/runtime.env` lúc tạo container, nên khởi động lại container là chưa đủ.
+
+Cách làm: chạy lại `infra/aws/release.sh` của bản đang chạy trên máy qua SSM, tức `bash /opt/kfc/releases/<sha>/infra/aws/release.sh`. Script này đọc lại secret, build image rồi thay container. Đây là thao tác ghi trên AWS nên cần duyệt.
+
+Không dùng lại lệnh `aws-deploy.cjs release` với cùng gói, vì lệnh này từ chối tải đè gói đã có trên S3.
 
 ## Giới hạn đã biết
 
@@ -119,4 +211,4 @@ Admin → tab **09 Hội thoại**: 50 hội thoại có tin gần nhất, lịc
 
 ## Kiểm tra
 
-`npm run test:whatsapp-channel`, `npm run test:channel-queue`, `npm run test:whatsapp-checkout` và `npm run test:staff-takeover`, đều đã có trong `npm run check`. Test dùng payload mẫu (số và mã giả), AI mock, thực đơn demo, Graph API giả, SQS giả và AgentCore giả; không gọi mạng.
+`npm run test:whatsapp-channel`, `npm run test:channel-queue`, `npm run test:whatsapp-checkout`, `npm run test:staff-takeover` và `npm run test:compliance` (test mang mã C-*), đều đã có trong `npm run check`. Test dùng payload mẫu (số và mã giả), AI mock, thực đơn demo, Graph API giả, SQS giả và AgentCore giả; không gọi mạng.

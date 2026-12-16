@@ -19,6 +19,10 @@ function privatePath(filename) {
 const SECRET_PATTERNS = [
   { name: "AWS access key", pattern: /AKIA[0-9A-Z]{16}/ },
   { name: "private key", pattern: /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/ },
+  // C-SEC-1 (docs/compliance.md): Meta / WhatsApp access token.
+  { name: "Meta access token", pattern: /\bEAA[A-Za-z0-9]{20,}/ },
+  // C-DP-8: a real Vietnamese mobile number. Synthetic test numbers use the 900000 block (+84900000001, 0900000001…).
+  { name: "Vietnamese phone number (use +84900000xxx test numbers)", pattern: /(?<!\d)(?:\+?84|0)(?!900000)[35789]\d{8}(?!\d)/ },
 ];
 
 function secretInContent(content) {

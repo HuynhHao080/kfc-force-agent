@@ -26,6 +26,12 @@ Bổ sung ngắn gọn cho [AGENTS.md](AGENTS.md) (nguồn quy tắc chung) và 
 - Commit: prefix `feat|fix|docs|chore|test:`, thể mệnh lệnh, ≤50 ký tự.
 - Phân biệt implemented / tested / deployed trong mọi báo cáo; không ghi "100%" hay "đã deploy" khi chưa có bằng chứng tương ứng.
 
+## Việc agent đang dở (branch `feat/vino-agent-natural-replies`)
+
+Ghi chú bàn giao dưới đây được nạp tự động: quy tắc riêng của người phụ trách agent, kết quả các lượt đo Haiku, việc đang dở và cách chạy. Bỏ dòng import này trước khi merge vào `main`.
+
+@docs/agent-handoff.md
+
 ## Skills
 
 Claude Code tự khám phá skills (user-level tại `~/.claude/skills/` và plugins); dùng skill khi khớp ngữ cảnh, không lặp lại nội dung skill ở đây. Skill dùng chung bắt buộc của nhóm nằm tại `.agents/skills/kfc-team-development/` (xem AGENTS.md).

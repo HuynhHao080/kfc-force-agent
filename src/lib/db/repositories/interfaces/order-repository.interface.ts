@@ -23,4 +23,9 @@ export interface OrderRepository {
   getUserOrders(userId: string): Promise<Order[]>;
   getOrderItems(orderId: string): Promise<OrderItem[]>;
   appendOrderEvent(event: OrderEvent): Promise<void>;
+  /**
+   * Quyền xoá dữ liệu (C-DP-3): đơn của người dùng được chuyển sang `anonymousUserId` và bỏ tên, số điện thoại,
+   * địa chỉ, ghi chú, đánh giá; chỉ còn món, giá và trạng thái cho báo cáo. Trả về số đơn đã ẩn danh.
+   */
+  updateOrdersForErasure(userId: string, anonymousUserId: string): Promise<number>;
 }

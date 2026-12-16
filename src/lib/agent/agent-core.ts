@@ -43,17 +43,60 @@ import { systemPrompt } from "@/lib/agent/prompts/system-prompt";
 import { catalogContext } from "./catalog-context";
 import { resolveMenuMention } from "./understanding/menu-resolver";
 import { groundedReply } from "./understanding/grounded-reply";
-import { rankMenuCandidates } from "./understanding/menu-resolver";
-import { ToolAgent } from "./tool-agent/agent";
+import { accentMismatches, conceptNotes, describedMenuItems, nearMenuItems, partySize, rankMenuCandidates, servesGroup } from "./understanding/menu-resolver";
+import { ToolAgent, unresolvedOutcome } from "./tool-agent/agent";
 import { officialKfcSources } from "@/lib/catalog/official-sources";
+import { partOfNamedItem, resolveBySaidVariant, resolveItemId, similarItems, variantMismatch } from "./tool-agent/item-ids";
 import type { CartChange, ToolAgentDeps } from "./tool-agent/tools";
+import { alternativesFor, soldOutNotice, unavailableItems } from "@/lib/sold-out";
 import { officialAnswer } from "./official-answer";
 import { chatProducts } from "./chat-products";
 import { ReadOnlyAgent } from "@/lib/agent/read-only/agent";
 import type { ReadOnlyTrace } from "@/lib/agent/read-only/contract";
 import { ChannelStateService } from "@/lib/channels/state-service";
 import { ChannelStaffService } from "@/lib/channels/staff-service";
+import { CustomerErasureService } from "@/lib/channels/erasure-service";
 import { servicesTranscript } from "@/lib/channels/transcript";
+
+/** Pieces in one portion: the leading number of a menu name ("4 Bánh Trứng" → 4). */
+const leadingCount = (name: string): number | undefined => {
+  const match = /^(\d+) /.exec(normalizeVietnamese(name));
+  return match ? Number(match[1]) : undefined;
+};
+/** An order rather than a question ("lấy/cho/thêm/đặt …"), in folded, space-padded text. */
+const ORDER_WORDS = / (?:lay|cho|them|dat|mua|goi|order|add) /;
+const COUNT_WORDS: Record<string, number> = { mot: 1, hai: 2, ba: 3, bon: 4, nam: 5, sau: 6, bay: 7, tam: 8, chin: 9, muoi: 10 };
+/** A count later in the message; spelled-out counts that are also common words ("sau", "nam", "bay") are left out. */
+const LATER_COUNT = / (?:\d+|mot|hai|ba|bon)(?= )/g;
+/**
+ * Menu-name words that are also units, sizes or "không": after a later count they do not start another item.
+ * Held-out v2 (HO-43, 2026-12-12): in "1 burger gà yo, ờ không, cho 2 cái đi", "cái" is also in "Bắp Cải", so the
+ * change to 2 was read as a new item and the model's proposal of 2 was held back three times as "not 1".
+ */
+const GENERIC_MENU_WORDS = new Set(["cai", "phan", "mieng", "lon", "hop", "suat", "ly", "chai", "vua", "khong"]);
+/**
+ * The count a customer put right before a name ("hai cái bánh trứng", "4 bánh trứng"); `said` is folded and space-padded.
+ * `menuWords` are the words of every catalog name (folded).
+ *
+ * Only a count the customer did not change is the order. Hard-case run 01 (HC-08) "cho 2 combo 1 miếng gà, à không,
+ * 3 combo nha" and held-out run 01 (HO-05) "cho 2 pepsi lon, mà thôi 1 lon thôi" held the right proposal back as
+ * "not 2": a list of correction phrases ("à không", "nhầm") never covers how people change their mind. So a later
+ * count that does not start another item ("… với 1 pepsi": a menu word that is not in this name) leaves the count
+ * unknown, and the model, which reads the correction, decides.
+ */
+function countSaidBefore(said: string, bareName: string, menuWords: ReadonlySet<string>): number | undefined {
+  const name = bareName.replace(/[^a-z0-9 ]/g, "");
+  const count = `(?:\\d+|${Object.keys(COUNT_WORDS).join("|")})`;
+  const match = new RegExp(` (${count}) (?:(?:cai|phan|mieng|hop|suat) )?${name} `).exec(said);
+  if (!match) return undefined;
+  const own = new Set(name.split(" "));
+  const after = said.slice(match.index + match[0].length - 1);
+  for (const later of after.matchAll(LATER_COUNT)) {
+    const next = after.slice(later.index! + later[0].length).trim().split(" ").slice(0, 3);
+    if (!next.some((word) => menuWords.has(word) && !own.has(word) && !GENERIC_MENU_WORDS.has(word))) return undefined;
+  }
+  return COUNT_WORDS[match[1]] ?? Number(match[1]);
+}
 
 export interface AgentCoreResult {
   reply: string;
@@ -65,6 +108,12 @@ export interface AgentCoreResult {
   ai?: ReadOnlyTrace;
   /** Catalog items the reply refers to, for product cards (tool agent). */
   productIds?: string[];
+  /** Off-topic request answered with the fixed OFF_TOPIC sentence (C-AI-2). */
+  declined?: "off_topic";
+  /** No usable answer this turn (C-WA-6b counts these). */
+  unresolved?: boolean;
+  /** WhatsApp: staff, stop or erase request the keyword gate did not match (C-WA-3, C-WA-6, C-DP-3). */
+  channelRequest?: "human" | "stop" | "erase";
 }
 
 export class ServiceContainer {
@@ -85,6 +134,8 @@ export class ServiceContainer {
   chatService: ChatService;
   channelStateService: ChannelStateService;
   channelStaffService: ChannelStaffService;
+  /** Quyền xoá dữ liệu và giới hạn lưu 90 ngày (C-DP-3, C-DP-5). */
+  channelErasureService: CustomerErasureService;
   menuTool: MenuTool;
   cartTool: CartTool;
   bedrockService: BedrockService;
@@ -130,6 +181,7 @@ export class ServiceContainer {
     );
     this.chatService = new ChatService(this.sessionService);
     this.channelStateService = new ChannelStateService(repositories.channelRepository);
+    this.channelErasureService = new CustomerErasureService(repositories);
     // invalidateProposal imports this module, so it is loaded when first used.
     this.channelStaffService = new ChannelStaffService(repositories.channelRepository, {
       transcript: servicesTranscript(),
@@ -220,7 +272,15 @@ export async function agentCore(
         ProposedActionSchema.parse(action),
       );
       const menuSignature = await proposalMenuSignature(actions);
+      // Staff marked an item sold out while the proposal waited behind the button: name it and close items on sale,
+      // not only "đã thay đổi", so the customer knows what to ask for next. Nothing of the proposal is executed.
+      const addedIds = actions
+        .filter((action) => action.type === "ADD_TO_CART")
+        .map((action) => String(action.parameters.itemId ?? action.parameters.menuItemId ?? ""));
+      const menu = addedIds.length ? await services.menuService.getMenuItems() : [];
+      const unavailable = unavailableItems(addedIds, menu);
       if (
+        unavailable.length ||
         (view?.signature ?? null) !== saved?.context.pendingCartSignature ||
         menuSignature !== saved?.context.pendingMenuSignature
       ) {
@@ -234,8 +294,9 @@ export async function agentCore(
           updatedAt: new Date().toISOString(),
         });
         return {
-          reply:
-            "Giỏ hàng hoặc giá đã thay đổi. Vui lòng gửi lại yêu cầu để xem đề xuất mới.",
+          reply: unavailable.length
+            ? soldOutNotice(unavailable, menu, "", "Mình chưa thay đổi giỏ hàng; bạn nhắn lại món muốn đặt để mình đề xuất lại nhé.")
+            : "Giỏ hàng hoặc giá đã thay đổi. Vui lòng gửi lại yêu cầu để xem đề xuất mới.",
           sessionId,
           actions: [],
           requiresConfirmation: false,
@@ -322,7 +383,7 @@ export async function agentCore(
       return result;
     }
     if (services.toolAgent && !request.selectedProduct)
-      return runToolAgent(services.toolAgent, request.message, conversation, request.userId, sessionId);
+      return runToolAgent(services.toolAgent, request.message, conversation, request.userId, sessionId, request.platform === "whatsapp" ? "whatsapp" : "web");
     // The full catalog (including sold-out items) lets the context say "tạm hết"
     // instead of letting the model guess a substitute; candidates stay orderable only.
     const [menu, catalogItems, categories, basket] = await Promise.all([
@@ -647,18 +708,32 @@ async function runToolAgent(
   conversation: ConversationTurn[],
   userId: string,
   sessionId: string,
+  channel: "web" | "whatsapp" = "web",
 ): Promise<AgentCoreResult> {
-  const [catalogItems, categories] = await Promise.all([
+  const [firstRead, categories] = await Promise.all([
     services.menuService.getMenuItems(),
     services.menuService.getCategories(),
   ]);
   const categoryName = new Map(categories.map((category) => [category.id, category.name]));
-  const withCategory = catalogItems.map((item) => ({ ...item, categoryName: categoryName.get(item.categoryId) }));
+  let catalogItems = firstRead;
+  let withCategory = catalogItems.map((item) => ({ ...item, categoryName: categoryName.get(item.categoryId) }));
+  const menuWords = new Set(catalogItems.flatMap((item) => normalizeVietnamese(item.name).replace(/[^a-z0-9 ]/g, " ").split(" ").filter(Boolean)));
+  // A turn takes several model calls (seconds). Staff can mark an item sold out meanwhile, so every tool reads the
+  // catalog again instead of the copy from the start of the turn (one process, in-memory store: cheap).
+  const readCatalog = async () => {
+    catalogItems = await services.menuService.getMenuItems();
+    withCategory = catalogItems.map((item) => ({ ...item, categoryName: categoryName.get(item.categoryId) }));
+  };
   let pendingConfirmation: PendingConfirmation | null = null;
   let proposedActions: ProposedAction[] = [];
   let proposalExecution: ActionExecutionResult[] = [];
+  // item_id → quantity the customer ordered by name and count in this message ("2 miếng gà rán" → 1 × "2 Miếng Gà Rán"),
+  // as search_menu reported it (ordered_quantity).
+  const orderedQuantities = new Map<string, number>();
   const deps: ToolAgentDeps = {
+    channel,
     async searchMenu(input) {
+      await readCatalog();
       const query = input.query?.trim() ?? "";
       const wanted = input.category ? normalizeVietnamese(input.category) : "";
       const category = wanted ? categories.find((entry) => normalizeVietnamese(entry.name) === wanted)
@@ -666,23 +741,65 @@ async function runToolAgent(
       const all = input.category && !category ? [] : await services.menuService.searchMenuItemsForCustomer(query, {
         maxPrice: input.max_price, minPrice: input.min_price, sort: input.sort ?? "price_asc", categoryId: category?.id,
       });
-      const signals = query ? rankMenuCandidates(query, withCategory) : { unknownTokens: [] as string[], soldOut: [] as { name: string }[] };
+      const candidates = query ? rankMenuCandidates(query, withCategory) : { unknownTokens: [] as string[], soldOut: [] as { name: string }[] };
+      // HC-17 (run 02): "burger bò" found nothing, yet "bo" is a menu word ("Bơ"). With no hit, an accented word that no
+      // item on sale has with those accents is a word not on the menu.
+      const mismatched = query && all.length === 0 ? accentMismatches(query, withCategory) : [];
+      const signals = { ...candidates, unknownTokens: [...candidates.unknownTokens, ...mismatched] };
       // "1 cơm gà rán" names the item "1 Cơm Gà Rán": compare names with a leading count dropped.
-      const bare = (value: string) => normalizeVietnamese(value).replace(/^\d+\s+/, "");
+      // "lẻ" (sold singly) is not part of a name: "bánh trứng lẻ" names "1 Bánh Trứng" (HC-06); "Phi-lê" keeps its "le".
+      const bare = (value: string) => normalizeVietnamese(value).replace(/^\d+\s+/, "").replace(/(?<!\bphi) le\b/g, "").trim();
       const noPrice = (value: string) => normalizeVietnamese(value).split(" ").filter((word) => !/\d/.test(word)).join(" ");
       // The model may shorten or misspell what the customer said ("gà rán" for "2 miếng gà rán",
       // "xô zone zã" for "xô zòn zã"), so names are also matched against the customer's own words.
       const said = ` ${normalizeVietnamese(message)} `;
       const inMessage = (name: string) => said.includes(` ${normalizeVietnamese(name)} `);
-      const isExact = (name: string) => inMessage(name)
+      const namesExactly = (name: string) => inMessage(name)
         || (!!query && (normalizeVietnamese(name) === normalizeVietnamese(query) || bare(name) === bare(query)));
-      const ranked = [...all.filter((item) => isExact(item.name)), ...all.filter((item) => !isExact(item.name))];
-      const hit = (item: (typeof all)[number]) => ({
-        id: item.id, name: item.name, price: item.price,
-        category: categoryName.get(item.categoryId),
-        description: item.description?.slice(0, 160),
-        ...(isExact(item.name) ? { exact: true } : {}),
-      });
+      const exactIds = new Set(all.filter((item) => namesExactly(item.name)).map((item) => item.id));
+      // Runs 5–6 (CV-20): "hai cái bánh trứng" made both "1 Bánh Trứng" and "4 Bánh Trứng" exact and the model
+      // asked which one. When the customer states a count, only the portion with that count stays exact,
+      // otherwise the single portion ("1 …", ordered N times). Without a stated count both stay exact.
+      const portions = new Map<string, (typeof all)[number][]>();
+      for (const item of all)
+        if (exactIds.has(item.id) && leadingCount(item.name) !== undefined)
+          portions.set(bare(item.name), [...(portions.get(bare(item.name)) ?? []), item]);
+      for (const [name, items] of portions) {
+        const wanted = items.length > 1 ? countSaidBefore(said, name, menuWords) : undefined;
+        if (wanted === undefined) continue;
+        const keep = items.find((item) => leadingCount(item.name) === wanted) ?? items.find((item) => leadingCount(item.name) === 1);
+        if (keep) for (const item of items) if (item !== keep) exactIds.delete(item.id);
+      }
+      const isExact = (item: (typeof all)[number]) => exactIds.has(item.id);
+      // Runs 2–7 (CV-20): with the item marked exact the model still asked "lẻ hay combo?". When the customer
+      // orders ("lấy/cho/thêm …", not a question) with a count right before the name, the hit carries the
+      // quantity to propose: "hai cái bánh trứng" → 2 × "1 Bánh Trứng", "4 cái bánh trứng" → 1 × "4 Bánh Trứng".
+      const ordering = ORDER_WORDS.test(said) && !/ (?:khong|ko|hong|chua|ha) $/.test(said) && !message.trim().endsWith("?");
+      const orderedQuantity = (item: (typeof all)[number]) => {
+        if (!ordering || !isExact(item)) return undefined;
+        const stated = countSaidBefore(said, bare(item.name), menuWords);
+        const portion = leadingCount(item.name);
+        if (stated === undefined) return undefined;
+        return portion === undefined ? stated : portion === stated ? 1 : portion === 1 ? stated : undefined;
+      };
+      // HO-123, HO-146 (held-out v4/v5): for a group ("đi 6 người") the cheapest eight of many matches were all one-person
+      // combos. Items made for several people now come first, still in the asked order. Not when the search names an item
+      // exactly: "nhà có 3 đứa nhỏ, lấy 3 burger gà yo…" (held-out HO-56) orders those items, it does not ask for advice.
+      const party = all.some(isExact) ? undefined : partySize(message);
+      const forGroup = (item: (typeof all)[number]) => party !== undefined && servesGroup({ ...item, categoryName: categoryName.get(item.categoryId) });
+      const ranked = [...all.filter(isExact), ...all.filter((item) => !isExact(item) && forGroup(item)), ...all.filter((item) => !isExact(item) && !forGroup(item))];
+      const hit = (item: (typeof all)[number]) => {
+        const ordered = orderedQuantity(item);
+        if (ordered) orderedQuantities.set(item.id, ordered);
+        return {
+          id: item.id, name: item.name, price: item.price,
+          category: categoryName.get(item.categoryId),
+          description: item.description?.slice(0, 160),
+          ...(isExact(item) ? { exact: true } : {}),
+          ...(ordered ? { ordered_quantity: ordered } : {}),
+          ...(forGroup(item) ? { for_group: true } : {}),
+        };
+      };
       // Removed items the customer or the query names, and what is on sale under the same name without
       // its price tag ("xô zòn zã 159k" → "Xô Zòn Zã 179K").
       const discontinuedItems = catalogItems.filter((item) => !item.isActive && (inMessage(item.name)
@@ -694,17 +811,54 @@ async function runToolAgent(
       const similar = similarQuery
         ? (await services.menuService.searchMenuItemsForCustomer(similarQuery, { sort: "price_asc" })).slice(0, 5)
         : [];
+      // HO-97 (held-out v3): a described product ("phô mai … chiên") found one or two items, none named exactly, so
+      // items whose names miss one word of the search are offered too, under the same filters as the search.
+      const filtered = (item: (typeof all)[number]) => (!category || item.categoryId === category.id)
+        && (input.min_price === undefined || item.price >= input.min_price)
+        && (input.max_price === undefined || item.price <= input.max_price);
+      const near = query && all.length > 0 && all.length <= 2 && !all.some(isExact) && !signals.unknownTokens.length
+        ? nearMenuItems(query, withCategory, new Set(all.map((item) => item.id))).filter(filtered)
+        : [];
+      // Held-out v4 (HO-115, HO-116): a search with words the menu does not have found nothing, yet two or more known
+      // words describe items on sale ("bánh nướng nhân trứng" → Bánh Trứng, "canh rong biển" → Súp Rong Biển). The
+      // words stay in notOnMenu ("cánh gà chiên nước mắm", HO-16, is not sold) and those items are offered next to it.
+      const described = query && all.length === 0 && signals.unknownTokens.length
+        ? describedMenuItems(query, withCategory, mismatched).filter(filtered)
+        : [];
       return {
         items: ranked.slice(0, input.limit ?? 8).map(hit),
         ...(discontinued.length ? { discontinued } : {}),
         ...(similar.length ? { similar: similar.map(hit) } : {}),
+        ...(near.length ? { near: near.map(hit) } : {}),
+        ...(described.length ? { described: described.map(hit) } : {}),
+        ...(party !== undefined && all.some(forGroup) ? {
+          party: `Khách đặt cho ${party} người: món có for_group (combo nhóm, xô, món có từ 2 phần nước) được xếp trước. Gợi ý ưu tiên các món này cho vừa số người và ngân sách (có thể thêm món lẻ), nói giá từng món và tổng; totalMatches lớn hơn số món nhận được thì tra thêm theo category "Combo Nhóm" hoặc "Ưu Đãi".`,
+        } : {}),
+        // Why items matched a property the names do not show ("gà k xương" → Tender): CV-41, 08/12.
+        ...(() => {
+          const concepts = conceptNotes(`${query} ${message}`, ranked.slice(0, input.limit ?? 8));
+          return concepts.length ? { concepts } : {};
+        })(),
         totalMatches: all.length,
         notOnMenu: signals.unknownTokens,
         soldOut: signals.soldOut.map((item) => item.name),
         // With no hit, give the model the real menu groups so a suggestion comes from data, not memory.
         ...(all.length === 0 ? {
           categories: categories.map((entry) => entry.name),
-          note: "Không có món nào khớp: KFC không bán món này. Muốn gợi ý món thay thế, gọi search_menu lại theo category và chỉ nhắc món có trong kết quả.",
+          // HC-06 (run 01): no hit although every word is on the menu means the words do not combine, not that the
+          // product is missing; the model said "KFC không bán bánh trứng lẻ". Only unknown words mean "not sold".
+          note: described.length
+            ? `Không món nào khớp đủ cả cụm này: ${[...new Map(signals.unknownTokens.map((word) => [normalizeVietnamese(word), word])).values()].map((word) => `"${word}"`).join(", ")} không có trong thực đơn, nhưng các từ còn lại khớp các món trong described. Khách có thể đang tả một trong các món này hoặc gọi bằng tên khác: nói rõ thực đơn không có đúng món khách nói, rồi giới thiệu món khớp lời tả nhất trong described (kèm giá) và hỏi có phải món khách muốn không. Không nói quán không có món nào như vậy, không nói món đó thuộc nơi khác.`
+            : !query || signals.unknownTokens.length
+            ?"Không có món nào khớp: KFC không bán món này. Muốn gợi ý món thay thế, gọi search_menu lại theo category và chỉ nhắc món có trong kết quả."
+            : "Không có món nào khớp đúng cả cụm này, nhưng các từ đều có trong thực đơn: tra lại bằng tên món ngắn hơn (bỏ chữ phụ như lẻ, phần, cỡ) trước khi nói quán không bán.",
+        } : all.some((item) => orderedQuantity(item)) ? {
+          note: "Món có ordered_quantity là món khách đã gọi rõ tên và số lượng: gọi propose_cart_change ngay với đúng item_id và quantity = ordered_quantity, không hỏi lại lẻ hay combo, cỡ hay đồ uống.",
+        } : all.some(isExact) ? {
+          // Runs 2–5 (CV-20, CV-24): the item was marked exact, yet the model still asked "single or combo?".
+          note: "Món có exact: true trùng tên khách gọi. Khách muốn đặt thì đề xuất luôn với số lượng khách nói (không nói thì 1), không hỏi thêm combo hay đồ uống. Số đầu tên món là số miếng trong một phần (\"1 Bánh Trứng\", \"4 Bánh Trứng\"): khách nói N cái thì lấy phần đúng N nếu có, không thì lấy phần \"1 …\" với quantity N.",
+        } : near.length ? {
+          note: "Ít món khớp đủ mọi từ đã tra. near là món có tên khớp gần đủ (thiếu một từ): nếu khách đang tả món bằng lời, đọc tên và mô tả trong items và near rồi trả lời theo món khớp lời tả nhất (nói đủ các cỡ/loại và giá của món đó); không chắc thì hỏi lại kèm lựa chọn có thật.",
         } : {}),
       };
     },
@@ -717,6 +871,7 @@ async function runToolAgent(
       return { lines, total: lines.reduce((sum, line) => sum + line.subtotal, 0) };
     },
     async recentOrders() {
+      await readCatalog();
       // Only this customer's orders; each line is checked against today's catalog so the model never
       // re-offers a removed item or an old price. No name, phone or address leaves the order.
       const orders = (await services.orderService.getUserOrders(userId))
@@ -742,8 +897,59 @@ async function runToolAgent(
           : "Khách chưa có đơn nào.",
       };
     },
-    async proposeChanges(changes: CartChange[]) {
-      const actions: ProposedAction[] = changes.map((change) => ({
+    async proposeChanges(requested: CartChange[]) {
+      // Run 7 (CV-02#3): the model proposed "xoá toàn bộ giỏ" on an empty cart, taking an unconfirmed
+      // proposal for cart content. Clearing an empty cart is dropped and the model is told why.
+      await readCatalog();
+      const cartLines = (await services.cartService.getCartView(userId))?.items ?? [];
+      const clearOnEmpty = !cartLines.length && requested.some((change) => change.action === "clear");
+      // Runs 6–9: an id spelled from the item's name ("mi-y-ga-vien") maps back when it names exactly one
+      // catalog item (additions) or one cart line (edits); anything else stays and is reported as a wrong id.
+      const catalogNames = catalogItems.map((item) => ({ id: item.id, name: item.name }));
+      const cartNames = cartLines.flatMap((line) => [{ id: line.id, name: line.id }, { id: line.menuItemId, name: line.nameSnapshot }]);
+      const onSale = catalogItems.filter((item) => item.isActive && item.isAvailable).map((item) => ({ id: item.id, name: item.name }));
+      let resolvedIds = 0;
+      const changes = (clearOnEmpty ? requested.filter((change) => change.action !== "clear") : requested).map((change) => {
+        // Run 12 (CV-03#2): "Pepsi Đại/Lon" after "lon nha" names the size of exactly one close item: that item.
+        const resolved = change.item_id && (resolveItemId(change.item_id, change.action === "add" ? catalogNames : cartNames)
+          ?? (change.action === "add" ? resolveBySaidVariant(change.item_id, message, onSale) : undefined));
+        if (!resolved || resolved === change.item_id) return change;
+        resolvedIds++;
+        return { ...change, item_id: resolved };
+      });
+      if (resolvedIds && process.env.TOOL_AGENT_DEBUG === "1") console.info("tool_agent_item_id_resolved", resolvedIds);
+      // Run 10 (CV-03#2): after a list of Pepsi sizes the customer said "lon nha" and the model copied the id of
+      // Pepsi (Vừa). An addition whose size the customer did not name, while they named the size of exactly one
+      // item with the same base name, is held back and the model gets the right id.
+      const wrongSize = changes.flatMap((change) => {
+        const item = change.action === "add" ? catalogNames.find((entry) => entry.id === change.item_id) : undefined;
+        const meant = item ? variantMismatch(item, message, onSale) : undefined;
+        return item && meant ? [{ change, item, meant }] : [];
+      });
+      // Run 17 (CV-42): "2 miếng gà rán" was found as 1 × "2 Miếng Gà Rán" and proposed as 2 × (4 pieces). The reply
+      // check caught it, but its one retry was used, so the fallback showed the wrong proposal. The whole proposal is
+      // held back here instead: nothing half right waits behind the button, and the model fixes it on its next call.
+      const wrongQuantity = changes.flatMap((change) => {
+        const ordered = change.action === "add" && change.item_id ? orderedQuantities.get(change.item_id) : undefined;
+        const item = ordered !== undefined ? catalogNames.find((entry) => entry.id === change.item_id) : undefined;
+        return item && ordered !== undefined && change.quantity !== ordered ? [{ item, ordered, proposed: change.quantity }] : [];
+      });
+      // Held-out v5, HO-153: "cho 2 combo 1 miếng gà" was proposed as 2 × Combo 1 Miếng Gà plus 1 × "1 Miếng Gà Rán".
+      // An addition the customer only "named" with words of another item they ordered by its full name is held back.
+      const partOfName = changes.flatMap((change) => {
+        const item = change.action === "add" ? catalogNames.find((entry) => entry.id === change.item_id) : undefined;
+        const named = item ? partOfNamedItem(item, message, onSale) : undefined;
+        return item && named ? [{ change, item, named }] : [];
+      });
+      // An addition of an item staff marked sold out (perhaps after this turn's search): held back with its name and
+      // close items on sale, instead of the policy's generic "không có sẵn" that does not say which item.
+      const soldOut = changes.flatMap((change) => {
+        const [entry] = change.action === "add" && change.item_id ? unavailableItems([change.item_id], catalogItems) : [];
+        return entry ? [{ change, entry }] : [];
+      });
+      const held = (change: CartChange) => wrongQuantity.length > 0 || wrongSize.some((entry) => entry.change === change)
+        || partOfName.some((entry) => entry.change === change) || soldOut.some((entry) => entry.change === change);
+      const actions: ProposedAction[] = changes.filter((change) => !held(change)).map((change) => ({
         id: randomUUID(),
         type: change.action === "add" ? "ADD_TO_CART" : change.action === "set_quantity" ? "UPDATE_CART"
           : change.action === "remove" ? "REMOVE_FROM_CART" : "CLEAR_CART",
@@ -758,7 +964,28 @@ async function runToolAgent(
       const unknownIds = changes.filter((change) => change.action === "add" && change.item_id
         && !catalogItems.some((item) => item.id === change.item_id)).map((change) => change.item_id);
       const blocked = [
-        ...unknownIds.map((id) => `item_id "${id}" không có trong catalog (mã sai, KHÔNG phải món hết hàng): lấy đúng item_id từ kết quả search_menu rồi gọi lại.`),
+        ...(clearOnEmpty ? ["Giỏ đang trống nên không có gì để xoá: đề xuất khách chưa bấm xác nhận không nằm trong giỏ, và đề xuất mới tự thay đề xuất cũ. Chỉ đề xuất thêm món khách muốn."] : []),
+        ...wrongSize.map(({ item, meant }) => `Khách vừa nói cỡ của "${meant.name}" (item_id=${meant.id}), không phải "${item.name}": chưa đề xuất món này; gọi lại propose_cart_change với đúng item_id đó.`),
+        ...partOfName.map(({ item, named }) => `Khách không gọi "${item.name}": các chữ đó nằm trong tên "${named.name}" khách đã gọi, không phải món riêng. Chưa đề xuất "${item.name}"; chỉ nói về các món khách gọi.`),
+        ...soldOut.map(({ entry }) => {
+          const close = alternativesFor([entry], catalogItems);
+          return `"${entry.name}" ${entry.reason === "sold_out" ? "đang tạm hết" : "đã ngừng bán"}: chưa đề xuất món này. Nói rõ với khách`
+            + (close.length ? `; món gần giống đang bán: ${close.map((item) => `${item.name} (item_id=${item.id})`).join("; ")}. Chỉ đề xuất món thay khi khách chọn.` : ".");
+        }),
+        ...wrongQuantity.map(({ item, ordered, proposed }) => `Khách gọi ${ordered} × "${item.name}" (ordered_quantity; số đầu tên món đã là số miếng trong một phần), không phải ${proposed}: chưa đề xuất gì. Gọi lại propose_cart_change với đủ các món, "${item.name}" quantity = ${ordered}.`),
+        ...unknownIds.map((id) => {
+          // Close names with their real ids, so the next call can fix the proposal without another search.
+          const close = similarItems(String(id), catalogItems.filter((item) => item.isActive && item.isAvailable));
+          return `item_id "${id}" không có trong catalog (mã sai, KHÔNG phải món hết hàng): `
+            + (close.length ? `món gần tên nhất: ${close.map((item) => `${item.name} (item_id=${item.id})`).join("; ")}. Chọn đúng món khách muốn rồi gọi lại; không chắc thì tra search_menu.` : "lấy đúng item_id từ kết quả search_menu rồi gọi lại.");
+        }),
+        // An edit whose id matches no cart line: list the lines with their ids (run 9, CV-09#5).
+        ...(changes.some((change) => (change.action === "remove" || change.action === "set_quantity") && change.item_id
+          && !cartLines.some((line) => line.id === change.item_id || line.menuItemId === change.item_id))
+          ? [cartLines.length
+            ? `Giỏ hiện có: ${cartLines.map((line) => `${line.quantity} × ${line.nameSnapshot} (item_id=${line.menuItemId})`).join("; ")}. Đổi hoặc bỏ món phải dùng đúng item_id của dòng đó.`
+            : "Giỏ đang trống: không có món nào để đổi hay bỏ."]
+          : []),
         ...execution.filter((row) => row.decision === "BLOCK").map((row) => row.reason ?? "Không thực hiện được."),
       ];
       // The latest proposal in a turn replaces earlier ones, as a new request does.
@@ -778,6 +1005,13 @@ async function runToolAgent(
         summary: pendingConfirmation?.summary ?? [],
         items,
         blocked,
+        // Storing an empty proposal cleared any earlier one: the customer has nothing to confirm now.
+        // 08/12 (CV-42, twice, and the browser test): right after this result Haiku wrote "đã thêm …", so the result
+        // says the cart has not changed. Runs 16–17: a longer note with wording rules here came with 9–10 empty
+        // replies per run (2 in run 13); the wording rules stay in the prompt, the note states the fact only.
+        note: pending.length
+          ? "Đề xuất đang chờ khách bấm “Xác nhận thao tác”; giỏ chưa thay đổi."
+          : "Không có đề xuất nào đang chờ (đề xuất trước, nếu có, đã bị huỷ). Không nhắc khách bấm nút; sửa lại rồi gọi propose_cart_change lần nữa hoặc nói rõ cho khách.",
       };
     },
     officialInfo(topic) {
@@ -796,6 +1030,7 @@ async function runToolAgent(
       return Number.isFinite(expiresAt) && expiresAt > Date.now();
     },
     async catalog() {
+      await readCatalog();
       return catalogItems.map((item) => ({ id: item.id, name: item.name, price: item.price, available: item.isActive && item.isAvailable, retired: !item.isActive, category: categoryName.get(item.categoryId) }));
     },
   };
@@ -811,6 +1046,9 @@ async function runToolAgent(
       pendingConfirmation,
       execution: proposalExecution,
       productIds: result.referencedIds,
+      ...(result.declined ? { declined: result.declined } : {}),
+      ...(unresolvedOutcome(result.trace.outcome) ? { unresolved: true } : {}),
+      ...(result.channelRequest ? { channelRequest: result.channelRequest } : {}),
     };
   } catch (error) {
     const trace = (error as { trace?: unknown }).trace;

@@ -1034,6 +1034,7 @@ export function AdminConsole() {
             {tab === "conversations" && <ConversationsPanel onExpired={clearStaffView} onChanged={setNotice} />}
             {tab === "shop" && <ShopSettingsPanel onExpired={clearStaffView} onChanged={announce} />}
             {tab === "kitchen" && <KitchenBoardPanel onExpired={clearStaffView} locked={busy}
+              onMenuChanged={() => { announce(); void refresh().catch(() => undefined); }}
               onOpenOrder={(id) => void run(async () => {
                 const detail = await api<OrderDetail>("/api/admin/orders?orderId=" + encodeURIComponent(id));
                 setSelected(detail);

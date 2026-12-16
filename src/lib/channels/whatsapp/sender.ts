@@ -1,6 +1,6 @@
 import type { OutboundMessage } from "../types";
 import { maskWaId } from "./identity";
-import { MAX_TEXT_LENGTH, isWaId } from "./normalize";
+import { MAX_TEXT_LENGTH, isWaId, isWhatsAppUserId } from "./normalize";
 
 /** Giới hạn của tin interactive trên WhatsApp Cloud API. */
 export const WHATSAPP_LIMITS = {
@@ -19,7 +19,8 @@ export const WHATSAPP_LIMITS = {
 const CHOICE_PROMPT = "Bạn chọn một lựa chọn bên dưới nhé.";
 
 type Payload = Record<string, unknown>;
-const base = (to: string) => ({ messaging_product: "whatsapp", recipient_type: "individual", to });
+// Số điện thoại đi vào `to`; khách chỉ có BSUID được gửi bằng `recipient` (Meta hỗ trợ gửi theo BSUID).
+const base = (to: string) => ({ messaging_product: "whatsapp", recipient_type: "individual", ...(isWaId(to) ? { to } : { recipient: to }) });
 
 /** Chia tin dài theo xuống dòng/khoảng trắng, mỗi phần ≤ max ký tự. */
 export function splitText(text: string, max: number = WHATSAPP_LIMITS.text): string[] {
@@ -45,11 +46,22 @@ function check(condition: boolean, message: string) {
  * lập trình nên ném lỗi thay vì cắt ngầm (cắt id nút có thể làm nút xác nhận trỏ sai đề xuất).
  */
 export function toGraphPayloads(to: string, message: OutboundMessage): Payload[] {
-  check(isWaId(to), "Người nhận không hợp lệ.");
+  check(isWhatsAppUserId(to), "Người nhận không hợp lệ.");
   if (message.kind === "text") {
     const parts = splitText(message.text);
     check(parts.length > 0, "Tin chữ rỗng.");
     return parts.map((body) => ({ ...base(to), type: "text", text: { body, preview_url: false } }));
+  }
+  if (message.kind === "template") {
+    // Chỉ tới được đây khi Outbound Guard cho phép template (WHATSAPP_ALLOW_TEMPLATES=1, C-WA-5).
+    check(/^[a-z0-9_]{1,512}$/.test(message.name) && /^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(message.language), "Template không hợp lệ.");
+    return [{
+      ...base(to), type: "template",
+      template: {
+        name: message.name, language: { code: message.language },
+        ...(message.params.length ? { components: [{ type: "body", parameters: message.params.map((text) => ({ type: "text", text })) }] } : {}),
+      },
+    }];
   }
   const body = message.text.trim();
   check(body.length > 0, "Tin interactive cần nội dung.");
@@ -164,6 +176,9 @@ export function createWhatsAppSender(options: SenderOptions): WhatsAppSender {
         status = result.status;
         if (!result.ok) {
           console.error("whatsapp_send_failed", JSON.stringify({ status: result.status, errorCode: result.errorCode ?? null, attempts: result.attempts, to: maskWaId(to) }));
+          // C-SEC-3: 190 = access token hết hạn hoặc bị thu hồi. Không thử lại (4xx); báo cấu hình rõ ràng.
+          if (result.errorCode === 190)
+            console.error("whatsapp_token_invalid", "WHATSAPP_ACCESS_TOKEN hết hạn hoặc bị thu hồi: tạo System User token mới (docs/whatsapp-setup.md).");
           return { ok: false, status, attempts, messageIds, ...(result.errorCode !== undefined ? { errorCode: result.errorCode } : {}) };
         }
         if (result.messageId) messageIds.push(result.messageId);

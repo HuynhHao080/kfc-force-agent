@@ -34,7 +34,9 @@ import { IMenuRepository } from "../interfaces/menu-repository.interface";
 import { CartRepository } from "../interfaces/cart-repository.interface";
 import { OrderRepository } from "../interfaces/order-repository.interface";
 import type { ChannelRepository } from "../interfaces/channel-repository.interface";
-import type { ChannelId, ConversationState } from "@/lib/channels/types";
+import type { ChannelId, ComplianceEvent, ConversationState } from "@/lib/channels/types";
+import { erasedOrder } from "@/lib/privacy/erasure";
+import { retentionTtl } from "@/lib/privacy/retention";
 
 /**
  * Lazily resolves the document client so that importing this module in mock
@@ -66,6 +68,7 @@ const TABLE = () => process.env.DYNAMODB_TABLE_NAME || "KfcForceAgent";
  *   order events   PK = ORDER#<orderId>        SK = EVENT#<eventId>
  *   channel state  PK = CHANNEL#<channel>#<customerId> SK = STATE
  *   channel list   PK = CHANNEL_INDEX#<channel>    SK = <customerId> (copy of the state, same transaction)
+ *   compliance log PK = COMPLIANCE#<channel>#<customerId> SK = EVENT#<at>#<eventId> (append only, no personal data)
  */
 
 type Keyed = { PK: string; SK: string };
@@ -74,7 +77,16 @@ function withKeys<T extends object>(item: T, keys: Keyed): T & Keyed {
   return { ...item, ...keys };
 }
 
-/** Removes the storage-only PK/SK attributes from a persisted record. */
+/**
+ * Adds the DynamoDB Time to Live attribute: chat items expire 90 days after `from` (C-DP-5).
+ * The table must have TTL enabled on `ttl` (`npm run dynamodb:table ttl`).
+ */
+function withRetention<T extends object>(item: T, from: string): T & { ttl?: number } {
+  const ttl = retentionTtl(from);
+  return ttl === undefined ? item : { ...item, ttl };
+}
+
+/** Removes the storage-only PK/SK attributes (and the TTL attribute) from a persisted record. */
 function stripKeys<T>(
   item: Record<string, unknown> | undefined,
   keys: (keyof Keyed)[],
@@ -84,6 +96,7 @@ function stripKeys<T>(
   for (const key of keys) {
     delete plain[key];
   }
+  delete plain.ttl;
   return plain as T;
 }
 
@@ -95,6 +108,27 @@ function stripKeysList<T>(
   return items
     .map((item) => stripKeys<T>(item, keys))
     .filter((item): item is T => item !== null);
+}
+
+/** Every item of a partition (optionally with an SK prefix), all pages. Used by data erasure (C-DP-3). */
+async function queryAll(values: { ":pk": string; ":sk"?: string }): Promise<Record<string, unknown>[]> {
+  const items: Record<string, unknown>[] = [];
+  let start: Record<string, unknown> | undefined;
+  do {
+    const page = await getClient().send(new QueryCommand({
+      TableName: TABLE(),
+      KeyConditionExpression: values[":sk"] ? "PK = :pk AND begins_with(SK, :sk)" : "PK = :pk",
+      ExpressionAttributeValues: values,
+      ...(start ? { ExclusiveStartKey: start } : {}),
+    }));
+    items.push(...(page.Items ?? []));
+    start = page.LastEvaluatedKey as Record<string, unknown> | undefined;
+  } while (start);
+  return items;
+}
+
+async function deleteKeys(keys: Keyed[]): Promise<void> {
+  for (const Key of keys) await getClient().send(new DeleteCommand({ TableName: TABLE(), Key }));
 }
 
 export class DynamoDBAccountRepository implements AccountRepository {
@@ -413,7 +447,7 @@ export class DynamoDBSessionRepository implements SessionRepository {
   async appendMessage(message: Message): Promise<void> {
     const command = new PutCommand({
       TableName: TABLE(),
-      Item: withKeys(message, {
+      Item: withKeys(withRetention(message, message.createdAt), {
         PK: `SESSION#${message.sessionId}`,
         SK: `MESSAGE#${message.id}`,
       }),
@@ -448,12 +482,23 @@ export class DynamoDBSessionRepository implements SessionRepository {
   async saveConversationContext(context: ConversationContext): Promise<void> {
     const command = new PutCommand({
       TableName: TABLE(),
-      Item: withKeys(context, {
+      Item: withKeys(withRetention(context, context.updatedAt), {
         PK: `SESSION#${context.sessionId}`,
         SK: "CONTEXT",
       }),
     });
     await getClient().send(command);
+  }
+
+  /** Xoá mọi item SESSION#<id> (METADATA, CONTEXT, MESSAGE#…) và con trỏ USER#<userId>/SESSION#<id>. */
+  async removeUserSessions(userId: string): Promise<number> {
+    const pointers = await queryAll({ ":pk": `USER#${userId}`, ":sk": "SESSION#" });
+    for (const pointer of pointers) {
+      const sessionId = String(pointer.SK).slice("SESSION#".length);
+      const items = await queryAll({ ":pk": `SESSION#${sessionId}` });
+      await deleteKeys([...items, pointer].map((item) => ({ PK: String(item.PK), SK: String(item.SK) })));
+    }
+    return pointers.length;
   }
 }
 
@@ -476,13 +521,13 @@ export class DynamoDBChannelRepository implements ChannelRepository {
           {
             Put: {
               TableName: TABLE(),
-              Item: withKeys(state, { PK: `CHANNEL#${state.channel}#${state.customerId}`, SK: "STATE" }),
+              Item: withKeys(withRetention(state, state.lastInboundAt), { PK: `CHANNEL#${state.channel}#${state.customerId}`, SK: "STATE" }),
               ...(expectedRevision === null
                 ? { ConditionExpression: "attribute_not_exists(PK)" }
                 : { ConditionExpression: "#revision = :expected", ExpressionAttributeNames: { "#revision": "revision" }, ExpressionAttributeValues: { ":expected": expectedRevision } }),
             },
           },
-          { Put: { TableName: TABLE(), Item: withKeys(state, { PK: `CHANNEL_INDEX#${state.channel}`, SK: state.customerId }) } },
+          { Put: { TableName: TABLE(), Item: withKeys(withRetention(state, state.lastInboundAt), { PK: `CHANNEL_INDEX#${state.channel}`, SK: state.customerId }) } },
         ],
       }));
     } catch (error) {
@@ -507,6 +552,32 @@ export class DynamoDBChannelRepository implements ChannelRepository {
       start = page.LastEvaluatedKey as Record<string, unknown> | undefined;
     } while (start && states.length < 1000);
     return states.sort((a, b) => b.lastInboundAt.localeCompare(a.lastInboundAt)).slice(0, limit);
+  }
+
+  async appendComplianceEvent(event: ComplianceEvent): Promise<void> {
+    await getClient().send(new PutCommand({
+      TableName: TABLE(),
+      Item: withKeys(event, { PK: `COMPLIANCE#${event.channel}#${event.customerId}`, SK: `EVENT#${event.at}#${event.id}` }),
+      ConditionExpression: "attribute_not_exists(PK)",
+    }));
+  }
+
+  async removeConversationState(channel: ChannelId, customerId: string): Promise<void> {
+    await deleteKeys([
+      { PK: `CHANNEL#${channel}#${customerId}`, SK: "STATE" },
+      { PK: `CHANNEL_INDEX#${channel}`, SK: customerId },
+    ]);
+  }
+
+  async listComplianceEvents(channel: ChannelId, customerId: string, limit: number): Promise<ComplianceEvent[]> {
+    const page = await getClient().send(new QueryCommand({
+      TableName: TABLE(),
+      KeyConditionExpression: "PK = :pk AND begins_with(SK, :event)",
+      ExpressionAttributeValues: { ":pk": `COMPLIANCE#${channel}#${customerId}`, ":event": "EVENT#" },
+      ScanIndexForward: false,
+      Limit: limit,
+    }));
+    return stripKeysList<ComplianceEvent>(page.Items, ["PK", "SK"]);
   }
 }
 
@@ -1259,6 +1330,16 @@ export class DynamoDBOrderRepository implements OrderRepository {
     });
     const response = await getClient().send(command);
     return stripKeys<Order>(response.Item, ["PK", "SK"]);
+  }
+
+  /** Ghi lại METADATA của từng đơn đã ẩn danh và xoá con trỏ USER#<userId>/ORDER#<id>. Dòng đơn và sự kiện giữ nguyên. */
+  async updateOrdersForErasure(userId: string, anonymousUserId: string): Promise<number> {
+    const orders = await this.getUserOrders(userId);
+    for (const order of orders) {
+      await getClient().send(new PutCommand({ TableName: TABLE(), Item: withKeys(erasedOrder(order, anonymousUserId), { PK: `ORDER#${order.id}`, SK: "METADATA" }) }));
+      await getClient().send(new DeleteCommand({ TableName: TABLE(), Key: { PK: `USER#${userId}`, SK: `ORDER#${order.id}` } }));
+    }
+    return orders.length;
   }
 
   async getUserOrders(userId: string): Promise<Order[]> {

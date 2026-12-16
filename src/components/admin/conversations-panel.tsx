@@ -77,6 +77,8 @@ export function ConversationsPanel({ onExpired, onChanged }: { onExpired: () => 
           <button aria-current={item.customerId === selected ? "true" : undefined} onClick={() => { setSelected(item.customerId); setDetail(null); setDraft(""); setError(""); }}>
             <strong>{item.profileName ?? "Khách WhatsApp"}</strong><span className="small muted">{item.contact}</span>
             <span className={item.mode === "HUMAN" ? "conversation-mode human" : "conversation-mode"}>{item.mode === "HUMAN" ? "Nhân viên" : "AI"}</span>
+            {item.humanRequested && item.mode === "AI" && <span className="conversation-mode requested">Khách gọi nhân viên</span>}
+            {item.optedOut && <span className="conversation-mode">Đã dừng nhận tin</span>}
             <time dateTime={item.lastInboundAt} className="small muted">{time(item.lastInboundAt)}{item.withinWindow ? "" : " · quá 24 giờ"}</time>
           </button></li>)}</ul>
         <div className="panel conversation-detail">
@@ -85,7 +87,9 @@ export function ConversationsPanel({ onExpired, onChanged }: { onExpired: () => 
               {current.mode === "AI"
                 ? <button className="button primary" disabled={busy} onClick={() => void handoff("takeover")}>Tiếp quản</button>
                 : <button className="button secondary" disabled={busy} onClick={() => void handoff("release")}>Trả lại AI</button>}</div>
-            <p className="small muted">{current.mode === "HUMAN" ? `Đang do ${current.takenOverBy} tiếp quản từ ${time(current.takenOverAt)}.` : "AI đang trả lời khách."}</p>
+            <p className="small muted">{current.mode === "HUMAN" ? `Đang do ${current.takenOverBy} tiếp quản từ ${time(current.takenOverAt)}.`
+              : current.humanRequested ? "Khách đã yêu cầu gặp nhân viên: bot đang chờ, không tự đặt món. Bấm Tiếp quản để trả lời." : "AI đang trả lời khách."}</p>
+            {current.optedOut && <p className="notice-box">Khách đã gõ &quot;dừng&quot;: không gửi được tin nào cho tới khi khách nhắn &quot;bắt đầu&quot;.</p>}
             <ol className="conversation-messages">{detail!.messages.map((entry, index) => <li key={index} className={"from-" + (entry.role === "user" ? "customer" : entry.sender ?? "ai")}>
               <span className="small muted">{author(entry)} · {time(entry.createdAt)}</span><p>{entry.content}</p></li>)}</ol>
             {current.mode === "HUMAN" && (current.withinWindow

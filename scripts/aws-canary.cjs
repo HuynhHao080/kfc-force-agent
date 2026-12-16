@@ -6,8 +6,9 @@ const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const ROOT = path.resolve(__dirname, '..');
-const MODEL = 'global.anthropic.claude-haiku-5-5';
-const SUPPORTED_MODEL_PROFILES = [MODEL, 'us.anthropic.claude-haiku-4-5-20251001-v1:0'];
+// The thesis model (decided 2026-12-04) and the one the infra/aws IAM policy grants. Other profiles must be chosen explicitly.
+const MODEL = 'global.anthropic.claude-haiku-4-5-20251001-v1:0';
+const SUPPORTED_MODEL_PROFILES = [MODEL, 'us.anthropic.claude-haiku-4-5-20251001-v1:0', 'global.anthropic.claude-haiku-5-5'];
 function parseArgs(values) {
   const result = { profile: 'default', region: 'ap-southeast-1', model: MODEL, invoke: false };
   for (let index = 0; index < values.length; index++) {

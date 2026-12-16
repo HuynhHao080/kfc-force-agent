@@ -25,7 +25,8 @@ import { IMenuRepository } from "../interfaces/menu-repository.interface";
 import { CartRepository } from "../interfaces/cart-repository.interface";
 import { OrderRepository } from "../interfaces/order-repository.interface";
 import type { ChannelRepository } from "../interfaces/channel-repository.interface";
-import type { ChannelId, ConversationState } from "@/lib/channels/types";
+import type { ChannelId, ComplianceEvent, ConversationState } from "@/lib/channels/types";
+import { erasedOrder } from "@/lib/privacy/erasure";
 
 export class MockAccountRepository implements AccountRepository {
   async updateAccount(
@@ -191,6 +192,16 @@ export class MockSessionRepository implements SessionRepository {
     // Keyed by context.sessionId; the read above uses the same key.
     this.conversationContexts.set(context.sessionId, context);
   }
+
+  async removeUserSessions(userId: string): Promise<number> {
+    const ids = [...this.sessions.values()].filter((session) => session.userId === userId).map((session) => session.id);
+    for (const id of ids) {
+      this.sessions.delete(id);
+      this.messages.delete(id);
+      this.conversationContexts.delete(id);
+    }
+    return ids.length;
+  }
 }
 
 export class MockChannelRepository implements ChannelRepository {
@@ -208,6 +219,17 @@ export class MockChannelRepository implements ChannelRepository {
   async listConversationStates(channel: ChannelId, limit: number) {
     return [...this.conversationStates.values()].filter((state) => state.channel === channel)
       .sort((a, b) => b.lastInboundAt.localeCompare(a.lastInboundAt)).slice(0, limit).map((state) => structuredClone(state));
+  }
+  private complianceEvents = new Map<string, ComplianceEvent>();
+  async appendComplianceEvent(event: ComplianceEvent) {
+    this.complianceEvents.set(event.id, structuredClone(event));
+  }
+  async listComplianceEvents(channel: ChannelId, customerId: string, limit: number) {
+    return [...this.complianceEvents.values()].filter((event) => event.channel === channel && event.customerId === customerId)
+      .sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit).map((event) => structuredClone(event));
+  }
+  async removeConversationState(channel: ChannelId, customerId: string) {
+    this.conversationStates.delete(`${channel}#${customerId}`);
   }
 }
 
@@ -975,6 +997,16 @@ export class MockOrderRepository implements OrderRepository {
 
   async getUserOrders(userId: string): Promise<Order[]> {
     return Array.from(this.orders.values()).filter((o) => o.userId === userId);
+  }
+
+  async updateOrdersForErasure(userId: string, anonymousUserId: string): Promise<number> {
+    let count = 0;
+    for (const order of [...this.orders.values()]) {
+      if (order.userId !== userId) continue;
+      this.orders.set(order.id, erasedOrder(order, anonymousUserId));
+      count++;
+    }
+    return count;
   }
 
   async getOrderItems(orderId: string): Promise<OrderItem[]> {

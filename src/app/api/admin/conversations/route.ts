@@ -48,8 +48,8 @@ export async function POST(request: Request) {
     if (!input.success) throw new ApiError(400, input.error.issues[0]?.message ?? "Yêu cầu không hợp lệ.");
     return withUserLock(input.data.customerId, async () => {
       await requireAdminSession();
-      const sender = localWhatsAppRuntime(readWhatsAppConfig())?.sender ?? null;
-      const conversation = await services.channelStaffService.send(input.data.customerId, STAFF_ID, input.data.message, sender);
+      const outbound = localWhatsAppRuntime(readWhatsAppConfig())?.outbound ?? null;
+      const conversation = await services.channelStaffService.send(input.data.customerId, STAFF_ID, input.data.message, outbound);
       return NextResponse.json({ conversation });
     });
   });

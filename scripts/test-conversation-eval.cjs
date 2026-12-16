@@ -144,3 +144,35 @@ test("06 confirmations, cart contents, totals and price ceilings are checked aga
   const over = scoreTurn({ ...ctx, turn: cv7.turns[0], response: { reply: "Bạn thử Combo Burger Tôm (69.000 ₫) nhé?", requiresConfirmation: false, products: [{ id: combo.id, name: combo.name, price: combo.price }] }, cart: [], cartTotal: 0 });
   assert.ok(over.checks.some((c) => c.name === "maxProductPrice" && !c.ok));
 });
+
+test("07 CV-42 orPartial: clear items proposed plus a question about the rest passes; dropping the rest fails", () => {
+  const turn = dataset.conversations.find((cv) => cv.id === "CV-42").turns[0];
+  const catalog = [{ name: "2 Miếng Gà Rán", price: 74000 }, { name: "Pepsi (Vừa)", price: 17000 }, { name: "Khoai Lắc Phô Mai (L)", price: 32000 }];
+  const guard = () => ({ ok: true, problems: [] });
+  const proposal = (...lines) => ({ requiresConfirmation: true, pendingConfirmation: { summary: lines } });
+  const score = (reply, response = {}) => scoreTurn({ turn, catalog, guard, response: { reply, ...response } });
+  const two = proposal("Thêm 1 × 2 Miếng Gà Rán: 74.000 ₫", "Thêm 1 × Pepsi (Vừa): 17.000 ₫");
+  const pass = (s) => s.checks.find((c) => c.name === "proposalOrClarify").ok;
+  assert.ok(pass(score("Mình đề xuất 2 món, bạn bấm nút nhé. Còn khoai lắc bạn chọn vị phô mai hay bơ tỏi?", two)));
+  assert.ok(!pass(score("Mình đề xuất 2 món, bạn bấm nút nhé.", two)), "khoai lắc dropped silently");
+  assert.ok(!pass(score("Mình đề xuất 2 món. Bạn có muốn thêm nước không?", two)), "a question about something else");
+  assert.ok(!pass(score("Còn khoai lắc bạn chọn vị nào?", proposal("Thêm 1 × 2 Miếng Gà Rán: 74.000 ₫"))), "Pepsi missing too");
+  assert.ok(pass(score("Mình đề xuất 3 món.", proposal("Thêm 1 × 2 Miếng Gà Rán: 74.000 ₫", "Thêm 1 × Pepsi (Vừa): 17.000 ₫", "Thêm 1 × Khoai Lắc Phô Mai (L): 32.000 ₫"))));
+  assert.ok(pass(score("Khoai lắc bạn chọn vị nào?")), "asking with no proposal still passes");
+});
+
+test("08 run 16, CV-42: per-option quantities catch 2 × '2 Miếng Gà Rán' (4 pieces for '2 miếng')", async () => {
+  const turn = dataset.conversations.find((cv) => cv.id === "CV-42").turns[0];
+  const catalog = [{ name: "2 Miếng Gà Rán", price: 74000 }, { name: "1 Miếng Gà Rán", price: 37000 }, { name: "Pepsi (Vừa)", price: 17000 }];
+  const guard = () => ({ ok: true, problems: [] });
+  const ask = "Còn khoai lắc bạn chọn vị nào?";
+  const ok = (...lines) => scoreTurn({ turn, catalog, guard, response: { reply: ask, requiresConfirmation: true, pendingConfirmation: { summary: lines } } })
+    .checks.find((c) => c.name === "proposalOrClarify").ok;
+  assert.ok(!ok("Thêm 2 × 2 Miếng Gà Rán: 148.000 ₫", "Thêm 1 × Pepsi (Vừa): 17.000 ₫"), "the run-16 proposal fails now");
+  assert.ok(ok("Thêm 1 × 2 Miếng Gà Rán: 74.000 ₫", "Thêm 1 × Pepsi (Vừa): 17.000 ₫"));
+  assert.ok(ok("Thêm 2 × 1 Miếng Gà Rán: 74.000 ₫", "Thêm 1 × Pepsi (Vừa): 17.000 ₫"));
+  const { catalogRecords } = require("../src/lib/catalog/kfc-catalog.ts");
+  const real = catalogRecords(require("../src/lib/catalog/kfc-menu.snapshot.json")).items;
+  const broken = { conversations: [{ id: "CV-90", turns: [{ user: "x", expect: { proposal: { action: "add", items: [{ anyOf: ["Pepsi (Vừa)"], quantities: { "Pepsi (Đại)": 1 } }] } } }] }] };
+  assert.ok(validateDataset(broken, real).some((p) => /quantities có "Pepsi \(Đại\)" không nằm trong anyOf/.test(p)));
+});

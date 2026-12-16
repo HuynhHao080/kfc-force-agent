@@ -39,6 +39,11 @@ export const adminMenuSchema = z.object({
 export const adminMenuUpdateSchema = adminMenuSchema.extend({
   itemId: z.string().min(1).max(100),
 });
+/** Kitchen "Hết món / Có lại": one item, one flag; nothing else of the item can change through it. */
+export const adminAvailabilitySchema = z.object({
+  itemId: z.string().min(1).max(100),
+  isAvailable: z.boolean(),
+}).strict();
 export const adminCategorySchema = z
   .object({
     name: z.string().trim().min(2, "Tên danh mục ít nhất 2 ký tự.").max(80),

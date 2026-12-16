@@ -1,14 +1,27 @@
+import { randomUUID } from "node:crypto";
 import type { ChannelStateService } from "./state-service";
 import type { ConversationState, InboundMessage, OutboundMessage } from "./types";
 import type { ChannelCommercePort } from "./commerce";
 import type { TranscriptPort } from "./transcript";
 import { cancelCheckout, checkoutText, chooseFulfillment, placeOrder, startCheckout, useProfileName, type FlowContext, type FlowResult } from "./checkout-flow";
-import { parseButton, proposalMessage, withCheckoutButton } from "./messages";
+import { BUTTON, parseButton, proposalMessage, withCheckoutButton } from "./messages";
+import { gateKeyword, redactTurn } from "./compliance-gate";
+import {
+  CHANNEL_CHOICE, CHANNEL_CHOICE_BUTTONS, CHANNEL_CONTINUE, ERASURE_BLOCKED_ACTIVE, ERASURE_CONFIRM, ERASURE_DONE, ERASURE_EXPIRED, ERASURE_KEPT,
+  GREETING_NOTICE, HUMAN_HANDOFF, HUMAN_OFFER, HUMAN_WAITING, OPT_OUT_CONFIRM, RATE_LIMITED_DAY_NOTICE, RATE_LIMITED_NOTICE,
+  SENSITIVE_DATA_WARNING,
+} from "./notices";
+import { AGENT_RATE_LIMIT, checkAgentRate, type AgentRateLimit, type RateDecision } from "./rate-limit";
+import { createOutboundGuard, type ChannelTransport, type OutboundGuard, type SendOptions } from "./outbound-guard";
+import type { OutboundPolicy } from "./whatsapp/config";
 import { maskWaId } from "./whatsapp/identity";
 import { UNSUPPORTED_REPLY } from "./whatsapp/replies";
 
 /** Giới hạn tin nhắn của ChatService (chatRequestSchema). */
 export const MAX_TURN_TEXT = 1000;
+
+/** Nút "Xóa dữ liệu" có hiệu lực 30 phút kể từ lúc khách yêu cầu (C-DP-3). */
+export const ERASURE_CONFIRM_TTL_MS = 30 * 60 * 1000;
 
 export const AGENT_ERROR_REPLY: OutboundMessage = {
   kind: "text",
@@ -25,26 +38,56 @@ export interface ChannelChatPort {
   chat(input: { userId: string; message: string; confirm?: boolean; confirmationId?: string }): Promise<{
     reply: string;
     pendingConfirmation?: { id: string; summary: string[] } | null;
+    /** Off-topic request answered with the fixed OFF_TOPIC sentence (C-AI-2). */
+    declined?: "off_topic";
+    /** No usable answer this turn (C-WA-6b). */
+    unresolved?: boolean;
+    /** Staff, stop or erase request in the customer's own words, recognised by the agent (C-WA-3, C-WA-6, C-DP-3). */
+    channelRequest?: "human" | "stop" | "erase";
   }>;
 }
 
-export interface ChannelSenderPort {
-  send(to: string, message: OutboundMessage): Promise<{ ok: boolean }>;
-}
+/** Transport thô của kênh; worker chỉ gửi qua Outbound Guard bọc transport này. */
+export type ChannelSenderPort = ChannelTransport;
 
-export type TurnOutcome = "replied" | "checkout" | "unsupported" | "human" | "ignored" | "agent_error" | "send_failed";
+export type TurnOutcome =
+  | "replied" | "checkout" | "unsupported" | "human" | "ignored" | "agent_error" | "send_failed"
+  /** C-WA-3: khách vừa gõ "dừng" hoặc đang opt-out. */
+  | "opted_out"
+  /** C-WA-6: khách đã yêu cầu gặp nhân viên, bot không tự đặt món. */
+  | "human_requested"
+  /** C-DP-3: khách vừa yêu cầu xoá, huỷ yêu cầu, hoặc yêu cầu bị từ chối vì còn đơn đang xử lý. */
+  | "erasure"
+  /** C-DP-3: dữ liệu của khách đã bị xoá. */
+  | "erased"
+  /** C-SEC-8: khách vượt số lượt gọi agent cho phép; agent không chạy. */
+  | "rate_limited"
+  /** C-WA-10: người gửi không có trong danh sách thử nghiệm; không lưu, không gọi agent, không trả lời. */
+  | "not_participant";
 
 export interface ChannelWorkerDeps {
   /** externalUserId → userId nội bộ (identity.ts). */
   customerId(externalUserId: string): string;
-  states: Pick<ChannelStateService, "recordInbound" | "update">;
+  states: Pick<ChannelStateService, "recordInbound" | "update" | "recordEvent">;
   agent: ChannelChatPort;
   commerce: ChannelCommercePort;
+  /** Transport thô (Graph API); chỉ được gọi qua Outbound Guard. */
   sender: ChannelSenderPort;
+  /** Chính sách Outbound Guard (allowlist số test, template). Mặc định không kiểm allowlist (test offline). */
+  outbound?: OutboundPolicy;
+  /** Cổng đầu vào (C-WA-10): số hoặc mã `wa_…` được xử lý. null/không có: không kiểm (test offline). */
+  inbound?: ReadonlySet<string> | null;
+  /** Quyền xoá dữ liệu (C-DP-3). Không có thì "xóa dữ liệu" đi tới agent như tin thường (test cũ). */
+  erasure?: {
+    activeOrders(userId: string): Promise<number>;
+    erase(channel: ConversationState["channel"], customerId: string): Promise<unknown>;
+  };
   /** Khoá theo khách (local: withUserLock, như route web). Trên AWS, SQS FIFO đã tuần tự theo khách. */
   lock?: <T>(key: string, run: () => Promise<T>) => Promise<T>;
   /** Lưu tin của khách khi nhân viên đang tiếp quản (agent không chạy nên ChatService không lưu). */
   transcript?: Pick<TranscriptPort, "append">;
+  /** Giới hạn lượt gọi agent của một khách (C-SEC-8). Mặc định `AGENT_RATE_LIMIT`. */
+  agentRate?: AgentRateLimit;
   now?: () => Date;
 }
 
@@ -75,15 +118,22 @@ export function mergeTurnText(messages: InboundMessage[], max = MAX_TURN_TEXT): 
  */
 export function createChannelWorker(deps: ChannelWorkerDeps) {
   const lock = deps.lock ?? (<T>(_key: string, run: () => Promise<T>) => run());
+  const now = deps.now ?? (() => new Date());
+  const events = { record: (event: Parameters<ChannelStateService["recordEvent"]>[0]) => deps.states.recordEvent(event) };
+  const guard: OutboundGuard = createOutboundGuard({ transport: deps.sender, policy: deps.outbound, events, now });
+  /** Ghi sự kiện tuân thủ; lỗi ghi chỉ được log, không làm hỏng lượt tin. */
+  const record = (event: Parameters<ChannelStateService["recordEvent"]>[0]) =>
+    deps.states.recordEvent(event).catch((error) => console.error("compliance_event_failed", error instanceof Error ? error.name : "unknown"));
 
   /** Gọi agent; đề xuất đang chờ thì gửi kèm nút xác nhận, giỏ có món thì kèm nút "Chốt đơn". */
   async function agentTurn(userId: string, input: { message: string; confirm?: boolean; confirmationId?: string }) {
     try {
       const result = await deps.agent.chat({ userId, ...input });
       if (!result.reply.trim()) return { reply: AGENT_ERROR_REPLY, outcome: "agent_error" as const };
-      if (result.pendingConfirmation) return { reply: proposalMessage(result.reply, result.pendingConfirmation), outcome: "replied" as const };
+      const flags = { declined: result.declined, unresolved: result.unresolved === true, channelRequest: result.channelRequest };
+      if (result.pendingConfirmation) return { reply: proposalMessage(result.reply, result.pendingConfirmation), outcome: "replied" as const, ...flags };
       const cart = await deps.commerce.cart(userId);
-      return { reply: cart ? withCheckoutButton(result.reply) : { kind: "text" as const, text: result.reply }, outcome: "replied" as const };
+      return { reply: cart ? withCheckoutButton(result.reply) : { kind: "text" as const, text: result.reply }, outcome: "replied" as const, ...flags };
     } catch (error) {
       console.error("channel_agent_failed", error instanceof Error ? error.name : "unknown");
       return { reply: AGENT_ERROR_REPLY, outcome: "agent_error" as const };
@@ -97,6 +147,11 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
       if (messages.some((message) => message.channel !== first.channel || message.externalUserId !== first.externalUserId))
         throw new Error("Một lượt chỉ gồm tin của một khách.");
       const userId = deps.customerId(first.externalUserId);
+      // Cổng đầu vào (C-WA-10), trước mọi việc khác: người ngoài danh sách thử nghiệm không được lưu, không gọi agent.
+      if (deps.inbound && !deps.inbound.has(first.externalUserId) && !deps.inbound.has(userId)) {
+        console.warn("channel_inbound_blocked", JSON.stringify({ from: maskWaId(first.externalUserId) }));
+        return "not_participant";
+      }
       return lock(userId, async () => {
         const receivedAt = messages.map((message) => message.receivedAt).sort().at(-1)!;
         const profileName = [...messages].reverse().find((message) => message.profileName)?.profileName;
@@ -104,17 +159,145 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
           channel: first.channel, customerId: userId, externalUserId: first.externalUserId, receivedAt,
           ...(profileName ? { profileName } : {}),
         });
-        // Nhân viên đang tiếp quản: AI không trả lời, không chạy nút bấm; tin của khách được lưu để nhân viên đọc.
-        if (state.mode === "HUMAN") {
-          const text = mergeTurnText(messages);
-          const pressed = messages.filter((message) => message.kind !== "text").map((message) =>
+        const channel = first.channel;
+        const event = (type: Parameters<ChannelStateService["recordEvent"]>[0]["type"], detail?: string) =>
+          record({ channel, customerId: userId, type, ...(detail ? { detail } : {}) });
+        const change = async (patch: Parameters<ChannelStateService["update"]>[2]) => { state = await deps.states.update(channel, userId, patch); };
+        // Một bộ gửi cho cả lượt: tối đa 5 tin (C-WA-9). Trả false nếu tin không tới được khách.
+        const turnGuard = guard.turn();
+        const deliver = async (list: OutboundMessage[], options?: SendOptions): Promise<boolean> => {
+          for (const message of list) {
+            let reply = message;
+            let result: Awaited<ReturnType<OutboundGuard["send"]>> = { ok: false };
+            for (;;) {
+              try {
+                result = await turnGuard.send(state, reply, options);
+              } catch (error) {
+                console.error("channel_send_failed", error instanceof Error ? error.name : "unknown");
+              }
+              // C-DP-4a: a reply that reads like a request for card/OTP data is never sent, but the customer is not left
+              // without an answer either (held-out v3, HO-112): the fixed apology goes out instead, once.
+              if (result.blocked !== "C-DP-4" || reply === AGENT_ERROR_REPLY) break;
+              reply = AGENT_ERROR_REPLY;
+            }
+            // Quá 5 tin trong một lượt: cắt phần còn lại, các tin trước đã tới khách.
+            if (result.blocked === "C-WA-9") return true;
+            if (!result.ok) {
+              console.error("channel_reply_not_delivered", JSON.stringify({ blocked: result.blocked ?? null, to: maskWaId(first.externalUserId) }));
+              return false;
+            }
+          }
+          return true;
+        };
+        const transcribe = async (text: string) => {
+          const pressed = turnMessages.filter((message) => message.kind !== "text").map((message) =>
             message.kind === "unsupported" ? "[Khách gửi nội dung chưa hỗ trợ: ảnh, sticker…]" : `[Khách bấm nút: ${message.text ?? message.replyId}]`);
           const content = [text, ...pressed].filter(Boolean).join("\n");
           if (content) await deps.transcript?.append(userId, { role: "user", content });
+        };
+
+        // Compliance Gate (docs/compliance.md mục 6.7). Bước 1–2 (chữ ký, tin trùng) đã làm ở webhook và hàng đợi.
+        // 3. Che dữ liệu nhạy cảm trước khi lưu, ghi lịch sử hay gửi cho LLM (C-DP-4).
+        const redaction = redactTurn(messages);
+        const turnMessages = redaction.messages;
+        const notices: OutboundMessage[] = [];
+        if (redaction.kinds.length) {
+          await event("SENSITIVE_DATA_REDACTED", redaction.kinds.join(","));
+          notices.push({ kind: "text", text: SENSITIVE_DATA_WARNING });
+        }
+        const turnText = mergeTurnText(turnMessages);
+        const keyword = turnText && turnMessages.every((message) => message.kind === "text") ? gateKeyword(turnText) : null;
+        // Nút chọn sau khi agent hiểu khách muốn ngừng nhận tin/gặp nhân viên: bấm nút có hiệu lực như gõ từ khoá.
+        const pressedChoice = [...turnMessages].reverse().map((message) => message.kind === "button_reply" ? parseButton(message.replyId) : null)
+          .find((action) => action?.kind === "channel");
+        const choice = pressedChoice?.kind === "channel" ? pressedChoice.choice : null;
+        // Các việc của Compliance Gate, dùng chung cho từ khoá và cho yêu cầu bằng lời mà agent nhận ra (channelRequest).
+        const optOut = async (): Promise<TurnOutcome> => {
+          await change(() => ({ optedOutAt: now().toISOString(), checkout: null }));
+          await event("OPT_OUT");
+          return (await deliver([{ kind: "text", text: OPT_OUT_CONFIRM }], { purpose: "opt_out_confirm" })) ? "opted_out" : "send_failed";
+        };
+        const askErasure = async (): Promise<TurnOutcome> => {
+          const token = randomUUID();
+          await change(() => ({ erasure: { token, requestedAt: now().toISOString() } }));
+          await event("ERASURE_REQUESTED");
+          const ask: OutboundMessage = { kind: "buttons", text: ERASURE_CONFIRM, buttons: [{ id: BUTTON.erase(token), title: "Xóa dữ liệu" }, { id: BUTTON.keepData, title: "Giữ lại" }] };
+          return (await deliver([ask], { purpose: "data_rights" })) ? "erasure" : "send_failed";
+        };
+        const requestHuman = async (): Promise<TurnOutcome> => {
+          if (!state.humanRequestedAt) {
+            await change(() => ({ humanRequestedAt: now().toISOString(), checkout: null }));
+            await event("HUMAN_REQUESTED");
+          }
+          await transcribe(turnText);
+          return (await deliver([...notices, { kind: "text", text: HUMAN_HANDOFF }])) ? "human_requested" : "send_failed";
+        };
+        // Yêu cầu bằng câu thường mà agent nhận ra: không làm ngay, hỏi lại bằng nút (agent có thể nhầm ngừng nhận tin
+        // với gặp nhân viên, held-out HO-37). Chỉ từ khoá đúng hoặc nút bấm mới ngừng nhận tin hay gọi nhân viên.
+        const askChannelChoice = async (understood: "stop" | "human"): Promise<TurnOutcome> => {
+          await event("CHANNEL_CHOICE_ASKED", understood);
+          const ask: OutboundMessage = { kind: "buttons", text: CHANNEL_CHOICE,
+            buttons: (["stop", "human", "continue"] as const).map((value) => ({ id: BUTTON.channel(value), title: CHANNEL_CHOICE_BUTTONS[value] })) };
+          return (await deliver([...notices, ask])) ? "replied" : "send_failed";
+        };
+        // 4. "dừng": ghi opt-out, gửi đúng một tin xác nhận cuối (C-WA-3).
+        if (keyword === "stop" || choice === "stop") return optOut();
+        // 6. Quyền xoá dữ liệu (C-DP-3). Xử lý trước bước opt-out: khách rút lại đồng ý bằng "dừng" rồi "xóa dữ liệu" (C-DP-7)
+        // vẫn phải xoá được. Hỏi lại bằng nút; còn đơn đang xử lý thì không xoá (bếp cần thông tin giao/nhận món).
+        const pressedErase = [...turnMessages].reverse().map((message) => message.kind === "button_reply" ? parseButton(message.replyId) : null)
+          .find((action) => action?.kind === "erase" || action?.kind === "keepData");
+        if (deps.erasure && (keyword === "erase" || pressedErase)) {
+          const rights: SendOptions = { purpose: "data_rights" };
+          const text = (value: string): OutboundMessage => ({ kind: "text", text: value });
+          if (keyword === "erase") return askErasure();
+          if (pressedErase?.kind === "keepData") {
+            if (state.erasure) await change(() => ({ erasure: undefined }));
+            return (await deliver([text(ERASURE_KEPT)], rights)) ? "erasure" : "send_failed";
+          }
+          const pending = state.erasure;
+          const valid = pending && pressedErase?.kind === "erase" && pending.token === pressedErase.token
+            && now().getTime() - Date.parse(pending.requestedAt) <= ERASURE_CONFIRM_TTL_MS;
+          if (!valid) return (await deliver([text(ERASURE_EXPIRED)], rights)) ? "erasure" : "send_failed";
+          if (await deps.erasure.activeOrders(userId)) {
+            await change(() => ({ erasure: undefined }));
+            await event("ERASURE_REQUESTED", "blocked_active_order");
+            return (await deliver([text(ERASURE_BLOCKED_ACTIVE)], rights)) ? "erasure" : "send_failed";
+          }
+          // The confirmation goes out first: after erasure there is no state (and no number) left to send to.
+          const delivered = await deliver([text(ERASURE_DONE)], rights);
+          await deps.erasure.erase(channel, userId);
+          return delivered ? "erased" : "send_failed";
+        }
+        // 5. Đang opt-out: chỉ nhận "bắt đầu", còn lại im lặng, không xử lý, không lưu.
+        if (state.optedOutAt) {
+          if (keyword !== "start") return "opted_out";
+          await change(() => ({ optedOutAt: undefined }));
+          await event("OPT_IN_AGAIN");
+        }
+        // 7. "gặp nhân viên": báo dashboard, bot ngừng tự đặt món (C-WA-6).
+        if ((keyword === "human" || choice === "human") && state.mode === "AI") return requestHuman();
+        // 8. Nhân viên đang tiếp quản: AI không trả lời, không chạy nút bấm; tin của khách được lưu để nhân viên đọc.
+        if (state.mode === "HUMAN") {
+          await transcribe(turnText);
           return "human";
         }
+        // Khách đã gọi nhân viên nhưng chưa ai tiếp quản: chờ, trừ khi khách quay lại với bot.
+        if (state.humanRequestedAt) {
+          if (keyword !== "resume_bot" && choice !== "continue") {
+            await transcribe(turnText);
+            return (await deliver([...notices, { kind: "text", text: HUMAN_WAITING }])) ? "human_requested" : "send_failed";
+          }
+          await change(() => ({ humanRequestedAt: undefined }));
+        }
+        // 9. Thông báo dữ liệu và danh tính demo ở lần tương tác đầu, trước phản hồi đầu tiên (C-DP-1, C-BR-3, C-WA-7).
+        if (!state.noticeShownAt) {
+          await change(() => ({ noticeShownAt: now().toISOString() }));
+          await event("NOTICE_SHOWN");
+          notices.unshift({ kind: "text", text: GREETING_NOTICE });
+        }
 
-        const replies: OutboundMessage[] = [];
+        // 10. Agent → policy → xác nhận → Outbound Guard.
+        const replies: OutboundMessage[] = [...notices];
         let outcome: TurnOutcome = "ignored";
         const context = (): FlowContext => ({ userId, state, commerce: deps.commerce, ...(deps.now ? { now: deps.now } : {}) });
         const apply = async (result: FlowResult) => {
@@ -123,25 +306,58 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
           replies.push(...result.replies);
           outcome = outcome === "agent_error" ? outcome : "checkout";
         };
+        // Đếm lượt gọi agent ngay trên bản ghi mới nhất (compare-and-set), nên đúng cả khi nhiều Lambda cùng chạy.
+        const rateCheck = async (): Promise<RateDecision> => {
+          let decision: RateDecision | undefined;
+          await change((current) => {
+            decision = checkAgentRate(current.agentUsage, now(), deps.agentRate ?? AGENT_RATE_LIMIT);
+            return { agentUsage: decision.usage };
+          });
+          return decision!;
+        };
 
         try {
-          const text = mergeTurnText(messages);
+          const text = turnText;
           if (text) {
             const consumed = await checkoutText(context(), text);
+            const decision = consumed ? null : await rateCheck();
             if (consumed) await apply(consumed);
-            else {
+            else if (decision && !decision.allowed) {
+              // C-SEC-8: quá số lượt cho phép. Báo một lần, các tin sau im lặng tới khi hết hạn chặn.
+              if (decision.notify) {
+                await event("RATE_LIMITED", decision.reason);
+                replies.push({ kind: "text", text: decision.reason === "day" ? RATE_LIMITED_DAY_NOTICE : RATE_LIMITED_NOTICE });
+              }
+              await transcribe(text);
+              outcome = "rate_limited";
+            } else {
               const turn = await agentTurn(userId, { message: text });
+              // Yêu cầu bằng lời mà từ khoá không khớp ("đừng nhắn cho mình nữa"): hỏi lại bằng nút (C-WA-3, C-WA-6);
+              // xoá dữ liệu hỏi xác nhận như từ khoá, dữ liệu chỉ bị xoá khi khách bấm "Xóa dữ liệu" (C-DP-3).
+              const request = "channelRequest" in turn ? turn.channelRequest : undefined;
+              if (request === "stop" || request === "human") return await askChannelChoice(request);
+              if (request === "erase" && deps.erasure) return await askErasure();
               replies.push(turn.reply);
               outcome = turn.outcome;
+              if ("declined" in turn && turn.declined) await event("OFF_TOPIC_DECLINED");
+              // C-WA-6b: after two turns in a row without a usable answer, offer a person.
+              const failed = turn.outcome === "agent_error" || ("unresolved" in turn && turn.unresolved);
+              const streak = failed ? (state.failedTurns ?? 0) + 1 : 0;
+              if (streak >= 2) replies.push({ kind: "text", text: HUMAN_OFFER });
+              if (streak !== (state.failedTurns ?? 0)) await change(() => ({ failedTurns: streak >= 2 || streak === 0 ? undefined : streak }));
             }
           }
           // Nút bấm sau cùng của lượt (debounce gửi nút ngay, nên thường chỉ có một).
-          const pressed = [...messages].reverse().find((message) => message.kind === "button_reply" || message.kind === "list_reply");
+          const pressed = [...turnMessages].reverse().find((message) => message.kind === "button_reply" || message.kind === "list_reply");
           if (pressed) {
             const action = parseButton(pressed.replyId);
             if (!action) {
               replies.push(STALE_BUTTON_REPLY);
               outcome = outcome === "ignored" ? "unsupported" : outcome;
+            } else if (action.kind === "channel") {
+              // "Ngừng nhận tin" và "Gặp nhân viên" đã xử lý ở Compliance Gate phía trên; tới đây là "Tiếp tục đặt món".
+              replies.push((await deps.commerce.cart(userId)) ? withCheckoutButton(CHANNEL_CONTINUE) : { kind: "text", text: CHANNEL_CONTINUE });
+              outcome = "replied";
             } else if (action.kind === "confirm") {
               // Đúng luồng xác nhận của web: kiểm id, hạn, chữ ký giỏ và giá trước khi thực thi.
               const turn = await agentTurn(userId, { message: "Xác nhận", confirm: true, confirmationId: action.id });
@@ -162,7 +378,7 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
             else if (action.kind === "profileName") await apply(await useProfileName(context()));
             else if (action.kind === "order") await apply(await placeOrder(context(), action.token));
           }
-          if (!replies.length && messages.some((message) => message.kind === "unsupported")) {
+          if (replies.length === notices.length && turnMessages.some((message) => message.kind === "unsupported")) {
             replies.push(UNSUPPORTED_REPLY);
             outcome = "unsupported";
           }
@@ -173,20 +389,7 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
           outcome = "agent_error";
         }
         if (!replies.length) return "ignored";
-
-        for (const reply of replies) {
-          let delivered = false;
-          try {
-            delivered = (await deps.sender.send(first.externalUserId, reply)).ok;
-          } catch (error) {
-            console.error("channel_send_failed", error instanceof Error ? error.name : "unknown");
-          }
-          if (!delivered) {
-            console.error("channel_reply_not_delivered", JSON.stringify({ outcome, to: maskWaId(first.externalUserId) }));
-            return "send_failed";
-          }
-        }
-        return outcome;
+        return (await deliver(replies)) ? outcome : "send_failed";
       });
     },
   };

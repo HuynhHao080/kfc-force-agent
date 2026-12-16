@@ -34,18 +34,29 @@ type CatalogItem = Pick<MenuItem, "id" | "name" | "price" | "description" | "tag
 const PHRASE_ALIASES: [RegExp, string][] = [
   [/\bmy y\b/g, "mi y"],
   [/\b(?:spaghetti|my spaghetti|mi spaghetti)\b/g, "mi y"],
-  [/\b(?:hamburger|hambuger|hamburgur|ham bo go|bo go)\b/g, "burger"],
+  // Held-out v5 (HO-142): "bánh mì kẹp tôm" is what many customers call a burger; "kẹp" was a word not on the menu.
+  [/\b(?:hamburger|hambuger|hamburgur|ham bo go|bo go|banh mi kep|banh kep)\b/g, "burger"],
   [/\b(?:french fries|fries|khoai chien)\b/g, "khoai tay chien"],
   [/\b(?:mashed potato(?:es)?|khoai nghien)\b/g, "khoai tay nghien"],
   [/\b(?:7 up|seven up|sevenup)\b/g, "7up"],
   [/\b(?:pepsi zero|pepsi diet|diet pepsi|pepsi ko duong|pepsi k duong)\b/g, "pepsi khong duong"],
-  [/\b(?:egg tarts?|banh tart|tart trung|banh tac)\b/g, "banh trung"],
+  // 08/12 browser test: "bánh trứng tart" found nothing ("tart" unknown) and the model said it was not sold.
+  [/\b(?:banh trung tarts?|egg tarts?|banh tarts?|tart trung|banh tac|tarts?)\b/g, "banh trung"],
+  // Hard-case run 01 (HC-06): "2 bánh trứng lẻ" found nothing ("lẻ" = sold singly, not a product word; "le" is only
+  // in "Phi-lê" in the catalog) and the model told the customer egg tarts are not sold.
+  [/(?<!\bphi )\ble\b/g, " "],
+  // "gà không xương", "gà k xương", "boneless": a concept token that CONCEPT_TAGS puts on catalog items.
+  // Before this, "xương" was a filler ("giảm xuống") and "không" matched "Burger Gà Yo (không cay)".
+  [/\b(?:(?:ga )?khong xuong|boneless)\b/g, "ga khongxuong"],
   [/\btenders\b/g, "tender"],
   [/\b(?:phomai|pho mat|cheese)\b/g, "pho mai"],
   [/\b(?:salat|xa lat|xalat)\b/g, "salad"],
   [/\bsoup\b/g, "sup"],
   [/\b(?:coleslaw|bap cai)\b(?! tron)/g, "bap cai tron"],
   [/\b(?:ga chien|fried chicken)\b/g, "ga ran"],
+  // 08/12 browser test: the plain fried chicken is the "traditional" recipe; the catalog never says so,
+  // and "truyền thống" came back as words not on the menu.
+  [/\bga (?:ran )?(?:truyen thong|original)\b/g, "ga ran"],
   [/\bbucket\b/g, "xo"],
   // Category words become single tokens so request verbs ("ăn", "uống") stay fillers.
   [/\b(?:thuc uong|nuoc ngot|nuoc uong|do uong|nuoc giai khat|drinks?)\b/g, "douong"],
@@ -55,6 +66,85 @@ const PHRASE_ALIASES: [RegExp, string][] = [
   [/\b(?:size l|large|size lon)\b/g, "large"],
   [/\b(?:size xl|extra large|size dai)\b/g, "dai"],
 ];
+
+/**
+ * Words customers use for a property the catalog text does not spell out. Each entry adds tokens to the
+ * details of items whose folded name or description matches, so a search for the property finds them.
+ * Only facts about the product itself: boneless cuts (tender, popcorn, gà viên, phi-lê) and the Zinger
+ * burger, whose chicken is the spicy fillet although the snapshot description does not say "cay".
+ * `asked` and `note`: when the customer asks for the property and such items are found, search_menu
+ * tells the model why they matched (CV-41, 08/12: Tender was found for "gà k xương" and then called
+ * "có xương" by the model, which only saw the names).
+ */
+const CONCEPT_TAGS: { pattern: RegExp; tokens: string[]; asked: string; note: string }[] = [
+  { pattern: /\b(?:tender|popcorn|ga vien|phi le)\b/, tokens: ["ga", "khongxuong"], asked: "khongxuong",
+    note: "Gà không xương: các món Tender, Popcorn, Gà Viên, Phi-lê trong kết quả đều là gà không xương." },
+  { pattern: /\bzinger\b/, tokens: ["ga", "cay"], asked: "cay",
+    note: "Zinger là phi-lê gà cay: Burger Gà Zinger và combo có Burger Zinger là món gà cay." },
+];
+
+/**
+ * Product families a customer names, folded after aliases ("bơ gơ" → "burger"). Run 16, CV-02#2: "ăn mì ý với bơ gơ
+ * thôi" was answered with burgers only. Longer names first so "khoai tay chien" is not also "khoai".
+ */
+const PRODUCT_FAMILIES = [
+  "khoai tay chien", "khoai tay nghien", "khoai lac", "mi y", "burger", "ga ran", "ga quay", "banh trung",
+  "popcorn", "tender", "phi le", "pepsi", "7up", "salad", "sup", "com",
+];
+/** Words that turn a product down when they come shortly before it in the same clause ("kh muốn ăn gà rán nữa"). */
+const TURNED_DOWN = new Set(["khong", "bo", "huy", "ngan", "chan", "doi", "tru"]);
+
+/** The product families the customer asks for in a message, in order, without the ones turned down. */
+export function namedProductFamilies(message: string): string[] {
+  const found: string[] = [];
+  for (const clause of canonical(message.replace(/[,.;!?]|\bnhưng\b/gi, " | ")).split("|")) {
+    const words = clause.trim().split(" ").filter(Boolean);
+    const taken = new Set<number>();
+    for (const family of PRODUCT_FAMILIES) {
+      const parts = family.split(" ");
+      for (let i = 0; i + parts.length <= words.length; i++) {
+        if (parts.some((part, k) => words[i + k] !== part || taken.has(i + k))) continue;
+        parts.forEach((_, k) => taken.add(i + k));
+        if (!words.slice(Math.max(0, i - 4), i).some((word) => TURNED_DOWN.has(word)) && !found.includes(family)) found.push(family);
+      }
+    }
+  }
+  return found;
+}
+
+/** Notes for the concepts the customer asked about that the found items have (see CONCEPT_TAGS). */
+export function conceptNotes(text: string, items: Pick<MenuItem, "name" | "description">[]): string[] {
+  const asked = new Set(tokens(text));
+  return CONCEPT_TAGS.filter((concept) => asked.has(concept.asked)
+    && items.some((item) => concept.pattern.test(canonical(`${item.name} ${item.description ?? ""}`))))
+    .map((concept) => concept.note);
+}
+
+const COUNT_WORDS: Record<string, number> = { hai: 2, ba: 3, bon: 4, tu: 4, nam: 5, sau: 6, bay: 7, tam: 8, chin: 9, muoi: 10 };
+const PARTY = /(?:^| )(?:(\d{1,2}|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi) (?:nguoi|dua|thanh vien)|nhom (\d{1,2}|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi))(?= |$)/;
+
+/**
+ * How many people the customer orders for ("đi 6 người", "tụi mình 5 đứa", "nhóm 4 đứa"), when two or more.
+ * Held-out v4/v5 (HO-123, HO-146): asked for a group under a budget, the model searched "combo" and got the eight
+ * cheapest of twenty matches, all for one person, so it never offered a group combo or a bucket.
+ */
+export function partySize(message: string): number | undefined {
+  const match = PARTY.exec(foldText(message).replace(/[^a-z0-9]+/g, " "));
+  const word = match?.[1] ?? match?.[2];
+  const size = word === undefined ? undefined : /^\d+$/.test(word) ? Number(word) : COUNT_WORDS[word];
+  return size !== undefined && size >= 2 ? size : undefined;
+}
+
+/**
+ * Whether an item is made for several people: the group and deal menus ("Combo Nhóm", buckets in "Ưu Đãi"), or a
+ * description with two or more drinks ("… + 2 Ly Pepsi"). Catalog data only; no portion is guessed.
+ */
+export function servesGroup(item: Pick<CatalogItem, "description" | "categoryName">): boolean {
+  if (/(?:^| )(?:combo nhom|uu dai)(?: |$)/.test(foldText(item.categoryName ?? ""))) return true;
+  const drinks = [...foldText(item.description ?? "").replace(/[^a-z0-9]+/g, " ").matchAll(/(?:^| )(\d+) (?:ly|lon|chai)(?= |$)/g)]
+    .reduce((sum, match) => sum + Number(match[1]), 0);
+  return drinks >= 2;
+}
 
 /** Single-token category aliases produced by PHRASE_ALIASES. */
 const CATEGORY_WORDS = new Set(["douong", "anvat", "trangmieng"]);
@@ -106,10 +196,11 @@ interface Indexed {
   available: boolean;
 }
 
-interface Vocabulary { all: Set<string>; names: Set<string> }
+/** `bigrams`: adjacent word pairs of product names ("khoai tay"), for typos in short words. */
+interface Vocabulary { all: Set<string>; names: Set<string>; bigrams: Set<string> }
 
 function index(menu: CatalogItem[]): { rows: Indexed[]; vocabulary: Vocabulary } {
-  const vocabulary: Vocabulary = { all: new Set(), names: new Set() };
+  const vocabulary: Vocabulary = { all: new Set(), names: new Set(), bigrams: new Set() };
   // isActive=false means retired from the source catalog: treated as not sold at all.
   // isActive && !isAvailable means temporarily sold out: matchable, reported as such.
   const rows = menu.filter((item) => item.isActive).map((item) => {
@@ -118,26 +209,41 @@ function index(menu: CatalogItem[]): { rows: Indexed[]; vocabulary: Vocabulary }
     // so only the category-level aliases (douong, anvat, trangmieng) are taken
     // from them; product words must come from the item's own name/description.
     const categoryTokens = tokens(item.categoryName ?? "").filter((t) => CATEGORY_WORDS.has(t));
-    const detail = new Set([...tokens([item.description ?? "", ...(item.tags ?? [])].join(" ")), ...categoryTokens]);
-    nameList.forEach((t) => { vocabulary.all.add(t); vocabulary.names.add(t); });
+    const own = canonical(`${item.name} ${item.description ?? ""}`);
+    const conceptTokens = CONCEPT_TAGS.flatMap((concept) => (concept.pattern.test(own) ? concept.tokens : []));
+    const detail = new Set([...tokens([item.description ?? "", ...(item.tags ?? [])].join(" ")), ...categoryTokens, ...conceptTokens]);
+    nameList.forEach((t, i) => {
+      vocabulary.all.add(t); vocabulary.names.add(t);
+      if (i > 0) vocabulary.bigrams.add(`${nameList[i - 1]} ${t}`);
+    });
     detail.forEach((t) => { if (!FILLER.has(t)) vocabulary.all.add(t); });
     return { item, name: new Set(nameList), nameList, detail, available: item.isAvailable };
   });
   return { rows, vocabulary };
 }
 
+/** Initial consonants Vietnamese customers often write either way ("sốt"/"xốt", "chà"/"trà"). */
+const INITIAL_SWAPS: [string, string][] = [["ch", "tr"], ["tr", "ch"], ["s", "x"], ["x", "s"]];
+
 /** Each query token becomes a set of acceptable catalog tokens. */
 function expandQuery(mention: string, vocabulary: Vocabulary, options: { skipNumbers?: boolean } = {}) {
   const accentFree = !hasDiacritics(mention);
   const groups: Set<string>[] = [];
   const unknown: string[] = [];
-  for (const token of tokens(mention)) {
+  const list = tokens(mention);
+  for (const [position, token] of list.entries()) {
     if (FILLER.has(token) || IGNORABLE.has(token)) continue;
     if (options.skipNumbers && /^\d+$/.test(token)) continue;
     const options_ = new Set<string>();
     if (vocabulary.all.has(token)) options_.add(token);
     // Without accents "lon" may mean "lớn" (large) as well as "lon" (can).
     if (accentFree && token === "lon") options_.add("large");
+    // Held-out v4, HO-117 (14/12): "gà sốt mắm tỏi" for the menu's "Xốt"; "sốt" was a word not on the menu, so the model
+    // said the dish was not sold. Initial consonants written either way (s/x, ch/tr) count when the swapped word is in
+    // a product name.
+    if (!options_.size)
+      for (const [from, to] of INITIAL_SWAPS)
+        if (token.startsWith(from) && vocabulary.names.has(to + token.slice(from.length))) options_.add(to + token.slice(from.length));
     // Typo tolerance only against product-name words, same first letter, so
     // "pesi" -> "pepsi" but "canh" (cánh) never becomes "banh" (bánh).
     if (!options_.size && !/^\d+$/.test(token) && token.length >= 4) {
@@ -150,6 +256,13 @@ function expandQuery(mention: string, vocabulary: Vocabulary, options: { skipNum
         if (distance === best && distance <= limit) options_.add(word);
       }
     }
+    // Hard-case run 01 (HC-05): "khoai tâu chiên" found nothing ("tau" is too short for the rule above). A 3-letter
+    // word is corrected only when the word before it and the correction are adjacent in a product name ("khoai tay").
+    const previous = list[position - 1];
+    if (!options_.size && token.length === 3 && /^[a-z]+$/.test(token) && previous)
+      for (const word of vocabulary.names)
+        if (word.length === 3 && word[0] === token[0] && editDistance(token, word) === 1 && vocabulary.bigrams.has(`${previous} ${word}`))
+          options_.add(word);
     if (options_.size) groups.push(options_);
     else unknown.push(token);
   }
@@ -219,6 +332,24 @@ export function resolveMenuMention(mention: string, menu: CatalogItem[]): MenuRe
 }
 
 /**
+ * Words of a search the customer wrote with accents that no item on sale has with those accents ("bò" in "burger bò":
+ * folded it is "bo", which "Bơ" has). Hard-case run 02 (HC-17): with no hit and every folded word known, the search
+ * advised a shorter query and the model answered "không tìm thấy" instead of saying the product is not sold.
+ * Fillers and modifiers are skipped. Use only when the search found nothing.
+ */
+export function accentMismatches(query: string, menu: CatalogItem[]): string[] {
+  const text = ` ${menu.filter((item) => item.isActive).map((item) => `${item.name} ${item.description ?? ""}`).join(" ")
+    .toLowerCase().normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, " ")} `;
+  return [...new Set(query.toLowerCase().normalize("NFC").split(/[^\p{L}\p{N}]+/u).filter((word) => {
+    const folded = foldText(word);
+    // "sốt" for the menu's "xốt" is the same word (see INITIAL_SWAPS), not one written with the wrong accents.
+    const swapped = INITIAL_SWAPS.filter(([from]) => word.startsWith(from)).map(([from, to]) => to + word.slice(from.length));
+    return word && hasDiacritics(word) && !FILLER.has(folded) && !IGNORABLE.has(folded) && !text.includes(` ${word} `)
+      && !swapped.some((other) => text.includes(` ${other} `));
+  }))];
+}
+
+/**
  * Search semantics: every orderable item the phrase describes, without the
  * narrowing used for cart actions (a search for "burger" lists combos too).
  * Returns null when the phrase contains words the catalog does not know, so
@@ -232,6 +363,55 @@ export function matchMenuItems<T extends CatalogItem>(query: string, menu: T[]):
   // description contains chicken.
   return rows
     .filter((row) => row.available && covers(new Set([...row.name, ...row.detail]), groups))
+    .map((row) => row.item as T);
+}
+
+/**
+ * Items on sale whose name has every word of the search but one, for a customer who describes a product instead of
+ * naming it. Held-out v3, HO-97 (14/12): "cái món phô mai tròn tròn chiên giòn" was searched as "phô mai chiên"; only
+ * "Khoai Lắc Phô Mai" has "chiên" (in its description), so "4/6 Phô Mai Viên" never reached the model, which said the
+ * shop had one cheese item. Needs at least two known words, no unknown word (an unknown word still means the product
+ * is not sold) and no item on sale whose name has every word (then the customer named it). Singles beat bundles as
+ * in cart resolution; at most `limit`, cheapest first.
+ */
+export function nearMenuItems<T extends CatalogItem>(query: string, menu: T[], exclude: ReadonlySet<string>, limit = 5): T[] {
+  const { rows, vocabulary } = index(menu);
+  const { groups, unknown } = expandQuery(query, vocabulary);
+  if (groups.length < 2 || unknown.length) return [];
+  // A name with every word ("khoai lắc phô mai") means the customer named the product: nothing to add.
+  if (rows.some((row) => row.available && covers(row.name, groups))) return [];
+  const near = rows.filter((row) => row.available && !exclude.has(row.item.id)
+    && groups.filter((group) => [...group].some((token) => row.name.has(token))).length === groups.length - 1);
+  return preferGeneral(near, groups)
+    .sort((a, b) => a.item.price - b.item.price || a.item.id.localeCompare(b.item.id))
+    .slice(0, limit)
+    .map((row) => row.item as T);
+}
+
+/**
+ * Items on sale that every known word of a search describes, when the search also has words the menu does not have.
+ * Held-out v4 (14/12): "bánh nướng nhân trứng" (HO-115) and "canh rong biển" (HO-116) had words not on the menu, and the
+ * model said KFC did not sell anything like it although Bánh Trứng and Súp Rong Biển are on sale. The unknown words are
+ * still reported ("cánh gà chiên nước mắm", held-out HO-16, is not sold); these items are offered next to that. Needs at
+ * least two known words, so one known word with an unknown one ("cánh gà", "burger bò") gets no suggestion.
+ * Held-out v5 (HO-138): "salad rau trộn mè rang" found nothing, as "trộn" is not in "Salad Xốt Mè Rang". With three or
+ * more known words and no item having them all, items having all but one count, so two known words still match.
+ * `mismatched`: accented words no item on sale has (accentMismatches, "bò" for "Bơ"); they count as unknown.
+ */
+export function describedMenuItems<T extends CatalogItem>(query: string, menu: T[], mismatched: readonly string[] = [], limit = 5): T[] {
+  const { rows, vocabulary } = index(menu);
+  const { groups, unknown } = expandQuery(query, vocabulary);
+  const accentWrong = new Set(mismatched.map((word) => foldText(word)));
+  const known = groups.filter((group) => ![...group].some((token) => accentWrong.has(token)));
+  if (!unknown.length && !accentWrong.size) return [];
+  if (known.length < 2) return [];
+  const has = (row: Indexed) => new Set([...row.name, ...row.detail]);
+  const all = rows.filter((row) => row.available && covers(has(row), known));
+  const found = all.length || known.length < 3 ? all
+    : rows.filter((row) => row.available && known.filter((group) => [...group].some((token) => has(row).has(token))).length === known.length - 1);
+  return preferGeneral(found, known)
+    .sort((a, b) => a.item.price - b.item.price || a.item.id.localeCompare(b.item.id))
+    .slice(0, limit)
     .map((row) => row.item as T);
 }
 

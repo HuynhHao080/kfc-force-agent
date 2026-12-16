@@ -25,7 +25,7 @@ export function ProposalCard({
         ))}
       </ul>
       <p className="small muted">
-        Có hiệu lực đến{" "}
+        Giá demo, chưa thanh toán. Có hiệu lực đến{" "}
         {new Intl.DateTimeFormat("vi-VN", {
           hour: "2-digit",
           minute: "2-digit",

@@ -112,7 +112,7 @@ export class CartTool extends AgentTool<CartToolInput, CartToolOutput> {
     return {
       cart: view.cart,
       items: view.items,
-      message: `Đã thêm ${quantity} ${menuItem.name} vào giỏ hàng.`,
+      message: `Đã thêm ${quantity} × ${menuItem.name} vào giỏ hàng.`,
     };
   }
 

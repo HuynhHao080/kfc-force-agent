@@ -303,3 +303,34 @@ test("22 cart questions are answered from the stored cart when the model propose
   assert.match(groundedReply("giỏ mình bao nhiêu tiền", records.items, records.categories, cart), /105\.000/);
   assert.doesNotMatch(String(groundedReply("bỏ burger tôm khỏi giỏ", records.items, records.categories, cart)), /Tổng cộng/, "edits are not answered as a cart summary");
 });
+
+test("23 08/12 browser test: 'bánh trứng tart', 'gà k xương', 'combo gà cay', 'gà rán truyền thống' find real items", async () => {
+  const { menuService } = services();
+  const names = async (q) => (await menuService.searchMenuItemsForCustomer(q, { sort: "price_asc" })).map((i) => i.name);
+  for (const q of ["bánh trứng tart", "banh trung tart", "tart", "egg tart"])
+    assert.deepEqual((await names(q)).slice(0, 2), ["1 Bánh Trứng", "4 Bánh Trứng"], q);
+  for (const q of ["gà không xương", "gà k xương", "ga ko xuong", "boneless"]) {
+    const hits = await names(q);
+    for (const name of ["3 Miếng Gà Rán Tender", "Gà Viên Popcorn (Vừa)", "1 Miếng Phi-lê Gà Quay"]) assert.ok(hits.includes(name), `${q} → ${name}`);
+    assert.ok(!hits.includes("Burger Gà Yo"), `${q}: "không" no longer matches "(không cay)"`);
+    assert.ok(!hits.includes("1 Miếng Gà Rán"), `${q}: bone-in chicken is not boneless`);
+  }
+  assert.ok((await names("combo gà cay khoai tây chiên")).includes("Combo Burger Zinger"));
+  assert.ok((await names("gà cay")).includes("Burger Gà Zinger"));
+  assert.deepEqual(await names("burger gà yo không cay"), ["Burger Gà Yo"], "'không cay' is unchanged");
+  assert.ok((await names("pepsi không đường")).every((n) => n.startsWith("Pepsi Không Đường")), "'không đường' is unchanged");
+  assert.deepEqual(rankMenuCandidates("bánh trứng tart", records.items).unknownTokens, [], "'tart' is no longer reported as not on the menu");
+  assert.ok((await names("2 miếng gà rán truyền thống")).includes("2 Miếng Gà Rán"), "'truyền thống' is the plain fried chicken");
+  assert.deepEqual(rankMenuCandidates("lấy mình 2 miếng gà rán truyền thống", records.items).unknownTokens, []);
+});
+
+test("24 run 16, CV-02#2: product families a customer names, without the ones turned down", () => {
+  const { namedProductFamilies } = require("../src/lib/agent/understanding/menu-resolver.ts");
+  assert.deepEqual(namedProductFamilies("à thôi, giờ mình kh muốn ăn gà rán nữa, ăn mì ý với bơ gơ thôi"), ["mi y", "burger"]);
+  assert.deepEqual(namedProductFamilies("lấy mình 2 miếng gà rán truyền thống, 1 pepsi vừa với 1 phần khoai lắc nha"), ["khoai lac", "ga ran", "pepsi"]);
+  assert.deepEqual(namedProductFamilies("nay ngán cơm quá, có combo gà cay với khoai tây chiên không"), ["khoai tay chien"], "'ngán cơm' turns cơm down");
+  assert.deepEqual(namedProductFamilies("đổi gà rán thành mì ý"), [], "a swap is left to the cart rules");
+  assert.deepEqual(namedProductFamilies("bỏ pepsi đi"), []);
+  assert.deepEqual(namedProductFamilies("có pepsi với 7up không"), ["pepsi", "7up"], "'không' after the products is a question, not a refusal");
+  assert.deepEqual(namedProductFamilies("chào shop"), []);
+});

@@ -19,9 +19,9 @@
     },
     "DailyRequestLimit": {
       "Type": "Number",
-      "Default": 25,
+      "Default": 200,
       "MinValue": 0,
-      "MaxValue": 1000
+      "MaxValue": 200
     }
   },
   "Resources": {
@@ -212,6 +212,44 @@
       "DeletionPolicy": "Retain",
       "UpdateReplacePolicy": "Retain"
     },
+    "ChannelIdSecret": {
+      "Type": "AWS::SecretsManager::Secret",
+      "Properties": {
+        "Description": "KFC graduation ChannelIdSecret",
+        "GenerateSecretString": {
+          "PasswordLength": 64,
+          "ExcludePunctuation": true
+        }
+      },
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain"
+    },
+    "WhatsAppVerifySecret": {
+      "Type": "AWS::SecretsManager::Secret",
+      "Properties": {
+        "Description": "KFC graduation WhatsAppVerifySecret",
+        "GenerateSecretString": {
+          "PasswordLength": 64,
+          "ExcludePunctuation": true
+        }
+      },
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain"
+    },
+    "WhatsAppSecret": {
+      "Type": "AWS::SecretsManager::Secret",
+      "Properties": {
+        "Description": "KFC graduation WhatsApp values set by the owner",
+        "GenerateSecretString": {
+          "SecretStringTemplate": "{\"accessToken\":\"\",\"appSecret\":\"\",\"phoneNumberId\":\"\",\"graphVersion\":\"\",\"testRecipientAllowlist\":\"\"}",
+          "GenerateStringKey": "unused",
+          "PasswordLength": 16,
+          "ExcludePunctuation": true
+        }
+      },
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain"
+    },
     "HostRole": {
       "Type": "AWS::IAM::Role",
       "Properties": {
@@ -246,7 +284,7 @@
                   ],
                   "Resource": [
                     {
-                      "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.anthropic.claude-haiku-5-5"
+                      "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.anthropic.claude-haiku-4-5-20251001-v1:0"
                     }
                   ],
                   "Condition": {
@@ -265,7 +303,7 @@
                   ],
                   "Resource": [
                     {
-                      "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/anthropic.claude-haiku-5-5"
+                      "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0"
                     }
                   ],
                   "Condition": {
@@ -274,7 +312,7 @@
                         "Ref": "AWS::Region"
                       },
                       "bedrock:InferenceProfileArn": {
-                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.anthropic.claude-haiku-5-5"
+                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.anthropic.claude-haiku-4-5-20251001-v1:0"
                       }
                     }
                   }
@@ -287,14 +325,14 @@
                   ],
                   "Resource": [
                     {
-                      "Fn::Sub": "arn:${AWS::Partition}:bedrock:::foundation-model/anthropic.claude-haiku-5-5"
+                      "Fn::Sub": "arn:${AWS::Partition}:bedrock:::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0"
                     }
                   ],
                   "Condition": {
                     "StringEquals": {
                       "aws:RequestedRegion": "unspecified",
                       "bedrock:InferenceProfileArn": {
-                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.anthropic.claude-haiku-5-5"
+                        "Fn::Sub": "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/global.anthropic.claude-haiku-4-5-20251001-v1:0"
                       }
                     }
                   }
@@ -313,6 +351,15 @@
                     },
                     {
                       "Ref": "OriginSecret"
+                    },
+                    {
+                      "Ref": "ChannelIdSecret"
+                    },
+                    {
+                      "Ref": "WhatsAppVerifySecret"
+                    },
+                    {
+                      "Ref": "WhatsAppSecret"
                     }
                   ]
                 },
@@ -423,7 +470,19 @@
                 {
                   "Ref": "OriginSecret"
                 },
-                "\",\"model\":\"global.anthropic.claude-haiku-5-5\",\"dailyLimit\":",
+                "\",\"channelIdSecret\":\"",
+                {
+                  "Ref": "ChannelIdSecret"
+                },
+                "\",\"whatsappVerifySecret\":\"",
+                {
+                  "Ref": "WhatsAppVerifySecret"
+                },
+                "\",\"whatsappSecret\":\"",
+                {
+                  "Ref": "WhatsAppSecret"
+                },
+                "\",\"model\":\"global.anthropic.claude-haiku-4-5-20251001-v1:0\",\"dailyLimit\":",
                 {
                   "Ref": "DailyRequestLimit"
                 },
@@ -602,6 +661,16 @@
     "DistributionId": {
       "Value": {
         "Ref": "Distribution"
+      }
+    },
+    "WhatsAppSecretArn": {
+      "Value": {
+        "Ref": "WhatsAppSecret"
+      }
+    },
+    "WhatsAppVerifySecretArn": {
+      "Value": {
+        "Ref": "WhatsAppVerifySecret"
       }
     }
   }
