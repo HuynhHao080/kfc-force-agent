@@ -2032,6 +2032,58 @@ test("88 kitchen 'Hết món' (setAvailability): only the flag changes, after an
   }
 });
 
+test("90 WhatsApp checks quantities, quote remainders, direct suggestions and item status", () => {
+  const catalog = [
+    { id: "pepsi", name: "Pepsi (Lon)", price: 23000, available: true, category: "Thức Uống" },
+    { id: "burger", name: "Burger Tôm", price: 45000, available: false },
+    { id: "pasta", name: "Mì Ý Gà Viên", price: 43000, available: true },
+  ];
+  const check = (reply, evidence = {}) => checkReply(reply, { catalog, brandRestricted: true, ...evidence });
+  for (const reply of [
+    "Hai lon Pepsi (Lon) giá 46.000 ₫. Bạn còn 4.000 ₫.",
+    "2 × Pepsi (Lon) giá 23.000 ₫ mỗi lon. Còn dư 4.000 ₫.",
+    "Bạn có thể chọn Pepsi nhé.",
+    "Bạn có thể chọn món khác nhé.",
+    "Burger Tôm đã hết, bạn thử Mì Ý Gà Viên nhé.",
+    "Bạn nên bỏ Burger Tôm khỏi giỏ.",
+  ]) {
+    const result = check(reply, { budgetVnd: 50000 });
+    assert.ok(result.ok, reply + " " + result.problems.join(" "));
+  }
+  for (const reply of [
+    "Hai lon Pepsi (Lon) giá 69.000 ₫.",
+    "Hai lon Pepsi (Lon) giá 46.000 ₫ mỗi lon.",
+    "Pepsi (Lon) giá 23.000 ₫. Bạn còn 32.000 ₫.",
+    "Bạn còn 32.000 ₫.",
+    "Pepsi (Lon) đang bán. Mình gợi ý Trà Đào Cam Sả nhé.",
+    "Burger Tôm vẫn còn. Mì Ý Gà Viên đang bán; bạn có thể xem hết thực đơn.",
+    "Burger Tôm đã hết. Bạn có thể chọn Burger Tôm ngay nhé.",
+  ]) assert.equal(check(reply, { budgetVnd: 50000 }).ok, false, reply);
+  assert.equal(check("Pepsi (Lon) giá 23.000 ₫. Bạn còn 0 ₫.", { budgetVnd: 23000 }).ok, true);
+});
+
+test("91 WhatsApp uses the customer's explicit budget to correct a model reply before sending", async () => {
+  const userId = user();
+  const budget = 100000;
+  let item;
+  const model = scripted([
+    tool("search_menu", { query: "Pepsi Lon" }),
+    (messages) => {
+      item = lastToolResult(messages).items[0];
+      return text(`${item.name} giá ${vnd(item.price)}. Bạn còn ${vnd(budget - item.price + 5000)}.`);
+    },
+    (messages) => {
+      assert.match(messages.at(-1).content, /Số tiền còn dư theo ngân sách khách/);
+      return text(`${item.name} giá ${vnd(item.price)}. Bạn còn ${vnd(budget - item.price)}.`);
+    },
+  ]);
+  const result = await turn(model, userId, "Ngân sách mình có 100k, tìm Pepsi lon nhé", { platform: "whatsapp" });
+  assert.equal(model.calls.length, 3);
+  assert.ok(result.reply.includes(vnd(budget - item.price)));
+  assert.equal(result.requiresConfirmation, false);
+  assert.equal((await services.cartService.getCartView(userId))?.items.length ?? 0, 0);
+});
+
 test("89 sold-out notice: names each item with the right wording, offers close items on sale only, skips ids it cannot name", () => {
   const { alternativesFor, soldOutNotice, unavailableItems } = require("../src/lib/sold-out.ts");
   const menu = [

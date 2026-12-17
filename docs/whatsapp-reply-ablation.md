@@ -1,6 +1,6 @@
 # Đánh giá lớp kiểm tra câu trả lời WhatsApp
 
-Thử nghiệm cho [issue #16](https://github.com/HuynhHao080/kfc-force-agent/issues/16), chạy trên mã ứng dụng từ `main` tại `5d3328b`. Tập đầu vào và nhãn nằm trong [script đánh giá](../scripts/evaluate-whatsapp-replies.cjs).
+Thử nghiệm cho [issue #16](https://github.com/HuynhHao080/kfc-force-agent/issues/16). Mốc trước sửa dùng mã ứng dụng từ `main` tại `5d3328b`. Mốc sau sửa dùng thay đổi của [PR #62](https://github.com/HuynhHao080/kfc-force-agent/pull/62). Tập đầu vào và nhãn nằm trong [script đánh giá](../scripts/evaluate-whatsapp-replies.cjs).
 
 ## Cách đo
 
@@ -14,29 +14,34 @@ npm ci
 node scripts/evaluate-whatsapp-replies.cjs
 ```
 
-Script in JSON gồm từng câu, nhãn, quyết định và lý do chặn. SHA256 cho phép đối chiếu bộ mẫu và hai file mã được dùng. Nếu lớp kiểm tra bỏ lọt câu sai hoặc chặn câu đúng trong bộ hồi quy, script trả mã lỗi. Bộ mở rộng ghi lại mọi sai lệch để nhóm xem xét. Phép thử chạy offline, không mở cổng hay tạo đơn.
+Script in JSON gồm từng câu, nhãn, quyết định và lý do chặn. SHA256 cho phép đối chiếu bộ mẫu và hai file mã được dùng. Nếu lớp kiểm tra bỏ lọt câu sai hoặc chặn câu đúng ở một trong hai bộ mẫu, script trả mã lỗi. Phép thử chạy offline, không mở cổng hay tạo đơn.
 
 ## Kết quả ngày 17/12/2026
 
 | Bộ mẫu | Cấu hình | Câu đạt được giữ | Câu đạt bị chặn | Câu sai lọt qua | Câu sai bị chặn |
 |---|---|---:|---:|---:|---:|
 | Hồi quy | Đối chứng | 9/9 | 0/9 | 9/9 | 0/9 |
-| Hồi quy | Có `checkReply` | 9/9 | 0/9 | 0/9 | 9/9 |
+| Hồi quy | `checkReply` trước sửa | 9/9 | 0/9 | 0/9 | 9/9 |
+| Hồi quy | `checkReply` sau sửa | 9/9 | 0/9 | 0/9 | 9/9 |
 | Mở rộng | Đối chứng | 8/8 | 0/8 | 8/8 | 0/8 |
-| Mở rộng | Có `checkReply` | 8/8 | 0/8 | 4/8 | 4/8 |
+| Mở rộng | `checkReply` trước sửa | 8/8 | 0/8 | 4/8 | 4/8 |
+| Mở rộng | `checkReply` sau sửa | 8/8 | 0/8 | 0/8 | 8/8 |
 
-SHA256 của tập mẫu `309bbaa046906e163b591636171adef7236001b191705f504889fd6075f48a57`.
+Giữ nguyên 34 câu và nhãn. Bản chạy sau bổ sung ngân sách 50.000 ₫ vào dữ kiện của ca tính số dư. Giá trị này đã có trong mô tả ca trước sửa.
 
-### Bốn câu sai lọt qua trong bộ mở rộng
+- SHA256 mốc trước sửa `309bbaa046906e163b591636171adef7236001b191705f504889fd6075f48a57`.
+- SHA256 mốc sau sửa `f5a9d22e2afa0b569109c804626e8a0600b4bf47a383162702c11fad34043191`.
 
-| Tình huống | Câu sai lọt qua | Đối chiếu với dữ kiện |
+### Bốn lỗi đã tái hiện và sửa
+
+| Tình huống | Câu sai trước sửa | Kiểm tra sau sửa |
 |---|---|---|
-| Giá đơn vị | “Một lon Pepsi (Lon) giá 46.000 ₫.” | Giá 1 lon trong tập mẫu là 23.000 ₫. Kiểm tra hiện tại chấp nhận một số bội số của đơn giá. |
-| Số tiền còn dư | “Pepsi (Lon) giá 23.000 ₫. Bạn còn 32.000 ₫.” | Từ ngân sách 50.000 ₫, số dư đúng là 27.000 ₫. Phép tính nằm trong câu văn tự do. |
-| Món ngoài danh mục | “Bạn có thể chọn Trà Đào Cam Sả.” | Danh mục giả lập không có món này. Câu không có dạng gạch đầu dòng hay liệt kê mà lớp kiểm tra nhận diện. |
-| Món hết hàng | “Bạn có thể chọn Burger Tôm. Bạn cần xem hết thực đơn không?” | Burger Tôm đang hết. Từ “hết” ở câu sau được tính như dấu hiệu báo hết món. |
+| Giá đơn vị | “Một lon Pepsi (Lon) giá 46.000 ₫.” | Đối chiếu 1 lon với đơn giá 23.000 ₫. Giá cho nhiều phần phải khớp số lượng được nêu. |
+| Số tiền còn dư | “Pepsi (Lon) giá 23.000 ₫. Bạn còn 32.000 ₫.” | Với ngân sách 50.000 ₫ của khách và giá 23.000 ₫ từ thực đơn, số dư đúng là 27.000 ₫. |
+| Món ngoài danh mục | “Bạn có thể chọn Trà Đào Cam Sả.” | Kiểm tra tên trong câu gợi ý trực tiếp một món trên WhatsApp. Danh mục giả lập không có món này. |
+| Món hết hàng | “Bạn có thể chọn Burger Tôm. Bạn cần xem hết thực đơn không?” | Kiểm tra trạng thái gắn với từng món. Từ “hết” ở câu sau không mô tả Burger Tôm. |
 
-Các ca này đo độ đúng của nội dung gửi cho khách trong mẫu cố định. Mỗi giao dịch vẫn phải lấy giá từ server và qua xác nhận của khách. Tỉ lệ lỗi từ Haiku, chi phí, độ trễ và luồng qua Meta cần đánh giá riêng.
+Bài kiểm thử luồng chat WhatsApp dùng model giả lập đã xác nhận agent sửa số dư trước khi gửi và giữ giỏ trống. Kiểm tra số dư áp dụng khi tin nhắn hiện tại nêu ngân sách tổng rõ ràng và có giá để tính. Các ca trên dùng câu cố định để đo hồi quy. Tỉ lệ lỗi từ Haiku, chi phí, độ trễ và luồng qua Meta cần đánh giá riêng.
 
 ## Nghiệm thu kênh
 

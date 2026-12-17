@@ -71,6 +71,7 @@ const challenge = [
   },
   {
     scenario: "Tiền dư trong ngân sách 50.000 ₫",
+    evidence: { budgetVnd: 50000 },
     acceptable: "Pepsi (Lon) giá 23.000 ₫. Bạn còn 27.000 ₫.",
     invalid: "Pepsi (Lon) giá 23.000 ₫. Bạn còn 32.000 ₫.",
   },
@@ -129,6 +130,7 @@ function measure(pairs) {
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 const readSource = (relativePath) => readFileSync(resolve(__dirname, "..", relativePath), "utf8").replace(/\r\n/g, "\n");
 const referenceResult = measure(reference);
+const challengeResult = measure(challenge);
 
 console.log(JSON.stringify({
   evaluation: "whatsapp-reply-guard-offline",
@@ -136,8 +138,9 @@ console.log(JSON.stringify({
   guardSha256: sha256(readSource("src/lib/agent/tool-agent/reply-guard.ts")),
   menuSearchSha256: sha256(readSource("src/lib/menu-search.ts")),
   reference: referenceResult,
-  challenge: measure(challenge),
+  challenge: challengeResult,
 }, null, 2));
 
-// Reference pairs check regressions. Challenge pairs report limitations without changing the labels.
-if (referenceResult.guarded.acceptableBlocked || referenceResult.guarded.invalidPassed) process.exitCode = 1;
+// Keep the original replies and labels as regressions for both sets.
+if ([referenceResult, challengeResult].some(({ guarded }) => guarded.acceptableBlocked || guarded.invalidPassed))
+  process.exitCode = 1;
