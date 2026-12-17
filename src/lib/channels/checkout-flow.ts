@@ -4,6 +4,7 @@ import type { ChannelCommercePort, ChannelQuote } from "./commerce";
 import { BUTTON, CANCEL_CHECKOUT_BUTTON, DEMO_PRICE_NOTE, money, withCheckoutButton } from "./messages";
 import type { CheckoutDraft, ConversationState, OutboundMessage } from "./types";
 import { vietnamPhoneFromWaId } from "./whatsapp/identity";
+import type { ReviewChoice } from "./messages";
 
 /** Bản nháp chốt đơn bỏ dở quá lâu thì hết hạn; tin chữ sau đó lại đi tới agent. */
 export const CHECKOUT_TTL_MS = 30 * 60 * 1000;
@@ -58,12 +59,19 @@ function reviewText(draft: CheckoutDraft, quote: ChannelQuote): string {
     draft.fulfillment === "delivery" ? `Giao tới: ${draft.address}` : "Nhận tại quán",
     `Người nhận: ${draft.customerName} · ${draft.phone}`,
     "Bấm “Đặt đơn” để gửi đơn tới cửa hàng.",
+    "Bạn có thể bấm “Sửa thông tin” nếu cần thay đổi.",
   ].join("\n");
 }
 
 /** Chuyển sang bước còn thiếu hoặc gửi bản xem lại theo báo giá mới nhất. */
 async function advance(ctx: FlowContext, draft: CheckoutDraft, note?: string): Promise<FlowResult> {
   const prefix = note ? note + "\n" : "";
+  if (draft.step === "phone" && !draft.phone) {
+    return {
+      patch: { checkout: draft },
+      replies: [ask(prefix + "Bạn nhắn số điện thoại Việt Nam muốn dùng để nhận đơn nhé.")],
+    };
+  }
   if (!draft.fulfillment) {
     const next = { ...draft, step: "fulfillment" as const, review: undefined };
     return { patch: { checkout: next }, replies: [ask(prefix + "Bạn muốn nhận món thế nào?", [
@@ -108,7 +116,10 @@ async function advance(ctx: FlowContext, draft: CheckoutDraft, note?: string): P
   const next: CheckoutDraft = { ...draft, step: "review", review };
   return {
     ...(unchanged ? {} : { patch: { checkout: next } }),
-    replies: [ask(prefix + reviewText(next, quote), [{ id: BUTTON.order(review.token), title: "Đặt đơn" }])],
+    replies: [ask(prefix + reviewText(next, quote), [
+      { id: BUTTON.order(review.token), title: "Đặt đơn" },
+      { id: BUTTON.reviewEdit(review.token, "menu"), title: "Sửa thông tin" },
+    ])],
   };
 }
 
@@ -139,6 +150,35 @@ export async function useProfileName(ctx: FlowContext): Promise<FlowResult> {
   const name = validName(ctx.state.profileName);
   if (!draft || draft.step !== "name" || !name) return draft ? advance(ctx, draft) : restart();
   return advance(ctx, { ...draft, customerName: name });
+}
+
+const EDITABLE_FIELD = { name: "customerName", phone: "phone", address: "address", fulfillment: "fulfillment" } as const;
+
+/** Các lựa chọn sửa chỉ áp dụng cho bản xem lại hiện tại của người gửi. */
+export async function editCheckoutReview(ctx: FlowContext, token: string, choice: ReviewChoice): Promise<FlowResult> {
+  const draft = activeCheckout(ctx.state, ctx.now?.());
+  if (!draft) return restart();
+  if (draft.step !== "review" || draft.review?.token !== token)
+    return advance(ctx, draft, "Lựa chọn này thuộc bản xem lại cũ. Mình gửi lại bước chốt đơn hiện tại nhé.");
+  if (choice === "back") return advance(ctx, draft);
+  if (choice === "menu") {
+    const row = (field: ReviewChoice, title: string) => ({ id: BUTTON.reviewEdit(token, field), title });
+    return { replies: [{
+      kind: "list",
+      text: "Bạn muốn sửa mục nào? Các thông tin còn lại và giỏ hàng được giữ lại.",
+      buttonLabel: "Chọn thông tin",
+      rows: [
+        row("name", "Đổi tên người nhận"),
+        row("phone", "Đổi số điện thoại"),
+        ...(draft.fulfillment === "delivery" ? [row("address", "Đổi địa chỉ giao")] : []),
+        row("fulfillment", "Đổi cách nhận"),
+        row("back", "Quay lại xem đơn"),
+      ],
+    }] };
+  }
+  if (choice === "address" && draft.fulfillment !== "delivery")
+    return advance(ctx, draft, "Đơn nhận tại quán không cần địa chỉ giao hàng.");
+  return advance(ctx, { ...draft, [EDITABLE_FIELD[choice]]: undefined, review: undefined, step: choice });
 }
 
 /**
@@ -173,8 +213,9 @@ export async function placeOrder(ctx: FlowContext, token: string): Promise<FlowR
   if (last?.token === token)
     return { replies: [text(`Đơn ${orderCode(last.orderId)} đã được đặt rồi (tổng ${money(last.total)}), bạn không cần bấm lại nhé.`)] };
   const draft = activeCheckout(ctx.state, ctx.now?.());
-  if (!draft?.review) return restart();
-  if (draft.review.token !== token) return advance(ctx, draft, "Nút này thuộc bản xem lại cũ, mình gửi lại thông tin đơn mới nhất:");
+  if (!draft) return restart();
+  if (draft.step !== "review" || draft.review?.token !== token)
+    return advance(ctx, draft, "Nút này thuộc bản xem lại cũ, mình gửi lại bước chốt đơn hiện tại:");
   if (!ctx.commerce.orderingEnabled())
     return { patch: { checkout: null }, replies: [text("Hiện cửa hàng chưa nhận đặt đơn qua WhatsApp.")] };
   try {

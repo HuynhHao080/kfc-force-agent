@@ -36,14 +36,15 @@ const { agentCoreChatPort } = require("../src/channels/lambda/channel-worker.ts"
 const runtime = localWhatsAppRuntime(readWhatsAppConfig());
 let seq = 0;
 /**
- * Sends customer messages (text, or {id, title} for a button) through the signed webhook and returns the replies.
+ * Sends customer messages through the signed webhook. Use {id, title, list: true} for a list reply.
  * An array delivers several webhooks before any of them is processed (e.g. a double tap).
  */
 async function say(waId, input, name = "Khách Test") {
   for (const one of Array.isArray(input) ? input : [input]) {
+    const replyType = one.list ? "list_reply" : "button_reply";
     const message = typeof one === "string"
       ? { type: "text", text: { body: one } }
-      : { type: "interactive", interactive: { type: "button_reply", button_reply: { id: one.id, title: one.title ?? "nút" } } };
+      : { type: "interactive", interactive: { type: replyType, [replyType]: { id: one.id, title: one.title ?? "nút" } } };
     const raw = JSON.stringify({ object: "whatsapp_business_account", entry: [{ id: "1", changes: [{ field: "messages", value: {
       messaging_product: "whatsapp", metadata: { display_phone_number: "15550000000", phone_number_id: "200000000000001" },
       contacts: [{ profile: { name }, wa_id: waId }],
@@ -58,6 +59,12 @@ async function say(waId, input, name = "Khách Test") {
 const textOf = (out) => out.map((p) => p.text?.body ?? p.interactive?.body?.text ?? "").join("\n");
 const buttonsOf = (out) => out.flatMap((p) => p.interactive?.action?.buttons?.map((b) => b.reply) ?? []);
 const button = (out, prefix) => buttonsOf(out).find((b) => b.id.startsWith(prefix));
+const rowsOf = (out) => out.flatMap((p) => p.interactive?.action?.sections?.flatMap((section) => section.rows) ?? []);
+function reviewChoice(out, choice) {
+  const row = rowsOf(out).find((row) => row.id.endsWith(":" + choice));
+  assert.ok(row, "review edit choice: " + choice);
+  return { ...row, list: true };
+}
 const cartOf = async (waId) => (await services.cartService.getCartView(channelUserId(waId, process.env.CHANNEL_ID_SECRET)))?.items ?? [];
 const userOf = (waId) => channelUserId(waId, process.env.CHANNEL_ID_SECRET);
 const pepsi = async () => (await services.menuService.getAvailableMenuItems()).find((item) => /pepsi/i.test(item.name));
@@ -404,6 +411,113 @@ test("11 the kitchen marks an item sold out: a waiting proposal names it; 'Chố
   } finally {
     for (const one of [item, inCart]) if (one) await services.adminService.setAvailability(one.id, true);
   }
+});
+
+test("11b editing contact and address requires a new review without losing the current draft or calling the agent", async () => {
+  const waId = "84900000117";
+  const userId = userOf(waId);
+  const state = () => services.channelStateService.get("whatsapp", userId);
+  await cartWithPepsi(waId);
+  await say(waId, { id: BUTTON.checkout });
+  await say(waId, { id: BUTTON.delivery });
+  await say(waId, "Khách Kiểm Thử");
+  const initial = await say(waId, "12 Đường Thử Nghiệm, Phường 4, TP.HCM");
+  const originalOrder = button(initial, "order:");
+  const originalEdit = button(initial, "review-edit:");
+  assert.equal(originalEdit?.title, "Sửa thông tin");
+  const original = await state();
+  assert.equal(original.checkout.phone, "0900000117", "initial review uses the customer's WhatsApp number");
+
+  const menu = await say(waId, originalEdit);
+  const phone = reviewChoice(menu, "phone");
+  assert.equal(parseButton(phone.id + ":extra"), null, "malformed review actions are rejected");
+  const other = await say("84900000119", phone);
+  assert.match(textOf(other), /Phiên chốt đơn đã hết hạn hoặc đã thay đổi/);
+  assert.doesNotMatch(textOf(other), /Khách Kiểm Thử|Đường Thử Nghiệm/);
+  assert.match(textOf(await say(waId, phone)), /Bạn nhắn số điện thoại Việt Nam/);
+  assert.match(textOf(await say(waId, originalOrder)), /bản xem lại cũ[\s\S]*nhắn số điện thoại/);
+  const editing = await state();
+  assert.equal(editing.checkout.step, "phone");
+  assert.equal(editing.checkout.phone, undefined, "editing the number does not autofill it again");
+  assert.equal(editing.checkout.review, undefined, "the old confirmation is invalidated immediately");
+  assert.equal(editing.checkout.address, original.checkout.address);
+  assert.equal(editing.checkout.startedAt, original.checkout.startedAt);
+  assert.equal((await services.orderService.getUserOrders(userId)).length, 0);
+  assert.match(textOf(await say(waId, "12345")), /chưa hợp lệ/);
+  const phoneReview = await say(waId, "0900 000 717");
+  assert.match(textOf(phoneReview), /Người nhận: Khách Kiểm Thử · 0900000717/);
+  assert.notEqual(button(phoneReview, "order:").id, originalOrder.id);
+
+  const outdated = await say(waId, phone);
+  assert.match(textOf(outdated), /Lựa chọn này thuộc bản xem lại cũ/);
+  assert.equal(button(outdated, "order:").id, button(phoneReview, "order:").id);
+  const addressMenu = await say(waId, button(phoneReview, "review-edit:"));
+  await say(waId, reviewChoice(addressMenu, "address"));
+  const newAddress = "34 Đường Giả Lập, Phường 6, TP.HCM";
+  const finalReview = await say(waId, newAddress);
+  assert.ok(textOf(finalReview).includes(newAddress));
+  const finalOrder = button(finalReview, "order:");
+  assert.notEqual(finalOrder.id, button(phoneReview, "order:").id);
+  assert.deepEqual((await state()).agentUsage, original.agentUsage);
+  await say(waId, [finalOrder, finalOrder]);
+  const orders = await services.orderService.getUserOrders(userId);
+  assert.equal(orders.length, 1);
+  assert.equal(orders[0].customerName, "Khách Kiểm Thử");
+  assert.equal(orders[0].phone, "0900000717");
+  assert.ok(JSON.stringify(orders[0].shippingAddress).includes(newAddress));
+  assert.equal(orders[0].total, (await pepsi()).price + orders[0].deliveryFee);
+});
+
+test("11c editing the recipient and changing delivery to pickup recalculates the review and drops the address", async () => {
+  const waId = "84900000118";
+  const userId = userOf(waId);
+  await cartWithPepsi(waId);
+  await say(waId, { id: BUTTON.checkout });
+  await say(waId, { id: BUTTON.delivery });
+  await say(waId, { id: BUTTON.profileName });
+  const initial = await say(waId, "55 Đường Giả Lập, Phường 6, TP.HCM");
+  const initialToken = button(initial, "order:").id;
+  const menu = await say(waId, button(initial, "review-edit:"));
+  const back = await say(waId, reviewChoice(menu, "back"));
+  assert.equal(button(back, "order:").id, initialToken, "returning without editing preserves the valid review");
+  assert.match(textOf(await say(waId, reviewChoice(menu, "name"))), /Tên người nhận/);
+  const nameReview = await say(waId, "Khách Đổi Cách Nhận");
+  assert.notEqual(button(nameReview, "order:").id, initialToken);
+  const newMenu = await say(waId, button(nameReview, "review-edit:"));
+  await say(waId, reviewChoice(newMenu, "fulfillment"));
+  const pickup = await say(waId, { id: BUTTON.pickup });
+  assert.match(textOf(pickup), /Nhận tại quán\nNgười nhận: Khách Đổi Cách Nhận/);
+  assert.doesNotMatch(textOf(pickup), /Phí giao|Đường Giả Lập/);
+  const pickupMenu = await say(waId, button(pickup, "review-edit:"));
+  assert.ok(rowsOf(pickupMenu).length > 0 && !rowsOf(pickupMenu).some((row) => row.id.endsWith(":address")));
+  const draft = (await services.channelStateService.get("whatsapp", userId)).checkout;
+  assert.equal(draft.address, undefined);
+  assert.equal(draft.review.expectedTotal, (await pepsi()).price);
+  await say(waId, button(pickup, "order:"));
+  const [order] = await services.orderService.getUserOrders(userId);
+  assert.equal(order.fulfillment, "pickup");
+  assert.equal(order.deliveryFee, 0);
+  assert.equal(order.total, (await pepsi()).price);
+});
+
+test("11d an expired edit button cannot extend a checkout or clear its cart", async () => {
+  const waId = "84900000120";
+  const userId = userOf(waId);
+  await cartWithPepsi(waId);
+  await say(waId, { id: BUTTON.checkout });
+  await say(waId, { id: BUTTON.pickup });
+  const review = await say(waId, { id: BUTTON.profileName });
+  const edit = button(review, "review-edit:");
+  assert.ok(edit);
+  await services.channelStateService.update("whatsapp", userId, (state) => ({
+    checkout: { ...state.checkout, startedAt: new Date(Date.now() - CHECKOUT_TTL_MS - 1000).toISOString() },
+  }));
+  const expired = await say(waId, edit);
+  assert.match(textOf(expired), /Phiên chốt đơn đã hết hạn/);
+  assert.equal(rowsOf(expired).length, 0);
+  assert.equal((await services.channelStateService.get("whatsapp", userId)).checkout, null);
+  assert.equal((await cartOf(waId))[0].quantity, 1);
+  assert.equal((await services.orderService.getUserOrders(userId)).length, 0);
 });
 
 test("12 resuming refreshes the review when shop terms change even if the cart and total are unchanged", async () => {

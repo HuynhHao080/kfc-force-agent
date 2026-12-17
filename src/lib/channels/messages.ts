@@ -8,6 +8,8 @@ export const money = (value: number) =>
 export const DEMO_PRICE_NOTE = "Giá demo, chưa thanh toán.";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const REVIEW_CHOICES = ["menu", "back", "fulfillment", "name", "phone", "address"] as const;
+export type ReviewChoice = (typeof REVIEW_CHOICES)[number];
 
 /** Id của nút. Server chỉ tin id đã kiểm tra hình dạng; quyền thực thi vẫn do luồng xác nhận/checkout quyết định. */
 export const BUTTON = {
@@ -15,6 +17,7 @@ export const BUTTON = {
   skip: (id: string) => `skip:${id}`,
   checkout: "checkout:start",
   cancelCheckout: "checkout:cancel",
+  reviewEdit: (token: string, choice: ReviewChoice) => `review-edit:${token}:${choice}`,
   pickup: "fulfillment:pickup",
   delivery: "fulfillment:delivery",
   profileName: "name:profile",
@@ -31,6 +34,7 @@ export type ChannelChoice = "stop" | "human" | "continue";
 export type ButtonAction =
   | { kind: "erase"; token: string }
   | { kind: "keepData" }
+  | { kind: "reviewEdit"; token: string; choice: ReviewChoice }
   | { kind: "channel"; choice: ChannelChoice }
   | { kind: "confirm"; id: string }
   | { kind: "skip"; id: string }
@@ -45,6 +49,11 @@ export function parseButton(replyId: string | undefined): ButtonAction | null {
   const separator = replyId.indexOf(":");
   const kind = separator < 0 ? replyId : replyId.slice(0, separator);
   const value = separator < 0 ? "" : replyId.slice(separator + 1);
+  if (kind === "review-edit") {
+    const [token, selection, extra] = value.split(":");
+    const choice = REVIEW_CHOICES.find((candidate) => candidate === selection);
+    return UUID.test(token) && choice && extra === undefined ? { kind: "reviewEdit", token, choice } : null;
+  }
   if (kind === "confirm" && UUID.test(value)) return { kind: "confirm", id: value };
   if (kind === "skip" && UUID.test(value)) return { kind: "skip", id: value };
   if (kind === "order" && UUID.test(value)) return { kind: "order", token: value };

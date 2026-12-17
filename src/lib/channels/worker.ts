@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ChannelStateService } from "./state-service";
+import { editCheckoutReview } from "./checkout-flow";
 import type { ConversationState, InboundMessage, OutboundMessage } from "./types";
 import type { ChannelCommercePort } from "./commerce";
 import type { TranscriptPort } from "./transcript";
@@ -376,6 +377,7 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
             else if (action.kind === "cancelCheckout") await apply(cancelCheckout());
             else if (action.kind === "fulfillment") await apply(await chooseFulfillment(context(), action.value));
             else if (action.kind === "profileName") await apply(await useProfileName(context()));
+            else if (action.kind === "reviewEdit") await apply(await editCheckoutReview(context(), action.token, action.choice));
             else if (action.kind === "order") await apply(await placeOrder(context(), action.token));
           }
           if (replies.length === notices.length && turnMessages.some((message) => message.kind === "unsupported")) {
