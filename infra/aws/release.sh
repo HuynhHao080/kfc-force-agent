@@ -1,18 +1,51 @@
 set -euo pipefail
 umask 077
+# Supports --refresh-whatsapp
+# Supports --release-sha
+refresh=false
+case "${1:-}" in
+  "") [ "$#" -eq 0 ] || exit 1 ;;
+  --release-sha) [ "$#" -eq 2 ] || exit 1 ;;
+  --refresh-whatsapp) [ "$#" -eq 2 ] || exit 1; refresh=true ;;
+  *) echo 'Unknown release mode'; exit 1 ;;
+esac
+exec 9>/run/lock/kfc-release.lock
+flock -n 9 || { echo 'A KFC release is already running'; exit 1; }
 source_root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$source_root"
 mountpoint -q /srv/kfc || { echo 'Persistent data volume is not mounted'; exit 1; }
 [ "$(findmnt -n -o UUID /srv/kfc)" = "$(cat /etc/kfc/data-volume-uuid)" ] || { echo 'Data volume identity mismatch'; exit 1; }
-python3 infra/aws/runtime-config.py
-release_sha=$(cat /etc/kfc/release-sha)
+if [ "${1:-}" = --release-sha ]; then
+  release_sha=$2
+else
+  release_sha=$(cat /etc/kfc/release-sha)
+fi
 [[ "$release_sha" =~ ^[a-f0-9]{64}$ ]] || exit 1
-# Build fully before stopping the running application.
-docker build --pull -t "kfc-force-agent:$release_sha" .
+image="kfc-force-agent:$release_sha"
+if docker container inspect kfc-app-previous >/dev/null 2>&1; then
+  echo 'Previous container remains from an unfinished release'
+  exit 1
+fi
+if [ "$refresh" = true ]; then
+  [ "$2" = "$release_sha" ] || { echo 'The running release SHA changed'; exit 1; }
+  image_id=$(docker image inspect --format '{{.Id}}' "$image")
+  [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo 'Pinned release image is missing'; exit 1; }
+  [ "$(docker inspect --format '{{.Image}} {{.State.Running}}' kfc-app)" = "$image_id true" ] ||
+    { echo 'The running app does not match the pinned release'; exit 1; }
+  image="$image_id"
+  python3 infra/aws/runtime-config.py --require-whatsapp
+else
+  python3 infra/aws/runtime-config.py
+  # Build fully before stopping the running application.
+  docker build --pull -t "$image" .
+fi
 previous=$(docker inspect --format '{{.Config.Image}}' kfc-app 2>/dev/null || true)
 if [ -n "$previous" ]; then
   docker stop --time 30 kfc-app
-  docker rename kfc-app kfc-app-previous
+  if ! docker rename kfc-app kfc-app-previous; then
+    docker start kfc-app
+    exit 1
+  fi
 fi
 restore_previous() {
   docker rm -f kfc-app 2>/dev/null || true
@@ -23,7 +56,7 @@ restore_previous() {
 }
 if ! docker run -d --name kfc-app --restart unless-stopped --network host \
   --log-opt max-size=10m --log-opt max-file=3 --env-file /etc/kfc/runtime.env \
-  --mount type=bind,source=/srv/kfc/data,target=/data "kfc-force-agent:$release_sha"; then
+  --mount type=bind,source=/srv/kfc/data,target=/data "$image"; then
   restore_previous
   exit 1
 fi
@@ -39,8 +72,23 @@ if [ "$healthy" != true ]; then
   restore_previous
   exit 1
 fi
+if [ "${1:-}" = --release-sha ]; then
+  if ! marker=$(mktemp /etc/kfc/.release-sha.XXXXXX); then
+    restore_previous
+    exit 1
+  fi
+  if ! printf '%s\n' "$release_sha" > "$marker" || ! mv -fT -- "$marker" /etc/kfc/release-sha; then
+    rm -f -- "$marker"
+    restore_previous
+    exit 1
+  fi
+fi
 # The previous container holds only code. /srv/kfc/data remains mounted on EBS.
 docker rm kfc-app-previous 2>/dev/null || true
+if [ "$refresh" = true ]; then
+  printf 'WhatsApp configuration refreshed. Run webhook acceptance separately.\n'
+  exit 0
+fi
 docker pull nginx:stable-alpine
 docker rm -f kfc-proxy 2>/dev/null || true
 docker run -d --name kfc-proxy --restart unless-stopped --network host \

@@ -161,13 +161,13 @@ Tin bị chặn được ghi `OUTBOUND_BLOCKED` kèm mã quy tắc. Nhật ký t
 
 **Giới hạn chi phí cho đợt thử 5 người** (người dùng duyệt 2026-12-12, chưa deploy):
 - Mỗi khách: 10 lượt/10 phút, 40 lượt/ngày (`AGENT_RATE_LIMIT`, C-SEC-8). Mỗi lượt gọi model 1–4 lần.
-- Cả hệ thống: `BEDROCK_DAILY_REQUEST_LIMIT=200` lượt gọi/ngày trên stack EC2. `infra/aws/target.example.json` và tham số `DailyRequestLimit` của template mặc định 200; template và `scripts/aws-deploy.cjs` không nhận giá trị lớn hơn 200, nên nâng trần phải duyệt mới và sửa code. Chạy local, mặc định trong code vẫn là 25. Với giá ước tính ~0,008 USD/lượt gọi Haiku 4.5, trần 200 giữ chi phí tối đa khoảng 1,6 USD/ngày.
+- Cả hệ thống: cấu hình cho đợt thử 5 người dự kiến tối đa 200 lượt gọi/ngày. Tại lần phát hành pilot ngày 17/12/2026, stack giữ mức 25 lượt/ngày UTC. File mẫu và tham số `DailyRequestLimit` cho phép đến 200. Khi phát hành vào stack hiện có, CLI so khớp hạn mức thực tế với file đích. Thay hạn mức cần chốt phạm vi riêng.
 
 Lỗi 190 của Graph API (token hết hạn hoặc bị thu hồi) không được thử lại và log báo cần tạo System User token mới (C-SEC-3). Secret scan của `npm run team:check` bắt thêm token Meta (`EAA…`) và số di động Việt Nam thật; số giả cho test dùng dải `+84900000xxx` (C-SEC-1, C-DP-8).
 
 ## Chạy trên AWS (stack EC2 một tiến trình)
 
-Đã code và test offline (`scripts/test-aws-package.py`), **chưa deploy**.
+Ngày 17/12/2026, stack pilot đã cập nhật và phát hành được ứng dụng. Các đường dẫn `/api/health`, `/chat` và `/privacy` trả 200. Tại lần kiểm tra đó, POST vào webhook trả 503 vì thiếu cấu hình Meta. Lượt đặt đơn bằng điện thoại thật vẫn đang chờ. Xem [kết quả #16](https://github.com/HuynhHao080/kfc-force-agent/issues/16#issuecomment-7780913374).
 
 Trên stack `infra/aws`, webhook chạy ngay trong ứng dụng Next.js với hàng đợi trong tiến trình (`CHANNEL_QUEUE_DRIVER=local`). Tin WhatsApp, agent, giỏ, đơn và bảng bếp dùng chung dữ liệu JSON trên ổ EBS. `infra/aws/runtime-config.py` đặt sẵn:
 - `KFC_AGENT_MODE=tools`, `KFC_CATALOG=kfc`, `KFC_PURCHASE_ASSISTANT=0`;
@@ -192,11 +192,18 @@ Ràng buộc định dạng:
 - `graphVersion`: dạng `v25.0`.
 - `testRecipientAllowlist`: tối đa 5 số hoặc mã `wa_…`, phân tách bằng dấu phẩy. Chỉ thêm số của người đã ký phiếu đồng ý (C-DP-7).
 
-Sửa secret xong, giá trị mới chỉ có hiệu lực khi container được tạo lại. Docker chỉ đọc `/etc/kfc/runtime.env` lúc tạo container, nên khởi động lại container là chưa đủ.
+### Nạp lại cấu hình WhatsApp
 
-Cách làm: chạy lại `infra/aws/release.sh` của bản đang chạy trên máy qua SSM, tức `bash /opt/kfc/releases/<sha>/infra/aws/release.sh`. Script này đọc lại secret, build image rồi thay container. Đây là thao tác ghi trên AWS nên cần duyệt.
+Docker áp dụng giá trị mới khi tạo lại container. Với bản đã có chức năng nạp lại cấu hình, lấy đúng SHA256 và S3 VersionId từ lần phát hành đang chạy.
 
-Không dùng lại lệnh `aws-deploy.cjs release` với cùng gói, vì lệnh này từ chối tải đè gói đã có trên S3.
+```powershell
+node scripts/aws-deploy.cjs whatsapp-refresh-plan --config .local/aws-target.json --sha256 <SHA256> --version-id <VERSION_ID>
+node scripts/aws-deploy.cjs whatsapp-refresh --config .local/aws-target.json --sha256 <SHA256> --version-id <VERSION_ID>
+```
+
+Lệnh plan đọc stack và checksum của phiên bản S3. Lệnh refresh cần duyệt trước khi chạy. Host kiểm tra lại gói đã cài, image đang chạy và các trường bắt buộc của secret trước khi dừng container. Nếu hợp lệ, host tạo lại container bằng cùng image và dữ liệu EBS. Nếu health check thất bại, script khởi động lại container trước đó. Refresh giữ proxy đang chạy và dùng gói hiện có trên S3. Chọn lúc lượt thử đã kết thúc vì hàng đợi trong tiến trình mất tin còn chờ khi khởi động lại.
+
+Với bản phát hành cũ, người phụ trách chạy lại `bash /opt/kfc/releases/<sha>/infra/aws/release.sh` qua SSM theo phạm vi đã duyệt. Bản cũ build lại image. Sau khi SSM hoàn tất, thử callback trên Meta và dùng số test đặt một đơn để nghiệm thu. Kết quả kiểm tra cấu hình hoặc health riêng chưa đủ để xác nhận đơn trên bảng bếp.
 
 ## Giới hạn đã biết
 

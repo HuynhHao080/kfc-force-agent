@@ -27,6 +27,24 @@ function aws(target, operation) {
 const canonical = value => JSON.stringify(value, (key, entry) => entry && typeof entry === 'object' && !Array.isArray(entry) ? Object.fromEntries(Object.keys(entry).sort().map(name => [name, entry[name]])) : entry);
 const digest = data => crypto.createHash('sha256').update(data).digest('hex');
 const shellQuote = value => "'" + value.replace(/'/g, "'\\''") + "'";
+const parameterValues = target => ({
+  AmiId: target.amiId,
+  CloudFrontPrefixListId: target.cloudFrontPrefixListId,
+  InstanceType: target.instanceType,
+  DailyRequestLimit: String(target.dailyRequestLimit),
+});
+function assertTargetParameters(parameters, target) {
+  const actual = Object.fromEntries((parameters ?? []).map(parameter => [parameter.ParameterKey, parameter.ParameterValue]));
+  if (canonical(actual) !== canonical(parameterValues(target))) throw new Error('Stack parameters differ from the reviewed target.');
+}
+function assertArtifactVersion(object, sha, requestedVersion) {
+  const version = object.VersionId;
+  if (typeof version !== 'string' || !version || version === 'null' ||
+      (requestedVersion !== undefined && requestedVersion !== version) ||
+      object.ChecksumSHA256 !== Buffer.from(sha, 'hex').toString('base64'))
+    throw new Error('Artifact version or SHA256 does not match. Stop before SSM.');
+  return version;
+}
 function releaseCommands(target, outputs, version, sha) {
   if (!/^[a-f0-9]{64}$/.test(sha) || !/^[a-z0-9.-]{3,63}$/.test(outputs.ArtifactBucket) || !version || version === 'null') throw new Error('Release must pin a versioned artifact.');
   const key = 'releases/' + sha + '.tar.gz';
@@ -37,8 +55,24 @@ function releaseCommands(target, outputs, version, sha) {
     "printf '%s  %s\\n' " + shellQuote(sha) + ' ' + shellQuote(archive) + ' | sha256sum -c -',
     'python3 - ' + shellQuote(archive) + ' ' + shellQuote(source) + " <<'PY'\n" +
       "import pathlib,sys,tarfile\nroot=pathlib.Path(sys.argv[2]).resolve()\nwith tarfile.open(sys.argv[1]) as archive:\n members=archive.getmembers()\n names=[m.name for m in members]\n assert len(names)==len(set(names))\n for member in members:\n  name=pathlib.PurePosixPath(member.name)\n  assert member.isfile() and not name.is_absolute() and '..' not in name.parts\n  (root/member.name).resolve().relative_to(root)\n archive.extractall(root,members=members)\nPY",
-    "printf '%s' " + shellQuote(sha) + ' > /etc/kfc/release-sha',
-    'bash ' + shellQuote(source + '/infra/aws/release.sh')];
+    "grep -Fxq '# Supports --release-sha' " + shellQuote(source + '/infra/aws/release.sh') +
+      " || { echo 'Use a current release package with an explicit SHA marker.'; exit 1; }",
+    'bash ' + shellQuote(source + '/infra/aws/release.sh') + ' --release-sha ' + shellQuote(sha)];
+}
+function whatsAppRefreshCommands(sha) {
+  if (!/^[a-f0-9]{64}$/.test(sha)) throw new Error('Refresh must pin the running release SHA256.');
+  const archive = shellQuote('/opt/kfc/artifacts/' + sha + '.tar.gz');
+  const source = '/opt/kfc/releases/' + sha;
+  const release = shellQuote(source + '/infra/aws/release.sh');
+  const runtime = shellQuote(source + '/infra/aws/runtime-config.py');
+  return ['set -euo pipefail', 'umask 077',
+    '[ "$(cat /etc/kfc/release-sha)" = ' + shellQuote(sha) + ' ]',
+    "printf '%s  %s\\n' " + shellQuote(sha) + ' ' + archive + ' | sha256sum -c -',
+    'tar -xOf ' + archive + ' infra/aws/release.sh | cmp - ' + release,
+    'tar -xOf ' + archive + ' infra/aws/runtime-config.py | cmp - ' + runtime,
+    "grep -Fxq '# Supports --refresh-whatsapp' " + release +
+      " || { echo 'The installed release does not support a WhatsApp-only refresh.'; exit 1; }",
+    'bash ' + release + ' --refresh-whatsapp ' + shellQuote(sha)];
 }
 function assertCreateChangeSet(change, stackState, stored, reviewed, target) {
   if (stackState !== 'REVIEW_IN_PROGRESS' || change.Status !== 'CREATE_COMPLETE' || change.ExecutionStatus !== 'AVAILABLE' || change.NextToken)
@@ -50,29 +84,31 @@ function assertCreateChangeSet(change, stackState, stored, reviewed, target) {
       changes.some(entry => entry.ResourceChange?.Action !== 'Add' ||
         reviewed.Resources[entry.ResourceChange.LogicalResourceId]?.Type !== entry.ResourceChange.ResourceType))
     throw new Error('Change set must add exactly the reviewed resources.');
-  const parameters = Object.fromEntries((change.Parameters ?? []).map(parameter => [parameter.ParameterKey, parameter.ParameterValue]));
-  if (parameters.InstanceType !== target.instanceType || parameters.CloudFrontPrefixListId !== target.cloudFrontPrefixListId ||
-      parameters.DailyRequestLimit !== String(target.dailyRequestLimit) ||
-      parameters.AmiId !== target.amiId)
-    throw new Error('Change set parameters differ from reviewed target.');
+  assertTargetParameters(change.Parameters, target);
 }
-async function main() {
-  const [command = 'plan', ...values] = process.argv.slice(2);
+function main(argv = process.argv.slice(2), callAws = aws) {
+  const [command = 'plan', ...values] = argv;
   const args = {};
   for (let index = 0; index < values.length; index += 2) {
-    if (!['--config', '--change-set', '--artifact', '--sha256'].includes(values[index]) || !values[index + 1]) throw new Error('Unknown or incomplete deployment argument.');
+    if (!['--config', '--change-set', '--artifact', '--sha256', '--version-id'].includes(values[index]) || !values[index + 1]) throw new Error('Unknown or incomplete deployment argument.');
     args[values[index]] = values[index + 1];
   }
-  if (!['plan', 'prepare', 'execute', 'release-plan', 'release'].includes(command)) throw new Error('Use plan, prepare, execute, release-plan or release.');
+  const refresh = command === 'whatsapp-refresh-plan' || command === 'whatsapp-refresh';
+  if (!refresh && !['plan', 'prepare', 'execute', 'release-plan', 'release'].includes(command))
+    throw new Error('Use plan, prepare, execute, release-plan, release, whatsapp-refresh-plan or whatsapp-refresh.');
+  if (refresh && (!args['--version-id'] || args['--version-id'] === 'null' || args['--artifact'] || !/^[a-f0-9]{64}$/.test(args['--sha256'] || '')))
+    throw new Error('Provide the deployed --sha256 and --version-id without --artifact for a WhatsApp refresh.');
+  if (!refresh && args['--version-id']) throw new Error('--version-id is only supported for a WhatsApp refresh.');
   const target = loadTarget(path.resolve(args['--config'] || path.join(root, 'infra/aws/target.example.json')));
-  const identity = aws(target, ['sts', 'get-caller-identity']);
+  const run = operation => callAws(target, operation);
+  const identity = run(['sts', 'get-caller-identity']);
   const template = fs.readFileSync(path.join(root, 'infra/aws/stack.json'));
   if (command !== 'plan' && (!target.expectedAccount || target.expectedAccount !== identity.Account)) throw new Error('Confirm the exact AWS account in the private target file before mutations.');
   if (target.expectedAccount && target.expectedAccount !== identity.Account) throw new Error('AWS account mismatch.');
   if (command !== 'plan' && !target.amiId) throw new Error('Pin the reviewed AMI ID in the private target file.');
   if (command === 'plan') {
-    const amiId = target.amiId || aws(target, ['ssm', 'get-parameter', '--name', '/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64']).Parameter.Value;
-    const image = aws(target, ['ec2', 'describe-images', '--image-ids', amiId, '--owners', 'amazon']).Images?.[0];
+    const amiId = target.amiId || run(['ssm', 'get-parameter', '--name', '/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64']).Parameter.Value;
+    const image = run(['ec2', 'describe-images', '--image-ids', amiId, '--owners', 'amazon']).Images?.[0];
     if (!image || image.State !== 'available' || image.Architecture !== 'x86_64') throw new Error('Expected an available Amazon x86_64 image.');
     const report = { accountLast4: identity.Account.slice(-4), accountConfirmed: !!target.expectedAccount,
       region: target.region, stackName: target.stackName, templateSha256: digest(template),
@@ -89,13 +125,8 @@ async function main() {
   }
   if (command === 'prepare') {
     const name = 'kfc-create-' + Date.now();
-    const parameters = [
-      { ParameterKey: 'AmiId', ParameterValue: target.amiId },
-      { ParameterKey: 'CloudFrontPrefixListId', ParameterValue: target.cloudFrontPrefixListId },
-      { ParameterKey: 'InstanceType', ParameterValue: target.instanceType },
-      { ParameterKey: 'DailyRequestLimit', ParameterValue: String(target.dailyRequestLimit) },
-    ];
-    const result = aws(target, ['cloudformation', 'create-change-set', '--stack-name', target.stackName, '--change-set-name', name,
+    const parameters = Object.entries(parameterValues(target)).map(([ParameterKey, ParameterValue]) => ({ ParameterKey, ParameterValue }));
+    const result = run(['cloudformation', 'create-change-set', '--stack-name', target.stackName, '--change-set-name', name,
       '--change-set-type', 'CREATE', '--capabilities', 'CAPABILITY_IAM', '--template-body', 'file://' + path.join(root, 'infra/aws/stack.json'), '--parameters', JSON.stringify(parameters)]);
     console.log(JSON.stringify({ changeSet: name, id: result.Id, executed: false }, null, 2));
     return;
@@ -103,37 +134,54 @@ async function main() {
   if (command === 'execute') {
     if (!/^kfc-create-\d+$/.test(args['--change-set'] || '')) throw new Error('An explicitly named KFC CREATE change set is required.');
     const options = ['--stack-name', target.stackName, '--change-set-name', args['--change-set']];
-    const change = aws(target, ['cloudformation', 'describe-change-set', ...options]);
-    const stackState = aws(target, ['cloudformation', 'describe-stacks', '--stack-name', target.stackName]).Stacks[0].StackStatus;
-    const stored = aws(target, ['cloudformation', 'get-template', ...options]).TemplateBody;
+    const change = run(['cloudformation', 'describe-change-set', ...options]);
+    const stackState = run(['cloudformation', 'describe-stacks', '--stack-name', target.stackName]).Stacks[0].StackStatus;
+    const stored = run(['cloudformation', 'get-template', ...options]).TemplateBody;
     assertCreateChangeSet(change, stackState, typeof stored === 'string' ? JSON.parse(stored) : stored, JSON.parse(template), target);
-    aws(target, ['cloudformation', 'execute-change-set', ...options]);
+    run(['cloudformation', 'execute-change-set', ...options]);
     console.log(JSON.stringify({ executed: true, stackName: target.stackName, nextStep: 'Monitor CREATE_COMPLETE before releasing source.' }));
     return;
   }
-  const stack = aws(target, ['cloudformation', 'describe-stacks', '--stack-name', target.stackName]).Stacks[0];
-  if (stack.StackStatus !== 'CREATE_COMPLETE') throw new Error('This first-release CLI requires a CREATE_COMPLETE pilot stack.');
+  const stack = run(['cloudformation', 'describe-stacks', '--stack-name', target.stackName]).Stacks[0];
+  if (!['CREATE_COMPLETE', 'UPDATE_COMPLETE'].includes(stack.StackStatus)) throw new Error('Release requires a stable CREATE_COMPLETE or UPDATE_COMPLETE pilot stack.');
+  assertTargetParameters(stack.Parameters, target);
   const outputs = Object.fromEntries(stack.Outputs.map(value => [value.OutputKey, value.OutputValue]));
-  const deployed = aws(target, ['cloudformation', 'get-template', '--stack-name', target.stackName]).TemplateBody;
+  if (!/^i-[a-f0-9]{17}$/.test(outputs.HostId) || !/^[a-z0-9.-]{3,63}$/.test(outputs.ArtifactBucket) ||
+      !/^https:\/\/[a-z0-9]+\.cloudfront\.net$/.test(outputs.Url))
+    throw new Error('Stack is missing reviewed pilot outputs.');
+  const deployed = run(['cloudformation', 'get-template', '--stack-name', target.stackName]).TemplateBody;
   if (canonical(typeof deployed === 'string' ? JSON.parse(deployed) : deployed) !== canonical(JSON.parse(template))) throw new Error('Deployed stack template differs from the reviewed source.');
 
-  const data = fs.readFileSync(path.resolve(args['--artifact'] || ''));
-  const sha = digest(data);
+  const sha = refresh ? args['--sha256'] : digest(fs.readFileSync(path.resolve(args['--artifact'] || '')));
   if (args['--sha256'] !== sha) throw new Error('Artifact digest mismatch.');
   if (command === 'release-plan') {
     console.log(JSON.stringify({ sha256: sha, instance: outputs.HostId, url: outputs.Url, mutationPerformed: false }, null, 2));
     return;
   }
-  const uploaded = aws(target, ['s3api', 'put-object', '--bucket', outputs.ArtifactBucket, '--key', 'releases/' + sha + '.tar.gz',
-    '--body', path.resolve(args['--artifact']), '--checksum-algorithm', 'SHA256', '--if-none-match', '*']);
-  if (!uploaded.VersionId || uploaded.VersionId === 'null') throw new Error('Artifact upload did not return an immutable object version. Stop before SSM.');
-  const commandResult = aws(target, ['ssm', 'send-command', '--document-name', 'AWS-RunShellScript', '--instance-ids', outputs.HostId,
-    '--parameters', JSON.stringify({ commands: releaseCommands(target, outputs, uploaded.VersionId, sha) }), '--timeout-seconds', '3600', '--comment', 'KFC source release ' + sha.slice(0, 12)]);
-  console.log(JSON.stringify({ commandId: commandResult.Command.CommandId, artifactVersion: uploaded.VersionId, sha256: sha, url: outputs.Url,
-    nextStep: 'Monitor this SSM command, then run HTTPS and AI acceptance. No inference is invoked by this CLI.' }, null, 2));
+  const object = ['--bucket', outputs.ArtifactBucket, '--key', 'releases/' + sha + '.tar.gz', '--expected-bucket-owner', target.expectedAccount];
+  const artifactVersion = refresh
+    ? assertArtifactVersion(run(['s3api', 'head-object', ...object, '--version-id', args['--version-id'], '--checksum-mode', 'ENABLED']), sha, args['--version-id'])
+    : assertArtifactVersion(run(['s3api', 'put-object', ...object,
+      '--body', path.resolve(args['--artifact']), '--checksum-algorithm', 'SHA256', '--if-none-match', '*']), sha);
+  if (command === 'whatsapp-refresh-plan') {
+    console.log(JSON.stringify({ sha256: sha, artifactVersion, instance: outputs.HostId, url: outputs.Url, mutationPerformed: false }, null, 2));
+    return;
+  }
+  const commands = ['export KFC_RELEASE_DAILY_LIMIT=' + shellQuote(String(target.dailyRequestLimit)),
+    ...(refresh ? whatsAppRefreshCommands(sha) : releaseCommands(target, outputs, artifactVersion, sha))];
+  const comment = refresh ? 'KFC WhatsApp runtime refresh ' : 'KFC source release ';
+  const commandResult = run(['ssm', 'send-command', '--document-name', 'AWS-RunShellScript', '--instance-ids', outputs.HostId,
+    '--parameters', JSON.stringify({ commands }), '--timeout-seconds', '3600', '--comment', comment + sha.slice(0, 12)]);
+  console.log(JSON.stringify({ commandId: commandResult.Command.CommandId, artifactVersion, sha256: sha, url: outputs.Url,
+    nextStep: refresh ? 'Monitor this SSM command, then run HTTPS and WhatsApp acceptance.' :
+      'Monitor this SSM command, then run HTTPS and AI acceptance. No inference is invoked by this CLI.' }, null, 2));
 }
-module.exports = { loadTarget, releaseCommands, assertCreateChangeSet };
-if (require.main === module) main().catch(error => {
-  console.error(error instanceof Error ? error.message : 'AWS deployment preparation failed');
-  process.exitCode = 1;
-});
+module.exports = { loadTarget, releaseCommands, assertCreateChangeSet, main };
+if (require.main === module) {
+  try {
+    main();
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : 'AWS deployment preparation failed');
+    process.exitCode = 1;
+  }
+}

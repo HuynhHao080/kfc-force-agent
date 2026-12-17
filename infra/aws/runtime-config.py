@@ -1,8 +1,10 @@
 """Materialize server-only configuration without printing secret values."""
+import argparse
 import json
 import os
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 
 GENERATED = re.compile(r'[A-Za-z0-9]{64}')
@@ -63,7 +65,35 @@ def build_environment(config, read_secret):
     return environment, missing
 
 
+def private_write(path, text):
+    with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent, delete=False) as file:
+        temporary = Path(file.name)
+        try:
+            os.chmod(temporary, 0o600)
+            file.write(text)
+            file.flush()
+            os.fsync(file.fileno())
+            file.close()
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def write_runtime(config, read_secret, directory, require_whatsapp=False, expected_daily_limit=None):
+    if expected_daily_limit is not None and (
+            type(config.get('dailyLimit')) is not int or str(config['dailyLimit']) != expected_daily_limit):
+        raise ValueError('Host inference limit differs from the reviewed release target')
+    environment, missing = build_environment(config, read_secret)
+    if missing and require_whatsapp:
+        raise ValueError('WhatsApp secret needs: ' + ', '.join(missing))
+    private_write(directory / 'runtime.env', ''.join(f'{key}={value}\n' for key, value in environment.items()))
+    return missing
+
+
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--require-whatsapp', action='store_true')
+    args = parser.parse_args()
     config = json.loads(Path('/etc/kfc/config.json').read_text())
 
     def read_secret(arn):
@@ -72,11 +102,13 @@ def main():
                                 check=True, capture_output=True, text=True)
         return json.loads(result.stdout)['SecretString']
 
-    environment, missing = build_environment(config, read_secret)
-    origin = generated(read_secret(config['originSecret']))
-    Path('/etc/kfc/runtime.env').write_text(''.join(f'{key}={value}\n' for key, value in environment.items()))
-    os.chmod('/etc/kfc/runtime.env', 0o600)
+    directory = Path('/etc/kfc')
+    origin = None if args.require_whatsapp else generated(read_secret(config['originSecret']))
+    missing = write_runtime(config, read_secret, directory, args.require_whatsapp,
+                            expected_daily_limit=os.environ.get('KFC_RELEASE_DAILY_LIMIT'))
     print('WhatsApp: configured' if not missing else 'WhatsApp: off until the WhatsApp secret has ' + ', '.join(missing))
+    if origin is None:
+        return
     nginx = '''events { worker_connections 256; }
 http {
   access_log off;
@@ -96,8 +128,7 @@ http {
   }
 }
 '''
-    Path('/etc/kfc/nginx.conf').write_text(nginx.replace('ORIGIN_TOKEN', origin))
-    os.chmod('/etc/kfc/nginx.conf', 0o600)
+    private_write(directory / 'nginx.conf', nginx.replace('ORIGIN_TOKEN', origin))
 
 
 if __name__ == '__main__':
