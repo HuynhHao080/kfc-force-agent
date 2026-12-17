@@ -61,7 +61,7 @@ function reviewText(draft: CheckoutDraft, quote: ChannelQuote): string {
   ].join("\n");
 }
 
-/** Chuyển sang bước còn thiếu tiếp theo; tới bước xem lại thì báo giá mới và tạo khoá đặt đơn mới. */
+/** Chuyển sang bước còn thiếu hoặc gửi bản xem lại theo báo giá mới nhất. */
 async function advance(ctx: FlowContext, draft: CheckoutDraft, note?: string): Promise<FlowResult> {
   const prefix = note ? note + "\n" : "";
   if (!draft.fulfillment) {
@@ -99,9 +99,17 @@ async function advance(ctx: FlowContext, draft: CheckoutDraft, note?: string): P
     // Cửa hàng đóng, tắt hình thức này hoặc chưa đủ tiền tối thiểu: cho chọn lại hình thức nhận.
     return advance(ctx, { ...draft, fulfillment: undefined, address: undefined }, prefix + error.message);
   }
-  const review = { token: randomUUID(), cartId: quote.cartId, cartSignature: quote.cartSignature, expectedTotal: quote.total, shopRevision: quote.shopRevision };
+  const previous = draft.step === "review" ? draft.review : undefined;
+  // Re-sending the same review must keep its button usable, even after a tap on a previous review.
+  const unchanged = previous?.cartId === quote.cartId && previous.cartSignature === quote.cartSignature
+    && previous.expectedTotal === quote.total && previous.shopRevision === quote.shopRevision;
+  const review = unchanged ? previous
+    : { token: randomUUID(), cartId: quote.cartId, cartSignature: quote.cartSignature, expectedTotal: quote.total, shopRevision: quote.shopRevision };
   const next: CheckoutDraft = { ...draft, step: "review", review };
-  return { patch: { checkout: next }, replies: [ask(prefix + reviewText(next, quote), [{ id: BUTTON.order(review.token), title: "Đặt đơn" }])] };
+  return {
+    ...(unchanged ? {} : { patch: { checkout: next } }),
+    replies: [ask(prefix + reviewText(next, quote), [{ id: BUTTON.order(review.token), title: "Đặt đơn" }])],
+  };
 }
 
 export async function startCheckout(ctx: FlowContext): Promise<FlowResult> {
@@ -112,7 +120,7 @@ export async function startCheckout(ctx: FlowContext): Promise<FlowResult> {
   const soldOut = await ctx.commerce.soldOut?.(ctx.userId);
   if (soldOut) return { patch: { checkout: null }, replies: [text(soldOut)] };
   const now = (ctx.now ?? (() => new Date()))();
-  return advance(ctx, { step: "fulfillment", startedAt: now.toISOString() });
+  return advance(ctx, activeCheckout(ctx.state, now) ?? { step: "fulfillment", startedAt: now.toISOString() });
 }
 
 /** Nút của bước chốt đơn khi không có bản nháp còn hạn: mời bắt đầu lại. */
@@ -121,6 +129,8 @@ const restart = (): FlowResult => ({ patch: { checkout: null }, replies: [withCh
 export async function chooseFulfillment(ctx: FlowContext, fulfillment: "pickup" | "delivery"): Promise<FlowResult> {
   const draft = activeCheckout(ctx.state, ctx.now?.());
   if (!draft) return restart();
+  if (draft.step !== "fulfillment")
+    return advance(ctx, draft, "Bạn đã chọn cách nhận món. Muốn đổi, hãy bấm “Huỷ chốt đơn” rồi chọn lại.");
   return advance(ctx, { ...draft, fulfillment, ...(fulfillment === "pickup" ? { address: undefined } : {}) });
 }
 
