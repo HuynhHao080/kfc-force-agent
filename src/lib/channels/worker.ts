@@ -4,7 +4,7 @@ import type { ConversationState, InboundMessage, OutboundMessage } from "./types
 import type { ChannelCommercePort } from "./commerce";
 import type { TranscriptPort } from "./transcript";
 import { cancelCheckout, checkoutText, chooseFulfillment, placeOrder, startCheckout, useProfileName, type FlowContext, type FlowResult } from "./checkout-flow";
-import { BUTTON, parseButton, proposalMessage, withCheckoutButton } from "./messages";
+import { BUTTON, isLatestOrderCommand, latestOrderMessage, parseButton, proposalMessage, withCheckoutButton } from "./messages";
 import { gateKeyword, redactTurn } from "./compliance-gate";
 import {
   CHANNEL_CHOICE, CHANNEL_CHOICE_BUTTONS, CHANNEL_CONTINUE, ERASURE_BLOCKED_ACTIVE, ERASURE_CONFIRM, ERASURE_DONE, ERASURE_EXPIRED, ERASURE_KEPT,
@@ -318,7 +318,10 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
 
         try {
           const text = turnText;
-          if (text) {
+          const lookupByText = channel === "whatsapp" && turnMessages.every(
+            (message) => message.kind === "text" && isLatestOrderCommand(message.text ?? ""),
+          );
+          if (text && !lookupByText) {
             const consumed = await checkoutText(context(), text);
             const decision = consumed ? null : await rateCheck();
             if (consumed) await apply(consumed);
@@ -349,8 +352,11 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
           }
           // Nút bấm sau cùng của lượt (debounce gửi nút ngay, nên thường chỉ có một).
           const pressed = [...turnMessages].reverse().find((message) => message.kind === "button_reply" || message.kind === "list_reply");
-          if (pressed) {
-            const action = parseButton(pressed.replyId);
+          const action = parseButton(pressed?.replyId);
+          if (lookupByText || (channel === "whatsapp" && action?.kind === "latestOrder")) {
+            replies.push(latestOrderMessage(await deps.commerce.latestOrder(userId)));
+            if (outcome === "ignored") outcome = "replied";
+          } else if (pressed) {
             if (!action) {
               replies.push(STALE_BUTTON_REPLY);
               outcome = outcome === "ignored" ? "unsupported" : outcome;

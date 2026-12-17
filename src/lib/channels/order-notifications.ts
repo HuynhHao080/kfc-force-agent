@@ -1,6 +1,6 @@
 import type { ChannelStateService } from "./state-service";
 import type { OutboundMessage } from "./types";
-import { orderCode } from "./checkout-flow";
+import { orderCode } from "./messages";
 import { createOutboundGuard, type ChannelTransport } from "./outbound-guard";
 import type { OutboundPolicy } from "./whatsapp/config";
 import { maskWaId } from "./whatsapp/identity";

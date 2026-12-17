@@ -432,3 +432,59 @@ test("12 resuming refreshes the review when shop terms change even if the cart a
     await services.shopService.save({ ...previous, revision: updated.settings.revision });
   }
 });
+
+test("13 the receipt and text commands show the latest saved order without exposing checkout details or using the agent", async () => {
+  const waId = "84900000115";
+  const userId = userOf(waId);
+  const address = "12 Đường Thử Nghiệm, Phường 4, TP.HCM";
+  await cartWithPepsi(waId);
+  await say(waId, { id: BUTTON.checkout });
+  await say(waId, { id: BUTTON.delivery });
+  await say(waId, "Khách Tra Cứu");
+  const review = await say(waId, address);
+  const receipt = await say(waId, button(review, "order:"));
+  const lookup = button(receipt, BUTTON.latestOrder);
+  assert.equal(lookup?.title, "Xem đơn gần nhất");
+  const [firstOrder] = await services.orderService.getUserOrders(userId);
+  assert.equal(firstOrder.fulfillment, "delivery");
+  const firstCode = "#" + firstOrder.id.slice(-8).toUpperCase();
+  assert.match(textOf(await say(waId, lookup)), /Trạng thái: Đã ghi nhận/);
+  await services.adminService.transition(firstOrder.id, "CONFIRMED", "PREPARING");
+
+  await cartWithPepsi(waId);
+  await say(waId, { id: BUTTON.checkout });
+  await say(waId, { id: BUTTON.pickup });
+  const before = await services.channelStateService.get("whatsapp", userId);
+  assert.ok(before.checkout, "the customer has another checkout in progress");
+  const status = textOf(await say(waId, "XEM DON?!"));
+  assert.ok(status.includes(firstCode));
+  assert.match(status, /Đang chuẩn bị\nGiao hàng\nTổng đơn: /);
+  assert.ok(!status.includes(firstOrder.id) && !status.includes(address) &&
+    !status.includes(firstOrder.customerName) && !status.includes(firstOrder.phone));
+  const after = await services.channelStateService.get("whatsapp", userId);
+  assert.deepEqual(after.agentUsage, before.agentUsage);
+  assert.deepEqual(after.checkout, before.checkout);
+
+  const secondReview = await say(waId, { id: BUTTON.profileName });
+  await say(waId, button(secondReview, "order:"));
+  const orders = await services.orderService.getUserOrders(userId);
+  assert.equal(orders.length, 2);
+  const secondOrder = orders.find((order) => order.id !== firstOrder.id);
+  assert.equal(secondOrder.fulfillment, "pickup");
+  await services.adminService.transition(firstOrder.id, "PREPARING", "DELIVERING");
+  const latest = textOf(await say(waId, lookup));
+  assert.ok(latest.includes("#" + secondOrder.id.slice(-8).toUpperCase()));
+  assert.ok(!latest.includes(firstCode), "a newer status update must not make the older order the latest");
+  assert.match(latest, /Nhận tại quán/);
+});
+
+test("14 the status button is scoped to the WhatsApp sender and respects opt-out", async () => {
+  const waId = "84900000116";
+  const empty = textOf(await say(waId, { id: BUTTON.latestOrder }));
+  assert.match(empty, /Bạn chưa có đơn nào/);
+  const before = await services.channelStateService.get("whatsapp", userOf(waId));
+  assert.equal(textOf(await say(waId, "trạng thái đơn")), "Bạn chưa có đơn nào trong cuộc trò chuyện này.");
+  assert.deepEqual((await services.channelStateService.get("whatsapp", userOf(waId))).agentUsage, before.agentUsage);
+  await say(waId, "dừng");
+  assert.deepEqual(await say(waId, { id: BUTTON.latestOrder }), []);
+});
