@@ -7,7 +7,7 @@ Tài liệu cho đợt thử Force Agent Demo qua WhatsApp với 5 người tham
 
 Sau đó người tham gia trả lời phiếu khảo sát. Chỉ mời người đã gửi phiếu đồng ý và đã có số trong allowlist ([phiếu đồng ý](participant-consent.md)).
 
-Trạng thái: chưa chạy. Hệ thống chưa được triển khai lên AWS.
+Ứng dụng pilot đã có trên AWS. Lần kiểm tra ngày 18/12/2026, stack ở trạng thái `UPDATE_COMPLETE` và `/api/health` phản hồi `ok`. Yêu cầu kiểm tra webhook không có chữ ký trả `503 Not configured`. Nghiệm thu bằng số WhatsApp test thật và đợt thử với 5 người vẫn đang chờ. Xem [tiến độ của #16](https://github.com/HuynhHao080/kfc-force-agent/issues/16).
 
 ## 1. Đo gì
 
@@ -27,16 +27,30 @@ Với 5 người, kết quả chỉ mô tả đợt thử này, không suy rộn
 ### Một lần, trước người tham gia đầu tiên
 
 1. Hệ thống đã triển khai và nghiệm thu trên AWS, gồm cả các dòng trong bảng Phần 3 của [phiếu đồng ý](participant-consent.md).
-2. Chạy thử nội bộ bằng số của chủ dự án: lần đầu với AI mock, sau đó một lần đủ T1–T7 với Haiku. Lần này ghi lại thời gian và số lượt gọi model để chỉnh lịch và ngân sách (mục 7).
+2. Chạy thử nội bộ ở local với AI mock. Trên AWS, dùng số test đã được phép để chạy ca đổi món bên dưới. Sau khi ca này đạt và có đủ hạn mức đã duyệt, chạy thử đủ T1–T7 với Haiku để đo lại thời gian và số lượt gọi model (mục 7).
    - Allowlist tối đa 5 số. Nếu số của chủ dự án đang chiếm một chỗ, sau khi chạy thử thì gõ "xóa dữ liệu" rồi gỡ số đó khỏi allowlist, trước khi thêm người tham gia thứ 5.
 3. Tạo Google Form khảo sát từ mục 6: tắt thu email, và đặt mọi câu SUS và câu B là bắt buộc.
-4. Lập lịch: mỗi ngày tối đa 2 người (mục 7), trong giờ mở cửa đã cấu hình của cửa hàng.
+4. Lập lịch trong giờ mở cửa dựa trên lượt gọi còn lại và chi phí đã duyệt (mục 7).
+
+### Nghiệm thu nội bộ luồng đổi món
+
+Sau khi bản AWS đã phát hành có cả [kiểm tra nút chốt đơn cũ](https://github.com/HuynhHao080/kfc-force-agent/pull/67) và [đổi món bằng một lần xác nhận](https://github.com/HuynhHao080/kfc-force-agent/pull/68), dùng số WhatsApp test trong allowlist. Bắt đầu với giỏ trống, kiểm tra cả hai món có sẵn và chọn đúng kích cỡ đang bán. Nếu webhook chưa được Meta xác minh hoặc số test chưa nhận được tin trả lời, ghi tình trạng rồi dừng ca chạy. Xem [cấu hình kênh](../whatsapp-channel.md).
+
+| Bước | Kết quả cần đối chiếu |
+|---|---|
+| 1. Thêm 2 Pepsi và xác nhận thao tác. Chọn **Chốt đơn**, nhận tại quán và dừng ở màn xem lại. | Màn xem lại có đúng 2 Pepsi. Chưa có đơn cho lần thử này trên bảng bếp. |
+| 2. Nhắn **Đổi Pepsi sang khoai tây chiên**. Khi đề xuất mới xuất hiện, thử bấm **Đặt đơn** trên tin xem lại cũ. | Bot hiện một đề xuất đổi cả 2 phần, có tổng giỏ dự kiến. Nút đặt đơn cũ đưa khách về đề xuất đang chờ. Bảng bếp vẫn chưa có đơn. |
+| 3. Bấm **Xác nhận thao tác** một lần. Quay lại bước **Chốt đơn** và xem bản mới. | Bản xem lại có đúng 2 phần khoai tây chiên. Đối chiếu tiền món với đề xuất đã xác nhận và kiểm tra các khoản giảm nếu có trong báo giá cuối. |
+| 4. Bấm **Đặt đơn** trên bản mới, rồi bấm lại chính nút đó. | Cả hai lượt đều dẫn đến cùng mã đơn. Bảng bếp chỉ có một phiếu `CONFIRMED` tương ứng, nhận tại quán và đúng món, số lượng đã duyệt. |
+| 5. Trên bảng bếp, chuyển đơn thử sang `PREPARING`. | Điện thoại test nhận thông báo đang chuẩn bị với cùng mã đơn. |
+
+Phiếu nội bộ ghi thời điểm, commit đã phát hành, mã đối chiếu đã ẩn danh, kết quả từng bước, số lượt AI đã dùng và bước lỗi đầu tiên nếu có. Chỉ ghi đạt khi đã đối chiếu phản hồi trên điện thoại với phiếu bếp. Bằng chứng chia sẻ bỏ số điện thoại, tên và tin nhắn riêng. Ca này dùng để nghiệm thu [#16](https://github.com/HuynhHao080/kfc-force-agent/issues/16). Điểm khảo sát 5 người dùng phiếu T1–T7.
 
 ### Trước mỗi buổi
 
 - [ ] Người tham gia đã có mã P1–P5 trong sổ, số đã ở allowlist và container đã được tạo lại.
 - [ ] Cửa hàng đang mở; nhận tại quán và giao hàng đều bật; ghi lại tiền tối thiểu và phí giao hiện tại.
-- [ ] AI đang chạy Haiku (đã duyệt), không phải mock. Ngân sách trong ngày còn ít nhất 80 lượt gọi.
+- [ ] AI đang chạy Haiku theo cấu hình đã duyệt. Hạn mức còn lại của ngày UTC đủ cho cả buổi theo số đo chạy thử nội bộ (mục 7).
 - [ ] "Burger Tôm" và "Combo Burger Tôm" đang ở trạng thái **có món**. T4 mới bấm "Hết món".
 - [ ] Máy người điều phối đã đăng nhập admin, mở sẵn bảng bếp và tab **Hội thoại**.
 - [ ] Phiếu ghi (mục 5) và đồng hồ đã sẵn sàng.
@@ -218,8 +232,8 @@ Phiếu không hỏi tuổi, giới tính hay nghề nghiệp, vì đánh giá k
 | **Tổng** | **khoảng 35–40 phút** |
 
 - **Giới hạn mỗi người** (C-SEC-8, `rate-limit.ts`): 10 lượt gửi tới trợ lý trong 10 phút và 40 lượt mỗi ngày. Nút bấm, các bước chốt đơn và các lệnh "gặp nhân viên", "dừng", "xóa dữ liệu" không bị tính. Kịch bản dùng khoảng 25 lượt. Nếu người tham gia nhận tin "tạm dừng trả lời tự động", ghi lại và chờ vài phút; không tính đó là lỗi của trợ lý.
-- **Trần cả hệ thống:** 200 lượt gọi model mỗi ngày. Mỗi lượt trợ lý gọi model 1–4 lần, nên một người dùng khoảng 60–75 lượt gọi. Vì vậy mỗi ngày tối đa 2 người.
-- **Chi phí ước tính** (khoảng 0,008 USD mỗi lượt gọi, theo mức trần 200 lượt ≈ 1,6 USD/ngày): khoảng 0,5–0,6 USD mỗi người, khoảng 3 USD cho 5 người, cộng một lần chạy thử nội bộ. Mỗi ngày chạy Haiku cần được duyệt trước.
+- **Hạn mức pilot:** AWS ghi nhận 25 lượt gọi model/ngày UTC khi kiểm tra ngày 18/12/2026. Kịch bản dự trù 60–75 lượt/người cho cả T1–T7 vì một tin có thể cần nhiều lượt gọi. Hạn mức pilot hiện tại dành cho buổi nghiệm thu ngắn. Muốn lập lịch cho cả T1–T7, cần đo lại nhu cầu thực tế và chốt hạn mức đủ cho mỗi buổi.
+- **Phương án thử 5 người:** dự trù trước đây là tối đa 200 lượt gọi/ngày và 2 người/ngày. Con số này dùng để lập kế hoạch nếu ngân sách tương ứng được duyệt. Dùng số lượt đo được cùng đơn giá model theo vùng tại thời điểm chạy để tính chi phí, gồm cả ca nội bộ.
 
 ## 8. Tổng hợp kết quả
 
