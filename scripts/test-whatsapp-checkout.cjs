@@ -432,3 +432,110 @@ test("12 resuming refreshes the review when shop terms change even if the cart a
     await services.shopService.save({ ...previous, revision: updated.settings.revision });
   }
 });
+
+test("13 one swap proposal coalesces quantities, then one confirmed order reaches the kitchen", async () => {
+  const waId = "84900000126";
+  const userId = userOf(waId);
+  const source = await pepsi();
+  const target = (await services.menuService.getAvailableMenuItems()).find((item) => item.name === "Khoai Tây Chiên");
+  await services.cartService.addMenuItem(userId, source, 2);
+  await services.cartService.addMenuItem(userId, target, 1);
+  const before = await services.cartService.getCartView(userId);
+  const request = await say(waId, "Đổi Pepsi sang khoai tây chiên");
+  const confirm = button(request, "confirm:");
+  assert.equal(buttonsOf(request).filter((entry) => entry.id.startsWith("confirm:")).length, 1);
+  assert.match(textOf(request), /Đổi 2 × Pepsi.* sang 2 × Khoai Tây Chiên/);
+  assert.match(textOf(request), /Tổng giỏ sau khi đổi/);
+  const otherResult = await say("84900000127", { id: confirm.id });
+  assert.match(textOf(otherResult), /Không có thao tác đang chờ/);
+  assert.equal(button(await say(waId, "xác nhận"), "confirm:").id, confirm.id);
+  assert.equal((await services.cartService.getCartView(userId)).cart.revision, before.cart.revision);
+
+  const done = await say(waId, [{ id: confirm.id }, { id: confirm.id }]);
+  assert.equal((textOf(done).match(/Đã đổi 2 × Pepsi/g) ?? []).length, 1);
+  const swapped = await services.cartService.getCartView(userId);
+  assert.notEqual(swapped.cart.revision, before.cart.revision);
+  assert.deepEqual(swapped.items.map((line) => [line.menuItemId, line.quantity, line.unitPrice]), [[target.id, 3, target.price]]);
+
+  await say(waId, { id: BUTTON.checkout });
+  await say(waId, { id: BUTTON.pickup });
+  const review = await say(waId, { id: BUTTON.profileName });
+  assert.match(textOf(review), /3 × Khoai Tây Chiên/);
+  assert.doesNotMatch(textOf(review), /Pepsi/);
+  const orderButton = button(review, "order:");
+  const sent = await say(waId, [{ id: orderButton.id }, { id: orderButton.id }]);
+  assert.equal((textOf(sent).match(/Đặt đơn thành công/g) ?? []).length, 1);
+  const orders = await services.orderService.getUserOrders(userId);
+  assert.equal(orders.length, 1);
+  assert.equal(orders[0].status, "CONFIRMED");
+  assert.equal(orders[0].total, target.price * 3);
+  const cards = (await services.adminService.kitchen()).cards.filter((card) => card.id === orders[0].id);
+  assert.equal(cards.length, 1);
+  assert.deepEqual(cards[0].items, [{ menuItemId: target.id, name: target.name, quantity: 3 }]);
+});
+
+test("14 a stale price or sold-out replacement leaves the original cart revision intact", async () => {
+  const waId = "84900000128";
+  const userId = userOf(waId);
+  await cartWithPepsi(waId);
+  const target = (await services.menuService.getAvailableMenuItems()).find((item) => item.name === "Khoai Tây Chiên");
+  const before = await services.cartService.getCartView(userId);
+  const propose = () => say(waId, "Doi Pepsi sang khoai tay chien.");
+  try {
+    const oldPrice = button(await propose(), "confirm:");
+    assert.ok(oldPrice);
+    await services.adminService.saveMenu({ ...target, price: target.price + 1000 }, target.id);
+    const repriced = await say(waId, { id: oldPrice.id });
+    assert.match(textOf(repriced), /Giỏ hàng hoặc giá đã thay đổi/);
+    assert.equal(button(repriced, "confirm:"), undefined);
+
+    const revised = button(await propose(), "confirm:");
+    assert.ok(revised);
+    await services.adminService.setAvailability(target.id, false);
+    const soldOut = await say(waId, { id: revised.id });
+    assert.match(textOf(soldOut), /Khoai Tây Chiên vừa tạm hết/u);
+    assert.equal(button(soldOut, "confirm:"), undefined);
+    const unavailableProposal = await propose();
+    assert.match(textOf(unavailableProposal), /Khoai Tây Chiên vừa tạm hết/u);
+    assert.equal(button(unavailableProposal, "confirm:"), undefined);
+    const after = await services.cartService.getCartView(userId);
+    assert.equal(after.cart.revision, before.cart.revision);
+    assert.deepEqual(after.items, before.items);
+    assert.deepEqual(await services.orderService.getUserOrders(userId), []);
+  } finally {
+    await services.adminService.saveMenu(target, target.id);
+  }
+});
+
+test("15 a swap over the quantity cap or saved budget is refused in the preview", async () => {
+  const waId = "84900000129";
+  const userId = userOf(waId);
+  await cartWithPepsi(waId);
+  const target = (await services.menuService.getAvailableMenuItems()).find((item) => item.name === "Khoai Tây Chiên");
+  await services.cartService.addMenuItem(userId, target, 100);
+  const before = await services.cartService.getCartView(userId);
+  const limit = await say(waId, "Đổi Pepsi sang khoai tây chiên");
+  assert.match(textOf(limit), /Mỗi món tối đa 100 phần/);
+  assert.equal(button(limit, "confirm:"), undefined);
+  const after = await services.cartService.getCartView(userId);
+  assert.equal(after.cart.revision, before.cart.revision);
+  assert.deepEqual(after.items, before.items);
+
+  await services.cartService.updateItemQuantity(userId, before.items.find((line) => line.menuItemId === target.id).id, 1);
+  const { id: sessionId } = await services.sessionService.getActiveSession(userId);
+  const conversation = await services.sessionService.getConversationContext(sessionId);
+  await services.sessionService.saveConversationContext({
+    ...conversation,
+    context: {
+      ...conversation.context,
+      shoppingTask: {
+        id: crypto.randomUUID(), maxCartTotalVnd: target.price, selection: [],
+        status: "approved", updatedAt: new Date().toISOString(),
+      },
+    },
+  });
+  const budget = await say(waId, "Đổi Pepsi sang khoai tây chiên");
+  assert.match(textOf(budget), /vượt ngân sách/);
+  assert.equal(button(budget, "confirm:"), undefined);
+  assert.deepEqual((await cartOf(waId)).map((line) => line.quantity), [1, 1]);
+});
