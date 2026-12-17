@@ -10,6 +10,7 @@ Hồ sơ này bám theo mã nguồn và kết quả chạy của KFC Force Agent
 | [Kiến trúc và dữ liệu](architecture.md) | Thành phần, sequence, ER, trạng thái và quyết định thiết kế |
 | [Kiểm thử và đánh giá](testing.md)      | Truy vết yêu cầu, cách đo và giới hạn suy luận              |
 | [Kết quả parser](evaluation-results.md) | Số đo thực tế, hash dataset/provider và các ca lỗi          |
+| [Đánh giá lớp kiểm tra câu trả lời WhatsApp](../whatsapp-reply-ablation.md) | Đối chứng trên 34 câu giả lập, kèm lỗi còn lọt và lệnh chạy lại |
 | [Vận hành và demo](demo-runbook.md)     | Chuẩn bị, quản trị, kịch bản bảo vệ và khôi phục            |
 | [Phiếu đồng ý tham gia](participant-consent.md) | Quy trình và nội dung phiếu cho người thử WhatsApp (C-DP-7) |
 | [Thử nghiệm với người dùng](user-trial.md) | Kịch bản 7 nhiệm vụ, phiếu ghi, khảo sát SUS và cách tổng hợp |
