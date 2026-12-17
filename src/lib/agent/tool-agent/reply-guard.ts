@@ -1,12 +1,13 @@
 import { normalizeVietnamese } from "@/lib/menu-search";
+import { writtenNumber } from "@/lib/agent/providers/mock-message";
 
 /**
  * Fact check of a model-written reply before a customer sees it.
  *
  * Principle: check facts, not phrasing. The model may word the answer freely,
- * compare, compute what is left of a budget or split it per person (the server
- * recomputes every real total when a change is proposed or confirmed); only a
- * plain "Tổng" under a list of products is checked (10). It may NOT:
+ * compare or split a budget per person (the server recomputes transaction
+ * totals). For an explicit budget, check a stated remainder against a grounded
+ * quote. It may NOT:
  *   1. attach a wrong price to a real product ("Burger Tôm 40.000 ₫");
  *   2. offer a sold-out or retired product without saying it is unavailable;
  *   3. claim that a cart change, order or payment has happened (it can only
@@ -42,6 +43,8 @@ import { normalizeVietnamese } from "@/lib/menu-search";
 export interface CatalogFact { id: string; name: string; price: number; available: boolean; retired?: boolean; category?: string }
 export interface Evidence {
   catalog: CatalogFact[];
+  /** Explicit total budget in the current customer message, in VND. */
+  budgetVnd?: number;
   /** A cart proposal is waiting for the customer's button (this turn or an earlier one). Unknown when omitted. */
   proposalPending?: boolean;
   /** Products in the proposal made in this turn; when set, the reply may only name these or cart items. */
@@ -101,9 +104,20 @@ const COMPLETION_CLAIMS =
  * Only when "giá" comes first, at most 3 words before, with no "mình"/"bạn" in between ("giá 45k, mình đã giảm…" stays a claim).
  */
 const PRICE_MOVES = /\bgia(?: (?!minh\b|ban\b)\S+){0,3} (?:da|vua) (?:doi|tang|giam)\b/g;
-const UNAVAILABLE_WORDS = /\b(?:het|tam het|ngung|khong con|khong ban)\b/;
 /** A sold-out statement right after a product name ("Pepsi (Lon) tạm hết rồi"); "… hết 40.000 ₫" is a cost, not this. */
-const SOLD_OUT_AFTER_NAME = /^\s*(?:(?:hien|hien tai|da|dang|bi|cung|thi|nay)\s+)*(?:tam het|het hang|het roi|ngung ban|ngung kinh doanh|khong con ban|khong con|het(?=\s*$))\b/;
+const SOLD_OUT_AFTER_NAME = /^\s*(?:(?:hien|hien tai|da|dang|vua|bi|cung|thi|nay)\s+)*(?:tam het|het hang|het roi|ngung ban|ngung kinh doanh|khong con ban|khong ban|khong con|het(?=\s*$|\s+(?:ban|minh|nen|nhe)\b))\b/;
+const SOLD_OUT_BEFORE_NAME = /^(?:(?:hien|hien tai|quan|ben minh|da|dang|vua) )*(?:tam het|het hang|ngung ban|khong con ban|khong ban)(?: mon)?$/;
+// Split prose without breaking prices such as "23.000 ₫".
+const SENTENCE_BOUNDARY = /[!?;\n]+|(?<!\d)\.|\.(?!\d)/;
+const PRODUCT_OFFER = /^(?:(?:ban|minh|hay) )?(?:co the (?:chon|thu|lay)|goi y(?: thu)?|thu(?: dung)?|chon) (.+)$/;
+const UNITS = "phan|lon|ly|chai|hop|mieng|cai|suat|mon";
+const COUNT_BEFORE_NAME = new RegExp(
+  "(?:^| )(\\d+|(?:mot|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi)(?: (?:mot|hai|ba|bon|tu|nam|lam|sau|bay|tam|chin|muoi|tram|linh|le)){0,4})(?: (?:x|" + UNITS + "))?$",
+);
+const PRICE_LEAD = new RegExp("^\\s*(?:(?:gia|chi|la|co gia|het)\\s*)?(?:(?:moi|1|mot) (?:" + UNITS + ")\\s*)?$");
+const UNIT_PRICE = new RegExp("\\b(?:moi|1|mot) (?:" + UNITS + ")\\s*$");
+const PER_UNIT_AFTER_PRICE = new RegExp("^\\s*(?:(?:d|dong|vnd)\\s+)?moi (?:" + UNITS + ")\\b");
+const REMAINDER = /\b(?:ban con(?: du| lai)?|con du|con lai)\s+(?:(?:khoang|tam|gan|xap xi)\s+)?/g;
 const MAX_REPLY_CHARS = 1500;
 /** Grammar, quantity and cart-action words that may appear in a bullet head without being part of a product name
  *  ("- Đổi Pepsi (Vừa) thành 2 phần", "- Xoá Burger Tôm khỏi giỏ hàng" describe a proposal). */
@@ -125,15 +139,15 @@ const APPROXIMATE = /\b(?:khoang|tam|gan|hon|xap xi|chung)\b|~/;
 const BULLET = /^\s*(?:[-•*+]|\d+[.)])\s+(.+)$/;
 
 /** Money written in folded text: "45 000", "45000", "45k", "1tr2". Returns value and position. */
-function amounts(folded: string): { value: number; at: number }[] {
-  const found: { value: number; at: number }[] = [];
+function amounts(folded: string): { value: number; at: number; end: number }[] {
+  const found: { value: number; at: number; end: number }[] = [];
   const pattern = /\b(\d{1,3}(?: \d{3})+|\d{4,})\b|\b(\d+) ?(?:k|nghin|ngan)\b|\b(\d+) ?(?:tr|trieu) ?(\d)?\b/g;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(folded))) {
     const value = match[1] ? Number(match[1].replace(/ /g, ""))
       : match[2] ? Number(match[2]) * 1000
       : (Number(match[3]) + (match[4] ? Number(match[4]) / 10 : 0)) * 1_000_000;
-    if (value >= 1000) found.push({ value, at: match.index });
+    if (value >= 1000) found.push({ value, at: match.index, end: pattern.lastIndex });
   }
   return found;
 }
@@ -161,6 +175,25 @@ function findHits(original: string, names: NamedItem[]): { item: NamedItem; at: 
     }
   }
   return hits.sort((a, b) => a.at - b.at);
+}
+
+function quantityJustBefore(prefix: string): number | undefined {
+  const count = COUNT_BEFORE_NAME.exec(prefix)?.[1];
+  if (!count) return undefined;
+  const quantity = /^\d+$/.test(count) ? Number(count) : writtenNumber(count);
+  return quantity && quantity <= 100 ? quantity : undefined;
+}
+
+/** Extract the noun phrase of a direct recommendation for a single item. */
+function singleOffer(sentence: string): string | undefined {
+  const offered = PRODUCT_OFFER.exec(normalizeVietnamese(sentence))?.[1];
+  if (!offered || /\b(?:hay|hoac|va|neu|khi|de)\b/.test(offered)) return undefined;
+  const head = offered
+    .replace(/^(?:\d+|mot|hai|ba|bon|nam)(?: (?:x|phan|lon|ly|chai|hop|mieng|cai|suat))? /, "")
+    .replace(/^(?:mon|phan) /, "")
+    .replace(/\s+(?:(?:voi )?gia|chi|cung gia)\b.*$/, "")
+    .replace(/\s+(?:nhe ban|nha ban|nhe|nha|duoc khong|khong)\s*$/, "");
+  return head && head.split(" ").length <= 7 ? head : undefined;
 }
 
 const MAX_CLARIFICATION_CHARS = 300;
@@ -246,6 +279,30 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
     .filter((item) => item.key.length >= 5)
     .sort((a, b) => b.key.length - a.key.length);
   const referencedIds: string[] = [];
+  const sentences = text.split(SENTENCE_BOUNDARY);
+  const offeredNames = new Set(evidence.catalog.flatMap(({ name, category }) =>
+    [name, name.replace(/\([^)]*\)/g, ""), category ?? ""].map(normalizeVietnamese)));
+  for (const sentence of sentences) {
+    const original = " " + normalizeVietnamese(separateNumbers(sentence)) + " ";
+    const hits = findHits(original, names);
+    const offer = evidence.brandRestricted && singleOffer(sentence);
+    if (offer && !hits.length && !offeredNames.has(offer) &&
+        !offer.split(" ").every((word) => LIST_WORDS.has(word) || /^(?:tuong|tu|gan|giong)$/.test(word)))
+      problems.push("Món được gợi ý chưa khớp với thực đơn. Dùng tên có trong kết quả search_menu hoặc hỏi lại khách.");
+    hits.forEach((hit, index) => {
+      const before = original.slice(0, hit.at).trim();
+      const after = original.slice(hit.end, hits[index + 1]?.at ?? Infinity);
+      const unavailable = SOLD_OUT_AFTER_NAME.test(after) || (index === 0 && SOLD_OUT_BEFORE_NAME.test(before));
+      if (hit.item.available && unavailable)
+        problems.push(`"${hit.item.name}" đang bán, không hết hàng. Nếu đề xuất bị chặn, kiểm tra lại item_id lấy từ search_menu.`);
+      // Removing an unavailable item from a cart is allowed and needs no availability claim.
+      const removal = /\b(?:xoa|bo|bot)(?: \d+)?$/.test(before) && /\b(?:khoi|trong) gio\b/.test(after);
+      if (!hit.item.available && !unavailable && !removal)
+        problems.push(hit.item.retired
+          ? `"${hit.item.name}" đã ngừng bán (KFC không còn món này); nói rõ với khách và gợi ý món đang bán.`
+          : `"${hit.item.name}" đang tạm hết; nói rõ với khách thay vì gợi ý món này.`);
+    });
+  }
 
   // A bullet introduces a product: every word of its head must exist somewhere in the real menu.
   const vocabulary = new Set(evidence.catalog.flatMap((item) => normalizeVietnamese(`${item.name} ${item.category ?? ""}`).split(" ")));
@@ -280,7 +337,7 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
     // recognised by shape: three or more items, every one short. A sentence that merely has
     // clauses ("…gần bạn, mình có thể giúp tìm địa chỉ và liên hệ") is not an enumeration.
     // "13.000" does not end a sentence; bracketed notes ("(13.000 ₫)") are not item names.
-    for (const sentence of text.split(/[.?!](?!\d)|\n/)) {
+    for (const sentence of sentences) {
       if (BULLET.test(sentence)) continue;
       const parts = sentence.replace(/\([^)]*\)/g, " ").split(/,|\s(?:hay|hoặc|và)\s/)
         .map((part) => part.trim()).filter(Boolean);
@@ -299,6 +356,7 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
   // adding up to 223.000 ₫ were offered as "Tổng: 190.000 ₫" against a 200k budget. Only a plain block is
   // checked: consecutive bullets that each name a real product and carry an amount, then a "Tổng" line.
   let block: number[][] | null = [];
+  const listedTotals: number[] = [];
   for (const line of text.split("\n")) {
     const bullet = BULLET.exec(line);
     const body = bullet?.[1] ?? line;
@@ -310,6 +368,7 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
       const close = (sum: number) => sum === stated || (APPROXIMATE.test(original) && Math.abs(sum - stated) <= sum * 0.05);
       if (block && block.length >= 2 && !sums.some(close))
         problems.push(`"${line.trim()}": các món liệt kê ngay trên cộng lại ${[...new Set(sums)].map((sum) => sum.toLocaleString("vi-VN") + " ₫").join(" hoặc ")}, không phải ${stated.toLocaleString("vi-VN")} ₫. Tính lại tổng (và còn dư/thiếu so với ngân sách) rồi viết lại.`);
+      if (block && block.length >= 2 && sums.includes(stated)) listedTotals.push(stated);
       block = [];
       continue;
     }
@@ -326,6 +385,7 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
   }
 
   // Check each clause separately: a price belongs to the product named just before it.
+  const quotedTotals: number[] = [];
   for (const clause of text.split(/\n|;|\s\/\s/)) {
     const original = ` ${normalizeVietnamese(separateNumbers(clause))} `;
     const hits = findHits(original, names);
@@ -351,19 +411,35 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
       // Only an amount right after the name is its price ("Burger Tôm (45.000 ₫)",
       // "Burger Tôm: giá 45.000 ₫"); "…Mì Ý Gà Viên, tổng 88.000 ₫" is a total, not a price.
       const price = money.find((m) => m.at >= hit.end && m.at < nextName &&
-        /^\s*(?:(?:gia|chi|la|co gia|moi phan|1 phan|mot phan)\s*)?$/.test(original.slice(hit.end, m.at)));
-      // A product's price may be stated per unit or for several units ("2 × Pepsi (Đại): 40.000 ₫").
-      if (price && !(price.value % hit.item.price === 0 && price.value / hit.item.price <= 20))
-        problems.push(`Giá của "${hit.item.name}" là ${hit.item.price.toLocaleString("vi-VN")} ₫, không phải ${price.value.toLocaleString("vi-VN")} ₫.`);
-      // The opposite error: calling an item that is on sale sold out (e.g. after a proposal with a wrong id was blocked).
-      if (hit.item.available && SOLD_OUT_AFTER_NAME.test(original.slice(hit.end, nextName)))
-        problems.push(`"${hit.item.name}" đang bán, không hết hàng. Nếu đề xuất bị chặn, kiểm tra lại item_id lấy từ search_menu.`);
-      if (!hit.item.available && !UNAVAILABLE_WORDS.test(original))
-        problems.push(hit.item.retired
-          ? `"${hit.item.name}" đã ngừng bán (KFC không còn món này); nói rõ với khách và gợi ý món đang bán.`
-          : `"${hit.item.name}" đang tạm hết; nói rõ với khách thay vì gợi ý món này.`);
+        PRICE_LEAD.test(original.slice(hit.end, m.at)));
+      if (price) {
+        const quantity = quantityJustBefore(original.slice(hits[index - 1]?.end ?? 0, hit.at)) ?? 1;
+        const lineTotal = hit.item.price * quantity;
+        const unitQuote = UNIT_PRICE.test(original.slice(hit.end, price.at)) ||
+          PER_UNIT_AFTER_PRICE.test(original.slice(price.end, nextName));
+        if (price.value !== hit.item.price && (unitQuote || price.value !== lineTotal))
+          problems.push(`Giá của "${hit.item.name}" là ${hit.item.price.toLocaleString("vi-VN")} ₫ mỗi phần${quantity > 1 ? `, tổng ${lineTotal.toLocaleString("vi-VN")} ₫ cho ${quantity} phần` : ""}. Giá được nêu ${price.value.toLocaleString("vi-VN")} ₫ không khớp.`);
+        else if (hit.item.available) quotedTotals.push(lineTotal);
+      }
       if (hit.item.available) referencedIds.push(hit.item.id);
     });
+  }
+  if (evidence.budgetVnd !== undefined) {
+    const total = listedTotals.length === 1 && quotedTotals.reduce((sum, quote) => sum + quote, 0) === listedTotals[0]
+      ? listedTotals[0] : quotedTotals.length === 1 && referencedIds.length === 1 ? quotedTotals[0] : undefined;
+    for (const sentence of sentences) {
+      const folded = normalizeVietnamese(separateNumbers(sentence));
+      for (const match of folded.matchAll(REMAINDER)) {
+        const after = folded.slice(match.index + match[0].length);
+        const amount = amounts(after).find(({ at }) => at === 0)?.value ?? (/^0\b/.test(after) ? 0 : undefined);
+        if (amount === undefined) continue;
+        const remaining = total === undefined ? undefined : evidence.budgetVnd - total;
+        if (remaining === undefined || remaining < 0)
+          problems.push("Chưa có tổng phù hợp để tính số tiền còn dư. Kiểm tra lại tên món, số lượng và giá hoặc bỏ số tiền còn dư.");
+        else if (amount !== remaining)
+          problems.push(`Số tiền còn dư theo ngân sách khách và giá thực đơn là ${remaining.toLocaleString("vi-VN")} ₫.`);
+      }
+    }
   }
   // 08/12 (CV-42): "2 gà rán, 1 pepsi vừa với 1 phần khoai lắc" proposed the first two and never mentioned khoai lắc.
   if (evidence.proposedThisTurn) {

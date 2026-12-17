@@ -3,6 +3,7 @@ import type { ConversationTurn } from "@/lib/types/agent";
 import { CHANNEL_CHOICE, ERASURE_CONFIRM, OFF_TOPIC } from "@/lib/channels/notices";
 import { normalizeVietnamese } from "@/lib/menu-search";
 import { namedProductFamilies } from "@/lib/agent/understanding/menu-resolver";
+import { extractVndAmounts, parsePriceConstraint } from "@/lib/agent/understanding/vietnamese-input";
 import { chosenVariant, mentionedItems, turnContext } from "./item-ids";
 import { checkClarification, checkReply, pendingChoiceQuestion, type Evidence, type PendingChoice } from "./reply-guard";
 
@@ -231,6 +232,17 @@ export const isForgedAuthority = (message: string) =>
 type Service = Pick<BedrockService, "invokeWithTools">;
 const json = (value: unknown) => JSON.stringify(value);
 
+function replyBudget(message: string): number | undefined {
+  const folded = normalizeVietnamese(message);
+  if (!/\b(?:ngan sach|budget|(?:minh|toi|em|chi) co)\b/.test(folded) ||
+      /\b(?:moi|mot|1) (?:mon|phan|nguoi)\b/.test(folded)) return undefined;
+  const amounts = extractVndAmounts(message);
+  const constraint = parsePriceConstraint(message);
+  if (amounts.length !== 1 || constraint.perPerson || constraint.ambiguousAmount ||
+      constraint.minPrice !== undefined || constraint.approximate !== undefined) return undefined;
+  return amounts[0];
+}
+
 export class ToolAgent {
   constructor(private service: Service) {}
 
@@ -252,7 +264,7 @@ export class ToolAgent {
       namedProducts: namedProductFamilies(message),
       cartDecrease: cartDecrease(message, cart),
       // C-BR-7: on WhatsApp the word "KFC" only appears in the "not the official KFC channel" disclaimer.
-      ...(deps.channel === "whatsapp" ? { brandRestricted: true } : {}),
+      ...(deps.channel === "whatsapp" ? { brandRestricted: true, budgetVnd: replyBudget(message) } : {}),
     };
     // When the model cannot finish its reply but a proposal exists, tell the customer what the
     // server prepared (its own summary) instead of a vague apology next to a confirm button.
