@@ -86,6 +86,12 @@ cloudflared tunnel --url http://localhost:3110
 5. Tab **09 Hội thoại**: thử **Tiếp quản**, nhắn khách, rồi **Trả lại AI**.
 6. Bấm Đặt đơn hai lần: vẫn chỉ có một đơn.
 
+### Thử mở lại bước chốt đơn
+
+- Trong lúc nhập địa chỉ hoặc xem lại đơn, bấm **Chốt đơn** lần nữa. Bot tiếp tục bước đang làm và giữ thông tin đã nhập. Bản nháp vẫn hết hạn sau 30 phút tính từ lần bắt đầu.
+- Sau khi chọn giao hàng, bấm **Nhận tại quán** từ tin nhắn cũ. Bản nháp vẫn giao hàng. Để đổi cách nhận, bấm **Huỷ chốt đơn** rồi chọn lại.
+- Khi giỏ thay đổi, bấm nút **Đặt đơn** cũ để nhận bản xem lại mới. Bấm lại nút cũ khi giỏ và giá giữ nguyên chỉ gửi lại bản hiện hành. Dùng nút của bản hiện hành để đặt đúng một đơn.
+
 ## 6. Bật Haiku thật (khi đã duyệt số lượt)
 
 ```dotenv

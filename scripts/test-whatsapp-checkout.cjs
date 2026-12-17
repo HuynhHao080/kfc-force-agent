@@ -215,11 +215,45 @@ test("06 the cart changes after the review: the old 'Đặt đơn' is refused an
   const stalePress = await say(waId, { id: oldOrder.id, title: "Đặt đơn" });
   assert.match(textOf(stalePress), /bản xem lại cũ/);
   assert.equal((await services.orderService.getUserOrders(userOf(waId))).length, 0);
-  const latest = button(stalePress, "order:");
-  await say(waId, { id: latest.id, title: "Đặt đơn" });
+  assert.equal(button(stalePress, "order:").id, newOrder.id, "a stale press re-shows the current button without replacing it");
+  const restarted = await say(waId, [{ id: oldOrder.id, title: "Đặt đơn" }, { id: BUTTON.checkout, title: "Chốt đơn" }]);
+  assert.ok(buttonsOf(restarted).filter((entry) => entry.id.startsWith("order:")).every((entry) => entry.id === newOrder.id));
+  assert.equal(button(restarted, "order:").id, newOrder.id);
+  await say(waId, [{ id: newOrder.id, title: "Đặt đơn" }, { id: newOrder.id, title: "Đặt đơn" }]);
   const orders = await services.orderService.getUserOrders(userOf(waId));
   assert.equal(orders.length, 1);
   assert.equal(orders[0].total, 3 * (await pepsi()).price);
+});
+
+test("06b resuming delivery preserves contact, expiry and the review when an old pickup button is pressed", async () => {
+  const waId = "84900000113";
+  const userId = userOf(waId);
+  await cartWithPepsi(waId);
+  await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
+  await say(waId, { id: BUTTON.delivery, title: "Giao hàng" });
+  await say(waId, { id: BUTTON.profileName, title: "Dùng tên này" });
+  const started = await services.channelStateService.get("whatsapp", userId);
+  assert.equal(started.checkout.step, "address");
+  const resumeAddress = await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
+  assert.match(textOf(resumeAddress), /địa chỉ giao hàng/);
+  assert.equal((await services.channelStateService.get("whatsapp", userId)).checkout.startedAt, started.checkout.startedAt);
+
+  const address = "12 Đường Số 3, Phường 4, Quận 5, TP.HCM";
+  const review = await say(waId, address);
+  const orderButton = button(review, "order:");
+  const stalePickup = await say(waId, { id: BUTTON.pickup, title: "Nhận tại quán" });
+  assert.equal(button(stalePickup, "order:").id, orderButton.id);
+  assert.match(textOf(stalePickup), /Phí giao: 15\.000/);
+  assert.ok(textOf(stalePickup).includes(address));
+  const state = await services.channelStateService.get("whatsapp", userId);
+  assert.equal(state.checkout.fulfillment, "delivery");
+  assert.equal(state.checkout.startedAt, started.checkout.startedAt);
+  assert.equal((await services.orderService.getUserOrders(userId)).length, 0, "neither stale buttons nor resume can place an order");
+
+  await say(waId, { id: orderButton.id, title: "Đặt đơn" });
+  const [order] = await services.orderService.getUserOrders(userId);
+  assert.equal(order.fulfillment, "delivery");
+  assert.equal(order.shippingAddress.address, address);
 });
 
 test("07 cancel and empty cart: cancelling keeps the cart; checkout needs items; text after cancel goes back to the agent", async () => {
@@ -369,5 +403,32 @@ test("11 the kitchen marks an item sold out: a waiting proposal names it; 'Chố
     assert.equal(orders[0].status, "CONFIRMED");
   } finally {
     for (const one of [item, inCart]) if (one) await services.adminService.setAvailability(one.id, true);
+  }
+});
+
+test("12 resuming refreshes the review when shop terms change even if the cart and total are unchanged", async () => {
+  const waId = "84900000114";
+  const userId = userOf(waId);
+  await cartWithPepsi(waId);
+  await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
+  await say(waId, { id: BUTTON.pickup, title: "Nhận tại quán" });
+  const review = await say(waId, { id: BUTTON.profileName, title: "Dùng tên này" });
+  const oldOrder = button(review, "order:");
+  const previous = { ...(await services.shopService.view()).settings };
+  delete previous.updatedAt;
+  const updated = await services.shopService.save({ ...previous, name: "Cửa hàng thử nghiệm cập nhật" });
+  try {
+    const refreshed = await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
+    const newOrder = button(refreshed, "order:");
+    assert.notEqual(newOrder.id, oldOrder.id, "a shop revision change requires a fresh review");
+    const stale = await say(waId, { id: oldOrder.id, title: "Đặt đơn" });
+    assert.equal(button(stale, "order:").id, newOrder.id, "the newer review remains usable");
+    assert.equal((await services.orderService.getUserOrders(userId)).length, 0);
+    await say(waId, { id: newOrder.id, title: "Đặt đơn" });
+    const [order] = await services.orderService.getUserOrders(userId);
+    assert.equal(order.total, (await pepsi()).price);
+    assert.equal(order.store.revision, updated.settings.revision);
+  } finally {
+    await services.shopService.save({ ...previous, revision: updated.settings.revision });
   }
 });
