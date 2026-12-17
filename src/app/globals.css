@@ -3992,8 +3992,38 @@ dialog::backdrop {
     width: calc(100vw - 24px);
   }
 }
-.conversation-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.conversation-inbox { display: grid; gap: 12px; min-width: 0; }
+.conversation-search { display: grid; gap: 6px; font-size: 13px; font-weight: 700; }
+.conversation-search input {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: #fffdf9;
+  color: inherit;
+  font: inherit;
+  font-weight: 400;
+}
+.conversation-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.conversation-filters button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 6px 9px;
+  background: #fffdf9;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.conversation-filters button[aria-pressed="true"] { border-color: var(--red); background: #fde7ea; color: var(--red-dark); }
+.conversation-filters span { padding: 1px 5px; border-radius: 999px; background: #f2ede4; font-variant-numeric: tabular-nums; }
+.conversation-list { list-style: none; margin: 0; padding: 2px; display: grid; gap: 8px; max-height: 560px; overflow-y: auto; }
 .conversation-list button { width: 100%; display: grid; gap: 4px; text-align: left; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fffdf9; color: inherit; cursor: pointer; }
+.conversation-list button:disabled { cursor: wait; }
 .conversation-list button[aria-current="true"] { border-color: var(--red); box-shadow: 0 0 0 1px var(--red); }
 .conversation-mode { justify-self: start; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #f2ede4; }
 .conversation-mode.human { background: #fde7ea; color: var(--red-dark); }
@@ -4006,7 +4036,10 @@ dialog::backdrop {
 .conversation-messages p { margin: 6px 0 0; white-space: pre-wrap; font-size: 13px; line-height: 1.6; }
 .conversation-detail form { display: grid; gap: 10px; }
 .conversation-detail textarea { width: 100%; min-height: 80px; border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
-@media(max-width:700px) { .conversations-layout { grid-template-columns: minmax(0,1fr); } }
+@media (max-width: 700px) {
+  .conversations-layout { grid-template-columns: minmax(0, 1fr); }
+  .conversation-list { max-height: 300px; }
+}
 
 /* #25 Đặt món qua màn hội thoại: chat là màn chính, giỏ và chốt đơn ngay dưới hội thoại. */
 .conversation-view {

@@ -16,7 +16,7 @@ Issue #16. Giai đoạn 2 làm webhook, chuẩn hoá tin và gửi tin. Giai đo
 | Nút "Xác nhận thao tác"/"Bỏ qua" cho đề xuất giỏ, đi qua luồng xác nhận hiện có | Đã code, đã test end-to-end local (AI mock, thực đơn demo) |
 | Chốt đơn trong chat → đơn CONFIRMED trên kitchen board, idempotent | Đã code, đã test end-to-end local |
 | Báo trạng thái đơn khi admin chuyển trạng thái (trong 24 giờ) | Đã code, đã test local; trên AWS **chưa làm** (Step Functions, giai đoạn 7) |
-| Nhân viên tiếp quản / trả lại AI, nhắn khách, tab "Hội thoại" trong admin | Service đã test end-to-end local; route admin và giao diện **chưa có test tự động** (cần phiên đăng nhập admin); danh sách trên DynamoDB **chưa chạy thật** |
+| Nhân viên tiếp quản / trả lại AI, nhắn khách, tab "Hội thoại" trong admin | Service đã test end-to-end local; đã kiểm tra màn Hội thoại bằng trình duyệt với phiên admin và dữ liệu giả lập; danh sách trên DynamoDB **chưa chạy thật** |
 | Thử với Meta thật và điện thoại thật | **Chưa làm**; các bước chạy local qua tunnel ở [demo WhatsApp local](whatsapp-demo-local.md) |
 
 ## Luồng
@@ -86,6 +86,8 @@ SQS và AgentCore được truyền vào dưới dạng cổng (`SqsSendPort`, `
 
 Admin → tab **09 Hội thoại**: 50 hội thoại có tin gần nhất, lịch sử từng hội thoại, nút "Tiếp quản" / "Trả lại AI", ô nhắn khách. Màn hình đồng bộ 10 giây. API: `GET/PATCH/POST /api/admin/conversations`, đăng nhập admin, cùng kiểm tra origin như các API admin khác.
 
+Lọc **Chờ hỗ trợ** để thấy khách đã yêu cầu gặp nhân viên và **Đang tiếp quản** để quay lại các hội thoại nhân viên đang xử lý. Có thể tìm theo tên có dấu hoặc không dấu, hoặc theo phần số đang hiển thị. Bản nháp tin nhắn được giữ riêng cho từng hội thoại trong khi màn này đang mở. Khách đã dừng nhận tin hoặc quá cửa sổ 24 giờ sẽ có thông báo thay cho ô gửi.
+
 **Tiếp quản** (`mode: HUMAN`):
 - AI không trả lời khách; nút bấm của khách (xác nhận, chốt đơn) không có tác dụng.
 - Đề xuất giỏ AI đang chờ bị vô hiệu (`invalidateProposal`), bước chốt đơn dở dang bị huỷ.
@@ -96,7 +98,7 @@ Admin → tab **09 Hội thoại**: 50 hội thoại có tin gần nhất, lịc
 **Trả lại AI** (`mode: AI`): chỉ nhân viên đang giữ hội thoại mới trả lại được.
 
 **Cạnh tranh:**
-- Mọi thao tác gửi kèm `revision` màn hình đang thấy, và repository ghi compare-and-set. Hai nhân viên bấm "Tiếp quản" cùng lúc thì một người thắng, người kia nhận lỗi 409 và màn hình tải lại.
+- Tiếp quản và trả lại AI gửi kèm `revision` màn hình đang thấy, và repository ghi compare-and-set. Hai nhân viên bấm "Tiếp quản" cùng lúc thì một người thắng, người kia nhận lỗi 409 và màn hình tải lại. Khi gửi tin, server kiểm tra lại người đang tiếp quản và áp dụng Outbound Guard.
 - Route khoá theo khách như worker, nên tiếp quản không chen giữa một lượt AI đang xử lý.
 - Mỗi lần tiếp quản hoặc trả lại được ghi vào `handoffEvents` (ai, lúc nào; giữ 20 sự kiện gần nhất).
 
