@@ -1,3 +1,4 @@
+import { recordWhatsAppTokenResult, TOKEN_INVALID_ERROR_CODE } from "./token-status";
 import type { OutboundMessage } from "../types";
 import { maskWaId } from "./identity";
 import { MAX_TEXT_LENGTH, isWaId, isWhatsAppUserId } from "./normalize";
@@ -176,13 +177,15 @@ export function createWhatsAppSender(options: SenderOptions): WhatsAppSender {
         status = result.status;
         if (!result.ok) {
           console.error("whatsapp_send_failed", JSON.stringify({ status: result.status, errorCode: result.errorCode ?? null, attempts: result.attempts, to: maskWaId(to) }));
-          // C-SEC-3: 190 = access token hết hạn hoặc bị thu hồi. Không thử lại (4xx); báo cấu hình rõ ràng.
-          if (result.errorCode === 190)
+          // C-SEC-3: 190 = access token hết hạn hoặc bị thu hồi. Không thử lại (4xx); báo cấu hình rõ ràng và cho /api/health biết.
+          recordWhatsAppTokenResult(result);
+          if (result.errorCode === TOKEN_INVALID_ERROR_CODE)
             console.error("whatsapp_token_invalid", "WHATSAPP_ACCESS_TOKEN hết hạn hoặc bị thu hồi: tạo System User token mới (docs/whatsapp-setup.md).");
           return { ok: false, status, attempts, messageIds, ...(result.errorCode !== undefined ? { errorCode: result.errorCode } : {}) };
         }
         if (result.messageId) messageIds.push(result.messageId);
       }
+      recordWhatsAppTokenResult({ ok: true });
       return { ok: true, status, attempts, messageIds };
     },
   };
