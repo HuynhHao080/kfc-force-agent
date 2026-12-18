@@ -11,7 +11,7 @@ flowchart LR
   API --> AUTH[Cookie ký + session server + origin]
   AUTH --> LOCK[Khoá theo khách / quản trị]
   LOCK --> SV[Account / Cart / Checkout / Admin Services]
-  LOCK --> AC[AgentCore]
+  LOCK --> AC[agent-core: điều phối agent]
   AC --> P[Mock hoặc Bedrock Provider]
   P --> V[Schema đề xuất]
   V --> POLICY[Policy Engine]
@@ -29,34 +29,76 @@ flowchart LR
 
 Monolith chia lớp giữ đường đi giao dịch dễ kiểm chứng trong một đồ án. Provider và persistence có abstraction riêng để thay đổi hạ tầng mà không đưa AWS vào kiểm thử local.
 
-## Kênh WhatsApp (issue #16; đã code và test offline, chưa deploy AWS)
+## Kênh WhatsApp (issue #16)
 
-Kênh chính của khách là WhatsApp. Kênh này là một adapter mới gọi vào `ChatService` hiện có, đi qua cùng agent, policy, xác nhận, tool và service như web. Phần lõi không viết lại.
+**Trạng thái:** đã code và đã test offline. Stack EC2 `kfc-graduation-pilot` đã phát hành ngày 17/12/2026 một bản trước các thay đổi ngày 18/12; webhook Meta chưa cấu hình, chưa có đơn đặt bằng điện thoại thật ([Chạy trên AWS](../whatsapp-channel.md#chạy-trên-aws-stack-ec2-một-tiến-trình)).
+
+Kênh chính của khách là WhatsApp. Kênh là một adapter gọi vào `ChatService` hiện có, nên đi qua cùng agent, policy, xác nhận, tool và service như web. Bản triển khai chạy trong **một tiến trình Next.js** (local hoặc EC2), cùng với dữ liệu JSON và budget Bedrock.
 
 ```mermaid
 flowchart LR
-  W[Khách WhatsApp] --> M[Meta webhook]
-  M --> GW[API Gateway + WAF]
-  GW --> WH[Lambda webhook: kiểm chữ ký, chuẩn hoá, đưa vào hàng đợi, trả 200]
-  WH --> Q[SQS FIFO: nhóm theo khách, chống trùng theo mã tin + DLQ]
-  Q --> WK[Lambda worker]
-  WK --> RT[AgentCore Runtime: ChatService → agent → policy → xác nhận → tool]
-  RT --> DB[DynamoDB]
-  WK --> S[Gửi tin qua Graph API: chữ, nút, danh sách]
-  RT --> SF[Step Functions: vòng đời đơn, báo trạng thái cho khách]
-  SF --> S
-  O[Nhân viên] --> AU[Admin / kitchen board / tiếp quản hội thoại]
-  AU --> DB
+  W[Khách WhatsApp] --> M[Meta Cloud API]
+  M --> WH[Webhook trong Next.js: kiểm chữ ký, trả 200]
+  WH --> Q[Hàng đợi trong tiến trình: bỏ tin trùng, tuần tự theo khách, gộp tin 2,5 giây]
+  Q --> G[Compliance Gate: thông báo, dừng nhắn, xoá dữ liệu, che số thẻ và OTP, giới hạn tần suất]
+  G --> CS[ChatService và agent-core]
+  CS --> TA[Tool agent: Haiku 4.5 trên Bedrock, model local hoặc mock]
+  TA --> T[9 tool: search_menu, view_cart, propose_cart_change, ...]
+  TA --> RG[Reply guard R-REPLY-01..06]
+  CS --> P[Đề xuất: UUID, hạn 15 phút, chữ ký giỏ và thực đơn, luật server]
+  P --> B[Nút Xác nhận / Bỏ qua]
+  B --> CART[CartService: revision CAS]
+  CART --> CO[Chốt đơn bằng nút: cách nhận, tên, địa chỉ, xem lại, Đặt đơn có idempotency]
+  CO --> KB[Bảng bếp: máy trạng thái đơn]
+  KB --> OG[Outbound Guard: cửa sổ 24 giờ, allowlist]
+  OG --> M
+  ST[Nhân viên tiếp quản hội thoại] --> CS
 ```
 
 | Quyết định | Lý do |
 |---|---|
-| Webhook trả 200 ngay, xử lý qua hàng đợi | Meta gửi lại tin nếu phản hồi chậm hoặc lỗi; agent cần vài giây |
-| SQS FIFO, nhóm theo khách | Tin của cùng một khách xử lý tuần tự; khách khác nhau chạy song song |
+| Webhook chạy trong cùng tiến trình Next.js, trả 200 sau khi đưa tin vào hàng đợi | Meta gửi lại tin khi phản hồi chậm; một tiến trình giữ dữ liệu JSON và budget Bedrock nhất quán |
+| Hàng đợi trong tiến trình: bỏ tin trùng theo mã tin, tuần tự theo khách, gộp tin gần nhau (2,5 giây, tối đa 8 giây) | Meta có thể gửi lại cùng một tin; tin của cùng một khách không chạy song song; nhiều tin ngắn liên tiếp được hiểu là một lượt |
 | Nút WhatsApp gọi đúng luồng xác nhận hiện có | Giữ UUID, hạn 15 phút, chữ ký giỏ và kiểm tra lại policy; gõ chữ "xác nhận" không thực thi |
-| Định danh bằng mã băm của số WhatsApp | Số điện thoại không nằm trong id hay log |
-| Đơn CONFIRMED lên kitchen board | Dùng lại checkout có idempotency và máy trạng thái đơn hiện có |
+| Định danh bằng HMAC của số WhatsApp (`wa_…`) | Số điện thoại không nằm trong id hay log |
+| Chốt đơn bằng nút; đơn CONFIRMED lên bảng bếp | Dùng lại checkout có idempotency và máy trạng thái đơn; tổng tiền luôn do server tính |
+| Chọn model bằng `AI_PROVIDER` (`mock`, `bedrock`, `local`) | Test và CI miễn phí bằng mock; so sánh Haiku với model local trên cùng bộ đo. Lỗi model trả lỗi có kiểm soát, không chuyển ngầm sang mock |
 
+### Một đơn đi qua hệ thống
+
+```mermaid
+sequenceDiagram
+  actor K as Khách
+  participant WA as WhatsApp / Meta
+  participant WK as Webhook + worker
+  participant AG as Tool agent (model)
+  participant SV as Server: policy, giỏ, đơn
+  participant NB as Nhân viên / bảng bếp
+  K->>WA: "cho 2 combo gà rán với 1 pepsi"
+  WA->>WK: webhook (đã ký)
+  WK->>WK: Compliance Gate, gộp tin
+  WK->>AG: lượt khách
+  AG->>SV: search_menu, view_cart
+  SV-->>AG: món, giá, tình trạng từ thực đơn
+  AG->>SV: propose_cart_change
+  SV->>SV: luật R-CART, R-SOLDOUT, R-BUDGET; lưu đề xuất (UUID, hạn, chữ ký)
+  AG-->>WK: câu trả lời (qua reply guard)
+  WK-->>K: tóm tắt đề xuất + nút Xác nhận / Bỏ qua
+  K->>WK: bấm Xác nhận
+  WK->>SV: kiểm mã, hạn, chữ ký, ngân sách; ghi giỏ
+  WK-->>K: tổng giỏ + nút Chốt đơn
+  K->>WK: Chốt đơn → cách nhận → tên → xem lại → Đặt đơn
+  WK->>SV: đặt đơn (khoá idempotency, giá chụp lại)
+  SV->>NB: đơn CONFIRMED trên bảng bếp
+  NB->>SV: PREPARING → READY → COMPLETED
+  SV-->>K: tin báo trạng thái (trong cửa sổ 24 giờ)
+```
+
+Model không gọi được tool nào ghi giỏ hay tạo đơn. Mọi thay đổi giỏ phải qua nút xác nhận, và đơn chỉ tạo khi khách bấm "Đặt đơn" ở bản xem lại. Luật server có mã trong [bảng luật](../business-rules.md).
+
+**Đã kiểm:** `test:whatsapp-channel`, `test:whatsapp-checkout` (17 test), `test:demo` (6 kịch bản đề cương), `test:compliance` và smoke HTTP (90 kiểm tra, gồm một đơn WhatsApp lên bảng bếp), đều chạy offline với mock.
+
+**Hướng mở rộng, chưa làm:** API Gateway + Lambda + SQS FIFO cho webhook và worker (adapter `sqs-queue.ts` đã có nhưng bản triển khai không dùng), Step Functions cho vòng đời đơn, và storage nhiều tiến trình. Nhóm không dùng Bedrock AgentCore (quyết định ngày 18/12/2026); `agent-core.ts` là tên module điều phối agent trong mã, không phải dịch vụ AWS.
 ## Trình tự chat
 
 ```mermaid

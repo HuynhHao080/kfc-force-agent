@@ -74,8 +74,8 @@ Cập nhật ngày 18/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 
 ## F. Báo cáo và bảo vệ (15–23/01)
 
-- [ ] F1. Viết lại phần kiến trúc theo thiết kế thật (tool, token xác nhận, trạng thái đơn, bảng luật), theo [dàn ý báo cáo](report-outline.md).
-- [ ] F2. Chương đánh giá dùng kết quả C2 và C4, cùng bảng 7 chỉ số từ B7.
+- [x] F1. Viết lại phần kiến trúc theo thiết kế thật (tool, token xác nhận, trạng thái đơn, bảng luật), theo [dàn ý báo cáo](report-outline.md). Bản nháp: mục [Kênh WhatsApp](architecture.md#kênh-whatsapp-issue-16) viết lại theo bản một tiến trình, có sơ đồ một đơn đi qua hệ thống; sinh viên biên tập vào báo cáo.
+- [x] F2. Chương đánh giá dùng kết quả C2 và C4, cùng bảng 7 chỉ số từ B7. Bản nháp: [report-evaluation.md](report-evaluation.md).
 - [ ] F3. Slide, video demo WhatsApp dự phòng. Ngày 15/01 đóng băng mã và gắn tag.
 
 ## Để sau: thử với 5 người thật

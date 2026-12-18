@@ -6,7 +6,7 @@
 
 Đề tài xây dựng hệ thống đặt món tiếng Việt với giao diện khách và quản trị. Trợ lý chuyển yêu cầu thành đề xuất có cấu trúc; policy, xác nhận và công cụ xác định kiểm soát việc thay đổi giỏ. Hệ thống có account, menu động, checkout kiểm tra lại giá, workflow theo hình thức nhận món, event và báo cáo demo. Triển khai local phục vụ tái lập; adapter cloud tách riêng và chưa nghiệm thu.
 
-Cập nhật số liệu từ report ở lần chạy cuối. Phân biệt parser offline, test nghiệp vụ và đánh giá LLM chưa có.
+Cập nhật số liệu từ report ở lần chạy cuối. Phân biệt parser offline, test nghiệp vụ và đánh giá LLM (Haiku 4.5, đo ngày 18/12/2026).
 
 ## Chương 1 — Giới thiệu
 
@@ -24,17 +24,21 @@ Dùng nguồn chính thức trong references.md. Nếu cần nghiên cứu liên
 
 Đưa use case, ma trận quyền, component/sequence/ER/state diagrams, data dictionary và các quyết định trong architecture.md. Giải thích một tiến trình, snapshot, giới hạn báo cáo và đường đi khi lỗi.
 
+Với kênh WhatsApp và tool agent, dùng mục [Kênh WhatsApp](architecture.md#kênh-whatsapp-issue-16) (sơ đồ một đơn đi qua hệ thống), [semantic layer, context layer và rule engine](architecture.md#semantic-layer-context-layer-và-rule-engine) và [bảng luật](../business-rules.md) có mã R-….
+
 Mô tả nguồn giá server, UUID/hạn/signature, thu hồi phiên và expectedStatus. Với FR36, minh hoạ commit cả giỏ, revision CAS và header chữ ký nội dung; phân biệt atomicity với idempotency khi mất phản hồi. Phân biệt khoá trong tiến trình với transaction phân tán.
 
 ## Chương 4 — Cài đặt
 
 Trình bày phân hệ khách, account, chat, giỏ, checkout, quản trị, báo cáo, persistence. Chọn đoạn mã ngắn minh hoạ ranh giới quyền/commit thay vì chép nguyên file. Ảnh phải từ bản chạy thật và không lộ credential/contact thật.
 
-Với Bedrock, mô tả adapter đã cài; chỉ tuyên bố tích hợp hoạt động khi có lần chạy thật được cấp quyền và bằng chứng. Bản nghiệm thu hiện tại dùng mock.
+Với Bedrock, mô tả adapter đã cài. Haiku 4.5 đã chạy thật trong các lượt đo có duyệt (xem chương 5); test và CI vẫn dùng mock. Bản trên AWS chưa nghiệm thu bằng đơn đặt từ điện thoại thật, nên không ghi "đã triển khai" cho kênh WhatsApp.
 
 ## Chương 5 — Kiểm thử và đánh giá
 
 Phân loại schema/domain, HTTP, restart, cạnh tranh và trình duyệt. Có thể chọn FR36 làm case study: repro ghi một phần bằng mock, fault injection filesystem thật trên dữ liệu giả, stale UI và mất acknowledgement; đối chiếu before/after SHA256 thay vì chỉ ảnh thành công. Ghi số nhóm test, môi trường, ma trận yêu cầu và log/ảnh rút gọn.
+
+Phần đánh giá agent dùng bản nháp [chương 5](report-evaluation.md): bộ giữ riêng, 7 chỉ số, baseline "User → LLM → Order" và giới hạn.
 
 Trình bày dataset 50 câu, cách gán nhãn, supported/challenge, metric, hash và kết quả evaluation-results.md. Phân tích lỗi số lượng bằng chữ, yêu cầu tương đối và cách nói ngoài mẫu. Không lấy latency parser làm latency toàn hệ thống; không báo coverage hoặc tải lớn nếu chưa đo.
 
@@ -42,7 +46,7 @@ Trình bày dataset 50 câu, cách gán nhãn, supported/challenge, metric, hash
 
 Đối chiếu mục tiêu với bằng chứng. Các đóng góp có thể chứng minh: end-to-end, xác nhận đúng thay đổi, giá server, checkout, trạng thái có audit và kiểm thử tái lập. Không mô tả chúng như thuật toán mới chưa được nghiên cứu đối sánh.
 
-Giới hạn: local một tiến trình; chưa email recovery/payment/POS; dataset nhỏ tự xây dựng; chưa có người dùng nghiên cứu, cloud acceptance hoặc model evaluation.
+Giới hạn: một tiến trình; chưa email recovery/payment/POS; bộ câu đánh giá nhỏ, tự viết, mỗi ca chạy một lần; chưa có người dùng thật và chưa nghiệm thu WhatsApp trên AWS.
 
 Hướng tiếp: storage đa tiến trình, account lifecycle/OIDC, distributed versioning/idempotency, cập nhật đa thiết bị, dataset độc lập và thử model thật trong ngân sách được duyệt.
 
