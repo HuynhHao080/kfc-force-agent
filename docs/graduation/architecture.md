@@ -81,11 +81,11 @@ sequenceDiagram
   AG->>SV: search_menu, view_cart
   SV-->>AG: món, giá, tình trạng từ thực đơn
   AG->>SV: propose_cart_change
-  SV->>SV: luật R-CART, R-SOLDOUT, R-BUDGET; lưu đề xuất (UUID, hạn, chữ ký)
+  SV->>SV: luật R-CART, R-SOLDOUT, R-BUDGET, lưu đề xuất (UUID, hạn, chữ ký)
   AG-->>WK: câu trả lời (qua reply guard)
   WK-->>K: tóm tắt đề xuất + nút Xác nhận / Bỏ qua
   K->>WK: bấm Xác nhận
-  WK->>SV: kiểm mã, hạn, chữ ký, ngân sách; ghi giỏ
+  WK->>SV: kiểm mã, hạn, chữ ký, ngân sách, rồi ghi giỏ
   WK-->>K: tổng giỏ + nút Chốt đơn
   K->>WK: Chốt đơn → cách nhận → tên → xem lại → Đặt đơn
   WK->>SV: đặt đơn (khoá idempotency, giá chụp lại)
