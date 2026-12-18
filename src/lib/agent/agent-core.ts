@@ -4,7 +4,8 @@ import {
   type PendingConfirmation,
 } from "./confirmation";
 import { createHash, randomUUID } from "node:crypto";
-import { UNIT_WORDS } from "@/lib/semantic/vocabulary";
+import { SEMANTIC_VERSION, UNIT_WORDS } from "@/lib/semantic/vocabulary";
+import { catalogFingerprint } from "@/lib/catalog/catalog-fingerprint";
 import { FeedbackService } from "@/lib/services/feedback-service";
 import { AdminService } from "@/lib/services/admin-service";
 import { AccountService } from "@/lib/services/account-service";
@@ -1216,6 +1217,8 @@ async function runToolAgent(
     withCategory = catalogItems.map((item) => ({ ...item, categoryName: categoryName.get(item.categoryId) }));
   };
   const budgetVnd = await toolTurnBudget(userId, sessionId, message);
+  // Server rules that held back part of a proposal this turn (docs/business-rules.md), for the turn trace.
+  const heldRules = new Set<string>();
   let pendingConfirmation: PendingConfirmation | null = null;
   let proposedActions: ProposedAction[] = [];
   let proposalExecution: ActionExecutionResult[] = [];
@@ -1453,7 +1456,9 @@ async function runToolAgent(
         execution.some((row) => row.actionId === action.id && row.decision === "REQUIRE_CONFIRMATION"));
       // R-BUDGET-01: a proposal that raises the cart above the customer's budget is held back; the model gets the totals.
       const budget = budgetVnd === null || !pending.length ? null : budgetIncreaseCheck(budgetVnd, pending, cartLines, catalogItems);
+      if (soldOut.length) heldRules.add("R-SOLDOUT-01");
       if (budget?.violation) {
+        heldRules.add("R-BUDGET-01");
         const held = new Set(pending.map((action) => action.id));
         execution = execution.map((row) => held.has(row.actionId)
           ? { ...row, decision: "BLOCK" as const, executed: false, reason: budget.violation as string } : row);
@@ -1536,8 +1541,15 @@ async function runToolAgent(
   };
   try {
     const result = await agent.run(message, conversation, deps);
-    // Trace has counts and tool names only: never prompt or message text.
-    console.info("tool_agent_turn", JSON.stringify(result.trace));
+    // Trace has counts, versions, tool names and rule codes only: never prompt or message text, and no customer id.
+    console.info("tool_agent_turn", JSON.stringify({
+      ...result.trace,
+      aiProvider: (process.env.AI_PROVIDER || "mock").toLowerCase(),
+      modelId: process.env.BEDROCK_MODEL_ID ?? null,
+      semanticVersion: SEMANTIC_VERSION,
+      catalogVersion: catalogFingerprint({ categories, items: catalogItems }).slice(0, 12),
+      heldRules: [...heldRules],
+    }));
     return {
       reply: result.reply,
       sessionId,

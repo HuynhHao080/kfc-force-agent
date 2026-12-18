@@ -6,7 +6,8 @@ import { UNIT_WORDS, wordAlternation } from "@/lib/semantic/vocabulary";
 import { namedProductFamilies } from "@/lib/agent/understanding/menu-resolver";
 import { extractVndAmounts, parsePriceConstraint } from "@/lib/agent/understanding/vietnamese-input";
 import { chosenVariant, mentionedItems, turnContext } from "./item-ids";
-import { checkClarification, checkReply, pendingChoiceQuestion, type Evidence, type PendingChoice } from "./reply-guard";
+import { checkClarification, checkReply, pendingChoiceQuestion, type Evidence, type PendingChoice, type ReplyRule } from "./reply-guard";
+import { createHash } from "node:crypto";
 
 /** "lấy / cho / thêm …": the customer is ordering, not asking (folded text with spaces around). */
 const ORDER_VERB = / (?:lay|cho|them|dat|mua|goi|order|add) /;
@@ -65,6 +66,8 @@ export const WHATSAPP_PROMPT_ADDENDUM = `
 
 Kênh WhatsApp: khách muốn gặp nhân viên hoặc người thật, không muốn nhận tin nữa, hoặc muốn xoá dữ liệu của mình thì gọi ngay request_staff, stop_messages hoặc erase_my_data. Không tự hướng dẫn cách làm bằng lời và không nhắc nút hay giao diện nào khác ngoài “Xác nhận thao tác” và “Chốt đơn”.`;
 const promptFor = (channel: ToolAgentDeps["channel"]) => channel === "whatsapp" ? TOOL_AGENT_PROMPT + WHATSAPP_PROMPT_ADDENDUM : TOOL_AGENT_PROMPT;
+/** First 12 hex digits of the SHA-256 of the system prompt a channel uses, as in the evaluation reports. */
+const promptSha = (channel: ToolAgentDeps["channel"]) => createHash("sha256").update(promptFor(channel)).digest("hex").slice(0, 12);
 /** Customer asks for a person (folded, space-padded). */
 const ASKS_FOR_PERSON = / (?:nhan vien|nguoi that|staff|human) /;
 /** Reply that acknowledges a wish to reach staff or explains how, instead of calling request_staff. */
@@ -107,6 +110,11 @@ export interface ToolAgentTrace {
   inputTokens: number;
   outputTokens: number;
   latencyMs: number;
+  channel: "web" | "whatsapp";
+  /** Which system prompt version answered (first 12 hex of its SHA-256). */
+  promptSha256: string;
+  /** Reply-check rules that failed during the turn (docs/business-rules.md), each once. */
+  guardRules: ReplyRule[];
   outcome: "answered" | "clarified" | "fallback_guard" | "fallback_steps" | "fallback_proposal" | "provider_error" | "declined_off_topic" | "channel_request";
 }
 
@@ -254,7 +262,8 @@ export class ToolAgent {
 
   async run(message: string, history: ConversationTurn[], deps: ToolAgentDeps): Promise<ToolAgentResult> {
     const started = Date.now();
-    const trace: ToolAgentTrace = { provider: "bedrock", mode: "tools", calls: 0, toolCalls: [], guardRetries: 0, inputTokens: 0, outputTokens: 0, latencyMs: 0, outcome: "answered" };
+    const trace: ToolAgentTrace = { provider: "bedrock", mode: "tools", calls: 0, toolCalls: [], guardRetries: 0, inputTokens: 0, outputTokens: 0, latencyMs: 0,
+      channel: deps.channel === "whatsapp" ? "whatsapp" : "web", promptSha256: promptSha(deps.channel), guardRules: [], outcome: "answered" };
     let proposal: ProposalResult | null = null;
     const finish = (reply: string, outcome: ToolAgentTrace["outcome"], referencedIds: string[] = []): ToolAgentResult =>
       ({ reply, proposal, referencedIds, trace: { ...trace, outcome, latencyMs: Date.now() - started } });
@@ -422,6 +431,7 @@ export class ToolAgent {
       // Local diagnosis only (TOOL_AGENT_DEBUG=1): which fact check failed.
       // Problems name catalog items and prices, never the customer's message.
       if (!check.ok && process.env.TOOL_AGENT_DEBUG === "1") console.info("tool_agent_guard", JSON.stringify(check.problems));
+      for (const code of check.codes) if (!trace.guardRules.includes(code)) trace.guardRules.push(code);
       if (check.ok) return finish(reply, clarifyAsked ? "clarified" : "answered", check.referencedIds);
       if (!guardFeedbackUsed && trace.calls < MAX_MODEL_CALLS) {
         guardFeedbackUsed = true;

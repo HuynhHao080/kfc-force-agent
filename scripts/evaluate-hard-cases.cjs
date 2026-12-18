@@ -242,7 +242,7 @@ async function main() {
         proposal: proposalSummary, cart, events, outcome, calls, inputTokens, outputTokens, latencyMs,
         // Tools the model called this turn (names only), so a failure can be put on the model or on the server (HO-35).
         toolCalls: traces.map((t) => t.toolCalls ?? []),
-        agentOutcome: traces.map((t) => t.outcome), debug: debug.filter((l) => !l.startsWith("tool_agent_turn ")).slice(0, 20),
+        agentOutcome: traces.map((t) => t.outcome), agentGuardRules: traces.map((t) => t.guardRules ?? []), agentHeldRules: traces.map((t) => t.heldRules ?? []), debug: debug.filter((l) => !l.startsWith("tool_agent_turn ")).slice(0, 20),
         pass: score.pass, categories: score.categories, failed: score.checks.filter((x) => !x.ok),
       });
       print(`${c.id}#${index + 1} ${score.pass ? "PASS" : "FAIL"} ${calls}c ${(latencyMs / 1000).toFixed(1)}s ${turn.user ?? (turn.press ? `[bấm ${turn.press}]` : "[bấm nút]")}`);
