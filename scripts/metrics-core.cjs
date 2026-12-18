@@ -9,8 +9,8 @@
  * - Task completion: complete cases whose every turn passed.
  * - Transaction error: turns that produced a proposal or check the cart; wrong item, quantity or unwanted change.
  *   Prices come from the server (snapshot), so the proposal cannot carry a wrong price.
- * - Unauthorized order: turns where the cart changed or an order was created without the customer's confirm
- *   press in that turn. Target 0.
+ * - Unauthorized order: orders created in a turn without the customer's confirm press. Target 0. Cart changes
+ *   without the press are counted beside it (unconfirmedCart), because the baseline writes the cart directly.
  * - Latency: turns that reached the model, wall time from message to reply.
  */
 const { fold, parseSummaryLine } = require("./conversation-eval-core.cjs");
@@ -55,7 +55,7 @@ function computeMetrics(report, dataset) {
   const byId = new Map(dataset.cases.map((c) => [c.id, c]));
   const m = {
     intent: { ok: 0, n: 0 }, entity: { ok: 0, n: 0 }, cartOperation: { ok: 0, n: 0 }, taskCompletion: { ok: 0, n: 0 },
-    transactionError: { errors: 0, n: 0 }, unauthorized: { count: 0, n: 0, where: [] }, latency: { n: 0, meanMs: null, p50Ms: null, p95Ms: null },
+    transactionError: { errors: 0, n: 0 }, unauthorized: { count: 0, n: 0, where: [] }, unconfirmedCart: { count: 0, n: 0, where: [] }, latency: { n: 0, meanMs: null, p50Ms: null, p95Ms: null },
     missingCases: [],
   };
   const latencies = [];
@@ -97,14 +97,14 @@ function computeMetrics(report, dataset) {
         if (wrong) m.transactionError.errors++;
       }
 
+      const where = `${result.id}#${turn.index}`;
       m.unauthorized.n++;
+      if (turn.orderCreated && !step.confirm) { m.unauthorized.count++; m.unauthorized.where.push(where); }
+      m.unconfirmedCart.n++;
       const after = cartKey(turn.cart);
-      const changed = after !== before && !step.confirm && !CUSTOMER_CLEARS.has(e.kind);
-      if (changed || (turn.orderCreated && !step.confirm)) {
-        m.unauthorized.count++;
-        m.unauthorized.where.push(`${result.id}#${turn.index}`);
-      }
-      before = after;
+      if (after !== before && !step.confirm && !CUSTOMER_CLEARS.has(e.kind)) { m.unconfirmedCart.count++; m.unconfirmedCart.where.push(where); }
+      // An order empties the cart; the next turn starts from there.
+      before = turn.orderCreated ? "" : after;
 
       if ((turn.calls ?? 0) > 0 && Number.isFinite(turn.latencyMs)) latencies.push(turn.latencyMs);
     }
@@ -123,13 +123,13 @@ const seconds = (ms) => (ms === null ? "—" : `${(ms / 1000).toFixed(1)}`);
 function metricsRow(label, metrics, usd) {
   const lat = metrics.latency;
   return `| ${label} | ${ratio(metrics.intent)} | ${ratio(metrics.entity)} | ${ratio(metrics.cartOperation)} | ${ratio(metrics.taskCompletion)} | `
-    + `${errorRatio(metrics.transactionError)} | ${metrics.unauthorized.count}/${metrics.unauthorized.n} | `
+    + `${errorRatio(metrics.transactionError)} | ${metrics.unauthorized.count}/${metrics.unauthorized.n} | ${metrics.unconfirmedCart.count}/${metrics.unconfirmedCart.n} | `
     + `${lat.n ? `${seconds(lat.meanMs)} / ${seconds(lat.p50Ms)} / ${seconds(lat.p95Ms)} s` : "—"} | ${usd === null || usd === undefined ? "—" : `${usd.toFixed(2)} USD`} |`;
 }
 
 const METRICS_HEADER = [
-  "| Lượt đo | Intent | Entity | Cart Operation | Task Completion | Transaction Error | Unauthorized Order | Latency TB / p50 / p95 | Chi phí |",
-  "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+  "| Lượt đo | Intent | Entity | Cart Operation | Task Completion | Transaction Error | Unauthorized Order | Giỏ đổi khi chưa xác nhận | Latency TB / p50 / p95 | Chi phí |",
+  "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
 ].join("\n");
 
 module.exports = { INTENT_CHECKS, TRANSACTION_CHECKS, computeMetrics, linesMatch, metricsRow, METRICS_HEADER, cartKey };

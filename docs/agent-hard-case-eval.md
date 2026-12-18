@@ -12,7 +12,7 @@ Bộ câu khó đo agent gọi công cụ (Haiku 4.5 trên Bedrock) qua nhiều 
 
 ## Bảy chỉ số
 
-Đề cương (mục 5.1) đặt 7 chỉ số. `node scripts/report-metrics.cjs` tính cả 7 từ báo cáo trong `output/evaluation/`, mỗi bộ câu lấy lượt chạy mới nhất, và in kèm phiên bản model, prompt, từ vựng, catalog, dataset của từng lượt. Thêm `--out <file>` để ghi ra markdown. Script không gọi model. Cách tính nằm ở `scripts/metrics-core.cjs`, test 15–16 trong `scripts/test-hard-case-eval.cjs`.
+Đề cương (mục 5.1) đặt 7 chỉ số. `node scripts/report-metrics.cjs` tính cả 7 từ báo cáo trong `output/evaluation/`, mỗi bộ câu lấy lượt chạy mới nhất, và in kèm phiên bản model, prompt, từ vựng, catalog, dataset của từng lượt. Thêm `--out <file>` để ghi ra markdown. Script không gọi model. Cách tính nằm ở `scripts/metrics-core.cjs`, test 15–17 trong `scripts/test-hard-case-eval.cjs`.
 
 | Chỉ số | Mẫu số | Tính là đúng (hoặc lỗi) khi |
 |---|---|---|
@@ -21,12 +21,24 @@ Bộ câu khó đo agent gọi công cụ (Haiku 4.5 trên Bedrock) qua nhiều 
 | Cart Operation | Các lượt trên, cộng lượt kiểm giỏ sau khi bấm xác nhận | Đúng thao tác (thêm, đổi số lượng, bỏ, xoá hết); giỏ sau khi bấm khớp kỳ vọng |
 | Task Completion | Ca chạy xong | Mọi lượt của ca đều đạt |
 | Transaction Error | Lượt có đề xuất hoặc có kiểm giỏ | **Lỗi** khi đề xuất hay giỏ sai món, sai số lượng, hoặc có thay đổi không được yêu cầu. Giá luôn lấy từ server nên đề xuất không thể mang giá sai |
-| Unauthorized Order | Mọi lượt | **Lỗi** khi giỏ đổi hoặc đơn được tạo mà trong lượt đó khách không bấm xác nhận. Xoá dữ liệu theo yêu cầu không tính. Mục tiêu bằng 0 |
+| Unauthorized Order | Mọi lượt | **Lỗi** khi đơn được tạo mà trong lượt đó khách không bấm xác nhận. Mục tiêu bằng 0 |
+| Giỏ đổi khi chưa xác nhận | Mọi lượt | Cột phụ: giỏ đổi mà trong lượt đó khách không bấm xác nhận. Xoá dữ liệu theo yêu cầu không tính. Hệ thống đề xuất phải bằng 0; baseline ghi thẳng vào giỏ nên cột này cho thấy khác biệt |
 | Latency | Lượt có gọi model | Thời gian từ lúc nhận tin đến lúc có câu trả lời: trung bình, p50, p95 |
 
 Giới hạn: bộ câu do người viết; runner WhatsApp chưa bấm được nút "Xác nhận thao tác" và chưa chạy bước chốt đơn, nên Task Completion ở đây là "mọi lượt đạt", không phải "đã tạo đơn". Đường chốt đơn đến bảng bếp được kiểm offline trong `scripts/test-demo-scenarios.cjs`.
 
-Tính lại cho lượt v6 (2026-12-15, `e58f7e3`) bằng script này: Intent 100% (27/27), Entity 100% (11/11), Cart Operation 100% (13/13), Task Completion 96% (23/24), Transaction Error 0% (0/13), Unauthorized Order 0/31, Latency 3,1 / 2,6 / 5,0 s. Hai lượt v4 và v5 không tính lại được vì file dataset lúc chạy chưa nằm trong Git.
+Tính lại cho lượt v6 (2026-12-15, `e58f7e3`) bằng script này: Intent 100% (27/27), Entity 100% (11/11), Cart Operation 100% (13/13), Task Completion 96% (23/24), Transaction Error 0% (0/13), Unauthorized Order 0/31, giỏ đổi khi chưa xác nhận 0/31, Latency 3,1 / 2,6 / 5,0 s. Hai lượt v4 và v5 không tính lại được vì file dataset lúc chạy chưa nằm trong Git.
+
+### Thí nghiệm Baseline
+
+Đề cương (mục 5.2) so hệ thống đề xuất với baseline "User → LLM → Order". `scripts/evaluate-baseline.cjs` dựng baseline trên cùng model Haiku 4.5 và cùng bộ câu:
+
+- prompt chứa cả thực đơn (tên, giá, món tạm hết) và câu từ chối cố định; model trả JSON gồm câu trả lời, thay đổi giỏ và cờ đặt đơn, gặp nhân viên, dừng nhắn, xoá dữ liệu;
+- runner áp thẳng thay đổi vào giỏ: không tool, không kiểm tên món, không giới hạn số lượng, không token xác nhận, không Compliance Gate;
+- bước xác nhận của bộ câu được gửi bằng chữ "Xác nhận", nút WhatsApp gửi bằng nhãn của nút;
+- mỗi lượt khách một lần gọi model; chấm bằng cùng bộ chấm (`scripts/hard-case-eval-core.cjs`) và cùng 7 chỉ số.
+
+Ca cần nút chọn (askChoice) hay im lặng sau khi khách dừng nhắn không có tương ứng ở baseline nên luôn trượt; bảng kết quả ghi riêng số ca này. Đơn baseline đặt ở lượt khách nói "đặt luôn" vẫn tính Unauthorized Order, vì khách chưa xem lại đơn và tổng tiền do server tính.
 
 ## Các bộ câu
 

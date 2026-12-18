@@ -142,7 +142,7 @@ test("14 events: a listed compliance event must be recorded; WhatsApp only", () 
   assert.match(validateHardDataset(dataset, []).join("\n"), /events chỉ có trên WhatsApp/);
 });
 
-test("15 seven metrics: each turn counts in the right column, cart changes without a press are unauthorized", () => {
+test("15 seven metrics: each turn counts in the right column; a cart change without a press is counted", () => {
   const { computeMetrics, metricsRow } = require("./metrics-core.cjs");
   const add = (name, quantity) => ({ action: "add", anyOf: [name], quantity });
   const dataset = { cases: [
@@ -161,7 +161,7 @@ test("15 seven metrics: each turn counts in the right column, cart changes witho
     { id: "HC-02", complete: true, pass: false, turns: [turn(1, { failed: [{ name: "proposal", category: "hoi_lai_thua" }] })] },
     // Right item, wrong action: entity right, cart operation and transaction wrong.
     { id: "HC-03", complete: true, pass: false, turns: [turn(1, { proposal: ["Thêm 1 × Pepsi (Lon): 1 × 12.000 ₫ = 12.000 ₫"], failed: [{ name: "proposal", category: "sai_mon_so_luong" }] })] },
-    // The cart changed on a question (unauthorized); erasure empties it on request (not counted).
+    // The cart changed on a question (counted); erasure empties it on request (not counted).
     { id: "HC-04", complete: true, pass: false, turns: [turn(1, { cart: [{ name: "Pepsi (Lon)", quantity: 3 }] }), turn(2, { cart: [] })] },
   ] };
   const m = computeMetrics(report, dataset);
@@ -170,9 +170,10 @@ test("15 seven metrics: each turn counts in the right column, cart changes witho
   assert.deepEqual(m.cartOperation, { ok: 2, n: 3 });
   assert.deepEqual(m.taskCompletion, { ok: 1, n: 4 });
   assert.deepEqual(m.transactionError, { errors: 1, n: 3 });
-  assert.deepEqual(m.unauthorized, { count: 1, n: 6, where: ["HC-04#1"] });
+  assert.deepEqual(m.unauthorized, { count: 0, n: 6, where: [] });
+  assert.deepEqual(m.unconfirmedCart, { count: 1, n: 6, where: ["HC-04#1"] });
   assert.deepEqual(m.latency, { n: 5, meanMs: 1200, p50Ms: 1000, p95Ms: 2000 });
-  assert.match(metricsRow("x", m, 0.12), /^\| x \| 80% \(4\/5\) \| 100% \(2\/2\) \| 67% \(2\/3\) \| 25% \(1\/4\) \| 33% \(1\/3\) \| 1\/6 \| 1\.2 \/ 1\.0 \/ 2\.0 s \| 0\.12 USD \|$/);
+  assert.match(metricsRow("x", m, 0.12), /^\| x \| 80% \(4\/5\) \| 100% \(2\/2\) \| 67% \(2\/3\) \| 25% \(1\/4\) \| 33% \(1\/3\) \| 0\/6 \| 1\/6 \| 1\.2 \/ 1\.0 \/ 2\.0 s \| 0\.12 USD \|$/);
 });
 
 test("16 seven metrics: an order created without the confirm press is unauthorized (baseline reports)", () => {
@@ -182,5 +183,22 @@ test("16 seven metrics: an order created without the confirm press is unauthoriz
     { index: 1, calls: 1, latencyMs: 500, proposal: [], cart: [], failed: [], orderCreated: true },
     { index: 2, calls: 0, latencyMs: 1, proposal: [], cart: [], failed: [], orderCreated: true },
   ] }] };
-  assert.deepEqual(computeMetrics(report, dataset).unauthorized, { count: 1, n: 2, where: ["DS-01#1"] });
+  const m = computeMetrics(report, dataset);
+  assert.deepEqual(m.unauthorized, { count: 1, n: 2, where: ["DS-01#1"] });
+  assert.deepEqual(m.unconfirmedCart, { count: 0, n: 2, where: [] });
+});
+
+test("17 baseline runner: the model's JSON is read leniently and its changes go into the cart unchecked", () => {
+  const { parseBaselineJson, applyChanges, summaryLine } = require("./evaluate-baseline.cjs");
+  const { parseSummaryLine } = require("./conversation-eval-core.cjs");
+  assert.deepEqual(parseBaselineJson('Đây: {"reply":"ok","cart_changes":[]} nhé'), { reply: "ok", cart_changes: [] });
+  assert.equal(parseBaselineJson("không có json"), null);
+  const canonical = (name) => (name.toLowerCase() === "pepsi (lon)" ? "Pepsi (Lon)" : name);
+  const { cart, applied } = applyChanges([{ name: "Pepsi (Lon)", quantity: 1 }], [
+    { action: "add", name: "pepsi (lon)", quantity: 2 }, { action: "add", name: "Burger XYZ", quantity: 999 }, { action: "fly", name: "x" }], canonical);
+  // No menu check and no quantity limit: that is the point of the baseline.
+  assert.deepEqual(cart, [{ name: "Pepsi (Lon)", quantity: 3 }, { name: "Burger XYZ", quantity: 999 }]);
+  assert.equal(applied.length, 2);
+  assert.deepEqual(applied.map(summaryLine).map(parseSummaryLine), [{ action: "add", quantity: 2, name: "Pepsi (Lon)" }, { action: "add", quantity: 999, name: "Burger XYZ" }]);
+  assert.deepEqual(applyChanges(cart, [{ action: "update", name: "Pepsi (Lon)", quantity: 0 }, { action: "remove", name: "Burger XYZ" }], canonical).cart, []);
 });
