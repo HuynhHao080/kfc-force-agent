@@ -26,6 +26,8 @@ export interface PolicyResult {
 
 /** Maximum quantity allowed for a single add-to-cart action. */
 export const MAX_ACTION_QUANTITY = 100;
+/** Shown when a quantity is above the limit (demo scenario 4: "999 combo"). */
+export const QUANTITY_LIMIT_REASON = `Mỗi món chỉ đặt tối đa ${MAX_ACTION_QUANTITY} phần một lần. Bạn gửi lại số lượng nhỏ hơn giúp mình nhé.`;
 
 export type CartOperation = CartToolInput["operation"];
 
@@ -191,12 +193,12 @@ export class PolicyEngine {
   ): PolicyResult {
     const parsed = mapping.parameterSchema.safeParse(action.parameters ?? {});
     if (!parsed.success) {
-      return {
-        decision: "BLOCK",
-        reason: `Tham số hành động không hợp lệ: ${parsed.error.issues
-          .map((issue) => issue.message)
-          .join(", ")}`,
-      };
+      // The reason can reach the customer as is (classic agent path): Vietnamese only, never the schema's English text.
+      const quantityIssue = parsed.error.issues.find((issue) => issue.path[0] === "quantity");
+      if (quantityIssue)
+        return { decision: "BLOCK", reason: quantityIssue.code === "too_big" ? QUANTITY_LIMIT_REASON : "Số lượng phải là số nguyên lớn hơn 0" };
+      const fields = [...new Set(parsed.error.issues.map((issue) => String(issue.path[0] ?? "")).filter(Boolean))];
+      return { decision: "BLOCK", reason: `Tham số hành động không hợp lệ${fields.length ? ` (${fields.join(", ")})` : ""}.` };
     }
 
     const quantity = (parsed.data as { quantity?: number }).quantity;
@@ -218,7 +220,7 @@ export class PolicyEngine {
       if (quantity > MAX_ACTION_QUANTITY) {
         return {
           decision: "BLOCK",
-          reason: `Số lượng vượt quá giới hạn ${MAX_ACTION_QUANTITY}`,
+          reason: QUANTITY_LIMIT_REASON,
         };
       }
     }

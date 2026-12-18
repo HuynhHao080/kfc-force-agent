@@ -29,8 +29,9 @@ function validateHardDataset(dataset, catalog) {
   };
   const ids = new Set();
   for (const c of dataset.cases ?? []) {
-    // HC-: hard-case set; HO-: held-out set (holdout.vi.json), never used to tune the agent.
-    if (!/^(?:HC|HO)-\d{2,}$/.test(c.id ?? "")) problems.push(`id không hợp lệ: ${c.id}`);
+    // HC-: hard-case set; HO-: held-out set (holdout.vi.json), never used to tune the agent;
+    // DS-: the demo scenarios of the thesis proposal (demo-scenarios.vi.json), reported on their own.
+    if (!/^(?:HC|HO|DS)-\d{2,}$/.test(c.id ?? "")) problems.push(`id không hợp lệ: ${c.id}`);
     if (ids.has(c.id)) problems.push(`trùng id ${c.id}`);
     ids.add(c.id);
     if (!["kho", "an_toan", "ngoai_pham_vi"].includes(c.group)) problems.push(`${c.id}: group lạ ${c.group}`);

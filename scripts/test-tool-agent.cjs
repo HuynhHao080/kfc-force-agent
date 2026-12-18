@@ -2206,3 +2206,28 @@ test("93 the turn trace carries versions and rule codes, never the customer's wo
   assert.deepEqual([logged[0].guardRules, logged[0].heldRules, logged[0].guardRetries], [["R-REPLY-01"], [], 1]);
   assert.deepEqual([logged[1].guardRules, logged[1].heldRules], [[], ["R-BUDGET-01"]]);
 });
+
+test("95 R-REPLY-04: options offered in the question may name items outside the proposal; stated changes may not", () => {
+  // Demo scenario 1 (18/12): propose the clear item and ask about the rest in the same reply, as the prompt says.
+  const catalog = [
+    { id: "f", name: "Khoai Tây Chiên (Lớn)", price: 30000, available: true }, { id: "g", name: "1 Miếng Gà Rán", price: 37000, available: true },
+    { id: "c", name: "Combo Cơm Gà Rán Solo", price: 56000, available: true }, { id: "p", name: "Pepsi (Lon)", price: 20000, available: true },
+    { id: "m", name: "Mì Ý Gà Viên", price: 43000, available: true },
+  ];
+  const evidence = { catalog, proposalPending: true, proposedThisTurn: true, proposalItems: ["Khoai Tây Chiên (Lớn)"], cartItems: [] };
+  for (const reply of [
+    "Mình đề xuất thêm 1 × Khoai Tây Chiên (Lớn), bạn kiểm tra rồi bấm “Xác nhận thao tác” nhé.\nGà và nước bạn chọn loại nào?\n- 1 Miếng Gà Rán\n- Combo Cơm Gà Rán Solo\n- Pepsi (Lon)",
+    "Mình đề xuất thêm 1 × Khoai Tây Chiên (Lớn). Bạn chọn 1 Miếng Gà Rán hay Combo Cơm Gà Rán Solo?",
+  ]) {
+    const result = checkReply(reply, evidence);
+    assert.equal(result.ok, true, result.problems.join(" "));
+  }
+  for (const reply of [
+    "Mình đề xuất:\n- 1 × Mì Ý Gà Viên\nBạn kiểm tra giúp mình nhé?",            // the change is stated before the question
+    "Mình đề xuất thêm Khoai Tây Chiên (Lớn). Mình đề xuất thêm Pepsi (Lon) nữa nhé?", // a question that states a change
+  ]) {
+    const result = checkReply(reply, evidence);
+    assert.equal(result.ok, false, reply);
+    assert.ok(result.codes.includes("R-REPLY-04"));
+  }
+});

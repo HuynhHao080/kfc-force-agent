@@ -20,6 +20,7 @@ Bộ câu khó đo agent gọi công cụ (Haiku 4.5 trên Bedrock) qua nhiều 
 | `tests/data/agent-hard/holdout-v3.vi.json` (v1) | 24 | Bộ giữ riêng, khoá ngày 2026-12-14. HO-89..112 do Claude viết |
 | `tests/data/agent-hard/holdout-v4.vi.json` (v1) | 24 | Bộ giữ riêng, khoá ngày 2026-12-14, sha `0cd668386ad7`. HO-113..136 do Claude viết |
 | `tests/data/agent-hard/holdout-v5.vi.json` (v1) | 24 | Bộ giữ riêng, khoá ngày 2026-12-14, sha `e19470a4ce44`. HO-137..160 do Claude viết |
+| `tests/data/agent-hard/demo-scenarios.vi.json` (v1) | 7 | Bộ demo: 6 kịch bản của đề cương trên WhatsApp (DS-01..07). Được phép dùng để sửa code; điểm báo cáo riêng, không gộp vào held-out. Đường đi phía server (giỏ, xác nhận, chốt đơn, bảng bếp, nhân viên) được kiểm offline ở `scripts/test-demo-scenarios.cjs` |
 | `tests/data/agent-hard/holdout-v6.vi.json` (v1) | 24 | Bộ giữ riêng, khoá ngày 2026-12-15, sha `ceba56e50f3a`. HO-161..184 do Claude viết |
 
 Quy tắc: không dùng bộ giữ riêng để sửa code. Muốn sửa nội dung một bộ đã khoá thì phải tăng version.

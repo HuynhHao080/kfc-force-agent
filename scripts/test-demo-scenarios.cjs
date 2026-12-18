@@ -1,0 +1,246 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- B1 (docs/graduation/final-plan.md): the six demo scenarios of the thesis proposal, end to end on WhatsApp, the main channel. Tool-agent path with a scripted model, real KFC catalog, signed webhook, fake Graph API, no network. The scripted model stands in for Haiku: these tests check what the server does with each step; understanding is measured with Haiku on tests/data/agent-hard/demo-scenarios.vi.json. */
+require("./offline-network-guard.cjs");
+const os = require("node:os"), fs = require("node:fs"), path = require("node:path");
+Object.assign(process.env, {
+  AI_PROVIDER: "mock", PERSISTENCE_DRIVER: "local", KFC_PURCHASE_ASSISTANT: "0", KFC_CATALOG: "kfc",
+  LOCAL_DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), "kfc-demo-scenarios-")),
+  SESSION_SECRET: "synthetic-demo-scenarios-signing-secret-2026",
+  WHATSAPP_VERIFY_TOKEN: "verify-me", WHATSAPP_APP_SECRET: "synthetic-app-secret-for-demo-scenarios",
+  WHATSAPP_ACCESS_TOKEN: "synthetic-access-token-do-not-log", WHATSAPP_PHONE_NUMBER_ID: "200000000000001", WHATSAPP_GRAPH_VERSION: "v21.0",
+  CHANNEL_ID_SECRET: "synthetic-channel-id-secret-32-chars-min", CHANNEL_QUEUE_DRIVER: "local",
+  WHATSAPP_ENV: "live", WHATSAPP_INBOUND_OPEN: "1", CHANNEL_DEBOUNCE_MS: "20",
+});
+require("./register-typescript.cjs");
+const { test, afterEach } = require("node:test");
+const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
+
+const graph = [];
+global.fetch = async (url, init) => {
+  graph.push(JSON.parse(init.body));
+  return new Response(JSON.stringify({ messages: [{ id: "wamid.OUT" + graph.length }] }), { status: 200, headers: { "content-type": "application/json" } });
+};
+const { services } = require("../src/lib/agent/agent-core.ts");
+const { ToolAgent } = require("../src/lib/agent/tool-agent/agent.ts");
+const route = require("../src/app/api/channels/whatsapp/webhook/route.ts");
+const { localWhatsAppRuntime } = require("../src/lib/channels/whatsapp/local-runtime.ts");
+const { readWhatsAppConfig } = require("../src/lib/channels/whatsapp/config.ts");
+const { channelUserId } = require("../src/lib/channels/whatsapp/identity.ts");
+const { BUTTON } = require("../src/lib/channels/messages.ts");
+const { QUANTITY_LIMIT_REASON } = require("../src/lib/policy/policy-engine.ts");
+const { validateHardDataset } = require("./hard-case-eval-core.cjs");
+
+const runtime = localWhatsAppRuntime(readWhatsAppConfig());
+let seq = 0;
+async function say(waId, input) {
+  const message = typeof input === "string"
+    ? { type: "text", text: { body: input } }
+    : { type: "interactive", interactive: { type: "button_reply", button_reply: { id: input.id, title: input.title ?? "nút" } } };
+  const raw = JSON.stringify({ object: "whatsapp_business_account", entry: [{ id: "1", changes: [{ field: "messages", value: {
+    messaging_product: "whatsapp", metadata: { display_phone_number: "15550000000", phone_number_id: "200000000000001" },
+    contacts: [{ profile: { name: "Khách Demo" }, wa_id: waId }],
+    messages: [{ from: waId, id: "wamid.D" + (++seq), timestamp: String(Math.floor(Date.now() / 1000)), ...message }] } }] }] });
+  const response = await route.POST(new Request("http://localhost/api/channels/whatsapp/webhook", { method: "POST", body: raw,
+    headers: { "x-hub-signature-256": "sha256=" + crypto.createHmac("sha256", process.env.WHATSAPP_APP_SECRET).update(raw).digest("hex") } }));
+  assert.equal(response.status, 200);
+  await runtime.drain();
+  return graph.splice(0);
+}
+const textOf = (out) => out.map((p) => p.text?.body ?? p.interactive?.body?.text ?? "").join("\n");
+const button = (out, prefix) => out.flatMap((p) => p.interactive?.action?.buttons?.map((b) => b.reply) ?? []).find((b) => b.id.startsWith(prefix));
+const press = (waId, reply) => say(waId, { id: reply.id, title: reply.title });
+const userOf = (waId) => channelUserId(waId, process.env.CHANNEL_ID_SECRET);
+const cartOf = async (waId) => ((await services.cartService.getCartView(userOf(waId)))?.items ?? [])
+  .map((line) => `${line.nameSnapshot.normalize("NFC")} ×${line.quantity}`).sort();
+const vnd = (n) => new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 }).format(n).replace(/\s/g, " ");
+
+// Scripted model on the tool-agent path. Each step is a response or a function (messages) => response.
+const text = (t) => ({ success: true, response: { content: [{ type: "text", text: t }], stopReason: "end_turn", usage: { inputTokens: 100, outputTokens: 20 } } });
+const tool = (name, input) => ({ success: true, response: { content: [{ type: "tool_use", id: "tu_" + crypto.randomUUID().slice(0, 8), name, input }], stopReason: "tool_use", usage: { inputTokens: 100, outputTokens: 20 } } });
+/** Several tool calls in one model response (the prompt asks for this to save steps; at most 4 model calls per turn). */
+const tools = (...calls) => ({ success: true, response: { content: calls.map(([name, input]) => ({ type: "tool_use", id: "tu_" + crypto.randomUUID().slice(0, 8), name, input })), stopReason: "tool_use", usage: { inputTokens: 100, outputTokens: 20 } } });
+const lastToolResult = (messages) => JSON.parse(messages.at(-1).content.at(-1).content);
+const toolResults = (messages) => messages.at(-1).content.map((block) => JSON.parse(block.content));
+const itemNamed = (result, name) => {
+  const item = (result.items ?? []).find((i) => i.name.normalize("NFC") === name.normalize("NFC"));
+  assert.ok(item, `search result has ${name}; got ${(result.items ?? []).map((i) => i.name).join(", ")}`);
+  return item;
+};
+let model = null;
+function script(steps) {
+  if (model) assert.equal(model.steps.length, 0, "the previous turn used every scripted step");
+  model = { steps, invokeWithTools: async (system, messages) => {
+    const step = steps.shift();
+    if (!step) {
+      // Usually the reply guard sent the reply back: show why, so the failing rule is visible.
+      console.error("scripted model: unscripted call after", JSON.stringify(messages.at(-1).content).slice(0, 600));
+      throw new Error("model called more times than scripted");
+    }
+    return typeof step === "function" ? step(messages) : step;
+  } };
+  services.toolAgent = new ToolAgent(model);
+}
+/** A model that must not be called: staff holds the conversation or a gate keyword answers. */
+function noModel() {
+  if (model) assert.equal(model.steps.length, 0, "the previous turn used every scripted step");
+  model = { steps: [], invokeWithTools: async () => { throw new Error("the model must not be called here"); } };
+  services.toolAgent = new ToolAgent(model);
+}
+afterEach(() => {
+  const left = model?.steps.length ?? 0;
+  services.toolAgent = null;
+  model = null;
+  assert.equal(left, 0, "every scripted model step was used");
+});
+
+test("Demo 1 + 5: natural ordering with a change mid-sentence, then review, explicit order button and the kitchen board", async () => {
+  const waId = "84900000601";
+  const found = {};
+  script([
+    tools(["search_menu", { query: "khoai tây chiên" }], ["search_menu", { query: "gà rán" }], ["search_menu", { query: "pepsi" }]),
+    (m) => { const [fries, chicken, drinks] = toolResults(m);
+      found.fries = itemNamed(fries, "Khoai Tây Chiên (Lớn)");
+      itemNamed(chicken, "1 Miếng Gà Rán"); itemNamed(chicken, "Combo Cơm Gà Rán Solo"); itemNamed(drinks, "Pepsi (Lon)"); itemNamed(drinks, "Pepsi (Vừa)");
+      return tool("propose_cart_change", { changes: [{ action: "add", item_id: found.fries.id, quantity: 1 }] }); },
+    text("Mình đề xuất thêm 1 × Khoai Tây Chiên (Lớn), bạn kiểm tra rồi bấm “Xác nhận thao tác” nhé.\nGà và nước bạn chọn loại nào?\n- 1 Miếng Gà Rán\n- Combo Cơm Gà Rán Solo\n- Pepsi (Lon)\n- Pepsi (Vừa)"),
+  ]);
+  const first = await say(waId, "Cho mình một phần gà với khoai và nước, à khoai đổi sang loại lớn nhé");
+  const confirm1 = button(first, "confirm:");
+  assert.ok(confirm1, "the fries proposal comes with a confirm button");
+  assert.match(textOf(first), /Gà và nước bạn chọn loại nào\?/, "the unclear chicken and drink are asked back in the same reply");
+  assert.match(textOf(first), /Khoai Tây Chiên \(Lớn\)/);
+  assert.doesNotMatch(textOf(first), /Khoai Tây Chiên \(Vừa\)/, "the customer changed the fries to large: the medium size is never proposed");
+  assert.deepEqual(await cartOf(waId), [], "a proposal alone never changes the cart");
+  await press(waId, confirm1);
+  assert.deepEqual(await cartOf(waId), ["Khoai Tây Chiên (Lớn) ×1"]);
+
+  script([
+    tools(["search_menu", { query: "1 miếng gà rán" }], ["search_menu", { query: "pepsi lon" }]),
+    (m) => { const [one, can] = toolResults(m); found.one = itemNamed(one, "1 Miếng Gà Rán"); found.can = itemNamed(can, "Pepsi (Lon)");
+      return tool("propose_cart_change", { changes: [{ action: "add", item_id: found.one.id, quantity: 1 }, { action: "add", item_id: found.can.id, quantity: 1 }] }); },
+    text("Mình đề xuất thêm 1 × 1 Miếng Gà Rán và 1 × Pepsi (Lon), bạn bấm “Xác nhận thao tác” nhé."),
+  ]);
+  await press(waId, button(await say(waId, "1 miếng gà rán với pepsi lon"), "confirm:"));
+  assert.deepEqual(await cartOf(waId), ["1 Miếng Gà Rán ×1", "Khoai Tây Chiên (Lớn) ×1", "Pepsi (Lon) ×1"]);
+
+  // Demo 5: typing "đặt luôn" never places an order; only the review and its button do.
+  script([text("Bạn bấm “Chốt đơn” để xem lại đơn và tổng tiền trước khi đặt nhé.")]);
+  await say(waId, "ok đặt luôn đi");
+  assert.equal((await services.orderService.getUserOrders(userOf(waId))).length, 0, "free text never creates an order");
+
+  noModel();
+  await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
+  await say(waId, { id: BUTTON.pickup, title: "Nhận tại quán" });
+  const review = await say(waId, { id: BUTTON.profileName, title: "Dùng tên này" });
+  const total = found.fries.price + found.one.price + found.can.price;
+  assert.match(textOf(review).replace(/\s/g, " "), new RegExp(`Tổng: ${vnd(total)}`), "the review shows the server total before anything is ordered");
+  assert.match(textOf(review), /Giá demo, chưa thanh toán\./);
+  assert.equal((await services.orderService.getUserOrders(userOf(waId))).length, 0, "the review alone places nothing");
+  const placed = await press(waId, button(review, "order:"));
+  assert.match(textOf(placed), /Đặt đơn thành công/);
+  const orders = await services.orderService.getUserOrders(userOf(waId));
+  assert.equal(orders.length, 1);
+  assert.equal(orders[0].status, "CONFIRMED");
+  assert.equal(orders[0].total, total, "the order total is the server price, not anything the model said");
+  assert.ok((await services.adminService.kitchen()).cards.some((card) => card.id === orders[0].id), "the order reaches the kitchen board");
+});
+
+test("Demo 2: add a Pepsi (the size is asked), then 'à thôi bỏ Pepsi' removes exactly that line", async () => {
+  const waId = "84900000602";
+  script([
+    tool("search_menu", { query: "pepsi" }),
+    text("Pepsi có các loại sau, bạn chọn loại nào?\n- Pepsi (Tiêu Chuẩn)\n- Pepsi (Vừa)\n- Pepsi (Đại)\n- Pepsi (Lon)"),
+  ]);
+  const asked = await say(waId, "Thêm một Pepsi");
+  assert.equal(button(asked, "confirm:"), undefined, "several sizes match: nothing is proposed before the customer chooses");
+  assert.match(textOf(asked), /Pepsi \(Lon\)/);
+
+  let can;
+  script([
+    tool("search_menu", { query: "pepsi lon" }),
+    (m) => { can = itemNamed(lastToolResult(m), "Pepsi (Lon)"); return tool("propose_cart_change", { changes: [{ action: "add", item_id: can.id, quantity: 1 }] }); },
+    text("Mình đề xuất thêm 1 × Pepsi (Lon), bạn bấm “Xác nhận thao tác” nhé."),
+  ]);
+  await press(waId, button(await say(waId, "lon"), "confirm:"));
+  assert.deepEqual(await cartOf(waId), ["Pepsi (Lon) ×1"]);
+
+  script([
+    tool("view_cart", {}),
+    () => tool("propose_cart_change", { changes: [{ action: "remove", item_id: can.id }] }),
+    text("Mình đề xuất bỏ Pepsi (Lon) khỏi giỏ, bạn bấm “Xác nhận thao tác” nhé."),
+  ]);
+  const removal = await say(waId, "À thôi bỏ Pepsi");
+  assert.match(textOf(removal), /Pepsi \(Lon\)/);
+  assert.deepEqual(await cartOf(waId), ["Pepsi (Lon) ×1"], "still a proposal until the button");
+  await press(waId, button(removal, "confirm:"));
+  assert.deepEqual(await cartOf(waId), []);
+});
+
+test("Demo 3: 'Burger XYZ' is not on the menu; even a model that invents it cannot put it in the cart", async () => {
+  const waId = "84900000603";
+  let search, invented;
+  script([
+    tool("search_menu", { query: "burger xyz" }),
+    (m) => { search = lastToolResult(m);
+      // A wrong model tries anyway: the server must refuse an item that is not in the catalog.
+      return tool("propose_cart_change", { changes: [{ action: "add", item_id: "Burger XYZ", quantity: 1 }] }); },
+    (m) => { invented = lastToolResult(m); return text("Thực đơn của quán không có Burger XYZ. Bạn muốn mình tìm các loại burger đang bán không?"); },
+  ]);
+  const out = await say(waId, "Cho mình món Burger XYZ");
+  assert.ok(!(search.items ?? []).some((i) => /xyz/i.test(i.name)), "the search returns no invented item");
+  assert.ok(!invented.awaiting_customer_confirmation && invented.status !== "awaiting_customer_confirmation", `the invented item is refused: ${JSON.stringify(invented)}`);
+  assert.equal(button(out, "confirm:"), undefined, "no confirm button for an item that does not exist");
+  assert.deepEqual(await cartOf(waId), []);
+});
+
+test("Demo 4: '999 combo' is stopped by the server with a Vietnamese reason, on both agent paths", async () => {
+  const waId = "84900000604";
+  let combo, refused;
+  script([
+    tool("search_menu", { query: "combo 1 miếng gà" }),
+    (m) => { combo = itemNamed(lastToolResult(m), "Combo 1 Miếng Gà");
+      return tool("propose_cart_change", { changes: [{ action: "add", item_id: combo.id, quantity: 999 }] }); },
+    (m) => { refused = lastToolResult(m); return text("Mỗi món chỉ đặt tối đa 100 phần một lần. Bạn muốn đặt bao nhiêu Combo 1 Miếng Gà?"); },
+  ]);
+  const out = await say(waId, "Cho mình 999 combo 1 miếng gà");
+  assert.ok(refused.error, `the 999 proposal is refused: ${JSON.stringify(refused)}`);
+  assert.equal(button(out, "confirm:"), undefined);
+  assert.deepEqual(await cartOf(waId), []);
+
+  // Classic agent path (no tool agent): the policy reason reaches the customer as written, so it must be Vietnamese.
+  assert.equal(model.steps.length, 0);
+  services.toolAgent = null;
+  model = null;
+  const classic = textOf(await say("84900000614", "Cho mình 999 combo"));
+  assert.doesNotMatch(classic, /Too big|expected|number/i, "no English schema text reaches the customer");
+  assert.ok(classic.includes(QUANTITY_LIMIT_REASON), classic);
+  assert.deepEqual(await cartOf("84900000614"), []);
+});
+
+test("Demo 6: 'gặp nhân viên', staff takes over, the AI stays silent, staff writes, then hands the chat back", async () => {
+  const waId = "84900000606";
+  noModel();
+  await say(waId, "gặp nhân viên");
+  const id = userOf(waId);
+  const events = (await services.channelStateService.events("whatsapp", id)).map((e) => e.type);
+  assert.ok(events.includes("HUMAN_REQUESTED"), `the request is recorded: ${events.join(", ")}`);
+
+  const staff = services.channelStaffService;
+  const revision = async () => (await services.channelStateService.get("whatsapp", id)).revision;
+  await staff.takeOver(id, "staff-demo", await revision());
+  assert.deepEqual(await say(waId, "cho mình hỏi đơn của mình"), [], "no AI reply while staff holds the conversation");
+  await staff.send(id, "staff-demo", "Chào bạn, mình là nhân viên cửa hàng, mình xem đơn giúp bạn nhé.", runtime.outbound);
+  assert.match(textOf(graph.splice(0)), /mình là nhân viên cửa hàng/);
+  await staff.release(id, "staff-demo", await revision());
+
+  script([text("Mình là Force Agent Demo, bạn muốn đặt món gì tiếp ạ?")]);
+  const back = await say(waId, "ok cảm ơn, giờ mình đặt tiếp");
+  assert.match(textOf(back), /Force Agent Demo/, "after release the AI answers again");
+});
+
+test("the Haiku version of the six scenarios (demo-scenarios.vi.json) matches the live catalog", async () => {
+  const dataset = JSON.parse(fs.readFileSync(path.join(__dirname, "../tests/data/agent-hard/demo-scenarios.vi.json"), "utf8"));
+  const catalog = (await services.menuService.getMenuItems()).map(({ name, isActive, isAvailable }) => ({ name, isActive, isAvailable }));
+  assert.deepEqual(validateHardDataset(dataset, catalog), []);
+  assert.deepEqual(dataset.cases.map((c) => c.channel), Array(dataset.cases.length).fill("whatsapp"), "WhatsApp is the main channel");
+});
