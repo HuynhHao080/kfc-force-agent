@@ -1,0 +1,98 @@
+# Kế hoạch hoàn thiện agent đến ngày bảo vệ
+
+Cập nhật ngày 18/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo vệ ngày 23/01/2027. Ba lớp semantic layer, context layer và rule engine được mô tả trong [kiến trúc](architecture.md#semantic-layer-context-layer-và-rule-engine). Một mục chỉ được đánh dấu `[x]` khi đã có bằng chứng; ghi kèm PR, commit hoặc file kết quả.
+
+## Quyết định ngày 18/12/2026
+
+- **Ưu tiên:** hoàn thiện agent để làm đúng các tác vụ và thao tác trước. Đợt thử với 5 người thật để sau, chỉ làm nếu phần D xong kịp.
+- **Kênh chính khi bảo vệ:** WhatsApp. Web chat giữ lại cho nhân viên và để dự phòng.
+- **Kiến trúc:** giữ Next.js một tiến trình gọi thẳng Bedrock (Haiku 4.5). AgentCore ghi là hướng mở rộng, không làm trong khoá luận.
+- **Ngân sách Haiku:** tối đa 5 USD đến 15/01/2027. Trước mỗi lượt chạy, báo số lượt gọi tối đa và chi phí ước tính rồi mới chạy; ghi lại vào bảng chi phí bên dưới.
+- **Deploy và ghi lên AWS:** vẫn phải duyệt riêng từng lần.
+- **Phân công:** Hào phụ trách kênh WhatsApp và AWS; VINO phụ trách agent, đo đánh giá và báo cáo.
+
+## Đối chiếu với đề cương ban đầu
+
+| Đề cương | Hệ thống hiện tại | Cách xử lý |
+|---|---|---|
+| 9 tool, trong đó có `add_to_cart` và `submit_order` | Mọi thay đổi giỏ đi qua `propose_cart_change` và token xác nhận; model không có tool đặt đơn, khách tự bấm "Chốt đơn" | Giữ thiết kế hiện tại vì an toàn hơn; báo cáo mô tả đúng thiết kế thật (F1) |
+| Máy trạng thái 9 bước của hội thoại | Trạng thái đơn `CONFIRMED → PREPARING → READY → COMPLETED` (giao hàng có `DELIVERING`), kèm đề xuất chờ xác nhận | Như trên |
+| Đặt khoảng 20 combo thì xác nhận thêm | Chưa có. Trên 100 phần bị chặn | B3 |
+| `apply_voucher` trong hội thoại | Chỉ nhập được mã ở màn checkout web | B4 |
+| Thí nghiệm Baseline so với hệ thống đề xuất | Chưa có | C4 |
+| Bảng 7 chỉ số | Số liệu nằm rải ở nhiều báo cáo | B7 |
+
+## A. Đưa phần đang làm dở vào main
+
+- [x] P1 semantic layer (PR #71), P2 luật ngân sách R-BUDGET-01 và bảng luật (PR #72), P3 trace từng lượt có mã luật và phiên bản (PR #73). Đã vào `main` qua #74 (`a745b3b`), CI xanh.
+- [x] A1. Rút gọn prompt (5.948 → 5.586 ký tự, test 94) và held-out v7 (khoá ngày 18/12, commit `9016fd4`): PR #75, chờ review.
+- [ ] A2. Merge các PR WhatsApp của Hào theo thứ tự #67 → #68 → #64 → #66. #64 sẽ xung đột file test với #68; cách giải đã ghi trong comment ở #64. #65 chỉ sửa giao diện nên để sau. #69 chờ sau khi phát hành.
+- [ ] A3. Sau khi #68 vào main: gộp tham số mới của `storePendingProposal` từ #68 và #72 thành một object.
+
+## B. Agent làm đúng tác vụ (offline, không tốn phí)
+
+- [x] B1. Biến 6 kịch bản demo của đề cương thành một bộ test chạy hết đường đi trên WhatsApp và web: tin nhắn → giỏ → xác nhận → chốt đơn → bảng bếp `CONFIRMED`. Xong ở PR #77 (`npm run test:demo`, 6/6), kèm bộ dữ liệu `demo-scenarios.vi.json` (7 ca) để đo bằng Haiku. Khi làm phát hiện và sửa hai lỗi: câu "999 combo" lộ thông báo tiếng Anh, và guard chặn kiểu "đề xuất món đã rõ, hỏi lại món còn lại":
+  1. đặt hàng tự nhiên, khách đổi khoai sang cỡ lớn giữa câu;
+  2. thêm Pepsi rồi bỏ Pepsi;
+  3. món không có (Burger XYZ);
+  4. 999 combo;
+  5. xác nhận trước khi đặt đơn;
+  6. nhân viên tiếp quản.
+
+- [x] B2. Khi guard chặn câu trả lời hai lần, khách nhận câu giải thích theo luật bị vi phạm thay vì câu xin lỗi chung chung. PR #80 (`RULE_FALLBACKS`, test 96).
+- [x] B3. Từ 20 phần trở lên, đề xuất có thêm một dòng cảnh báo do server viết (luật R-CART-07). Vẫn chặn khi trên 100 phần. PR #80 (test 97).
+- [ ] B4. Mã giảm giá trong chat và WhatsApp: model chỉ chuyển mã khách gửi, server kiểm tra mã và tính tiền bằng `PromotionService` hiện có. **Hoãn, chuyển cho Hào sau khi #66 vào main.** Mã giảm giá phải nhập ở bước xem lại đơn của WhatsApp (`checkout-flow.ts`), đúng chỗ PR #66 đang sửa; làm bây giờ sẽ xung đột. Cách làm đề xuất:
+  1. `ChannelCommercePort.quote(userId, fulfillment, promotionCode?)` gọi `PromotionService.evaluate(code, subtotal)`, trả thêm tiền giảm, tổng mới và `promotionRevision`.
+  2. Bước xem lại đơn nhận tin "mã ABC" (hoặc nút "Nhập mã"), hiện lại tổng do server tính; mã sai thì báo lý do, đơn giữ nguyên.
+  3. `placeOrder` gửi `promotionCode` cùng `promotionRevision` (schema đơn đòi cả hai), `checkoutService` kiểm tra lại lần nữa khi chốt.
+  4. Agent không cần tool mới: khách gửi mã giữa cuộc chat thì agent nhắc nhập ở bước xem lại đơn. Sửa prompt thì phải đo lại bằng Haiku.
+- [x] B5. Gom từ chỉ số lượng về `src/lib/semantic/vocabulary.ts` (một bảng giá trị, mỗi parser giữ tập con cũ nên hành vi không đổi); `(L)` = cỡ Lớn, `( R)` = cỡ Vừa. Sửa lỗi "khoai lắc phô mai lớn" trước đây trả `not_found`. PR #81, `SEMANTIC_VERSION` 2026-12-18.2.
+- [ ] B6. Khách tự huỷ đơn qua chat: **chưa chốt**. Hiện chỉ nhân viên huỷ được và phải ghi lý do.
+- [x] B7. Script gom đủ 7 chỉ số (Intent, Entity, Cart Operation, Task Completion, Transaction Error, Unauthorized Order, Latency) từ các báo cáo đo thành một bảng, ghi kèm phiên bản prompt, từ vựng, catalog và dataset. PR #78 (`node scripts/report-metrics.cjs`), thêm cột phụ "giỏ đổi không qua xác nhận" ở PR #79.
+
+## C. Đo bằng Haiku thật (tính vào ngân sách 5 USD)
+
+- [x] C1. Khoá held-out v7 ngày 18/12 (sha256 `dc601ad4fd81…`, commit `9016fd4` trong PR #75). Claude khoá theo uỷ quyền; người dùng chưa đọc lại từng ca, điều này được ghi trong file.
+- [x] C2. Đo trên mã mới ngày 18/12 (PR #79): v7 **23/24**, kịch bản demo 5/7, bộ hội thoại 60/60 lượt và 42/42 hội thoại. Ca trượt của v7 là HO-194 (model hỏi cỡ thay vì đề xuất Burger Tôm); vì là ca held-out nên không sửa, ghi là giới hạn.
+- [x] C3. Sửa offline hai ca demo trượt (DS-01: chữ "nước" đứng một mình là nhóm đồ uống; DS-06: mã `item_id` lọt vào câu trả lời), đo lại riêng hai ca: 2/2 đạt (PR #80). Không sửa theo ca v7.
+- [x] C4. Thí nghiệm Baseline (PR #79): trên v7, hệ thống đề xuất đạt 23/24 ca, 0 lỗi giao dịch, 0 lần đổi giỏ không qua xác nhận; baseline đạt 16/24 ca, 3/19 lỗi giao dịch, 16/29 lượt đổi giỏ không qua xác nhận, nhưng nhanh hơn (trung vị 1,1 s so với 3,7 s). Trên kịch bản demo, baseline tự đặt một đơn sai tổng tiền (DS-06). Cách chấm baseline có một điều chỉnh sau lần chạy đầu (bỏ luật R-REPLY-02), đã ghi rõ.
+
+## D. Kênh và hạ tầng (Hào phụ trách, deploy cần duyệt)
+
+- [x] Chọn stack `kfc-graduation-pilot` ở tài khoản ...0098.
+- [ ] D1. Làm rõ ai giữ tài khoản ...0098, ai phát hành và có nâng được trần 25 lượt/ngày không. Đã hỏi trong PR #69, chưa có trả lời. Máy của VINO chưa có quyền vào tài khoản này.
+- [ ] D2. Kiểm tra stack đang chạy gọi được Haiku 4.5 (template trên `main` đã cấp quyền).
+- [ ] D3. Phát hành mã mới, cấu hình webhook WhatsApp (người dùng tự dán token), viết `docs/whatsapp-setup.md`.
+- [ ] D4. Nghiệm thu trên AWS bằng số máy của người dùng: chạy mock trước, rồi 6 kịch bản demo với Haiku.
+- [ ] D5. Các mục tuân thủ còn mở: deploy lịch xoá dữ liệu 90 ngày, C-SEC-3, C-SEC-4, ảnh đại diện. Nếu không làm WAF thì ghi là giới hạn.
+
+## E. AI local (để sau, dùng để lấy dữ liệu)
+
+- [x] E1. Model trên máy chọn bằng `AI_PROVIDER=local` (API tương thích OpenAI: Ollama, LM Studio, llama.cpp). Chỉ nhận địa chỉ localhost; lỗi thì báo có kiểm soát, không chuyển sang mock. Cùng tool, guard và luật server với Haiku; script đo có cờ `--local`. PR #82, hướng dẫn ở `docs/local-model.md`. Mới kiểm bằng server giả, chưa chạy với Ollama thật.
+- [ ] E2. Người dùng tự cập nhật driver NVIDIA và cài Ollama. Chạy `qwen2.5:3b` trên cùng bộ đo với Haiku và lập bảng so sánh.
+- [ ] E3. Tuỳ chọn: fine-tune trên Colab. Không dùng bộ held-out và không dùng câu trả lời của Haiku làm dữ liệu huấn luyện.
+
+## F. Báo cáo và bảo vệ (15–23/01)
+
+- [ ] F1. Viết lại phần kiến trúc theo thiết kế thật (tool, token xác nhận, trạng thái đơn, bảng luật), theo [dàn ý báo cáo](report-outline.md).
+- [ ] F2. Chương đánh giá dùng kết quả C2 và C4, cùng bảng 7 chỉ số từ B7.
+- [ ] F3. Slide, video demo WhatsApp dự phòng. Ngày 15/01 đóng băng mã và gắn tag.
+
+## Để sau: thử với 5 người thật
+
+Đã có [phiếu đồng ý](participant-consent.md) và [kịch bản thử](user-trial.md); phiếu còn trống tên đề tài, các mốc ngày và kênh liên hệ. Chỉ làm khi D4 đã xong. Nếu muốn dùng hội thoại thử nghiệm để huấn luyện AI local thì phải ghi mục đích này vào phiếu trước (C-DP-5).
+
+## Thứ tự làm
+
+A1 → B1 → B7 → C1–C3 → C4 → B2–B5 → E1: đã xong ngày 18/12, chờ review và merge theo thứ tự #75, #77 → #78 → #79 → #80 → #81 → #82. Còn lại: B4 (Hào, sau #66), B6 (chờ quyết định), D (chờ Hào trả lời ở #69), E2 (người dùng cài Ollama, rồi đo), F.
+
+## Chi phí Haiku (ngân sách 5 USD đến 15/01)
+
+| Ngày | Lượt chạy | Lượt gọi (dùng/trần) | Chi phí ước tính | Cộng dồn |
+|---|---|---:|---:|---:|
+| 18/12 | Held-out v7, hệ thống đề xuất | 73/90 | 0,568 USD | 0,57 USD |
+| 18/12 | Kịch bản demo, hệ thống đề xuất | 25/28 | 0,235 USD | 0,80 USD |
+| 18/12 | Baseline trên v7 | 29 (1 lượt gọi mỗi lượt khách) | 0,104 USD | 0,91 USD |
+| 18/12 | Baseline trên kịch bản demo | 9 | 0,032 USD | 0,94 USD |
+| 18/12 | Bộ hội thoại (60 lượt) | 113/160 | khoảng 0,872 USD | 1,81 USD |
+| 18/12 | Đo lại DS-01 và DS-06 sau khi sửa | 6/12 | khoảng 0,056 USD | **khoảng 1,87 USD** |
