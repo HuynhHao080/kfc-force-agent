@@ -1,4 +1,5 @@
 import type { BedrockConfig } from "./bedrock";
+import { localModelConfigIssue, resolveLocalModelConfig } from "@/lib/ai/local-model";
 
 // Model for the thesis (decided 04/12/2026): Claude Haiku 4.5 via the global inference profile, Singapore region.
 // Every tool-agent measurement (runs 1-10) and AgentCore v8 use it; Haiku 5.5 is not enabled on the account.
@@ -45,14 +46,18 @@ export function bedrockConfigIssue(config: ResolvedBedrockConfig): string | null
 export function getOfflineLlmStatus(env: Environment = process.env) {
   const provider = (env.AI_PROVIDER || "mock").toLowerCase();
   const config = resolveBedrockConfig(env);
+  const local = resolveLocalModelConfig(env);
+  // AI_PROVIDER=local: the model on this machine (docs/local-model.md). Read-only mode stays Bedrock-only.
   const issue = provider === "mock" ? null : provider === "bedrock"
-    ? bedrockConfigIssue(config) : "Unknown AI_PROVIDER.";
+    ? bedrockConfigIssue(config)
+    : provider === "local" ? localModelConfigIssue(local) : "Unknown AI_PROVIDER.";
   const readOnly = provider === "bedrock" && env.KFC_AGENT_MODE === "read-only";
   return {
     check: "offline_configuration",
     provider,
-    mode: provider === "bedrock" ? (readOnly ? "read_only" : "purchase_assistant") : "mock",
-    modelId: provider === "bedrock" ? config.modelId : null,
+    mode: provider === "bedrock" ? (readOnly ? "read_only" : "purchase_assistant") : provider === "local" ? (env.KFC_AGENT_MODE === "tools" ? "local_tools" : "local_purchase_assistant") : "mock",
+    modelId: provider === "bedrock" ? config.modelId : provider === "local" ? local.modelId || null : null,
+    ...(provider === "local" ? { localModelUrl: local.baseUrl } : {}),
     region: provider === "bedrock" ? config.region ?? null : null,
     configValid: issue === null,
     issue,

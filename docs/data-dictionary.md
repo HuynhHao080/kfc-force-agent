@@ -97,7 +97,7 @@ Mỗi lượt trả lời ghi một dòng log `tool_agent_turn` dạng JSON (`ru
 
 | Trường | Ý nghĩa |
 |---|---|
-| `aiProvider`, `modelId` | Provider và model đã trả lời |
+| `provider`, `aiProvider`, `modelId` | Model đã trả lời: `bedrock` (Haiku, `BEDROCK_MODEL_ID`) hoặc `local` (model trên máy, `LOCAL_MODEL_ID`, xem [model local](local-model.md)) |
 | `channel` | `web` hoặc `whatsapp` |
 | `promptSha256` | 12 ký tự đầu SHA-256 của system prompt kênh đó, giống báo cáo đo |
 | `semanticVersion` | `SEMANTIC_VERSION` của từ vựng |

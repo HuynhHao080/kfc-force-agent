@@ -4,9 +4,10 @@ import { BedrockService } from "@/lib/aws/bedrock";
 
 export class BedrockLLMProvider extends BaseLLMProvider {
   readonly supportsToolFeedback = true;
-  private bedrockService: BedrockService;
+  private bedrockService: Pick<BedrockService, "generateResponse">;
 
-  constructor(bedrockService: BedrockService) {
+  /** BedrockService, or any service with the same generateResponse contract (the local model). */
+  constructor(bedrockService: Pick<BedrockService, "generateResponse">) {
     super();
     this.bedrockService = bedrockService;
   }

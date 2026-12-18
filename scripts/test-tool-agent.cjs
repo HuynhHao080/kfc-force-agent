@@ -2302,3 +2302,121 @@ test("98 demo DS-01 and DS-06 (Haiku 18/12): a bare \"nước\" is the drinks ca
   assert.equal(plainReply("- 1 × Pepsi (Lon): item_id=kfc_item_ab12"), "- 1 × Pepsi (Lon)");
   assert.equal(plainReply("Pepsi (Lon) giá 20.000 ₫"), "Pepsi (Lon) giá 20.000 ₫");
 });
+
+test("99 E1 local model: chat-completions translation, localhost only, controlled errors, same agent and guard", async () => {
+  const { LocalModelService, localModelConfigIssue, resolveLocalModelConfig, toChatMessages } = require("../src/lib/ai/local-model.ts");
+  const config = (env) => resolveLocalModelConfig({ LOCAL_MODEL_ID: "qwen2.5:3b", ...env });
+  assert.equal(localModelConfigIssue(config({})), null, "Ollama's default address");
+  assert.equal(config({}).baseUrl, "http://127.0.0.1:11434/v1");
+  assert.equal(localModelConfigIssue(config({ LOCAL_MODEL_URL: "http://[::1]:1234/v1/" })), null);
+  assert.equal(config({ LOCAL_MODEL_URL: "http://localhost:1234/v1/" }).baseUrl, "http://localhost:1234/v1", "trailing slash removed");
+  assert.match(localModelConfigIssue(resolveLocalModelConfig({})), /LOCAL_MODEL_ID/);
+  for (const url of ["http://api.example.com/v1", "http://localhost.example.com/v1", "http://10.0.0.5:11434/v1"])
+    assert.match(localModelConfigIssue(config({ LOCAL_MODEL_URL: url })), /this machine/, url);
+  assert.match(localModelConfigIssue(config({ LOCAL_MODEL_URL: "http://user:secret@127.0.0.1:11434/v1" })), /credentials/);
+  assert.match(localModelConfigIssue(config({ LOCAL_MODEL_URL: "file:///etc/passwd" })), /http/);
+  assert.match(localModelConfigIssue(config({ LOCAL_MODEL_MAX_TOKENS: "5000" })), /MAX_TOKENS/);
+  assert.match(localModelConfigIssue(config({ LOCAL_MODEL_TIMEOUT_MS: "10" })), /TIMEOUT/);
+
+  // Anthropic-shaped tool loop -> chat completions, in order: tool results answer the previous assistant turn.
+  assert.deepEqual(toChatMessages("SYS", [
+    { role: "user", content: "pepsi bn tiền" },
+    { role: "assistant", content: [{ type: "text", text: "Để mình tra." }, { type: "tool_use", id: "c1", name: "search_menu", input: { query: "pepsi" } }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "c1", content: "{\"items\":[]}" }, { type: "text", text: "[Kiểm tra] sửa lại" }] },
+  ]), [
+    { role: "system", content: "SYS" },
+    { role: "user", content: "pepsi bn tiền" },
+    { role: "assistant", content: "Để mình tra.", tool_calls: [{ id: "c1", type: "function", function: { name: "search_menu", arguments: "{\"query\":\"pepsi\"}" } }] },
+    { role: "tool", tool_call_id: "c1", content: "{\"items\":[]}" },
+    { role: "user", content: "[Kiểm tra] sửa lại" },
+  ]);
+
+  // A scripted server on "localhost": what the agent sends and how replies come back.
+  const requests = [];
+  const server = (replies) => async (url, init) => {
+    requests.push({ url, body: JSON.parse(init.body) });
+    const reply = replies.shift();
+    if (reply instanceof Error) throw reply;
+    return typeof reply === "number" ? { ok: false, status: reply, json: async () => ({}) } : { ok: true, status: 200, json: async () => reply };
+  };
+  const choice = (message, finish = "stop") => ({ choices: [{ message, finish_reason: finish }], usage: { prompt_tokens: 120, completion_tokens: 9 } });
+  let item;
+  const fetchImpl = server([
+    choice({ content: "", tool_calls: [{ id: "call_1", type: "function", function: { name: "search_menu", arguments: "{\"query\":\"pepsi\"}" } }] }, "tool_calls"),
+  ]);
+  const local = new LocalModelService(config({}), async (url, init) => {
+    if (requests.length === 1) {
+      const body = JSON.parse(init.body);
+      item = JSON.parse(body.messages.at(-1).content).items[0];
+      requests.push({ url, body });
+      return { ok: true, status: 200, json: async () => choice({ content: `${item.name} giá ${vnd(item.price)} nhé.` }) };
+    }
+    return fetchImpl(url, init);
+  });
+  const r = await turn(local, user(), "pepsi bn tiền");
+  assert.equal(requests.length, 2, "two local calls: search, then the reply");
+  assert.equal(requests[0].url, "http://127.0.0.1:11434/v1/chat/completions");
+  assert.equal(requests[0].body.model, "qwen2.5:3b");
+  assert.equal(requests[0].body.stream, false);
+  assert.ok(requests[0].body.tools.every((t) => t.type === "function" && t.function.parameters), "tools in function format");
+  assert.equal(requests[0].body.messages[0].role, "system");
+  assert.equal(requests[1].body.messages.at(-1).role, "tool");
+  assert.equal(requests[1].body.messages.at(-1).tool_call_id, "call_1");
+  assert.equal(r.reply.normalize("NFC"), `${item.name} giá ${vnd(item.price)} nhé.`.normalize("NFC"), "a true price passes the same reply guard");
+
+  // Tool arguments that are not a JSON object reach the tool as {}, so its schema tells the model what is missing.
+  requests.length = 0;
+  const odd = await new LocalModelService(config({}), server([
+    choice({ content: null, tool_calls: [{ function: { name: "search_menu", arguments: "{query: pepsi" } }] }, "tool_calls"),
+  ])).invokeWithTools("SYS", [{ role: "user", content: "x" }], []);
+  assert.equal(odd.success, true);
+  assert.equal(odd.response.stopReason, "tool_use");
+  assert.deepEqual(odd.response.content[0].input, {});
+  assert.match(odd.response.content[0].id, /^local-/);
+  assert.equal(requests[0].body.tools, undefined, "no tools field when there are no tools");
+
+  // Failures are controlled errors, never mock text, and never echo the server's body.
+  const failure = async (replies, cfg = config({})) => new LocalModelService(cfg, server(replies)).invokeWithTools("SYS", [{ role: "user", content: "x" }], []);
+  assert.deepEqual(await failure([Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:11434"), { name: "TypeError" })]),
+    { success: false, error: { type: "bedrock_error", message: "Local model server is not reachable." } });
+  assert.deepEqual(await failure([Object.assign(new Error("timeout"), { name: "TimeoutError" })]),
+    { success: false, error: { type: "bedrock_error", message: "Local model timed out." } });
+  assert.deepEqual(await failure([500]), { success: false, error: { type: "bedrock_error", message: "Local model server answered HTTP 500." } });
+  assert.equal((await failure([{ error: "model not found" }])).error.type, "model_error");
+  assert.equal((await failure([choice({ content: "  " })])).error.type, "model_error", "an empty answer is an error");
+  requests.length = 0;
+  assert.equal((await failure([], resolveLocalModelConfig({}))).error.type, "validation_error");
+  assert.equal(requests.length, 0, "a configuration error never reaches the network");
+  const failed = await turn(new LocalModelService(config({}), server([500])), user(), "pepsi bn tiền");
+  assert.doesNotMatch(failed.reply, /HTTP|500|local/i, "the customer sees the controlled failure message");
+
+  // The legacy (non-tool) path gets the same contract as BedrockService.generateResponse.
+  requests.length = 0;
+  const plain = await new LocalModelService(config({}), server([choice({ content: "{\"ok\":true}" })]))
+    .generateResponse("SYS", "câu hỏi", [{ role: "system", content: "x" }, { role: "assistant", content: "chào" }, { role: "user", content: " " }]);
+  assert.deepEqual(plain, { success: true, response: { modelId: "qwen2.5:3b", content: "{\"ok\":true}", role: "assistant", usage: { inputTokens: 120, outputTokens: 9 } } });
+  assert.deepEqual(requests[0].body.messages.map((m) => m.role), ["system", "assistant", "user"], "system and empty history turns are not sent");
+
+  // Offline status: the doctor reports the local provider without contacting it.
+  const { getOfflineLlmStatus } = require("../src/lib/aws/bedrock-config.ts");
+  const status = getOfflineLlmStatus({ AI_PROVIDER: "local", LOCAL_MODEL_ID: "qwen2.5:3b", KFC_AGENT_MODE: "tools" });
+  assert.equal(status.configValid, true);
+  assert.equal(status.mode, "local_tools");
+  assert.equal(status.modelId, "qwen2.5:3b");
+  assert.equal(status.localModelUrl, "http://127.0.0.1:11434/v1");
+  assert.match(getOfflineLlmStatus({ AI_PROVIDER: "local", LOCAL_MODEL_URL: "http://example.com/v1", LOCAL_MODEL_ID: "m" }).issue, /this machine/);
+
+  // The turn trace says which model answered.
+  const logged = [];
+  const info = console.info;
+  console.info = (...parts) => logged.push(parts.join(" "));
+  services.toolAgent = new ToolAgent(new LocalModelService(config({}), server([choice({ content: "Bạn muốn chọn món nào?" })])), "local");
+  try {
+    await services.chatService.processChat({ platform: "web", userId: user(), sessionId: "s", message: "chào" });
+  } finally {
+    services.toolAgent = null;
+    console.info = info;
+  }
+  const traced = logged.filter((line) => line.startsWith("tool_agent_turn ")).map((line) => JSON.parse(line.slice("tool_agent_turn ".length)));
+  assert.equal(traced.at(-1)?.provider, "local");
+});

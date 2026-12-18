@@ -25,6 +25,7 @@ import { createRepositories } from "@/lib/db/repositories/repositories";
 import { MenuTool } from "@/lib/agent/tools/menu-tool";
 import { CartTool } from "@/lib/agent/tools/cart-tool";
 import { BedrockService } from "@/lib/aws/bedrock";
+import { LocalModelService } from "@/lib/ai/local-model";
 import {
   validateAgentResponse,
   AgentResponse,
@@ -166,6 +167,8 @@ export class ServiceContainer {
   menuTool: MenuTool;
   cartTool: CartTool;
   bedrockService: BedrockService;
+  /** AI_PROVIDER=local: model chạy trên máy (Ollama…), cùng hợp đồng với BedrockService. */
+  localModel: LocalModelService | null;
   llmProvider: LLMProvider;
   policyEngine: PolicyEngine;
   readOnlyAgent: ReadOnlyAgent | null;
@@ -224,17 +227,21 @@ export class ServiceContainer {
     this.bedrockService = new BedrockService({
       modelId: process.env.BEDROCK_MODEL_ID || "mock-model",
     });
-    this.llmProvider = createLLMProvider(this.bedrockService);
+    const aiProvider = (process.env.AI_PROVIDER || "mock").toLowerCase();
+    this.localModel = aiProvider === "local" ? new LocalModelService() : null;
+    this.llmProvider = createLLMProvider(this.bedrockService, this.localModel);
     this.policyEngine = new PolicyEngine(this.cartService, this.menuService);
-    this.readOnlyAgent = (process.env.AI_PROVIDER || "mock").toLowerCase() === "bedrock" &&
+    // Read-only mode stays Bedrock-only.
+    this.readOnlyAgent = aiProvider === "bedrock" &&
       process.env.KFC_AGENT_MODE === "read-only"
       ? new ReadOnlyAgent(this.bedrockService, executeProposedActions)
       : null;
     // Tool-using agent: the model calls search/cart tools and writes the reply,
     // which is verified against tool evidence before it is shown.
-    this.toolAgent = (process.env.AI_PROVIDER || "mock").toLowerCase() === "bedrock" &&
+    // Local and Bedrock models get the same tools, the same reply guard and the same server rules.
+    this.toolAgent = (aiProvider === "bedrock" || aiProvider === "local") &&
       process.env.KFC_AGENT_MODE === "tools"
-      ? new ToolAgent(this.bedrockService)
+      ? new ToolAgent(this.localModel ?? this.bedrockService, this.localModel ? "local" : "bedrock")
       : null;
 
     // Register core tools exactly once, sharing the container's services.
@@ -243,11 +250,13 @@ export class ServiceContainer {
   }
 }
 
-function createLLMProvider(bedrockService: BedrockService): LLMProvider {
+function createLLMProvider(bedrockService: BedrockService, localModel: LocalModelService | null): LLMProvider {
   const aiProvider = (process.env.AI_PROVIDER || "mock").toLowerCase();
   if (aiProvider === "bedrock") {
     return new BedrockLLMProvider(bedrockService);
   }
+  // The local model answers in the same JSON contract; a configuration error is reported per call, never mock.
+  if (aiProvider === "local" && localModel) return new BedrockLLMProvider(localModel);
   if (aiProvider !== "mock")
     throw new Error(`Unknown AI_PROVIDER: ${aiProvider}`);
   return new MockLLMProvider();
@@ -1545,7 +1554,7 @@ async function runToolAgent(
     console.info("tool_agent_turn", JSON.stringify({
       ...result.trace,
       aiProvider: (process.env.AI_PROVIDER || "mock").toLowerCase(),
-      modelId: process.env.BEDROCK_MODEL_ID ?? null,
+      modelId: services.localModel ? services.localModel.modelId || null : process.env.BEDROCK_MODEL_ID ?? null,
       semanticVersion: SEMANTIC_VERSION,
       catalogVersion: catalogFingerprint({ categories, items: catalogItems }).slice(0, 12),
       heldRules: [...heldRules],

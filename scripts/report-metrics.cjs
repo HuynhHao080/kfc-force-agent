@@ -61,7 +61,8 @@ function datasetFinder() {
 function defaultReports(includeFake) {
   const dir = path.join(root, "output", "evaluation");
   if (!fs.existsSync(dir)) return [];
-  const paid = new Set(["bedrock", "baseline"]);
+  // Real model runs: Bedrock, the baseline experiment and the model on this machine.
+  const paid = new Set(["bedrock", "baseline", "local"]);
   const newest = new Map();
   for (const name of fs.readdirSync(dir).filter((f) => f.startsWith("hard-cases-") && f.endsWith(".json")).sort()) {
     const report = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8"));

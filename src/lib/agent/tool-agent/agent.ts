@@ -113,7 +113,8 @@ export function unresolvedReply(cart: CartResult, rules: readonly ReplyRule[] = 
 const CLARIFY_REQUEST = "[Kiểm tra dữ liệu tự động, không phải lời khách] Câu trả lời vẫn chưa gửi được. Thay vào đó, viết 1–2 câu ngắn cho khách: nói lại ngắn gọn điều bạn hiểu từ tin mới nhất của khách, rồi hỏi lại một câu để làm rõ ý. Không nêu tên món, giá hay tổng tiền, không gạch đầu dòng, không nhắc nút.";
 
 export interface ToolAgentTrace {
-  provider: "bedrock";
+  /** Which model answered: Bedrock (Haiku) or the model on this machine (AI_PROVIDER=local). */
+  provider: "bedrock" | "local";
   mode: "tools";
   calls: number;
   toolCalls: string[];
@@ -273,11 +274,11 @@ export function explicitTotalBudget(message: string): number | undefined {
 }
 
 export class ToolAgent {
-  constructor(private service: Service) {}
+  constructor(private service: Service, private provider: "bedrock" | "local" = "bedrock") {}
 
   async run(message: string, history: ConversationTurn[], deps: ToolAgentDeps): Promise<ToolAgentResult> {
     const started = Date.now();
-    const trace: ToolAgentTrace = { provider: "bedrock", mode: "tools", calls: 0, toolCalls: [], guardRetries: 0, inputTokens: 0, outputTokens: 0, latencyMs: 0,
+    const trace: ToolAgentTrace = { provider: this.provider, mode: "tools", calls: 0, toolCalls: [], guardRetries: 0, inputTokens: 0, outputTokens: 0, latencyMs: 0,
       channel: deps.channel === "whatsapp" ? "whatsapp" : "web", promptSha256: promptSha(deps.channel), guardRules: [], outcome: "answered" };
     let proposal: ProposalResult | null = null;
     const finish = (reply: string, outcome: ToolAgentTrace["outcome"], referencedIds: string[] = []): ToolAgentResult =>
