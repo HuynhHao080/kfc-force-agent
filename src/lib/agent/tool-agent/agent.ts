@@ -2,7 +2,7 @@ import type { BedrockService, ModelContentBlock, ToolMessage } from "@/lib/aws/b
 import type { ConversationTurn } from "@/lib/types/agent";
 import { CHANNEL_CHOICE, ERASURE_CONFIRM, OFF_TOPIC } from "@/lib/channels/notices";
 import { normalizeVietnamese } from "@/lib/menu-search";
-import { UNIT_WORDS, wordAlternation } from "@/lib/semantic/vocabulary";
+import { SHORT_COUNT_WORDS, UNIT_WORDS, wordAlternation } from "@/lib/semantic/vocabulary";
 import { namedProductFamilies } from "@/lib/agent/understanding/menu-resolver";
 import { extractVndAmounts, parsePriceConstraint } from "@/lib/agent/understanding/vietnamese-input";
 import { chosenVariant, mentionedItems, turnContext } from "./item-ids";
@@ -143,14 +143,15 @@ export interface ToolAgentResult {
   channelRequest?: ChannelRequest;
 }
 
-const DECREASE_COUNTS: Record<string, number> = { mot: 1, hai: 2, ba: 3, bon: 4, nam: 5 };
+const DECREASE_COUNTS = SHORT_COUNT_WORDS;
+const SHORT_COUNTS = Object.keys(SHORT_COUNT_WORDS).join("|");
 /**
  * "bớt 1 cái bánh trứng", "giảm 2 pepsi": the customer lowers one cart line by a count (hard-case run 01, HC-13).
  * Returns a line for the reply check, or undefined when no single cart line matches.
  */
 const UNITS = wordAlternation(UNIT_WORDS);
 export function cartDecrease(message: string, cart: CartResult): string | undefined {
-  const match = new RegExp(` (?:bot|giam)(?: bot| di)? (\\d+|mot|hai|ba|bon|nam) (?:${UNITS} )?(.*)$`)
+  const match = new RegExp(` (?:bot|giam)(?: bot| di)? (\\d+|${SHORT_COUNTS}) (?:${UNITS} )?(.*)$`)
     .exec(` ${normalizeVietnamese(message)} `);
   if (!match) return undefined;
   const rest = ` ${match[2]} `;
@@ -408,7 +409,7 @@ export class ToolAgent {
               && options.length && !hits.some((item) => item.exact)
               && !choices.some((choice) => normalizeVietnamese(choice.said) === normalizeVietnamese(query))) {
               // Held-out run 01 (HO-01): "2 cái burger gà quay" became "Còn “burger gà quay”: bạn chọn …?" and the 2 was lost.
-              const counted = new RegExp(` (\\d+|mot|hai|ba|bon|nam) (?:${UNITS} )?${normalizeVietnamese(query).replace(/[^a-z0-9 ]/g, "")} `).exec(said);
+              const counted = new RegExp(` (\\d+|${SHORT_COUNTS}) (?:${UNITS} )?${normalizeVietnamese(query).replace(/[^a-z0-9 ]/g, "")} `).exec(said);
               const count = counted ? DECREASE_COUNTS[counted[1]] ?? Number(counted[1]) : undefined;
               choices.push({ said: query, options: options.map((item) => item.name), ...(count ? { count } : {}) });
             }

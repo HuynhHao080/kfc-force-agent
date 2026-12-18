@@ -1,6 +1,6 @@
 import type { MenuItem } from "@/lib/types/menu";
 import { expandShorthand, foldText, hasDiacritics } from "./vietnamese-input";
-import { ACCENTLESS_SIZE_AMBIGUITY, DRINK_CONTAINERS, SIZE_ALIAS_RULES, SIZE_TOKENS, wordAlternation } from "@/lib/semantic/vocabulary";
+import { ACCENTLESS_SIZE_AMBIGUITY, DRINK_CONTAINERS, PARTY_COUNT_WORDS, SIZE_ALIAS_RULES, SIZE_TOKENS, sizeCodeTokens, wordAlternation } from "@/lib/semantic/vocabulary";
 
 /**
  * Grounded menu mention resolution. The resolver can only return items that
@@ -123,8 +123,9 @@ export function conceptNotes(text: string, items: Pick<MenuItem, "name" | "descr
     .map((concept) => concept.note);
 }
 
-const COUNT_WORDS: Record<string, number> = { hai: 2, ba: 3, bon: 4, tu: 4, nam: 5, sau: 6, bay: 7, tam: 8, chin: 9, muoi: 10 };
-const PARTY = /(?:^| )(?:(\d{1,2}|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi) (?:nguoi|dua|thanh vien)|nhom (\d{1,2}|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi))(?= |$)/;
+const COUNT_WORDS = PARTY_COUNT_WORDS;
+const PARTY_COUNT = `(\\d{1,2}|${Object.keys(PARTY_COUNT_WORDS).join("|")})`;
+const PARTY = new RegExp(`(?:^| )(?:${PARTY_COUNT} (?:nguoi|dua|thanh vien)|nhom ${PARTY_COUNT})(?= |$)`);
 
 /**
  * How many people the customer orders for ("đi 6 người", "tụi mình 5 đứa", "nhóm 4 đứa"), when two or more.
@@ -215,7 +216,9 @@ function index(menu: CatalogItem[]): { rows: Indexed[]; vocabulary: Vocabulary }
     const categoryTokens = tokens(item.categoryName ?? "").filter((t) => CATEGORY_WORDS.has(t));
     const own = canonical(`${item.name} ${item.description ?? ""}`);
     const conceptTokens = CONCEPT_TAGS.flatMap((concept) => (concept.pattern.test(own) ? concept.tokens : []));
-    const detail = new Set([...tokens([item.description ?? "", ...(item.tags ?? [])].join(" ")), ...categoryTokens, ...conceptTokens]);
+    // "Khoai Lắc Phô Mai (L)": the size code counts like a size word in the description, so "khoai lắc phô mai lớn"
+    // finds the item while "khoai lớn" still means the fries whose name says "Lớn".
+    const detail = new Set([...tokens([item.description ?? "", ...(item.tags ?? [])].join(" ")), ...categoryTokens, ...conceptTokens, ...sizeCodeTokens(item.name)]);
     nameList.forEach((t, i) => {
       vocabulary.all.add(t); vocabulary.names.add(t);
       if (i > 0) vocabulary.bigrams.add(`${nameList[i - 1]} ${t}`);

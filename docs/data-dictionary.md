@@ -4,7 +4,7 @@ Tài liệu này ghi ý nghĩa của các khái niệm nghiệp vụ mà agent d
 
 ## Từ vựng nghiệp vụ
 
-Nguồn duy nhất: [`src/lib/semantic/vocabulary.ts`](../src/lib/semantic/vocabulary.ts). Phiên bản hiện tại: `SEMANTIC_VERSION = "2026-12-18.1"`. Báo cáo của `scripts/evaluate-hard-cases.cjs` ghi phiên bản này cạnh `promptSha256`.
+Nguồn duy nhất: [`src/lib/semantic/vocabulary.ts`](../src/lib/semantic/vocabulary.ts). Phiên bản hiện tại: `SEMANTIC_VERSION = "2026-12-18.2"` (bản `.2` thêm mã cỡ `L`/`R` và gom số đếm, xem dưới). Báo cáo của `scripts/evaluate-hard-cases.cjs` ghi phiên bản này cạnh `promptSha256`.
 
 Khi đổi một giá trị:
 
@@ -18,16 +18,33 @@ Dạng "fold" là chữ thường, bỏ dấu, bỏ dấu câu (`foldText` trong
 
 Nhãn là chữ trong ngoặc ở tên món của catalog, ví dụ `Pepsi (Vừa)`.
 
-| Nhãn | Token sau khi fold | Cụm khách hay viết (đổi thành token) | Có trong mô tả tool |
-|---|---|---|---|
-| Vừa | `vua` | size m, medium, size vua, co vua | vừa |
-| Lớn | `large` | size l, large, size lon | lớn |
-| Đại | `dai` | size xl, extra large, size dai | đại |
-| Lon | `lon` | — | lon |
-| Tiêu Chuẩn | `tieu`, `chuan` | — | — |
+| Nhãn | Mã cỡ | Token sau khi fold | Cụm khách hay viết (đổi thành token) | Có trong mô tả tool |
+|---|---|---|---|---|
+| Vừa | `R` | `vua` | size m, medium, size vua, co vua, size r | vừa |
+| Lớn | `L` | `large` | size l, large, size lon | lớn |
+| Đại | — | `dai` | size xl, extra large, size dai | đại |
+| Lon | — | `lon` | — | lon |
+| Tiêu Chuẩn | — | `tieu`, `chuan` | — | — |
 
 - **"Lớn" và "Lon":** hai chữ trùng nhau khi bỏ dấu. Nếu câu còn dấu, "lớn" được đổi thành token `large` trước khi bỏ dấu. Nếu khách gõ không dấu, "lon" được hiểu là cả `lon` (lon nước) lẫn `large`; resolver giữ cả hai, nên món nào khớp được thì trả về món đó, khớp nhiều món thì hỏi lại.
-- **Nhãn chưa được coi là cỡ:** catalog còn có `(L)` và `( R)` ở hai món khoai lắc. Hai nhãn này chưa được xem là cỡ. Test số 25 trong `scripts/test-understanding.cjs` sẽ báo lỗi nếu catalog xuất hiện thêm nhãn lạ.
+- **Mã cỡ `(L)` và `( R)`:** `Khoai Lắc Phô Mai (L)`, `Khoai Lắc Bơ Tỏi (L)` là cỡ Lớn (Large); `Gà Popcorn Lắc Phô Mai ( R)`, `Gà Popcorn Lắc Bơ Tỏi ( R)` là cỡ Vừa (Regular). Mỗi món này chỉ bán một cỡ nên khách không phải chọn. Mã được tính như một từ chỉ cỡ trong phần mô tả món (`sizeCodeTokens`), nên "khoai lắc phô mai lớn" và "popcorn lắc phô mai size R" tìm ra món, còn "khoai lớn" vẫn chỉ ra các món có chữ "Lớn" trong tên. Trước 18/12, hỏi kèm cỡ ("khoai lắc phô mai lớn") thì không tìm thấy món. Hỏi cỡ không bán ("khoai lắc bơ tỏi vừa") vẫn trả `not_found`.
+- Test số 25 trong `scripts/test-understanding.cjs` báo lỗi nếu catalog có nhãn trong ngoặc chưa định nghĩa ở đây; test 26 kiểm tra mã cỡ.
+
+### Số đếm viết bằng chữ
+
+Bảng giá trị duy nhất là `COUNT_WORD_VALUES`: mot 1, hai 2, ba 3, bon 4, tu 4, nam 5, sau 6, bay 7, tam 8, chin 9, muoi 10. Khi bỏ dấu, `tu`, `nam`, `sau`, `bay`, `tam` trùng từ thường (từ, Nam, sau, bay, tạm), ghi trong `COUNT_WORDS_ALSO_COMMON`.
+
+Mỗi parser dùng một tập con có tên. Các tập con giữ đúng danh sách từng parser dùng trước khi gom (18/12), nên hành vi không đổi:
+
+| Tập con | Từ | Dùng ở |
+|---|---|---|
+| `ALL_COUNT_WORDS` | một đến mười, kể cả "tư" | `product-followup.ts` ("thêm hai phần món thứ ba") |
+| `ITEM_COUNT_WORDS` | một đến mười, không có "tư" | `agent-core.ts`, số lượng trước tên món |
+| `LATER_COUNT_WORDS` | một đến bốn | `agent-core.ts`, số nhắc lại ở phần sau câu; chỉ các chữ không trùng từ thường |
+| `PARTY_COUNT_WORDS` | hai đến mười, có "tư" | `menu-resolver.ts`, số người trong nhóm |
+| `SHORT_COUNT_WORDS` | một đến năm | `tool-agent/agent.ts`, "bớt hai cái" và số lượng khi hỏi lại món |
+
+Đọc số tiền là khái niệm khác: `shopping-task.ts` và `grounded-reply.ts` lấy `COUNT_WORD_VALUES` rồi thêm "trăm", "linh", "lẻ", "chục"; `vietnamese-input.ts` có bộ đọc giá riêng. `writtenNumber` (đọc "hai trăm năm mươi") vẫn nằm trong `providers/mock-message.ts` và được `shopping-task.ts` dùng lại; nên chuyển sang `understanding/` khi có dịp.
 
 ### Từ chỉ đơn vị
 
@@ -52,7 +69,6 @@ Resolver (`understanding/menu-resolver.ts`) chỉ trả về món có trong cata
 
 | Khái niệm | Nơi định nghĩa hiện tại | Ghi chú |
 |---|---|---|
-| Từ chỉ số lượng ("hai", "ba"…) | `COUNT_WORDS` trong `agent-core.ts` và trong `menu-resolver.ts`; biểu thức trong `tool-agent/agent.ts`; `writtenNumber` trong `providers/mock-message.ts` | Hai bảng khác nhau có chủ đích: resolver bỏ "một" và thêm "tư" khi đếm số người. Gom lại sẽ làm đổi hành vi, cần test riêng. |
 | Ngân sách | `parsePriceConstraint`, `extractVndAmounts` trong `vietnamese-input.ts`; `maxCartTotalVnd` của `ShoppingTask` | Đã có một nơi xử lý câu chữ. |
 | Trạng thái đơn và chuyển trạng thái | `OrderStatus` trong `types/order.ts`; luật chuyển trong `order-workflow.ts` | Pickup: CONFIRMED → PREPARING → READY → COMPLETED. Giao hàng dùng DELIVERING thay READY. |
 | Câu ngoài phạm vi | Tool `decline_off_topic` và `isScopeRefusal` trong `tool-agent/agent.ts` | Phạm vi chỉ là đặt món (C-AI). |
