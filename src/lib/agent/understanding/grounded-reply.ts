@@ -3,6 +3,7 @@ import type { CartItem } from "@/lib/types/cart";
 import { normalizeVietnamese } from "@/lib/menu-search";
 import { resolveMenuMention, rankMenuCandidates } from "./menu-resolver";
 import { expandShorthand } from "./vietnamese-input";
+import { COUNT_WORD_VALUES } from "@/lib/semantic/vocabulary";
 
 /**
  * Server-written replies for turns where the model proposed no action.
@@ -16,7 +17,7 @@ import { expandShorthand } from "./vietnamese-input";
 const price = (value: number) =>
   new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 }).format(value);
 
-const NUMBER_WORDS = /\b(?:\d+|mot|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi|tram|chuc)\b/g;
+const NUMBER_WORDS = new RegExp(`\\b(?:\\d+|${[...COUNT_WORD_VALUES.keys(), "tram", "chuc"].join("|")})\\b`, "g");
 const ORDER_OR_ASK = /\b(?:them|cho|lay|mua|dat|goi|order|add|muon|can|tim|xem|ban|co)\b/;
 const NEGATION = /^(?:dung|khong|chua|thoi|khoi)\b/;
 /** Competitor drinks customers often ask for; KFC VN serves PepsiCo drinks. */

@@ -58,6 +58,7 @@ Gõ chữ "xác nhận" hay "ok" **không thực thi**: tin chữ không bao gi�
 Khi bấm "Đặt đơn", server gọi `checkoutService.checkout` với cùng schema như `POST /api/orders`, dùng khoá đó làm idempotency key, nên đơn lên kitchen board ở trạng thái CONFIRMED.
 
 - **Bấm hai lần** (kể cả hai lần tới cùng lúc) chỉ có một đơn; lần sau nhận lại mã đơn đã đặt.
+- **Còn đề xuất đổi giỏ đang chờ:** nút “Chốt đơn” và “Đặt đơn” gửi lại đề xuất đó để khách xác nhận hoặc bỏ qua. Sau khi giỏ đổi, khách cần xem lại đơn và bấm nút “Đặt đơn” mới. Thông tin nhận món trong bản nháp vẫn được giữ.
 - **Giỏ, giá hoặc điều kiện cửa hàng đổi sau khi xem lại:** đơn bị từ chối, khách nhận bản xem lại mới với khoá mới. Nút "Đặt đơn" cũ không đặt được.
 - **Tin chữ trong lúc chốt đơn:** chỉ bước tên, số điện thoại, địa chỉ nhận tin chữ. Ở các bước khác, tin chữ vẫn đi tới agent.
 - "Huỷ chốt đơn" giữ nguyên giỏ. Bản nháp chốt đơn hết hạn sau 30 phút.
@@ -217,5 +218,7 @@ Với bản phát hành cũ, người phụ trách chạy lại `bash /opt/kfc/r
 - Chưa hỗ trợ mã giảm giá và ghi chú đơn trong chat.
 
 ## Kiểm tra
+
+Để kiểm tra riêng luồng từ WhatsApp đến bảng bếp, chạy `npm run build` rồi `npm run test:smoke -- --whatsapp-kitchen` trên cổng 3197. Bài test gửi webhook ký bằng khóa giả lập, thay Pepsi bằng khoai tây chiên qua hai đề xuất thêm/bỏ, kiểm tra nút cũ không tạo đơn, xác nhận đúng một đơn hiện trên bảng bếp và kiểm tra tin báo khi bếp bắt đầu chuẩn bị. Bài test dùng Graph giả lập và cũng chạy trong bộ smoke mặc định.
 
 `npm run test:whatsapp-channel`, `npm run test:channel-queue`, `npm run test:whatsapp-checkout`, `npm run test:staff-takeover` và `npm run test:compliance` (test mang mã C-*), đều đã có trong `npm run check`. Test dùng payload mẫu (số và mã giả), AI mock, thực đơn demo, Graph API giả, SQS giả và AgentCore giả; không gọi mạng.

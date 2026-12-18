@@ -170,6 +170,38 @@ test("04 checkout (pickup, Vietnamese number): one order on the kitchen board; p
   assert.equal(state.lastOrder.orderId, orders[0].id);
 });
 
+test("04b old checkout and order buttons return the pending item change without placing an order", async () => {
+  const waId = "84900000124";
+  const userId = userOf(waId);
+  await cartWithPepsi(waId);
+  await say(waId, { id: BUTTON.checkout });
+  await say(waId, { id: BUTTON.pickup });
+  const review = await say(waId, { id: BUTTON.profileName });
+  const oldOrder = button(review, "order:");
+  assert.ok(oldOrder);
+
+  const proposed = await say(waId, "Đổi Pepsi thành hai");
+  const confirm = button(proposed, "confirm:");
+  assert.ok(confirm);
+  const blocked = await say(waId, oldOrder);
+  assert.equal((await services.orderService.getUserOrders(userId)).length, 0, "the previously reviewed cart must not become an order");
+  assert.equal(button(blocked, "confirm:")?.id, confirm.id);
+  assert.ok(button(blocked, "skip:"));
+  const oldCheckout = await say(waId, { id: BUTTON.checkout });
+  assert.equal(button(oldCheckout, "confirm:")?.id, confirm.id);
+  assert.equal(button(oldCheckout, "order:"), undefined);
+  assert.equal((await cartOf(waId))[0].quantity, 1);
+
+  await say(waId, confirm);
+  assert.equal((await cartOf(waId))[0].quantity, 2);
+  const refreshed = await say(waId, oldOrder);
+  const newOrder = button(refreshed, "order:");
+  assert.ok(newOrder && newOrder.id !== oldOrder.id);
+  assert.equal((await services.orderService.getUserOrders(userId)).length, 0);
+  await say(waId, newOrder);
+  assert.equal((await services.orderService.getUserOrders(userId)).length, 1);
+});
+
 test("05 checkout (delivery, foreign number): typed name, phone and address are validated; the fee is shown and charged", async () => {
   const waId = "15550001105";
   await cartWithPepsi(waId);

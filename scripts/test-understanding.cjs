@@ -334,3 +334,66 @@ test("24 run 16, CV-02#2: product families a customer names, without the ones tu
   assert.deepEqual(namedProductFamilies("có pepsi với 7up không"), ["pepsi", "7up"], "'không' after the products is a question, not a refusal");
   assert.deepEqual(namedProductFamilies("chào shop"), []);
 });
+
+test("25 the shared vocabulary keeps the size and unit words the parsers used before it existed", () => {
+  const vocabulary = require("../src/lib/semantic/vocabulary.ts");
+  assert.match(vocabulary.SEMANTIC_VERSION, /^\d{4}-\d{2}-\d{2}\.\d+$/);
+  assert.deepEqual([...vocabulary.SIZE_TOKENS].sort(), ["chuan", "dai", "large", "lon", "tieu", "vua"]);
+  assert.deepEqual(vocabulary.SIZE_ALIAS_RULES.map(([pattern, token]) => [pattern.source, pattern.flags, token]), [
+    ["\\b(?:size m|medium|size vua|co vua|size r)\\b", "g", "vua"],
+    ["\\b(?:size l|large|size lon)\\b", "g", "large"],
+    ["\\b(?:size xl|extra large|size dai)\\b", "g", "dai"],
+  ]);
+  assert.deepEqual(vocabulary.UNIT_WORDS, ["cai", "phan", "mieng", "lon", "ly", "hop", "suat", "chai"]);
+  assert.deepEqual(vocabulary.DRINK_CONTAINERS, ["ly", "lon", "chai"]);
+  assert.equal(vocabulary.SIZE_HINT, "vừa/lớn/đại/lon");
+  assert.deepEqual([...vocabulary.ACCENTLESS_SIZE_AMBIGUITY], [["lon", ["large"]]]);
+  assert.equal(vocabulary.ACCENTLESS_SIZE_AMBIGUITY.get("constructor"), undefined);
+  const { TOOL_DEFINITIONS } = require("../src/lib/agent/tool-agent/tools.ts");
+  assert.match(TOOL_DEFINITIONS.find((tool) => tool.name === "search_menu").description, /và cỡ \(vừa\/lớn\/đại\/lon\)\. /);
+  // Every bracketed label in the catalog is a defined size label or size code ("(L)", "( R)" since 18/12, B5).
+  const labels = new Set(menu.flatMap((item) => [...item.name.matchAll(/\(([^)]+)\)/g)].map((match) => match[1].trim())));
+  const defined = new Set(vocabulary.SIZES.flatMap((size) => [size.label, ...(size.codes ?? [])]));
+  assert.deepEqual([...labels].filter((label) => !defined.has(label)).sort(), []);
+  assert.deepEqual([...defined].filter((label) => !labels.has(label)), []);
+  assert.deepEqual(names(resolve("pepsi size l")), ["Pepsi (Đại)"]);
+  assert.deepEqual(names(resolve("khoai tây chiên size m")), ["Khoai Tây Chiên (Vừa)"]);
+});
+
+test("26 B5 (18/12): size codes in item names, and count words from one table", () => {
+  const vocabulary = require("../src/lib/semantic/vocabulary.ts");
+  // "(L)" is Lớn and "( R)" is Vừa; each of these items is sold in that one size only.
+  assert.deepEqual(vocabulary.sizeCodeTokens("Khoai Lắc Phô Mai (L)"), ["large"]);
+  assert.deepEqual(vocabulary.sizeCodeTokens("Gà Popcorn Lắc Phô Mai ( R)"), ["vua"]);
+  assert.deepEqual(vocabulary.sizeCodeTokens("Pepsi (Vừa)"), []);
+  // Before 18/12 every query below with a size word found nothing, and the model said the item was not sold.
+  for (const query of ["khoai lắc phô mai lớn", "khoai lac pho mai lon", "khoai lắc phô mai size L", "khoai lắc phô mai L", "khoai lắc phô mai"])
+    assert.deepEqual(names(resolve(query)), ["Khoai Lắc Phô Mai (L)"], query);
+  for (const query of ["gà popcorn lắc phô mai vừa", "popcorn lắc phô mai size R", "gà popcorn lắc phô mai"])
+    assert.deepEqual(names(resolve(query)), ["Gà Popcorn Lắc Phô Mai ( R)"], query);
+  assert.equal(resolve("khoai lắc bơ tỏi vừa").status, "not_found", "only the large size is sold");
+  assert.deepEqual(names(resolve("khoai lắc lớn")), ["Khoai Lắc Bơ Tỏi (L)", "Khoai Lắc Phô Mai (L)"]);
+  assert.deepEqual(names(resolve("khoai lớn")).sort(), ["Khoai Tây Chiên (Lớn)", "Khoai Tây Nghiền (Lớn)"], "'khoai lớn' still means the items named Lớn");
+  assert.deepEqual(names(resolve("gà popcorn vừa")), ["Gà Viên Popcorn (Vừa)"], "a name that says Vừa still comes first");
+
+  // Count words: one value table; each parser keeps the subset it used before 18/12.
+  const values = vocabulary.COUNT_WORD_VALUES;
+  assert.deepEqual([...values], [["mot", 1], ["hai", 2], ["ba", 3], ["bon", 4], ["tu", 4], ["nam", 5], ["sau", 6], ["bay", 7], ["tam", 8], ["chin", 9], ["muoi", 10]]);
+  const subsets = {
+    ALL_COUNT_WORDS: ["mot", "hai", "ba", "bon", "tu", "nam", "sau", "bay", "tam", "chin", "muoi"],
+    ITEM_COUNT_WORDS: ["mot", "hai", "ba", "bon", "nam", "sau", "bay", "tam", "chin", "muoi"],
+    PARTY_COUNT_WORDS: ["hai", "ba", "bon", "tu", "nam", "sau", "bay", "tam", "chin", "muoi"],
+    SHORT_COUNT_WORDS: ["mot", "hai", "ba", "bon", "nam"],
+  };
+  for (const [name, words] of Object.entries(subsets)) {
+    assert.deepEqual(Object.keys(vocabulary[name]), words, name);
+    for (const word of words) assert.equal(vocabulary[name][word], values.get(word), `${name}.${word}`);
+    assert.ok(Object.isFrozen(vocabulary[name]), name);
+  }
+  assert.deepEqual(vocabulary.LATER_COUNT_WORDS, ["mot", "hai", "ba", "bon"]);
+  assert.ok(vocabulary.LATER_COUNT_WORDS.every((word) => !vocabulary.COUNT_WORDS_ALSO_COMMON.has(word)));
+  const { partySize } = require("../src/lib/agent/understanding/menu-resolver.ts");
+  assert.equal(partySize("nhóm tư người"), 4);
+  assert.equal(partySize("đi sáu người"), 6);
+  assert.equal(partySize("một người thôi"), undefined, "one person is not a group");
+});

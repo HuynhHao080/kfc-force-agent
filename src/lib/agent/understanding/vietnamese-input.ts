@@ -1,4 +1,5 @@
 import { normalizeVietnamese } from "@/lib/menu-search";
+import { LARGE_TOKEN, LARGE_WORD } from "@/lib/semantic/vocabulary";
 
 /**
  * Deterministic Vietnamese input understanding helpers. Pure functions only:
@@ -19,7 +20,7 @@ export function hasDiacritics(text: string): boolean {
  * word is canonicalised to "large" while the accent is still visible.
  */
 export function foldText(text: string): string {
-  const marked = text.normalize("NFC").replace(boundary("lớn"), " large ");
+  const marked = text.normalize("NFC").replace(boundary(LARGE_WORD), ` ${LARGE_TOKEN} `);
   return normalizeVietnamese(marked);
 }
 

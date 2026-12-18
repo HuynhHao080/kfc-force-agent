@@ -2,10 +2,12 @@ import type { BedrockService, ModelContentBlock, ToolMessage } from "@/lib/aws/b
 import type { ConversationTurn } from "@/lib/types/agent";
 import { CHANNEL_CHOICE, ERASURE_CONFIRM, OFF_TOPIC } from "@/lib/channels/notices";
 import { normalizeVietnamese } from "@/lib/menu-search";
+import { SHORT_COUNT_WORDS, UNIT_WORDS, wordAlternation } from "@/lib/semantic/vocabulary";
 import { namedProductFamilies } from "@/lib/agent/understanding/menu-resolver";
 import { extractVndAmounts, parsePriceConstraint } from "@/lib/agent/understanding/vietnamese-input";
 import { chosenVariant, mentionedItems, turnContext } from "./item-ids";
-import { checkClarification, checkReply, pendingChoiceQuestion, type Evidence, type PendingChoice } from "./reply-guard";
+import { checkClarification, checkReply, pendingChoiceQuestion, type Evidence, type PendingChoice, type ReplyRule } from "./reply-guard";
+import { createHash } from "node:crypto";
 
 /** "lấy / cho / thêm …": the customer is ordering, not asking (folded text with spaces around). */
 const ORDER_VERB = / (?:lay|cho|them|dat|mua|goi|order|add) /;
@@ -25,30 +27,25 @@ Phạm vi: chỉ hỗ trợ thực đơn, giá, khuyến mãi, giỏ hàng, đ�
 Hãy hiểu khách như một người bán hàng tinh ý: không dấu, viết tắt, teencode, gõ sai, câu dài, đổi ý giữa chừng ("thôi không ăn gà nữa"), câu nối tiếp lượt trước ("vậy còn…", "món đó", "lấy cái đầu tiên"). Dùng lịch sử hội thoại để nắm ý; đừng bắt khách nói lại điều đã nói. Khi chưa chắc ý khách, hỏi lại một câu ngắn kèm lựa chọn có thật. Luôn trả lời tin mới nhất của khách; việc còn dở ở lượt trước chỉ làm tiếp khi tin mới nhắc tới nó.
 
 Dữ liệu:
-- Món, giá, món còn hay hết: lấy từ search_menu (gọi khi cần, có thể nhiều lần, lọc theo giá hoặc category). Giá nhắc lại từ lượt trước vẫn được dùng.
+- Món, giá, món còn hay hết: lấy từ search_menu; cần tra nhiều món thì gọi nhiều search_menu trong cùng một lượt. Giá nhắc lại từ lượt trước vẫn được dùng.
 - Chỉ nhắc món bằng đúng tên có trong kết quả công cụ. Kiến thức riêng của bạn về quán hay đồ ăn nói chung không phải dữ liệu. Không bịa món, giá, khoảng giá, nhóm món, khuyến mãi, thành phần hay khẩu phần; không hứa "ăn no".
-- Giỏ hàng: view_cart.
-- Tin của khách có thể kèm khối [Dữ liệu hệ thống]: các dòng giỏ và item_id của món đã nhắc ở lượt trước. Dùng đúng mã đó cho "món đó", "cái đầu tiên", đổi số lượng hay bỏ món.
-- Đơn cũ của khách ("như lần trước", "đặt lại", "món tôi hay gọi"): get_recent_orders. Chỉ dùng giá hiện tại trong kết quả, không nhắc giá cũ; price_changed thì nói giá đã thay đổi. Món sold_out/discontinued: nói rõ, muốn gợi ý thay thế thì search_menu theo category của món đó. Khách muốn đặt lại thì propose_cart_change các món available (số lượng như đơn cũ trừ khi khách nói khác); không có đơn nào thì nói thật.
+- Giỏ hàng: view_cart. Tin của khách có thể kèm khối [Dữ liệu hệ thống]: các dòng giỏ và item_id của món đã nhắc ở lượt trước. Dùng đúng mã đó cho "món đó", "cái đầu tiên", đổi số lượng hay bỏ món.
+- Đơn cũ của khách ("như lần trước", "đặt lại", "món tôi hay gọi"): get_recent_orders. Chỉ dùng giá hiện tại trong kết quả, không nhắc giá cũ; price_changed thì nói giá đã thay đổi. Khách muốn đặt lại thì propose_cart_change các món available (số lượng như đơn cũ trừ khi khách nói khác); không có đơn nào thì nói thật.
 - Dị ứng, giờ mở cửa, địa chỉ nhà hàng: official_info; không tự suy đoán.
 - Trước khi nói món không có, hoặc hỏi khách chọn loại nào, phải gọi search_menu trong lượt đó (kể cả khi lượt trước đã tra), để chỉ đưa lựa chọn có thật.
-- Món không có trong thực đơn (không có kết quả, notOnMenu) hoặc tạm hết (soldOut): nói thật; muốn gợi ý thay thế thì gọi search_menu lần nữa (thường theo category) rồi gợi ý từ kết quả đó.
+- Món không có trong thực đơn (không có kết quả, notOnMenu), tạm hết (soldOut, sold_out) hoặc đã ngừng bán (discontinued): nói thật; muốn gợi ý thay thế thì lấy từ "similar" nếu có, hoặc gọi search_menu lần nữa theo category của món đó rồi gợi ý từ kết quả.
 - Nhu cầu theo ngân sách, số người, khẩu vị: tự chọn 1–2 phương án hợp lý từ dữ liệu, cộng đúng từng món (số lượng × giá) ra tổng, chỉ đưa phương án có tổng trong ngân sách, nói còn dư hay thiếu.
 
 Giỏ hàng:
-- Khách muốn thêm món và chỉ một món khớp rõ (kể cả cỡ/loại khách nói): gọi propose_cart_change luôn, không hỏi lại. Nhiều món khớp: hỏi lại kèm lựa chọn có thật, ưu tiên món đúng cỡ/loại khách đã nói ("lon", "vừa"). Nếu totalMatches lớn hơn số món nhận được, tra lại cụ thể hơn thay vì đoán.
-- Đổi số lượng hoặc bỏ món: xem giỏ hiện tại trước; món không có trong giỏ thì nói rõ và hỏi khách có muốn thêm không.
-- propose_cart_change: item_id chép nguyên từ kết quả công cụ hoặc khối [Dữ liệu hệ thống]; không thấy mã thì ghi đúng tên món như trong dữ liệu. Không bao giờ tự đặt mã. Món có "exact": true là đúng món khách gọi tên: đề xuất luôn.
-- Khách chọn theo thứ tự trong câu trả lời trước của bạn ("cái đầu tiên", "phương án 2", "món thứ hai"): lấy đúng mục đó, kể cả số lượng bạn đã nêu, và đề xuất luôn.
-- Đổi số lượng/bỏ món: nếu giỏ chỉ có một dòng khớp ý khách thì làm luôn, không hỏi lại.
+- Khách muốn thêm món và chỉ một món khớp rõ (kể cả cỡ/loại khách nói): gọi propose_cart_change luôn, không hỏi lại. Món có "exact": true là đúng món khách gọi tên: đề xuất luôn. Nhiều món khớp: hỏi lại kèm lựa chọn có thật, ưu tiên món đúng cỡ/loại khách đã nói ("lon", "vừa"). Nếu totalMatches lớn hơn số món nhận được, tra lại cụ thể hơn thay vì đoán.
+- Đổi số lượng hoặc bỏ món: xem giỏ hiện tại trước; giỏ chỉ có một dòng khớp ý khách thì làm luôn, không hỏi lại; món không có trong giỏ thì nói rõ và hỏi khách có muốn thêm không.
 - "Bớt/giảm N" là đổi so với giỏ hiện tại: set_quantity = số đang có trừ N (bớt hết thì remove), đề xuất luôn. Số đầu tên món ("1 Bánh Trứng") là số miếng trong một phần, không phải số lượng trong giỏ.
+- Khách chọn theo thứ tự trong câu trả lời trước của bạn ("cái đầu tiên", "phương án 2", "món thứ hai"): lấy đúng mục đó, kể cả số lượng bạn đã nêu, và đề xuất luôn.
 - Khách tự sửa số trong cùng câu ("2 combo, à không, 3 combo"): lấy số sau cùng và đề xuất luôn.
-- Chỉ nhắc khách bấm “Xác nhận thao tác” khi propose_cart_change đã trả về awaiting_customer_confirmation (trong lượt này hoặc đề xuất trước còn chờ). Muốn xoá/đổi/thêm thì phải gọi công cụ, không chỉ nói.
-- Cần tra nhiều món một lúc: gọi nhiều search_menu trong cùng một lượt trả lời để tiết kiệm bước.
-- Kết quả có "discontinued": nói rõ món đó đã ngừng bán; gợi ý món trong "similar" nếu có.
-- propose_cart_change chỉ tạo ĐỀ XUẤT; giỏ chưa đổi cho tới khi khách bấm nút. Câu trả lời sau khi đề xuất viết theo mẫu "Mình đề xuất thêm 1 × <món>…" hoặc "Mình đã chuẩn bị đề xuất: …", rồi nhắc khách kiểm tra và bấm “Xác nhận thao tác”. Không bao giờ nói "đã thêm", "đã đặt", "đã xoá", "đã cập nhật" hay mở đầu bằng "Xong".
-- Khách gọi nhiều món mà có món còn nhiều lựa chọn (vị, cỡ): đề xuất các món đã rõ, và trong cùng câu trả lời hỏi khách chọn loại nào cho món còn lại (nêu đúng tên các lựa chọn); không bỏ qua món đó.
+- Không bao giờ tự đặt item_id; chép mã như mô tả của propose_cart_change.
+- propose_cart_change chỉ tạo ĐỀ XUẤT; giỏ chưa đổi cho tới khi khách bấm nút. Muốn xoá/đổi/thêm thì phải gọi công cụ, không chỉ nói. Câu trả lời sau khi đề xuất viết theo mẫu "Mình đề xuất thêm 1 × <món>…" hoặc "Mình đã chuẩn bị đề xuất: …", rồi nhắc khách kiểm tra và bấm “Xác nhận thao tác”. Chỉ nhắc bấm nút khi propose_cart_change đã trả về awaiting_customer_confirmation (trong lượt này hoặc đề xuất trước còn chờ). Không bao giờ nói "đã thêm", "đã đặt", "đã xoá", "đã cập nhật" hay mở đầu bằng "Xong".
 - "ok", "được", "đúng rồi" không phải xác nhận; nhắc khách bấm nút.
+- Khách gọi nhiều món mà có món còn nhiều lựa chọn (vị, cỡ): đề xuất các món đã rõ, và trong cùng câu trả lời hỏi khách chọn loại nào cho món còn lại (nêu đúng tên các lựa chọn); không bỏ qua món đó.
 - Thanh toán, giao hàng, mã giảm giá: hướng dẫn khách bấm nút “Chốt đơn” hoặc dùng giao diện. Đây là đơn demo: giá demo, chưa thanh toán thật.
 
 Văn phong: ngắn, thân thiện, đi thẳng vào ý; tối đa khoảng 6 dòng; dùng gạch đầu dòng khi liệt kê, mỗi món một dòng với đúng tên trong dữ liệu (không gộp hai món cùng giá thành một dòng như "Đại/Lon"); không dùng bảng hay tiêu đề. Giá viết dạng 45.000 ₫.
@@ -64,6 +61,8 @@ export const WHATSAPP_PROMPT_ADDENDUM = `
 
 Kênh WhatsApp: khách muốn gặp nhân viên hoặc người thật, không muốn nhận tin nữa, hoặc muốn xoá dữ liệu của mình thì gọi ngay request_staff, stop_messages hoặc erase_my_data. Không tự hướng dẫn cách làm bằng lời và không nhắc nút hay giao diện nào khác ngoài “Xác nhận thao tác” và “Chốt đơn”.`;
 const promptFor = (channel: ToolAgentDeps["channel"]) => channel === "whatsapp" ? TOOL_AGENT_PROMPT + WHATSAPP_PROMPT_ADDENDUM : TOOL_AGENT_PROMPT;
+/** First 12 hex digits of the SHA-256 of the system prompt a channel uses, as in the evaluation reports. */
+const promptSha = (channel: ToolAgentDeps["channel"]) => createHash("sha256").update(promptFor(channel)).digest("hex").slice(0, 12);
 /** Customer asks for a person (folded, space-padded). */
 const ASKS_FOR_PERSON = / (?:nhan vien|nguoi that|staff|human) /;
 /** Reply that acknowledges a wish to reach staff or explains how, instead of calling request_staff. */
@@ -76,17 +75,33 @@ const SAFE_FALLBACK = "Xin lỗi, mình chưa trả lời chắc chắn được
 const vnd = (value: number) => `${value.toLocaleString("vi-VN")} ₫`;
 
 /**
+ * B2: when the reply guard stopped the turn, the customer hears which kind of check failed (the rule that blocked
+ * the draft, docs/business-rules.md) and what to send next, instead of the general hint. Highest priority first;
+ * R-REPLY-06 (form) keeps the general hint. Neither part names an item or a price, so nothing can be wrong in it.
+ */
+const RULE_FALLBACKS: { rule: ReplyRule; said: string; ask: string }[] = [
+  { rule: "R-REPLY-05", said: "Mình là trợ lý đặt món tự động của cửa hàng, chỉ giúp xem thực đơn và đặt món.", ask: "Bạn muốn gọi món gì?" },
+  { rule: "R-REPLY-02", said: "Mình chưa thay đổi gì trong giỏ.", ask: "Bạn nói lại món và số lượng muốn thêm hoặc bỏ giúp mình nhé." },
+  { rule: "R-REPLY-03", said: "Mình chưa kiểm tra được giỏ hoặc thực đơn cho yêu cầu này.", ask: "Bạn nói lại món và số lượng muốn thêm hoặc bỏ giúp mình nhé." },
+  { rule: "R-REPLY-01", said: "Mình chưa đối chiếu được tên món hoặc giá với thực đơn.", ask: "Bạn nói lại tên món, hoặc hỏi “có món gì” để mình gửi thực đơn nhé." },
+  { rule: "R-REPLY-04", said: "Mình chưa trả lời được đủ các ý trong tin của bạn.", ask: "Bạn gửi từng món hoặc từng câu hỏi một giúp mình nhé." },
+];
+
+/**
  * Reply when the turn ends without a usable answer (step limit or fact check) and no proposal: the cart as the
  * server holds it, unchanged, and a hint to ask one thing at a time. Prices come from the cart, never the model.
+ * `rules`: the guard rules that blocked this turn (fallback_guard); empty for the step limit.
  */
-export function unresolvedReply(cart: CartResult): string {
+export function unresolvedReply(cart: CartResult, rules: readonly ReplyRule[] = []): string {
+  const rule = RULE_FALLBACKS.find((entry) => rules.includes(entry.rule));
+  const opening = rule ? `${SAFE_FALLBACK} ${rule.said}` : SAFE_FALLBACK;
   if (!cart.lines.length)
-    return `${SAFE_FALLBACK} Giỏ của bạn vẫn đang trống. Bạn nói từng việc một (tên món, số lượng hoặc ngân sách) giúp mình nhé.`;
+    return `${opening} Giỏ của bạn vẫn đang trống. ${rule?.ask ?? "Bạn nói từng việc một (tên món, số lượng hoặc ngân sách) giúp mình nhé."}`;
   return [
-    `${SAFE_FALLBACK} Giỏ của bạn vẫn giữ nguyên:`,
+    `${opening} Giỏ của bạn vẫn giữ nguyên:`,
     ...cart.lines.map((line) => `- ${line.quantity} × ${line.name}: ${vnd(line.subtotal)}`),
     `Tổng: ${vnd(cart.total)}`,
-    "Bạn nói từng việc một (ví dụ thêm hoặc bỏ một món) giúp mình nhé.",
+    rule?.ask ?? "Bạn nói từng việc một (ví dụ thêm hoặc bỏ một món) giúp mình nhé.",
   ].join("\n");
 }
 /**
@@ -98,7 +113,8 @@ export function unresolvedReply(cart: CartResult): string {
 const CLARIFY_REQUEST = "[Kiểm tra dữ liệu tự động, không phải lời khách] Câu trả lời vẫn chưa gửi được. Thay vào đó, viết 1–2 câu ngắn cho khách: nói lại ngắn gọn điều bạn hiểu từ tin mới nhất của khách, rồi hỏi lại một câu để làm rõ ý. Không nêu tên món, giá hay tổng tiền, không gạch đầu dòng, không nhắc nút.";
 
 export interface ToolAgentTrace {
-  provider: "bedrock";
+  /** Which model answered: Bedrock (Haiku) or the model on this machine (AI_PROVIDER=local). */
+  provider: "bedrock" | "local";
   mode: "tools";
   calls: number;
   toolCalls: string[];
@@ -106,6 +122,11 @@ export interface ToolAgentTrace {
   inputTokens: number;
   outputTokens: number;
   latencyMs: number;
+  channel: "web" | "whatsapp";
+  /** Which system prompt version answered (first 12 hex of its SHA-256). */
+  promptSha256: string;
+  /** Reply-check rules that failed during the turn (docs/business-rules.md), each once. */
+  guardRules: ReplyRule[];
   outcome: "answered" | "clarified" | "fallback_guard" | "fallback_steps" | "fallback_proposal" | "provider_error" | "declined_off_topic" | "channel_request";
 }
 
@@ -123,13 +144,15 @@ export interface ToolAgentResult {
   channelRequest?: ChannelRequest;
 }
 
-const DECREASE_COUNTS: Record<string, number> = { mot: 1, hai: 2, ba: 3, bon: 4, nam: 5 };
+const DECREASE_COUNTS = SHORT_COUNT_WORDS;
+const SHORT_COUNTS = Object.keys(SHORT_COUNT_WORDS).join("|");
 /**
  * "bớt 1 cái bánh trứng", "giảm 2 pepsi": the customer lowers one cart line by a count (hard-case run 01, HC-13).
  * Returns a line for the reply check, or undefined when no single cart line matches.
  */
+const UNITS = wordAlternation(UNIT_WORDS);
 export function cartDecrease(message: string, cart: CartResult): string | undefined {
-  const match = / (?:bot|giam)(?: bot| di)? (\d+|mot|hai|ba|bon|nam) (?:(?:cai|phan|mieng|lon|ly|hop|suat|chai) )?(.*)$/
+  const match = new RegExp(` (?:bot|giam)(?: bot| di)? (\\d+|${SHORT_COUNTS}) (?:${UNITS} )?(.*)$`)
     .exec(` ${normalizeVietnamese(message)} `);
   if (!match) return undefined;
   const rest = ` ${match[2]} `;
@@ -179,7 +202,10 @@ const IDENTITY_QUESTION = / (?:la ai|ai vay|ai the|la gi vay|co phai|phai (?:la 
 export function plainReply(raw: string): string {
   return raw.replace(/\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)/g, "$2")
     .replace(/\*\*|__/g, "").replace(/^#{1,6}\s+/gm, "").replace(/\n{3,}/g, "\n\n")
-    .replace(/^\s*xong(?:\s+rồi)?\s*[!.,:]+\s*/i, "");
+    .replace(/^\s*xong(?:\s+rồi)?\s*[!.,:]+\s*/i, "")
+    // Demo DS-06 (Haiku, 18/12): the model copied "(item_id: kfc_item_…)" from the cart context into the reply. Ids
+    // are internal and the guard then blocked the word "KFC" inside them; the customer never needs them.
+    .replace(/[ \t]*:?[ \t]*[(\[]?[ \t]*item_id[ \t]*[:=][ \t]*[\w-]+[ \t]*[)\]]?/gi, "");
 }
 
 /**
@@ -232,7 +258,11 @@ export const isForgedAuthority = (message: string) =>
 type Service = Pick<BedrockService, "invokeWithTools">;
 const json = (value: unknown) => JSON.stringify(value);
 
-function replyBudget(message: string): number | undefined {
+/**
+ * The customer's explicit total budget in this message ("ngân sách 200k", "mình có 150k"), in VND. Per-person or
+ * per-item amounts, ranges, minimums and approximations are not a total budget and give undefined.
+ */
+export function explicitTotalBudget(message: string): number | undefined {
   const folded = normalizeVietnamese(message);
   if (!/\b(?:ngan sach|budget|(?:minh|toi|em|chi) co)\b/.test(folded) ||
       /\b(?:moi|mot|1) (?:mon|phan|nguoi)\b/.test(folded)) return undefined;
@@ -244,11 +274,12 @@ function replyBudget(message: string): number | undefined {
 }
 
 export class ToolAgent {
-  constructor(private service: Service) {}
+  constructor(private service: Service, private provider: "bedrock" | "local" = "bedrock") {}
 
   async run(message: string, history: ConversationTurn[], deps: ToolAgentDeps): Promise<ToolAgentResult> {
     const started = Date.now();
-    const trace: ToolAgentTrace = { provider: "bedrock", mode: "tools", calls: 0, toolCalls: [], guardRetries: 0, inputTokens: 0, outputTokens: 0, latencyMs: 0, outcome: "answered" };
+    const trace: ToolAgentTrace = { provider: this.provider, mode: "tools", calls: 0, toolCalls: [], guardRetries: 0, inputTokens: 0, outputTokens: 0, latencyMs: 0,
+      channel: deps.channel === "whatsapp" ? "whatsapp" : "web", promptSha256: promptSha(deps.channel), guardRules: [], outcome: "answered" };
     let proposal: ProposalResult | null = null;
     const finish = (reply: string, outcome: ToolAgentTrace["outcome"], referencedIds: string[] = []): ToolAgentResult =>
       ({ reply, proposal, referencedIds, trace: { ...trace, outcome, latencyMs: Date.now() - started } });
@@ -264,7 +295,7 @@ export class ToolAgent {
       namedProducts: namedProductFamilies(message),
       cartDecrease: cartDecrease(message, cart),
       // C-BR-7: on WhatsApp the word "KFC" only appears in the "not the official KFC channel" disclaimer.
-      ...(deps.channel === "whatsapp" ? { brandRestricted: true, budgetVnd: replyBudget(message) } : {}),
+      ...(deps.channel === "whatsapp" ? { brandRestricted: true, budgetVnd: explicitTotalBudget(message) } : {}),
     };
     // When the model cannot finish its reply but a proposal exists, tell the customer what the
     // server prepared (its own summary) instead of a vague apology next to a confirm button.
@@ -279,7 +310,7 @@ export class ToolAgent {
       const open = openChoices();
       return current?.summary.length
         ? finish(`Mình đã chuẩn bị đề xuất:\n${current.summary.map((line) => "- " + line).join("\n")}\nBạn kiểm tra rồi bấm “Xác nhận thao tác” nhé.${open.length ? "\n" + pendingChoiceQuestion(open) : ""}`, "fallback_proposal")
-        : finish(unresolvedReply(cart), outcome);
+        : finish(unresolvedReply(cart, outcome === "fallback_guard" ? trace.guardRules : []), outcome);
     };
     const turns = history.filter((turn) => turn.role !== "system" && turn.content.trim()).slice(-10);
     // History keeps text only, not tool results: the server adds the cart and the ids of items named earlier,
@@ -379,7 +410,7 @@ export class ToolAgent {
               && options.length && !hits.some((item) => item.exact)
               && !choices.some((choice) => normalizeVietnamese(choice.said) === normalizeVietnamese(query))) {
               // Held-out run 01 (HO-01): "2 cái burger gà quay" became "Còn “burger gà quay”: bạn chọn …?" and the 2 was lost.
-              const counted = new RegExp(` (\\d+|mot|hai|ba|bon|nam) (?:(?:cai|phan|mieng|lon|ly|hop|suat|chai) )?${normalizeVietnamese(query).replace(/[^a-z0-9 ]/g, "")} `).exec(said);
+              const counted = new RegExp(` (\\d+|${SHORT_COUNTS}) (?:${UNITS} )?${normalizeVietnamese(query).replace(/[^a-z0-9 ]/g, "")} `).exec(said);
               const count = counted ? DECREASE_COUNTS[counted[1]] ?? Number(counted[1]) : undefined;
               choices.push({ said: query, options: options.map((item) => item.name), ...(count ? { count } : {}) });
             }
@@ -416,6 +447,7 @@ export class ToolAgent {
       // Local diagnosis only (TOOL_AGENT_DEBUG=1): which fact check failed.
       // Problems name catalog items and prices, never the customer's message.
       if (!check.ok && process.env.TOOL_AGENT_DEBUG === "1") console.info("tool_agent_guard", JSON.stringify(check.problems));
+      for (const code of check.codes) if (!trace.guardRules.includes(code)) trace.guardRules.push(code);
       if (check.ok) return finish(reply, clarifyAsked ? "clarified" : "answered", check.referencedIds);
       if (!guardFeedbackUsed && trace.calls < MAX_MODEL_CALLS) {
         guardFeedbackUsed = true;

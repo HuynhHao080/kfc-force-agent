@@ -4,6 +4,8 @@ import {
   type PendingConfirmation,
 } from "./confirmation";
 import { createHash, randomUUID } from "node:crypto";
+import { ITEM_COUNT_WORDS, LATER_COUNT_WORDS, SEMANTIC_VERSION, UNIT_WORDS } from "@/lib/semantic/vocabulary";
+import { catalogFingerprint } from "@/lib/catalog/catalog-fingerprint";
 import { FeedbackService } from "@/lib/services/feedback-service";
 import { AdminService } from "@/lib/services/admin-service";
 import { AccountService } from "@/lib/services/account-service";
@@ -23,6 +25,7 @@ import { createRepositories } from "@/lib/db/repositories/repositories";
 import { MenuTool } from "@/lib/agent/tools/menu-tool";
 import { CartTool } from "@/lib/agent/tools/cart-tool";
 import { BedrockService } from "@/lib/aws/bedrock";
+import { LocalModelService } from "@/lib/ai/local-model";
 import {
   validateAgentResponse,
   AgentResponse,
@@ -42,13 +45,13 @@ import {
 } from "@/lib/agent/providers/llm-provider";
 import { ToolExecutionContext, ToolResult } from "@/lib/agent/tools/agent-tool";
 import { toolRegistry } from "@/lib/agent/tools/tool-registry";
-import { getToolMapping, PolicyEngine } from "@/lib/policy/policy-engine";
+import { getToolMapping, LARGE_QUANTITY_FROM, largeQuantityNote, PolicyEngine } from "@/lib/policy/policy-engine";
 import { systemPrompt } from "@/lib/agent/prompts/system-prompt";
 import { catalogContext } from "./catalog-context";
 import { resolveMenuMention } from "./understanding/menu-resolver";
 import { groundedReply } from "./understanding/grounded-reply";
 import { accentMismatches, conceptNotes, describedMenuItems, nearMenuItems, partySize, rankMenuCandidates, servesGroup } from "./understanding/menu-resolver";
-import { ToolAgent, unresolvedOutcome } from "./tool-agent/agent";
+import { explicitTotalBudget, ToolAgent, unresolvedOutcome } from "./tool-agent/agent";
 import { officialKfcSources } from "@/lib/catalog/official-sources";
 import { partOfNamedItem, resolveBySaidVariant, resolveItemId, similarItems, variantMismatch } from "./tool-agent/item-ids";
 import type { CartChange, ToolAgentDeps } from "./tool-agent/tools";
@@ -68,6 +71,7 @@ import {
   updateShoppingTask,
   shoppingTaskContext,
   taskBudgetViolation,
+  budgetIncreaseCheck,
   projectedCartTotal,
 } from "./shopping-task";
 import { withUserLock } from "@/lib/server/user-lock";
@@ -90,15 +94,16 @@ const leadingCount = (name: string): number | undefined => {
 };
 /** An order rather than a question ("lấy/cho/thêm/đặt …"), in folded, space-padded text. */
 const ORDER_WORDS = / (?:lay|cho|them|dat|mua|goi|order|add) /;
-const COUNT_WORDS: Record<string, number> = { mot: 1, hai: 2, ba: 3, bon: 4, nam: 5, sau: 6, bay: 7, tam: 8, chin: 9, muoi: 10 };
+const COUNT_WORDS = ITEM_COUNT_WORDS;
 /** A count later in the message; spelled-out counts that are also common words ("sau", "nam", "bay") are left out. */
-const LATER_COUNT = / (?:\d+|mot|hai|ba|bon)(?= )/g;
+const LATER_COUNT = new RegExp(` (?:\\d+|${LATER_COUNT_WORDS.join("|")})(?= )`, "g");
 /**
  * Menu-name words that are also units, sizes or "không": after a later count they do not start another item.
  * Held-out v2 (HO-43, 2026-12-12): in "1 burger gà yo, ờ không, cho 2 cái đi", "cái" is also in "Bắp Cải", so the
  * change to 2 was read as a new item and the model's proposal of 2 was held back three times as "not 1".
  */
-const GENERIC_MENU_WORDS = new Set(["cai", "phan", "mieng", "lon", "hop", "suat", "ly", "chai", "vua", "khong"]);
+// Unit words plus "vua" (size) and "khong" ("Không Đường") never tell two names apart on their own.
+const GENERIC_MENU_WORDS = new Set([...UNIT_WORDS, "vua", "khong"]);
 /**
  * The count a customer put right before a name ("hai cái bánh trứng", "4 bánh trứng"); `said` is folded and space-padded.
  * `menuWords` are the words of every catalog name (folded).
@@ -166,6 +171,8 @@ export class ServiceContainer {
   menuTool: MenuTool;
   cartTool: CartTool;
   bedrockService: BedrockService;
+  /** AI_PROVIDER=local: model chạy trên máy (Ollama…), cùng hợp đồng với BedrockService. */
+  localModel: LocalModelService | null;
   llmProvider: LLMProvider;
   policyEngine: PolicyEngine;
   readOnlyAgent: ReadOnlyAgent | null;
@@ -224,17 +231,21 @@ export class ServiceContainer {
     this.bedrockService = new BedrockService({
       modelId: process.env.BEDROCK_MODEL_ID || "mock-model",
     });
-    this.llmProvider = createLLMProvider(this.bedrockService);
+    const aiProvider = (process.env.AI_PROVIDER || "mock").toLowerCase();
+    this.localModel = aiProvider === "local" ? new LocalModelService() : null;
+    this.llmProvider = createLLMProvider(this.bedrockService, this.localModel);
     this.policyEngine = new PolicyEngine(this.cartService, this.menuService);
-    this.readOnlyAgent = (process.env.AI_PROVIDER || "mock").toLowerCase() === "bedrock" &&
+    // Read-only mode stays Bedrock-only.
+    this.readOnlyAgent = aiProvider === "bedrock" &&
       process.env.KFC_AGENT_MODE === "read-only"
       ? new ReadOnlyAgent(this.bedrockService, executeProposedActions)
       : null;
     // Tool-using agent: the model calls search/cart tools and writes the reply,
     // which is verified against tool evidence before it is shown.
-    this.toolAgent = (process.env.AI_PROVIDER || "mock").toLowerCase() === "bedrock" &&
+    // Local and Bedrock models get the same tools, the same reply guard and the same server rules.
+    this.toolAgent = (aiProvider === "bedrock" || aiProvider === "local") &&
       process.env.KFC_AGENT_MODE === "tools"
-      ? new ToolAgent(this.bedrockService)
+      ? new ToolAgent(this.localModel ?? this.bedrockService, this.localModel ? "local" : "bedrock")
       : null;
 
     // Register core tools exactly once, sharing the container's services.
@@ -243,11 +254,13 @@ export class ServiceContainer {
   }
 }
 
-function createLLMProvider(bedrockService: BedrockService): LLMProvider {
+function createLLMProvider(bedrockService: BedrockService, localModel: LocalModelService | null): LLMProvider {
   const aiProvider = (process.env.AI_PROVIDER || "mock").toLowerCase();
   if (aiProvider === "bedrock") {
     return new BedrockLLMProvider(bedrockService);
   }
+  // The local model answers in the same JSON contract; a configuration error is reported per call, never mock.
+  if (aiProvider === "local" && localModel) return new BedrockLLMProvider(localModel);
   if (aiProvider !== "mock")
     throw new Error(`Unknown AI_PROVIDER: ${aiProvider}`);
   return new MockLLMProvider();
@@ -1147,21 +1160,24 @@ function menuOperationFor(actionType: ActionType): string {
  * Stores the actions awaiting the customer's button confirmation, with a new
  * confirmation id, TTL and the cart/menu signatures the confirmation will be
  * checked against. Shared by the classic and the tool-agent paths.
+ * `budgetVnd` is the budget the confirmation checks again (R-BUDGET-01);
+ * `replacementSummary` marks an atomic WhatsApp item swap and is shown as is.
  */
 async function storePendingProposal(
   sessionId: string,
   userId: string,
   pendingActions: ProposedAction[],
-  replacement?: { budgetVnd: number | null; summary: string },
+  options: { budgetVnd?: number | null; replacementSummary?: string } = {},
 ): Promise<PendingConfirmation | null> {
+  const { budgetVnd = null, replacementSummary } = options;
   const latest = await services.sessionService.getConversationContext(sessionId);
   const view = pendingActions.length ? await services.cartService.getCartView(userId) : null;
-  const pendingMenuSignature = pendingActions.length ? await proposalMenuSignature(pendingActions, Boolean(replacement)) : null;
+  const pendingMenuSignature = pendingActions.length ? await proposalMenuSignature(pendingActions, replacementSummary !== undefined) : null;
   const pendingConfirmation: PendingConfirmation | null = pendingActions.length
     ? {
         id: randomUUID(),
         expiresAt: new Date(Date.now() + CONFIRMATION_TTL_MS).toISOString(),
-        summary: replacement ? [replacement.summary] : await describeActions(pendingActions, userId),
+        summary: replacementSummary !== undefined ? [replacementSummary] : await describeActions(pendingActions, userId),
       }
     : null;
   await services.sessionService.saveConversationContext({
@@ -1172,7 +1188,8 @@ async function storePendingProposal(
       pendingConfirmation,
       pendingCartSignature: view?.signature ?? null,
       pendingMenuSignature,
-      ...(replacement ? { pendingTaskBudgetVnd: replacement.budgetVnd } : {}),
+      // R-BUDGET-01: the confirmation checks the budget again against current prices.
+      pendingTaskBudgetVnd: pendingActions.length ? budgetVnd : null,
     },
     updatedAt: new Date().toISOString(),
   });
@@ -1224,7 +1241,7 @@ async function proposeCartReplacement(
   const money = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" });
   const pendingConfirmation = await storePendingProposal(sessionId, userId, actions, {
     budgetVnd,
-    summary: `Đổi ${source.quantity} × ${source.nameSnapshot} sang ${source.quantity} × ${target.name}. Tổng giỏ sau khi đổi: ${money.format(total)}.`,
+    replacementSummary: `Đổi ${source.quantity} × ${source.nameSnapshot} sang ${source.quantity} × ${target.name}. Tổng giỏ sau khi đổi: ${money.format(total)}.`,
   });
   return { reply: "Bạn kiểm tra món thay thế rồi bấm xác nhận nhé.", sessionId, actions, execution, requiresConfirmation: true, pendingConfirmation };
 }
@@ -1268,6 +1285,33 @@ async function executeCartReplacement(
   }
 }
 
+/**
+ * R-BUDGET-01: the explicit total budget a customer stated binds the tool agent's proposals in later turns too, until an
+ * order is placed after the budget was set or last confirmed against. A new explicit budget replaces the old one.
+ * Stored in the shopping task, as the planning path does, so a confirmation and the storefront see the same budget.
+ */
+async function toolTurnBudget(userId: string, sessionId: string, message: string): Promise<number | null> {
+  const saved = await services.sessionService.getConversationContext(sessionId);
+  let task = readShoppingTask(saved?.context.shoppingTask);
+  const stated = explicitTotalBudget(message);
+  const now = new Date().toISOString();
+  if (stated !== undefined) {
+    if (task?.maxCartTotalVnd === stated) return stated;
+    task = { id: task?.id ?? randomUUID(), maxCartTotalVnd: stated, selection: task?.selection ?? [], status: "planning", updatedAt: now };
+  } else if (task && task.maxCartTotalVnd !== null) {
+    const since = Date.parse(task.updatedAt);
+    const ordered = (await services.orderService.getUserOrders(userId)).some((order) => Date.parse(order.createdAt) > since);
+    if (!ordered) return task.maxCartTotalVnd;
+    task = { ...task, maxCartTotalVnd: null, updatedAt: now };
+  } else return null;
+  await services.sessionService.saveConversationContext({
+    sessionId,
+    context: { ...saved?.context, shoppingTask: task },
+    updatedAt: now,
+  });
+  return task.maxCartTotalVnd;
+}
+
 /** One customer turn through the tool-using agent, with tools bound to this customer. */
 async function runToolAgent(
   agent: ToolAgent,
@@ -1291,6 +1335,9 @@ async function runToolAgent(
     catalogItems = await services.menuService.getMenuItems();
     withCategory = catalogItems.map((item) => ({ ...item, categoryName: categoryName.get(item.categoryId) }));
   };
+  const budgetVnd = await toolTurnBudget(userId, sessionId, message);
+  // Server rules that held back part of a proposal this turn (docs/business-rules.md), for the turn trace.
+  const heldRules = new Set<string>();
   let pendingConfirmation: PendingConfirmation | null = null;
   let proposedActions: ProposedAction[] = [];
   let proposalExecution: ActionExecutionResult[] = [];
@@ -1523,9 +1570,19 @@ async function runToolAgent(
         parameters: change.action === "clear" ? {} : { itemId: change.item_id, ...(change.quantity ? { quantity: change.quantity } : {}) },
         requiresConfirmation: true,
       }));
-      const execution = await executeProposedActions(actions, { userId, sessionId, confirmed: false });
-      const pending = actions.filter((action) =>
+      let execution = await executeProposedActions(actions, { userId, sessionId, confirmed: false });
+      let pending = actions.filter((action) =>
         execution.some((row) => row.actionId === action.id && row.decision === "REQUIRE_CONFIRMATION"));
+      // R-BUDGET-01: a proposal that raises the cart above the customer's budget is held back; the model gets the totals.
+      const budget = budgetVnd === null || !pending.length ? null : budgetIncreaseCheck(budgetVnd, pending, cartLines, catalogItems);
+      if (soldOut.length) heldRules.add("R-SOLDOUT-01");
+      if (budget?.violation) {
+        heldRules.add("R-BUDGET-01");
+        const held = new Set(pending.map((action) => action.id));
+        execution = execution.map((row) => held.has(row.actionId)
+          ? { ...row, decision: "BLOCK" as const, executed: false, reason: budget.violation as string } : row);
+        pending = [];
+      }
       // An id that is not in the catalog is a copying mistake, not a sold-out item: say so, or the model tells
       // the customer the product is out of stock.
       const unknownIds = changes.filter((change) => change.action === "add" && change.item_id
@@ -1556,7 +1613,7 @@ async function runToolAgent(
         ...execution.filter((row) => row.decision === "BLOCK").map((row) => row.reason ?? "Không thực hiện được."),
       ];
       // The latest proposal in a turn replaces earlier ones, as a new request does.
-      pendingConfirmation = await storePendingProposal(sessionId, userId, pending);
+      pendingConfirmation = await storePendingProposal(sessionId, userId, pending, { budgetVnd: budget?.raises ? budgetVnd : null });
       proposedActions = pending;
       proposalExecution = execution;
       // Product names in the proposal (catalog id for additions, cart line for edits), for the reply check.
@@ -1603,8 +1660,15 @@ async function runToolAgent(
   };
   try {
     const result = await agent.run(message, conversation, deps);
-    // Trace has counts and tool names only: never prompt or message text.
-    console.info("tool_agent_turn", JSON.stringify(result.trace));
+    // Trace has counts, versions, tool names and rule codes only: never prompt or message text, and no customer id.
+    console.info("tool_agent_turn", JSON.stringify({
+      ...result.trace,
+      aiProvider: (process.env.AI_PROVIDER || "mock").toLowerCase(),
+      modelId: services.localModel ? services.localModel.modelId || null : process.env.BEDROCK_MODEL_ID ?? null,
+      semanticVersion: SEMANTIC_VERSION,
+      catalogVersion: catalogFingerprint({ categories, items: catalogItems }).slice(0, 12),
+      heldRules: [...heldRules],
+    }));
     return {
       reply: result.reply,
       sessionId,
@@ -1783,7 +1847,7 @@ async function describeActions(
       style: "currency",
       currency: "VND",
     }).format(value);
-  return Promise.all(
+  const lines = await Promise.all(
     actions.map(async (action) => {
       const id = String(
         action.parameters.itemId ?? action.parameters.menuItemId ?? "",
@@ -1803,6 +1867,11 @@ async function describeActions(
       return "Xoá toàn bộ món trong giỏ hàng";
     }),
   );
+  // R-CART-07 (B3): a large quantity is still allowed up to MAX_ACTION_QUANTITY, with one warning line next to the button.
+  const largest = Math.max(0, ...actions
+    .filter((action) => action.type === "ADD_TO_CART" || action.type === "UPDATE_CART")
+    .map((action) => Number(action.parameters.quantity ?? 1)));
+  return largest >= LARGE_QUANTITY_FROM ? [...lines, largeQuantityNote(largest)] : lines;
 }
 
 function buildUserPrompt(message: string): string {

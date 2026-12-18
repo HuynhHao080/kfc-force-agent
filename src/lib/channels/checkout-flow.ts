@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DomainError } from "@/lib/domain-error";
+import { proposalMessage } from "./messages";
 import type { ChannelCommercePort, ChannelQuote } from "./commerce";
 import { BUTTON, CANCEL_CHECKOUT_BUTTON, DEMO_PRICE_NOTE, money, withCheckoutButton } from "./messages";
 import type { CheckoutDraft, ConversationState, OutboundMessage } from "./types";
@@ -112,9 +113,17 @@ async function advance(ctx: FlowContext, draft: CheckoutDraft, note?: string): P
   };
 }
 
+async function pendingCartChange(ctx: FlowContext): Promise<FlowResult | null> {
+  const pending = await ctx.commerce.pendingConfirmation(ctx.userId);
+  if (!pending) return null;
+  return { replies: [proposalMessage("Bạn còn một đề xuất đổi giỏ đang chờ. Hãy xác nhận hoặc bỏ qua trước khi chốt đơn nhé.", pending)] };
+}
+
 export async function startCheckout(ctx: FlowContext): Promise<FlowResult> {
   if (!ctx.commerce.orderingEnabled())
     return { replies: [text("Hiện cửa hàng chưa nhận đặt đơn qua WhatsApp. Bạn có thể tiếp tục hỏi món nhé.")] };
+  const pending = await pendingCartChange(ctx);
+  if (pending) return pending;
   if (!(await ctx.commerce.cart(ctx.userId))) return { replies: [text("Giỏ hàng đang trống. Bạn chọn món trước rồi chốt đơn nhé.")] };
   // Báo món vừa hết ngay khi khách bấm "Chốt đơn", trước khi hỏi hình thức nhận, tên, số điện thoại.
   const soldOut = await ctx.commerce.soldOut?.(ctx.userId);
@@ -170,6 +179,9 @@ export function cancelCheckout(): FlowResult {
 /** Đặt đơn bằng đúng khoá của lần xem lại gần nhất. Bấm lại nút của đơn đã đặt không tạo đơn mới. */
 export async function placeOrder(ctx: FlowContext, token: string): Promise<FlowResult> {
   const last = ctx.state.lastOrder;
+  // An exact retry returns its receipt. A new order must wait for any newer cart proposal.
+  const pending = last?.token === token ? null : await pendingCartChange(ctx);
+  if (pending) return pending;
   if (last?.token === token)
     return { replies: [text(`Đơn ${orderCode(last.orderId)} đã được đặt rồi (tổng ${money(last.total)}), bạn không cần bấm lại nhé.`)] };
   const draft = activeCheckout(ctx.state, ctx.now?.());

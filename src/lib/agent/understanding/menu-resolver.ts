@@ -1,5 +1,6 @@
 import type { MenuItem } from "@/lib/types/menu";
 import { expandShorthand, foldText, hasDiacritics } from "./vietnamese-input";
+import { ACCENTLESS_SIZE_AMBIGUITY, DRINK_CONTAINERS, PARTY_COUNT_WORDS, SIZE_ALIAS_RULES, SIZE_TOKENS, sizeCodeTokens, wordAlternation } from "@/lib/semantic/vocabulary";
 
 /**
  * Grounded menu mention resolution. The resolver can only return items that
@@ -60,11 +61,13 @@ const PHRASE_ALIASES: [RegExp, string][] = [
   [/\bbucket\b/g, "xo"],
   // Category words become single tokens so request verbs ("ăn", "uống") stay fillers.
   [/\b(?:thuc uong|nuoc ngot|nuoc uong|do uong|nuoc giai khat|drinks?)\b/g, "douong"],
+  // Demo DS-01 (Haiku, 18/12): "gà với khoai và nước" searched "nước", got no hit and "nước" as a word not on the
+  // menu, so the guard asked the model to say the shop sells no drinks. A bare "nước" is the drinks category;
+  // sauces keep their word ("cánh gà chiên nước mắm" is still not sold, HO-16).
+  [/\bnuoc\b(?! (?:mam|sot|xot|cham|tuong|dua|leo))/g, "douong"],
   [/\b(?:trang mieng|desserts?|do ngot)\b/g, "trangmieng"],
   [/\b(?:thuc an nhe|do an vat|an vat|snacks?|mon phu)\b/g, "anvat"],
-  [/\b(?:size m|medium|size vua|co vua)\b/g, "vua"],
-  [/\b(?:size l|large|size lon)\b/g, "large"],
-  [/\b(?:size xl|extra large|size dai)\b/g, "dai"],
+  ...SIZE_ALIAS_RULES,
 ];
 
 /**
@@ -120,8 +123,9 @@ export function conceptNotes(text: string, items: Pick<MenuItem, "name" | "descr
     .map((concept) => concept.note);
 }
 
-const COUNT_WORDS: Record<string, number> = { hai: 2, ba: 3, bon: 4, tu: 4, nam: 5, sau: 6, bay: 7, tam: 8, chin: 9, muoi: 10 };
-const PARTY = /(?:^| )(?:(\d{1,2}|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi) (?:nguoi|dua|thanh vien)|nhom (\d{1,2}|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi))(?= |$)/;
+const COUNT_WORDS = PARTY_COUNT_WORDS;
+const PARTY_COUNT = `(\\d{1,2}|${Object.keys(PARTY_COUNT_WORDS).join("|")})`;
+const PARTY = new RegExp(`(?:^| )(?:${PARTY_COUNT} (?:nguoi|dua|thanh vien)|nhom ${PARTY_COUNT})(?= |$)`);
 
 /**
  * How many people the customer orders for ("đi 6 người", "tụi mình 5 đứa", "nhóm 4 đứa"), when two or more.
@@ -139,9 +143,10 @@ export function partySize(message: string): number | undefined {
  * Whether an item is made for several people: the group and deal menus ("Combo Nhóm", buckets in "Ưu Đãi"), or a
  * description with two or more drinks ("… + 2 Ly Pepsi"). Catalog data only; no portion is guessed.
  */
+const DRINK_COUNT = new RegExp(`(?:^| )(\\d+) ${wordAlternation(DRINK_CONTAINERS)}(?= |$)`, "g");
 export function servesGroup(item: Pick<CatalogItem, "description" | "categoryName">): boolean {
   if (/(?:^| )(?:combo nhom|uu dai)(?: |$)/.test(foldText(item.categoryName ?? ""))) return true;
-  const drinks = [...foldText(item.description ?? "").replace(/[^a-z0-9]+/g, " ").matchAll(/(?:^| )(\d+) (?:ly|lon|chai)(?= |$)/g)]
+  const drinks = [...foldText(item.description ?? "").replace(/[^a-z0-9]+/g, " ").matchAll(DRINK_COUNT)]
     .reduce((sum, match) => sum + Number(match[1]), 0);
   return drinks >= 2;
 }
@@ -211,7 +216,9 @@ function index(menu: CatalogItem[]): { rows: Indexed[]; vocabulary: Vocabulary }
     const categoryTokens = tokens(item.categoryName ?? "").filter((t) => CATEGORY_WORDS.has(t));
     const own = canonical(`${item.name} ${item.description ?? ""}`);
     const conceptTokens = CONCEPT_TAGS.flatMap((concept) => (concept.pattern.test(own) ? concept.tokens : []));
-    const detail = new Set([...tokens([item.description ?? "", ...(item.tags ?? [])].join(" ")), ...categoryTokens, ...conceptTokens]);
+    // "Khoai Lắc Phô Mai (L)": the size code counts like a size word in the description, so "khoai lắc phô mai lớn"
+    // finds the item while "khoai lớn" still means the fries whose name says "Lớn".
+    const detail = new Set([...tokens([item.description ?? "", ...(item.tags ?? [])].join(" ")), ...categoryTokens, ...conceptTokens, ...sizeCodeTokens(item.name)]);
     nameList.forEach((t, i) => {
       vocabulary.all.add(t); vocabulary.names.add(t);
       if (i > 0) vocabulary.bigrams.add(`${nameList[i - 1]} ${t}`);
@@ -237,7 +244,7 @@ function expandQuery(mention: string, vocabulary: Vocabulary, options: { skipNum
     const options_ = new Set<string>();
     if (vocabulary.all.has(token)) options_.add(token);
     // Without accents "lon" may mean "lớn" (large) as well as "lon" (can).
-    if (accentFree && token === "lon") options_.add("large");
+    if (accentFree) for (const reading of ACCENTLESS_SIZE_AMBIGUITY.get(token) ?? []) options_.add(reading);
     // Held-out v4, HO-117 (14/12): "gà sốt mắm tỏi" for the menu's "Xốt"; "sốt" was a word not on the menu, so the model
     // said the dish was not sold. Initial consonants written either way (s/x, ch/tr) count when the swapped word is in
     // a product name.
@@ -273,7 +280,7 @@ const covers = (set: Set<string>, groups: Set<string>[]) =>
   groups.every((group) => [...group].some((token) => set.has(token)));
 
 /** Size words, after folding and aliasing ("Lớn" -> large). */
-const SIZE_WORDS = new Set(["large", "vua", "dai", "lon", "tieu", "chuan"]);
+const SIZE_WORDS = SIZE_TOKENS;
 
 const BUNDLE_WORDS = ["combo", "deal", "xo"];
 const isBundle = (row: Indexed) => BUNDLE_WORDS.some((word) => row.name.has(word));
@@ -344,8 +351,9 @@ export function accentMismatches(query: string, menu: CatalogItem[]): string[] {
     const folded = foldText(word);
     // "sốt" for the menu's "xốt" is the same word (see INITIAL_SWAPS), not one written with the wrong accents.
     const swapped = INITIAL_SWAPS.filter(([from]) => word.startsWith(from)).map(([from, to]) => to + word.slice(from.length));
+    // A category word ("nước" = drinks) is never a word missing from the menu (demo DS-01, "nước cam").
     return word && hasDiacritics(word) && !FILLER.has(folded) && !IGNORABLE.has(folded) && !text.includes(` ${word} `)
-      && !swapped.some((other) => text.includes(` ${other} `));
+      && !swapped.some((other) => text.includes(` ${other} `)) && !CATEGORY_WORDS.has(canonical(word));
   }))];
 }
 

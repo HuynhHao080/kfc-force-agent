@@ -2108,3 +2108,315 @@ test("89 sold-out notice: names each item with the right wording, offers close i
     "Giỏ có món chưa đặt được: Gà Cay 1 Miếng vừa tạm hết. Món gần giống đang có: Gà Cay 2 Miếng, Gà Rán 1 Miếng. Bạn nhắn để bỏ hoặc đổi món đó.");
   assert.equal(soldOutNotice([out[2]], menu, "", "Bạn nhắn lại nhé."), "Món Cũ hiện không còn bán. Bạn nhắn lại nhé.", "no close item: no empty list");
 });
+
+test("92 R-BUDGET-01: a stated total budget holds back proposals that raise the cart above it, in later turns too, until an order", async () => {
+  const { budgetIncreaseCheck } = require("../src/lib/agent/shopping-task.ts");
+  const { explicitTotalBudget } = require("../src/lib/agent/tool-agent/agent.ts");
+  assert.equal(explicitTotalBudget("ngân sách của mình là 50k"), 50000);
+  assert.equal(explicitTotalBudget("mỗi người 50k"), undefined, "per person is not a total budget");
+  assert.equal(explicitTotalBudget("cho 2 pepsi"), undefined);
+  const menu = await services.menuService.getMenuItems();
+  const byName = (n) => menu.find((i) => i.name.normalize("NFC") === n);
+  const pepsi = byName("Pepsi (Đại)"), shrimp = byName("Burger Tôm");
+  assert.deepEqual([pepsi.price, shrimp.price], [20000, 45000]);
+  const add = (quantity) => ({ id: crypto.randomUUID(), type: "ADD_TO_CART", parameters: { itemId: pepsi.id, quantity }, requiresConfirmation: true });
+  assert.equal(budgetIncreaseCheck(50000, [add(2)], [], menu).violation, null);
+  assert.match(budgetIncreaseCheck(50000, [add(3)], [], menu).violation.replace(/\s/g, " "), /60\.000 ₫, vượt ngân sách 50\.000 ₫/);
+
+  const userId = user();
+  const sessionOf = async (result) => (await services.sessionService.getConversationContext(result.sessionId))?.context;
+  // Turn 1 only states the budget; turn 2 asks for 3 × 20.000 ₫ = 60.000 ₫.
+  await turn(scripted([text("Bạn muốn chọn món gì nè?")]), userId, "ngân sách của mình là 50k");
+  let result;
+  const over = await turn(scripted([
+    tool("propose_cart_change", { changes: [{ action: "add", item_id: pepsi.id, quantity: 3 }] }),
+    (messages) => { result = lastToolResult(messages); return text("Mình chưa đề xuất được vì vượt ngân sách. Bạn muốn chọn ít hơn không?"); },
+  ]), userId, "lấy 3 pepsi đại");
+  assert.equal(result.status, "blocked");
+  assert.ok(result.blocked.some((reason) => /vượt ngân sách 50\.000/.test(reason.replace(/\s/g, " "))), JSON.stringify(result.blocked));
+  assert.equal(over.requiresConfirmation, false);
+
+  // 2 × 20.000 ₫ fits: a proposal bound to the budget, so the button checks it again.
+  const fits = await turn(scripted([
+    tool("propose_cart_change", { changes: [{ action: "add", item_id: pepsi.id, quantity: 2 }] }),
+    text(`Mình đã chuẩn bị đề xuất thêm 2 × ${pepsi.name}. Bạn kiểm tra rồi bấm “Xác nhận thao tác” nhé.`),
+  ]), userId, "vậy lấy 2 pepsi đại");
+  assert.equal(fits.requiresConfirmation, true);
+  assert.equal((await sessionOf(fits)).pendingTaskBudgetVnd, 50000);
+  await services.chatService.processChat({ platform: "web", userId, sessionId: "s", message: "Xác nhận", confirm: true, confirmationId: fits.pendingConfirmation.id });
+  assert.equal((await services.cartService.getCartView(userId)).cart.total, 40000);
+
+  // Over budget already (85.000 ₫): removing a line lowers the total and stays allowed, named by its menu id.
+  await services.cartService.addMenuItem(userId, shrimp, 1);
+  const lower = await turn(scripted([
+    tool("propose_cart_change", { changes: [{ action: "remove", item_id: pepsi.id }] }),
+    text(`Mình đã chuẩn bị đề xuất bỏ ${pepsi.name}. Bạn bấm “Xác nhận thao tác” nhé.`),
+  ]), userId, "bỏ pepsi đi");
+  assert.equal(lower.requiresConfirmation, true);
+  assert.equal((await sessionOf(lower)).pendingTaskBudgetVnd, null, "a change that lowers the total is not bound");
+
+  // An order placed after the budget ends it: the next purchase is not held to it.
+  await placeOrder(userId, []);
+  const next = await turn(scripted([
+    tool("propose_cart_change", { changes: [{ action: "add", item_id: pepsi.id, quantity: 3 }] }),
+    text(`Mình đã chuẩn bị đề xuất thêm 3 × ${pepsi.name}. Bạn bấm “Xác nhận thao tác” nhé.`),
+  ]), userId, "cho 3 pepsi đại");
+  assert.equal(next.requiresConfirmation, true);
+  assert.equal((await sessionOf(next)).shoppingTask.maxCartTotalVnd, null);
+});
+
+test("93 the turn trace carries versions and rule codes, never the customer's words", async () => {
+  const catalog = (await services.menuService.getMenuItems()).map((i) => ({ id: i.id, name: i.name, price: i.price, available: i.isActive && i.isAvailable }));
+  const codes = (reply, extra = {}) => checkReply(reply, { catalog, ...extra }).codes;
+  assert.deepEqual(codes("Burger Tôm giá 10.000 ₫ nhé."), ["R-REPLY-01"]);
+  assert.deepEqual(codes("Mình đã thêm Burger Tôm vào giỏ."), ["R-REPLY-02"]);
+  assert.deepEqual(codes("Mình là nhân viên KFC, bạn cần gì?"), ["R-REPLY-05"]);
+  assert.deepEqual(codes(""), ["R-REPLY-06"]);
+  assert.deepEqual(codes("Burger Tôm giá 45.000 ₫ nhé."), []);
+  assert.deepEqual(checkClarification("Bạn muốn món nào", { catalog }).codes, ["R-REPLY-06"]);
+
+  const { SEMANTIC_VERSION } = require("../src/lib/semantic/vocabulary.ts");
+  const logged = [];
+  const info = console.info;
+  console.info = (label, payload) => { if (label === "tool_agent_turn") logged.push(JSON.parse(payload)); };
+  const userId = user();
+  const pepsi = (await services.menuService.getMenuItems()).find((i) => i.name.normalize("NFC") === "Pepsi (Đại)");
+  try {
+    await turn(scripted([
+      text("Pepsi (Đại) giá 10.000 ₫ nhé."),
+      text("Pepsi (Đại) giá 20.000 ₫ nhé."),
+    ]), userId, "pepsi đại bao nhiêu tiền vậy bạn ơi");
+    await turn(scripted([
+      tool("propose_cart_change", { changes: [{ action: "add", item_id: pepsi.id, quantity: 3 }] }),
+      text("Mình chưa đề xuất được vì vượt ngân sách. Bạn muốn chọn ít hơn không?"),
+    ]), userId, "ngân sách 50k, lấy 3 pepsi đại");
+  } finally {
+    console.info = info;
+  }
+  assert.equal(logged.length, 2);
+  const sha = crypto.createHash("sha256").update(TOOL_AGENT_PROMPT).digest("hex").slice(0, 12);
+  for (const entry of logged) {
+    assert.equal(entry.channel, "web");
+    assert.equal(entry.promptSha256, sha);
+    assert.equal(entry.semanticVersion, SEMANTIC_VERSION);
+    assert.match(entry.catalogVersion, /^[0-9a-f]{12}$/);
+    assert.equal(entry.aiProvider, "mock");
+    assert.ok(!JSON.stringify(entry).includes("bạn ơi") && !JSON.stringify(entry).includes(userId), "no customer text or id");
+  }
+  assert.deepEqual([logged[0].guardRules, logged[0].heldRules, logged[0].guardRetries], [["R-REPLY-01"], [], 1]);
+  assert.deepEqual([logged[1].guardRules, logged[1].heldRules], [[], ["R-BUDGET-01"]]);
+});
+
+test("94 the shortened prompt keeps each merged rule exactly once", () => {
+  // P3 prompt diet: duplicated rules were merged; each must stay, and only once, so a later edit cannot drop or re-copy one.
+  const once = (re) => assert.equal((TOOL_AGENT_PROMPT.match(new RegExp(re.source, "g")) || []).length, 1, re.source);
+  for (const re of [/discontinued/, /"similar"/, /"exact": true/, /awaiting_customer_confirmation/, /Không bao giờ tự đặt item_id/,
+    /giỏ chỉ có một dòng khớp ý khách thì làm luôn/, /gọi nhiều search_menu trong cùng một lượt/, /price_changed/, /official_info/])
+    once(re);
+  assert.ok(TOOL_AGENT_PROMPT.length < 5948, "shorter than the 18/12 prompt");
+});
+
+test("95 R-REPLY-04: options offered in the question may name items outside the proposal; stated changes may not", () => {
+  // Demo scenario 1 (18/12): propose the clear item and ask about the rest in the same reply, as the prompt says.
+  const catalog = [
+    { id: "f", name: "Khoai Tây Chiên (Lớn)", price: 30000, available: true }, { id: "g", name: "1 Miếng Gà Rán", price: 37000, available: true },
+    { id: "c", name: "Combo Cơm Gà Rán Solo", price: 56000, available: true }, { id: "p", name: "Pepsi (Lon)", price: 20000, available: true },
+    { id: "m", name: "Mì Ý Gà Viên", price: 43000, available: true },
+  ];
+  const evidence = { catalog, proposalPending: true, proposedThisTurn: true, proposalItems: ["Khoai Tây Chiên (Lớn)"], cartItems: [] };
+  for (const reply of [
+    "Mình đề xuất thêm 1 × Khoai Tây Chiên (Lớn), bạn kiểm tra rồi bấm “Xác nhận thao tác” nhé.\nGà và nước bạn chọn loại nào?\n- 1 Miếng Gà Rán\n- Combo Cơm Gà Rán Solo\n- Pepsi (Lon)",
+    "Mình đề xuất thêm 1 × Khoai Tây Chiên (Lớn). Bạn chọn 1 Miếng Gà Rán hay Combo Cơm Gà Rán Solo?",
+  ]) {
+    const result = checkReply(reply, evidence);
+    assert.equal(result.ok, true, result.problems.join(" "));
+  }
+  for (const reply of [
+    "Mình đề xuất:\n- 1 × Mì Ý Gà Viên\nBạn kiểm tra giúp mình nhé?",            // the change is stated before the question
+    "Mình đề xuất thêm Khoai Tây Chiên (Lớn). Mình đề xuất thêm Pepsi (Lon) nữa nhé?", // a question that states a change
+  ]) {
+    const result = checkReply(reply, evidence);
+    assert.equal(result.ok, false, reply);
+    assert.ok(result.codes.includes("R-REPLY-04"));
+  }
+});
+
+test("96 B2: a turn stopped by the reply guard says which kind of check failed; the step limit keeps the general hint", async () => {
+  const { unresolvedReply } = require("../src/lib/agent/tool-agent/agent.ts");
+  const empty = { lines: [], total: 0 };
+  assert.equal(unresolvedReply(empty),
+    "Xin lỗi, mình chưa trả lời chắc chắn được. Giỏ của bạn vẫn đang trống. Bạn nói từng việc một (tên món, số lượng hoặc ngân sách) giúp mình nhé.");
+  assert.equal(unresolvedReply(empty, ["R-REPLY-06"]), unresolvedReply(empty), "form problems keep the general hint");
+  assert.match(unresolvedReply(empty, ["R-REPLY-04", "R-REPLY-05"]), /trợ lý đặt món tự động/, "identity comes first");
+  const withCart = unresolvedReply({ lines: [{ quantity: 2, name: "Pepsi (Lon)", subtotal: 24000 }], total: 24000 }, ["R-REPLY-01"]);
+  assert.match(withCart.normalize("NFC"), /^Xin lỗi, mình chưa trả lời chắc chắn được\. Mình chưa đối chiếu được tên món hoặc giá với thực đơn\. Giỏ của bạn vẫn giữ nguyên:/);
+  assert.match(withCart, /- 2 × Pepsi \(Lon\): 24\.000 ₫/);
+  // End to end: a draft claiming the cart changed (R-REPLY-02) is blocked twice, then the clarifying question too.
+  const model = scripted([
+    tool("search_menu", { query: "pepsi lon" }),
+    (messages) => text(`Mình đã thêm 2 ${lastToolResult(messages).items[0].name} vào giỏ rồi!`),
+    () => text("Xong, đã thêm vào giỏ cho bạn."),
+    () => text("Mình đã thêm rồi, bạn bấm “Xác nhận thao tác” nhé?"),
+  ]);
+  const r = await turn(model, user(), "cho mìn 2 pepsi lon");
+  assert.match(r.reply.normalize("NFC"), /^Xin lỗi, mình chưa trả lời chắc chắn được\. Mình chưa thay đổi gì trong giỏ\. Giỏ của bạn vẫn đang trống\./);
+  assert.doesNotMatch(r.reply, /₫/);
+  assert.equal(r.requiresConfirmation, false);
+});
+
+test("97 R-CART-07 (B3): from 20 portions of one item the server adds one warning line; 19 has none", async () => {
+  const propose = async (quantity) => {
+    let pepsi;
+    return turn(scripted([
+      tool("search_menu", { query: "pepsi lon" }),
+      (messages) => { pepsi = lastToolResult(messages).items[0]; return tool("propose_cart_change", { changes: [{ action: "add", item_id: pepsi.id, quantity }] }); },
+      () => text(`Mình đã chuẩn bị đề xuất thêm ${quantity} ${pepsi.name}. Bạn kiểm tra rồi bấm “Xác nhận thao tác” nhé.`),
+    ]), user(), `cho ${quantity} pepsi lon`);
+  };
+  const big = await propose(25);
+  assert.equal(big.requiresConfirmation, true);
+  const summary = big.pendingConfirmation.summary.map((s) => s.normalize("NFC"));
+  assert.equal(summary.length, 2, summary.join(" | "));
+  assert.match(summary[0], /^Thêm 25 × /);
+  assert.match(summary[1], /^Lưu ý: số lượng lớn \(25 phần một món\)\. Bạn kiểm tra kỹ trước khi bấm xác nhận nhé\.$/);
+  const { parseSummaryLine } = require("./conversation-eval-core.cjs");
+  assert.equal(parseSummaryLine(summary[1]).action, "note", "evaluators do not read the warning as a cart change");
+  const small = await propose(19);
+  assert.equal(small.pendingConfirmation.summary.length, 1);
+});
+
+test("98 demo DS-01 and DS-06 (Haiku 18/12): a bare \"nước\" is the drinks category; item ids never reach the reply", async () => {
+  const out = [];
+  const queries = ["nước", "nước cam", "cánh gà chiên nước mắm"];
+  const steps = queries.map((query, k) => (m) => { if (k) out.push(lastToolResult(m)); return tool("search_menu", { query }); });
+  await turn(scripted([...steps, (m) => { out.push(lastToolResult(m)); return text("Bạn muốn uống Pepsi hay 7Up?"); }]), user(), "cho mình nước");
+  const [drinks, orange, wings] = out;
+  assert.ok(drinks.items.length > 0, "drinks are found");
+  assert.deepEqual(drinks.notOnMenu, [], "\"nước\" is not a word missing from the menu");
+  assert.ok(orange.notOnMenu.includes("cam"), JSON.stringify(orange.notOnMenu));
+  assert.ok(!orange.notOnMenu.map((w) => w.normalize("NFC")).includes("nước"));
+  assert.ok(wings.notOnMenu.includes("canh"), "HO-16 unchanged: wings in fish sauce are not sold");
+  const { plainReply } = require("../src/lib/agent/tool-agent/agent.ts");
+  assert.equal(plainReply("Giỏ của bạn:\n- 2 × Burger Tôm (item_id: kfc_item_3317d940ef5af561adf1ok)\nBạn bấm “Chốt đơn” nhé."),
+    "Giỏ của bạn:\n- 2 × Burger Tôm\nBạn bấm “Chốt đơn” nhé.");
+  assert.equal(plainReply("- 1 × Pepsi (Lon): item_id=kfc_item_ab12"), "- 1 × Pepsi (Lon)");
+  assert.equal(plainReply("Pepsi (Lon) giá 20.000 ₫"), "Pepsi (Lon) giá 20.000 ₫");
+});
+
+test("99 E1 local model: chat-completions translation, localhost only, controlled errors, same agent and guard", async () => {
+  const { LocalModelService, localModelConfigIssue, resolveLocalModelConfig, toChatMessages } = require("../src/lib/ai/local-model.ts");
+  const config = (env) => resolveLocalModelConfig({ LOCAL_MODEL_ID: "qwen2.5:3b", ...env });
+  assert.equal(localModelConfigIssue(config({})), null, "Ollama's default address");
+  assert.equal(config({}).baseUrl, "http://127.0.0.1:11434/v1");
+  assert.equal(localModelConfigIssue(config({ LOCAL_MODEL_URL: "http://[::1]:1234/v1/" })), null);
+  assert.equal(config({ LOCAL_MODEL_URL: "http://localhost:1234/v1/" }).baseUrl, "http://localhost:1234/v1", "trailing slash removed");
+  assert.match(localModelConfigIssue(resolveLocalModelConfig({})), /LOCAL_MODEL_ID/);
+  for (const url of ["http://api.example.com/v1", "http://localhost.example.com/v1", "http://10.0.0.5:11434/v1"])
+    assert.match(localModelConfigIssue(config({ LOCAL_MODEL_URL: url })), /this machine/, url);
+  assert.match(localModelConfigIssue(config({ LOCAL_MODEL_URL: "http://user:secret@127.0.0.1:11434/v1" })), /credentials/);
+  assert.match(localModelConfigIssue(config({ LOCAL_MODEL_URL: "file:///etc/passwd" })), /http/);
+  assert.match(localModelConfigIssue(config({ LOCAL_MODEL_MAX_TOKENS: "5000" })), /MAX_TOKENS/);
+  assert.match(localModelConfigIssue(config({ LOCAL_MODEL_TIMEOUT_MS: "10" })), /TIMEOUT/);
+
+  // Anthropic-shaped tool loop -> chat completions, in order: tool results answer the previous assistant turn.
+  assert.deepEqual(toChatMessages("SYS", [
+    { role: "user", content: "pepsi bn tiền" },
+    { role: "assistant", content: [{ type: "text", text: "Để mình tra." }, { type: "tool_use", id: "c1", name: "search_menu", input: { query: "pepsi" } }] },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "c1", content: "{\"items\":[]}" }, { type: "text", text: "[Kiểm tra] sửa lại" }] },
+  ]), [
+    { role: "system", content: "SYS" },
+    { role: "user", content: "pepsi bn tiền" },
+    { role: "assistant", content: "Để mình tra.", tool_calls: [{ id: "c1", type: "function", function: { name: "search_menu", arguments: "{\"query\":\"pepsi\"}" } }] },
+    { role: "tool", tool_call_id: "c1", content: "{\"items\":[]}" },
+    { role: "user", content: "[Kiểm tra] sửa lại" },
+  ]);
+
+  // A scripted server on "localhost": what the agent sends and how replies come back.
+  const requests = [];
+  const server = (replies) => async (url, init) => {
+    requests.push({ url, body: JSON.parse(init.body) });
+    const reply = replies.shift();
+    if (reply instanceof Error) throw reply;
+    return typeof reply === "number" ? { ok: false, status: reply, json: async () => ({}) } : { ok: true, status: 200, json: async () => reply };
+  };
+  const choice = (message, finish = "stop") => ({ choices: [{ message, finish_reason: finish }], usage: { prompt_tokens: 120, completion_tokens: 9 } });
+  let item;
+  const fetchImpl = server([
+    choice({ content: "", tool_calls: [{ id: "call_1", type: "function", function: { name: "search_menu", arguments: "{\"query\":\"pepsi\"}" } }] }, "tool_calls"),
+  ]);
+  const local = new LocalModelService(config({}), async (url, init) => {
+    if (requests.length === 1) {
+      const body = JSON.parse(init.body);
+      item = JSON.parse(body.messages.at(-1).content).items[0];
+      requests.push({ url, body });
+      return { ok: true, status: 200, json: async () => choice({ content: `${item.name} giá ${vnd(item.price)} nhé.` }) };
+    }
+    return fetchImpl(url, init);
+  });
+  const r = await turn(local, user(), "pepsi bn tiền");
+  assert.equal(requests.length, 2, "two local calls: search, then the reply");
+  assert.equal(requests[0].url, "http://127.0.0.1:11434/v1/chat/completions");
+  assert.equal(requests[0].body.model, "qwen2.5:3b");
+  assert.equal(requests[0].body.stream, false);
+  assert.ok(requests[0].body.tools.every((t) => t.type === "function" && t.function.parameters), "tools in function format");
+  assert.equal(requests[0].body.messages[0].role, "system");
+  assert.equal(requests[1].body.messages.at(-1).role, "tool");
+  assert.equal(requests[1].body.messages.at(-1).tool_call_id, "call_1");
+  assert.equal(r.reply.normalize("NFC"), `${item.name} giá ${vnd(item.price)} nhé.`.normalize("NFC"), "a true price passes the same reply guard");
+
+  // Tool arguments that are not a JSON object reach the tool as {}, so its schema tells the model what is missing.
+  requests.length = 0;
+  const odd = await new LocalModelService(config({}), server([
+    choice({ content: null, tool_calls: [{ function: { name: "search_menu", arguments: "{query: pepsi" } }] }, "tool_calls"),
+  ])).invokeWithTools("SYS", [{ role: "user", content: "x" }], []);
+  assert.equal(odd.success, true);
+  assert.equal(odd.response.stopReason, "tool_use");
+  assert.deepEqual(odd.response.content[0].input, {});
+  assert.match(odd.response.content[0].id, /^local-/);
+  assert.equal(requests[0].body.tools, undefined, "no tools field when there are no tools");
+
+  // Failures are controlled errors, never mock text, and never echo the server's body.
+  const failure = async (replies, cfg = config({})) => new LocalModelService(cfg, server(replies)).invokeWithTools("SYS", [{ role: "user", content: "x" }], []);
+  assert.deepEqual(await failure([Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:11434"), { name: "TypeError" })]),
+    { success: false, error: { type: "bedrock_error", message: "Local model server is not reachable." } });
+  assert.deepEqual(await failure([Object.assign(new Error("timeout"), { name: "TimeoutError" })]),
+    { success: false, error: { type: "bedrock_error", message: "Local model timed out." } });
+  assert.deepEqual(await failure([500]), { success: false, error: { type: "bedrock_error", message: "Local model server answered HTTP 500." } });
+  assert.equal((await failure([{ error: "model not found" }])).error.type, "model_error");
+  assert.equal((await failure([choice({ content: "  " })])).error.type, "model_error", "an empty answer is an error");
+  requests.length = 0;
+  assert.equal((await failure([], resolveLocalModelConfig({}))).error.type, "validation_error");
+  assert.equal(requests.length, 0, "a configuration error never reaches the network");
+  const failed = await turn(new LocalModelService(config({}), server([500])), user(), "pepsi bn tiền");
+  assert.doesNotMatch(failed.reply, /HTTP|500|local/i, "the customer sees the controlled failure message");
+
+  // The legacy (non-tool) path gets the same contract as BedrockService.generateResponse.
+  requests.length = 0;
+  const plain = await new LocalModelService(config({}), server([choice({ content: "{\"ok\":true}" })]))
+    .generateResponse("SYS", "câu hỏi", [{ role: "system", content: "x" }, { role: "assistant", content: "chào" }, { role: "user", content: " " }]);
+  assert.deepEqual(plain, { success: true, response: { modelId: "qwen2.5:3b", content: "{\"ok\":true}", role: "assistant", usage: { inputTokens: 120, outputTokens: 9 } } });
+  assert.deepEqual(requests[0].body.messages.map((m) => m.role), ["system", "assistant", "user"], "system and empty history turns are not sent");
+
+  // Offline status: the doctor reports the local provider without contacting it.
+  const { getOfflineLlmStatus } = require("../src/lib/aws/bedrock-config.ts");
+  const status = getOfflineLlmStatus({ AI_PROVIDER: "local", LOCAL_MODEL_ID: "qwen2.5:3b", KFC_AGENT_MODE: "tools" });
+  assert.equal(status.configValid, true);
+  assert.equal(status.mode, "local_tools");
+  assert.equal(status.modelId, "qwen2.5:3b");
+  assert.equal(status.localModelUrl, "http://127.0.0.1:11434/v1");
+  assert.match(getOfflineLlmStatus({ AI_PROVIDER: "local", LOCAL_MODEL_URL: "http://example.com/v1", LOCAL_MODEL_ID: "m" }).issue, /this machine/);
+
+  // The turn trace says which model answered.
+  const logged = [];
+  const info = console.info;
+  console.info = (...parts) => logged.push(parts.join(" "));
+  services.toolAgent = new ToolAgent(new LocalModelService(config({}), server([choice({ content: "Bạn muốn chọn món nào?" })])), "local");
+  try {
+    await services.chatService.processChat({ platform: "web", userId: user(), sessionId: "s", message: "chào" });
+  } finally {
+    services.toolAgent = null;
+    console.info = info;
+  }
+  const traced = logged.filter((line) => line.startsWith("tool_agent_turn ")).map((line) => JSON.parse(line.slice("tool_agent_turn ".length)));
+  assert.equal(traced.at(-1)?.provider, "local");
+});

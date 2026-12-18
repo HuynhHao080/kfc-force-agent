@@ -457,3 +457,15 @@ Báo cáo: `output/evaluation/conversations-2026-12-08T05-03-53-235Z.json`.
 - Luật 15 (phải nói rõ món không có trong thực đơn) có thể đẩy model theo hướng này. Cách sửa an toàn: cho `search_menu` hiểu "bơ gơ" là "burger". Chưa sửa.
 
 **Giới hạn:** vẫn là bộ phát triển do chính người làm agent viết; mỗi lượt đo chỉ là một mẫu.
+
+## Lượt đo ngày 18/12/2026 (Haiku 4.5, prompt rút gọn)
+
+Đo lại sau PR #71–#75 và #77 (từ vựng chung, luật ngân sách, trace, prompt rút gọn `971358691f12`, sửa guard R-REPLY-04), trên commit `d55d46d` của nhánh `eval/c2-haiku`.
+
+| Lượt khách đạt | Hội thoại đạt | Lượt gọi / trần | Token vào / ra | Chi phí ước tính |
+|---|---|---|---|---|
+| **60/60** | **42/42** | 113/160 | khoảng 813 nghìn / 12 nghìn | khoảng 0,87 USD |
+
+Cả 19 nhóm đạt hết. Báo cáo: `output/evaluation/conversations-2026-12-18T13-16-31-295Z.json`.
+
+Giới hạn: đây vẫn là bộ phát triển do người làm agent viết, mỗi lượt đo là một mẫu; bộ khách quan là bộ giữ riêng v7 trong [đánh giá bằng câu khó](agent-hard-case-eval.md).

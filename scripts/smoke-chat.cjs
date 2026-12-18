@@ -5,7 +5,9 @@ const { mkdtempSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const assert = require("node:assert/strict");
 const { once } = require("node:events");
+const { smokeWhatsAppKitchen, whatsAppSmokeEnv } = require("./smoke-whatsapp-kitchen.cjs");
 const dataDirectory = mkdtempSync(path.join(tmpdir(), "kfc-smoke-"));
+const graphFile = path.join(dataDirectory, "synthetic-graph.ndjson");
 const base = "http://localhost:3197";
 const adminPassword = `Test-${crypto.randomUUID()}`;
 let server;
@@ -19,7 +21,7 @@ async function start() {
   output = "";
   server = spawn(
     process.execPath,
-    [path.resolve("node_modules/next/dist/bin/next"), "start", "-p", "3197"],
+    ["--require", path.join(__dirname, "smoke-whatsapp-kitchen.cjs"), path.resolve("node_modules/next/dist/bin/next"), "start", "-p", "3197"],
     {
       env: {
         ...process.env,
@@ -30,6 +32,7 @@ async function start() {
         PERSISTENCE_DRIVER: "local",
         LOCAL_DATA_DIR: dataDirectory,
         ADMIN_PASSWORD: adminPassword,
+        ...whatsAppSmokeEnv(graphFile),
       },
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
@@ -91,6 +94,12 @@ async function request(cookie, route, method = "GET", body, headers = {}) {
 async function main() {
   try {
     await start();
+    const checkWhatsApp = () => check("WhatsApp item changes and explicit confirmation produce one correct kitchen order", () =>
+      smokeWhatsAppKitchen({ base, request, adminPassword, graphFile }));
+    if (process.argv.includes("--whatsapp-kitchen")) {
+      await checkWhatsApp();
+      return;
+    }
     const alice = await guest();
     const bob = await guest();
     let richCookie;
@@ -3514,6 +3523,7 @@ async function main() {
       assert.equal((await request(owner, "/api/storefront")).data.session.shoppingTask, null);
       assert.equal((await request(owner, "/api/cart")).data.items[0].quantity, 2);
     });
+    await checkWhatsApp();
     console.log(
       `${checks} HTTP integration checks passed, including local persistence across restart. No AWS calls. Data: ${dataDirectory}`,
     );

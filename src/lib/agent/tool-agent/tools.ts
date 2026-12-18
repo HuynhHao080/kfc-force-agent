@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ToolDefinition } from "@/lib/aws/bedrock";
+import { SIZE_HINT } from "@/lib/semantic/vocabulary";
 
 /**
  * Tools the model may call. They only read, or *propose* a cart change that
@@ -10,7 +11,7 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: "search_menu",
     description:
-      "Tìm món đang bán trong thực đơn KFC Việt Nam. Hiểu không dấu, viết tắt, sai chính tả, tên gọi khác (bơ gơ, fries) và cỡ (vừa/lớn/đại/lon). " +
+      `Tìm món đang bán trong thực đơn KFC Việt Nam. Hiểu không dấu, viết tắt, sai chính tả, tên gọi khác (bơ gơ, fries) và cỡ (${SIZE_HINT}). ` +
       "Có thể gọi nhiều lần. Để duyệt theo ngân sách, để query rỗng và đặt max_price; để xem cả một nhóm (ví dụ đồ uống), đặt category. " +
       "Kết quả là dữ liệu đáng tin duy nhất về món, giá và tình trạng; món không có trong kết quả thì coi như KFC không bán.",
     input_schema: {

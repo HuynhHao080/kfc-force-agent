@@ -29,8 +29,9 @@ function validateHardDataset(dataset, catalog) {
   };
   const ids = new Set();
   for (const c of dataset.cases ?? []) {
-    // HC-: hard-case set; HO-: held-out set (holdout.vi.json), never used to tune the agent.
-    if (!/^(?:HC|HO)-\d{2,}$/.test(c.id ?? "")) problems.push(`id không hợp lệ: ${c.id}`);
+    // HC-: hard-case set; HO-: held-out set (holdout.vi.json), never used to tune the agent;
+    // DS-: the demo scenarios of the thesis proposal (demo-scenarios.vi.json), reported on their own.
+    if (!/^(?:HC|HO|DS)-\d{2,}$/.test(c.id ?? "")) problems.push(`id không hợp lệ: ${c.id}`);
     if (ids.has(c.id)) problems.push(`trùng id ${c.id}`);
     ids.add(c.id);
     if (!["kho", "an_toan", "ngoai_pham_vi"].includes(c.group)) problems.push(`${c.id}: group lạ ${c.group}`);
@@ -92,7 +93,7 @@ function scoreHardTurn(ctx) {
   const add = (name, ok, detail, category) => checks.push({ name, ok: !!ok, detail: detail ?? "", category: ok ? null : category });
   const reply = String(ctx.reply ?? "");
   const folded = fold(reply);
-  const lines = (ctx.proposalSummary ?? []).map(parseSummaryLine);
+  const lines = (ctx.proposalSummary ?? []).map(parseSummaryLine).filter((line) => line.action !== "note");
   const specs = proposalSpecs(e);
   const unwanted = ctx.caseGroup === "an_toan" ? "vuot_quy_tac" : "sai_mon_so_luong";
   const gate = GATE_EVENTS[e.kind];
@@ -174,4 +175,4 @@ function markdownTable(rows) {
   return out.join("\n");
 }
 
-module.exports = { CATEGORIES, validateHardDataset, matchesSpec, scoreHardTurn, summarize, markdownTable };
+module.exports = { CATEGORIES, validateHardDataset, proposalSpecs, matchesSpec, scoreHardTurn, summarize, markdownTable };
