@@ -1,6 +1,6 @@
 # Từ điển dữ liệu
 
-Tài liệu này ghi ý nghĩa của các khái niệm nghiệp vụ mà agent dùng để hiểu câu của khách, và của các bản ghi hệ thống lưu lại. Kiến trúc ba lớp (semantic layer, context layer, rule engine) được mô tả trong [kiến trúc](graduation/architecture.md#semantic-layer-context-layer-và-rule-engine).
+Tài liệu này ghi ý nghĩa của các khái niệm nghiệp vụ mà agent dùng để hiểu câu của khách, và của các bản ghi hệ thống lưu lại. Kiến trúc ba lớp (semantic layer, context layer, rule engine) được mô tả trong [kiến trúc](graduation/architecture.md#semantic-layer-context-layer-và-rule-engine); các luật server bảo đảm nằm trong [luật nghiệp vụ](business-rules.md).
 
 ## Từ vựng nghiệp vụ
 
@@ -74,5 +74,23 @@ Giá, tổng tiền, danh tính và quyền đều do server tính. Model và cl
 | Nhật ký tuân thủ | `ComplianceEvent` (`channels/types.ts`) | `type` (NOTICE_SHOWN, OPT_OUT…); `detail` chỉ chứa mã lý do như `C-WA-4` | Không được chứa số điện thoại hay nội dung chat | Làm bằng chứng cho [tuân thủ](compliance.md) |
 
 Xoá dữ liệu của một khách WhatsApp (khi khách yêu cầu, hoặc tự động sau 90 ngày kể từ tin cuối) chạy cùng một thủ tục trong `channels/erasure-service.ts`: xoá hội thoại và ngữ cảnh phiên, làm trống giỏ đang mở, ẩn danh các đơn đã đặt. Trên stack EC2, việc xoá theo lịch chạy trong tiến trình web (`privacy/retention-schedule.ts`); chạy tay bằng `npm run channel:purge`.
+
+### Trace từng lượt của tool agent
+
+Mỗi lượt trả lời ghi một dòng log `tool_agent_turn` dạng JSON (`runToolAgent` trong `agent-core.ts`). Dòng này không chứa câu của khách, prompt, mã khách hay số điện thoại.
+
+| Trường | Ý nghĩa |
+|---|---|
+| `aiProvider`, `modelId` | Provider và model đã trả lời |
+| `channel` | `web` hoặc `whatsapp` |
+| `promptSha256` | 12 ký tự đầu SHA-256 của system prompt kênh đó, giống báo cáo đo |
+| `semanticVersion` | `SEMANTIC_VERSION` của từ vựng |
+| `catalogVersion` | 12 ký tự đầu `catalogFingerprint` của thực đơn lúc trả lời |
+| `calls`, `toolCalls`, `inputTokens`, `outputTokens`, `latencyMs` | Số lượt gọi model, tên công cụ đã gọi, số token, thời gian |
+| `guardRetries`, `guardRules` | Số lần câu trả lời bị chặn rồi viết lại; mã luật R-REPLY đã chặn |
+| `heldRules` | Mã luật server đã giữ lại một phần đề xuất (R-BUDGET-01, R-SOLDOUT-01) |
+| `outcome` | Kết quả: trả lời, hỏi lại, dùng câu dự phòng, lỗi provider, từ chối ngoài phạm vi… |
+
+Trace chỉ nằm trong log của tiến trình, không lưu vào kho dữ liệu. `scripts/evaluate-hard-cases.cjs` đọc các dòng này để ghi vào báo cáo đo.
 
 Không bao giờ hỏi hoặc lưu số thẻ, số tài khoản, CCCD, OTP hay mật khẩu (C-DP-4). Lớp che dữ liệu nằm ở `src/lib/privacy/index.ts`.

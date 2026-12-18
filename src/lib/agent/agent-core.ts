@@ -4,7 +4,8 @@ import {
   type PendingConfirmation,
 } from "./confirmation";
 import { createHash, randomUUID } from "node:crypto";
-import { UNIT_WORDS } from "@/lib/semantic/vocabulary";
+import { SEMANTIC_VERSION, UNIT_WORDS } from "@/lib/semantic/vocabulary";
+import { catalogFingerprint } from "@/lib/catalog/catalog-fingerprint";
 import { FeedbackService } from "@/lib/services/feedback-service";
 import { AdminService } from "@/lib/services/admin-service";
 import { AccountService } from "@/lib/services/account-service";
@@ -49,7 +50,7 @@ import { catalogContext } from "./catalog-context";
 import { resolveMenuMention } from "./understanding/menu-resolver";
 import { groundedReply } from "./understanding/grounded-reply";
 import { accentMismatches, conceptNotes, describedMenuItems, nearMenuItems, partySize, rankMenuCandidates, servesGroup } from "./understanding/menu-resolver";
-import { ToolAgent, unresolvedOutcome } from "./tool-agent/agent";
+import { explicitTotalBudget, ToolAgent, unresolvedOutcome } from "./tool-agent/agent";
 import { officialKfcSources } from "@/lib/catalog/official-sources";
 import { partOfNamedItem, resolveBySaidVariant, resolveItemId, similarItems, variantMismatch } from "./tool-agent/item-ids";
 import type { CartChange, ToolAgentDeps } from "./tool-agent/tools";
@@ -69,6 +70,7 @@ import {
   updateShoppingTask,
   shoppingTaskContext,
   taskBudgetViolation,
+  budgetIncreaseCheck,
   projectedCartTotal,
 } from "./shopping-task";
 import { withUserLock } from "@/lib/server/user-lock";
@@ -1136,6 +1138,7 @@ async function storePendingProposal(
   sessionId: string,
   userId: string,
   pendingActions: ProposedAction[],
+  boundBudgetVnd: number | null = null,
 ): Promise<PendingConfirmation | null> {
   const latest = await services.sessionService.getConversationContext(sessionId);
   const view = pendingActions.length ? await services.cartService.getCartView(userId) : null;
@@ -1155,10 +1158,39 @@ async function storePendingProposal(
       pendingConfirmation,
       pendingCartSignature: view?.signature ?? null,
       pendingMenuSignature,
+      // R-BUDGET-01: the confirmation checks the budget again against current prices.
+      pendingTaskBudgetVnd: pendingActions.length ? boundBudgetVnd : null,
     },
     updatedAt: new Date().toISOString(),
   });
   return pendingConfirmation;
+}
+
+/**
+ * R-BUDGET-01: the explicit total budget a customer stated binds the tool agent's proposals in later turns too, until an
+ * order is placed after the budget was set or last confirmed against. A new explicit budget replaces the old one.
+ * Stored in the shopping task, as the planning path does, so a confirmation and the storefront see the same budget.
+ */
+async function toolTurnBudget(userId: string, sessionId: string, message: string): Promise<number | null> {
+  const saved = await services.sessionService.getConversationContext(sessionId);
+  let task = readShoppingTask(saved?.context.shoppingTask);
+  const stated = explicitTotalBudget(message);
+  const now = new Date().toISOString();
+  if (stated !== undefined) {
+    if (task?.maxCartTotalVnd === stated) return stated;
+    task = { id: task?.id ?? randomUUID(), maxCartTotalVnd: stated, selection: task?.selection ?? [], status: "planning", updatedAt: now };
+  } else if (task && task.maxCartTotalVnd !== null) {
+    const since = Date.parse(task.updatedAt);
+    const ordered = (await services.orderService.getUserOrders(userId)).some((order) => Date.parse(order.createdAt) > since);
+    if (!ordered) return task.maxCartTotalVnd;
+    task = { ...task, maxCartTotalVnd: null, updatedAt: now };
+  } else return null;
+  await services.sessionService.saveConversationContext({
+    sessionId,
+    context: { ...saved?.context, shoppingTask: task },
+    updatedAt: now,
+  });
+  return task.maxCartTotalVnd;
 }
 
 /** One customer turn through the tool-using agent, with tools bound to this customer. */
@@ -1184,6 +1216,9 @@ async function runToolAgent(
     catalogItems = await services.menuService.getMenuItems();
     withCategory = catalogItems.map((item) => ({ ...item, categoryName: categoryName.get(item.categoryId) }));
   };
+  const budgetVnd = await toolTurnBudget(userId, sessionId, message);
+  // Server rules that held back part of a proposal this turn (docs/business-rules.md), for the turn trace.
+  const heldRules = new Set<string>();
   let pendingConfirmation: PendingConfirmation | null = null;
   let proposedActions: ProposedAction[] = [];
   let proposalExecution: ActionExecutionResult[] = [];
@@ -1416,9 +1451,19 @@ async function runToolAgent(
         parameters: change.action === "clear" ? {} : { itemId: change.item_id, ...(change.quantity ? { quantity: change.quantity } : {}) },
         requiresConfirmation: true,
       }));
-      const execution = await executeProposedActions(actions, { userId, sessionId, confirmed: false });
-      const pending = actions.filter((action) =>
+      let execution = await executeProposedActions(actions, { userId, sessionId, confirmed: false });
+      let pending = actions.filter((action) =>
         execution.some((row) => row.actionId === action.id && row.decision === "REQUIRE_CONFIRMATION"));
+      // R-BUDGET-01: a proposal that raises the cart above the customer's budget is held back; the model gets the totals.
+      const budget = budgetVnd === null || !pending.length ? null : budgetIncreaseCheck(budgetVnd, pending, cartLines, catalogItems);
+      if (soldOut.length) heldRules.add("R-SOLDOUT-01");
+      if (budget?.violation) {
+        heldRules.add("R-BUDGET-01");
+        const held = new Set(pending.map((action) => action.id));
+        execution = execution.map((row) => held.has(row.actionId)
+          ? { ...row, decision: "BLOCK" as const, executed: false, reason: budget.violation as string } : row);
+        pending = [];
+      }
       // An id that is not in the catalog is a copying mistake, not a sold-out item: say so, or the model tells
       // the customer the product is out of stock.
       const unknownIds = changes.filter((change) => change.action === "add" && change.item_id
@@ -1449,7 +1494,7 @@ async function runToolAgent(
         ...execution.filter((row) => row.decision === "BLOCK").map((row) => row.reason ?? "Không thực hiện được."),
       ];
       // The latest proposal in a turn replaces earlier ones, as a new request does.
-      pendingConfirmation = await storePendingProposal(sessionId, userId, pending);
+      pendingConfirmation = await storePendingProposal(sessionId, userId, pending, budget?.raises ? budgetVnd : null);
       proposedActions = pending;
       proposalExecution = execution;
       // Product names in the proposal (catalog id for additions, cart line for edits), for the reply check.
@@ -1496,8 +1541,15 @@ async function runToolAgent(
   };
   try {
     const result = await agent.run(message, conversation, deps);
-    // Trace has counts and tool names only: never prompt or message text.
-    console.info("tool_agent_turn", JSON.stringify(result.trace));
+    // Trace has counts, versions, tool names and rule codes only: never prompt or message text, and no customer id.
+    console.info("tool_agent_turn", JSON.stringify({
+      ...result.trace,
+      aiProvider: (process.env.AI_PROVIDER || "mock").toLowerCase(),
+      modelId: process.env.BEDROCK_MODEL_ID ?? null,
+      semanticVersion: SEMANTIC_VERSION,
+      catalogVersion: catalogFingerprint({ categories, items: catalogItems }).slice(0, 12),
+      heldRules: [...heldRules],
+    }));
     return {
       reply: result.reply,
       sessionId,
