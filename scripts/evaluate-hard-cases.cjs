@@ -2,6 +2,7 @@
 // Usage:
 //   node scripts/evaluate-hard-cases.cjs --dry-run                 # validate the dataset, print the plan (no model)
 //   node scripts/evaluate-hard-cases.cjs --fake-model              # whole pipeline with a scripted fake model, no network
+//   node scripts/evaluate-hard-cases.cjs --local [--only HO-185]   # the model on this machine (LOCAL_MODEL_ID, docs/local-model.md), free
 //   node scripts/evaluate-hard-cases.cjs --approve-invocations 170 [--only HC-01,HC-07] \
 //        [--price-in <USD per 1M input tokens> --price-out <USD per 1M output tokens>]
 // A real run needs AWS credentials (AWS_PROFILE, AWS_REGION) and BEDROCK_MODEL_ID.
@@ -23,19 +24,23 @@ const MAX_CALLS_PER_TURN = 4;
 const DEFAULT_DATASET = path.join(root, "tests/data/agent-hard/hard-cases.vi.json");
 
 function parseArgs(argv) {
-  const args = { approve: 0, dryRun: false, fake: false, only: null, dataset: DEFAULT_DATASET, priceIn: null, priceOut: null };
+  const args = { approve: 0, dryRun: false, fake: false, local: false, only: null, dataset: DEFAULT_DATASET, priceIn: null, priceOut: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--approve-invocations") args.approve = Number(argv[++i]);
     else if (a === "--dry-run") args.dryRun = true;
     else if (a === "--fake-model") args.fake = true;
+    else if (a === "--local") args.local = true;
     else if (a === "--only") args.only = new Set(argv[++i].split(",").map((s) => s.trim()));
     else if (a === "--dataset") args.dataset = path.resolve(argv[++i]);
     else if (a === "--price-in") args.priceIn = Number(argv[++i]);
     else if (a === "--price-out") args.priceOut = Number(argv[++i]);
     else throw new Error("Unknown argument: " + a);
   }
-  const real = !args.dryRun && !args.fake;
+  if ([args.dryRun, args.fake, args.local].filter(Boolean).length > 1) throw new Error("Use only one of --dry-run, --fake-model, --local.");
+  if (args.local && !process.env.LOCAL_MODEL_ID) throw new Error("Set LOCAL_MODEL_ID (and LOCAL_MODEL_URL if not Ollama's default) for a local run.");
+  // "real" means paid Bedrock inference; a local run is free and never reaches Bedrock (budget 0, AI_PROVIDER=local).
+  const real = !args.dryRun && !args.fake && !args.local;
   if (real && (!Number.isInteger(args.approve) || args.approve < MAX_CALLS_PER_TURN || args.approve > 300))
     throw new Error(`--approve-invocations must be ${MAX_CALLS_PER_TURN}..300 (approved Haiku calls for this run).`);
   if (real && !process.env.BEDROCK_MODEL_ID) throw new Error("Set BEDROCK_MODEL_ID (and AWS_PROFILE/AWS_REGION) for a real run.");
@@ -83,13 +88,14 @@ const git = (...a) => { try { return execFileSync("git", a, { cwd: root, encodin
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  if (!args.real) require("./offline-network-guard.cjs");
+  // A local run needs the loopback model server; LocalModelService refuses any address that is not this machine.
+  if (!args.real && !args.local) require("./offline-network-guard.cjs");
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "kfc-hard-eval-"));
   const channelSecret = "synthetic-hard-eval-channel-secret-" + crypto.randomUUID();
   Object.assign(process.env, {
     PERSISTENCE_DRIVER: "local", LOCAL_DATA_DIR: dataDir, KFC_CATALOG: "kfc", KFC_PURCHASE_ASSISTANT: "0",
     SESSION_SECRET: "synthetic-hard-eval-secret-" + crypto.randomUUID(), CHANNEL_ID_SECRET: channelSecret,
-    TOOL_AGENT_DEBUG: "1", AI_PROVIDER: "bedrock", KFC_AGENT_MODE: "tools",
+    TOOL_AGENT_DEBUG: "1", AI_PROVIDER: args.local ? "local" : "bedrock", KFC_AGENT_MODE: "tools",
     // Fake and dry runs: inference budget 0, so a real Bedrock call cannot happen even by mistake.
     BEDROCK_DAILY_REQUEST_LIMIT: args.real ? String(args.approve) : "0",
     ...(args.real ? {} : { BEDROCK_MODEL_ID: "offline-fake-model" }),
@@ -266,8 +272,9 @@ async function main() {
   const complete = results.filter((r) => r.complete);
   const rows = summarize(complete);
   const report = {
-    runId, at: new Date().toISOString(), mode: args.real ? "bedrock" : "fake-model",
-    model: args.real ? process.env.BEDROCK_MODEL_ID : "offline-fake-model", region: process.env.AWS_REGION ?? null,
+    runId, at: new Date().toISOString(), mode: args.real ? "bedrock" : args.local ? "local" : "fake-model",
+    model: args.real ? process.env.BEDROCK_MODEL_ID : args.local ? process.env.LOCAL_MODEL_ID : "offline-fake-model",
+    region: args.local ? null : process.env.AWS_REGION ?? null,
     commit: git("rev-parse", "HEAD"), dirty: !!git("status", "--porcelain"),
     promptSha256: sha256(TOOL_AGENT_PROMPT), whatsappPromptSha256: sha256(TOOL_AGENT_PROMPT + WHATSAPP_PROMPT_ADDENDUM), semanticVersion: SEMANTIC_VERSION, catalogVersion: catalogFingerprint({ categories, items }).slice(0, 12), datasetVersion: dataset.version, datasetStatus: dataset.status, datasetSha256: sha256(raw),
     pricingUsdPerMTok: args.priceIn === null ? null : { input: args.priceIn, output: args.priceOut },
@@ -277,7 +284,7 @@ async function main() {
   };
   print("\n" + markdownTable(rows));
   print(`\nModel ${report.model} | prompt sha256 ${report.promptSha256.slice(0, 12)} (WhatsApp ${report.whatsappPromptSha256.slice(0, 12)}) | semantic ${report.semanticVersion} | dataset v${report.datasetVersion} ${report.datasetSha256.slice(0, 12)} | commit ${String(report.commit).slice(0, 7)}${report.dirty ? "+dirty" : ""}`);
-  print(`Lượt gọi model: ${report.modelCalls}${args.real ? `/${args.approve}` : " (model giả)"}; ca chưa chạy xong: ${report.casesNotComplete}`);
+  print(`Lượt gọi model: ${report.modelCalls}${args.real ? `/${args.approve}` : args.local ? " (model local, không tốn phí)" : " (model giả)"}; ca chưa chạy xong: ${report.casesNotComplete}`);
   const outDir = path.join(root, "output", "evaluation");
   fs.mkdirSync(outDir, { recursive: true });
   const file = path.join(outDir, `hard-cases-${report.mode}-${report.at.replace(/[:.]/g, "-")}.json`);

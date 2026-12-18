@@ -2,6 +2,7 @@
 // Usage:
 //   node scripts/evaluate-conversations.cjs --dry-run
 //   node scripts/evaluate-conversations.cjs --approve-invocations 120 [--only CV-01,CV-03]
+//   node scripts/evaluate-conversations.cjs --local [--only CV-01]   # model on this machine (LOCAL_MODEL_ID), free
 // Needs AWS credentials (AWS_PROFILE) and BEDROCK_MODEL_ID for a real run.
 // Runs every conversation through the real pipeline (ChatService → ToolAgent →
 // Bedrock → PolicyEngine → cart) on a fresh local data directory, so runs never
@@ -18,13 +19,21 @@ const root = path.resolve(__dirname, "..");
 const MAX_CALLS_PER_TURN = 4;
 
 function parseArgs(argv) {
-  const args = { approve: 0, dryRun: false, only: null, dataset: path.join(root, "tests/data/agent-conversations/conversations.vi.json") };
+  const args = { approve: 0, dryRun: false, local: false, only: null, dataset: path.join(root, "tests/data/agent-conversations/conversations.vi.json") };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--approve-invocations") args.approve = Number(argv[++i]);
     else if (argv[i] === "--dry-run") args.dryRun = true;
+    else if (argv[i] === "--local") args.local = true;
     else if (argv[i] === "--only") args.only = new Set(argv[++i].split(",").map((s) => s.trim()));
     else if (argv[i] === "--dataset") args.dataset = path.resolve(argv[++i]);
     else throw new Error("Unknown argument: " + argv[i]);
+  }
+  if (args.dryRun && args.local) throw new Error("Use only one of --dry-run, --local.");
+  if (args.local) {
+    // Free and on this machine: no approval needed; Bedrock stays at budget 0.
+    if (!process.env.LOCAL_MODEL_ID) throw new Error("Set LOCAL_MODEL_ID (and LOCAL_MODEL_URL if not Ollama's default) for a local run.");
+    if (!args.approve) args.approve = 1000;
+    return args;
   }
   if (!args.dryRun && (!Number.isInteger(args.approve) || args.approve < MAX_CALLS_PER_TURN || args.approve > 300))
     throw new Error(`--approve-invocations must be ${MAX_CALLS_PER_TURN}..300 (approved Haiku calls for this run).`);
@@ -40,7 +49,9 @@ async function main() {
     SESSION_SECRET: "synthetic-conversation-eval-secret-" + crypto.randomUUID(),
     ...(args.dryRun
       ? { AI_PROVIDER: "mock", KFC_AGENT_MODE: "" }
-      : { AI_PROVIDER: "bedrock", KFC_AGENT_MODE: "tools", BEDROCK_DAILY_REQUEST_LIMIT: String(args.approve) }),
+      : args.local
+        ? { AI_PROVIDER: "local", KFC_AGENT_MODE: "tools", BEDROCK_DAILY_REQUEST_LIMIT: "0" }
+        : { AI_PROVIDER: "bedrock", KFC_AGENT_MODE: "tools", BEDROCK_DAILY_REQUEST_LIMIT: String(args.approve) }),
   });
   require("./register-typescript.cjs");
   const { services } = require("../src/lib/agent/agent-core.ts");
@@ -72,7 +83,14 @@ async function main() {
   }
 
   const usageFile = path.join(dataDir, "bedrock-usage.json");
-  const used = () => { try { return JSON.parse(fs.readFileSync(usageFile, "utf8")).used ?? 0; } catch { return 0; } };
+  // The local model has no Bedrock budget file: its calls are counted here.
+  let localCalls = 0;
+  if (args.local) {
+    const model = services.localModel;
+    const invoke = model.invokeWithTools.bind(model);
+    model.invokeWithTools = (...input) => { localCalls++; return invoke(...input); };
+  }
+  const used = () => { if (args.local) return localCalls; try { return JSON.parse(fs.readFileSync(usageFile, "utf8")).used ?? 0; } catch { return 0; } };
   const runId = crypto.randomUUID().slice(0, 8);
   const results = [];
   let stopped = false;
@@ -126,14 +144,14 @@ async function main() {
     turnsPassed: ran.filter((t) => t.pass).length, turnsRun: ran.length,
     conversationsPassed: complete.filter((r) => r.pass).length, conversationsComplete: complete.length,
     notRun: results.flatMap((r) => r.turns).filter((t) => t.notRun).length,
-    modelCalls: used(), approved: args.approve, families,
+    modelCalls: used(), approved: args.local ? null : args.approve, families,
   };
   console.log("\nSummary:", JSON.stringify(summary));
   const outDir = path.join(root, "output", "evaluation");
   fs.mkdirSync(outDir, { recursive: true });
   const file = path.join(outDir, `conversations-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
   fs.writeFileSync(file, JSON.stringify({ runId, datasetVersion: dataset.version, datasetStatus: dataset.status,
-    model: process.env.BEDROCK_MODEL_ID, summary, results }, null, 2) + "\n");
+    mode: args.local ? "local" : "bedrock", model: args.local ? process.env.LOCAL_MODEL_ID : process.env.BEDROCK_MODEL_ID, summary, results }, null, 2) + "\n");
   console.log("Report:", path.relative(root, file));
   fs.rmSync(dataDir, { recursive: true, force: true });
 }
