@@ -2207,6 +2207,15 @@ test("93 the turn trace carries versions and rule codes, never the customer's wo
   assert.deepEqual([logged[1].guardRules, logged[1].heldRules], [[], ["R-BUDGET-01"]]);
 });
 
+test("94 the shortened prompt keeps each merged rule exactly once", () => {
+  // P3 prompt diet: duplicated rules were merged; each must stay, and only once, so a later edit cannot drop or re-copy one.
+  const once = (re) => assert.equal((TOOL_AGENT_PROMPT.match(new RegExp(re.source, "g")) || []).length, 1, re.source);
+  for (const re of [/discontinued/, /"similar"/, /"exact": true/, /awaiting_customer_confirmation/, /Không bao giờ tự đặt item_id/,
+    /giỏ chỉ có một dòng khớp ý khách thì làm luôn/, /gọi nhiều search_menu trong cùng một lượt/, /price_changed/, /official_info/])
+    once(re);
+  assert.ok(TOOL_AGENT_PROMPT.length < 5948, "shorter than the 18/12 prompt");
+});
+
 test("95 R-REPLY-04: options offered in the question may name items outside the proposal; stated changes may not", () => {
   // Demo scenario 1 (18/12): propose the clear item and ask about the rest in the same reply, as the prompt says.
   const catalog = [
