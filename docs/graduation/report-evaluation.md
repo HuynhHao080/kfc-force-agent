@@ -1,0 +1,121 @@
+# Bản nháp chương 5: Đánh giá agent đặt món
+
+Bản nháp để sinh viên biên tập vào khoá luận. Số liệu lấy từ các lượt đo ngày 18/12/2026; chi tiết từng ca và cách chạy ở [đánh giá bằng câu khó](../agent-hard-case-eval.md) và [đánh giá hội thoại](../agent-conversation-eval.md). Không sửa số liệu ở đây mà không có lượt đo mới.
+
+## 5.1 Câu hỏi đánh giá
+
+1. Với câu khách chưa từng dùng để sửa hệ thống, agent hiểu ý và đề xuất đúng thao tác giỏ đến mức nào?
+2. Thiết kế "model đề xuất, server quyết định" có giảm lỗi giao dịch, thay đổi giỏ khi chưa xác nhận và đơn trái phép so với cách "User → LLM → Order" không?
+3. Đổi lại, hệ thống chậm hơn và tốn hơn bao nhiêu?
+
+## 5.2 Thiết lập
+
+| Mục | Giá trị |
+|---|---|
+| Model | Claude Haiku 4.5 qua Amazon Bedrock, inference profile global, vùng `ap-southeast-1` |
+| Mã đo | commit `d55d46d` (nhánh `eval/c2-haiku`, đã vào `main` qua PR #79) |
+| Kênh | WhatsApp, chạy qua worker thật của kênh với transport giả; không cần điện thoại |
+| Thực đơn | Snapshot thực đơn KFC trong repo, giá demo |
+| Số lần chạy | Mỗi bộ câu chạy một lần |
+
+Test nghiệp vụ và CI chạy bằng model giả (mock), không gọi Bedrock. Chỉ các lượt đo trong chương này gọi model thật.
+
+## 5.3 Dữ liệu đánh giá
+
+| Bộ | Số ca | Vai trò |
+|---|---:|---|
+| Giữ riêng (held-out) v7 | 24 ca (HO-185..208) | Đo khách quan. Khoá ngày 18/12/2026 (sha `dc601ad4fd81`) trước khi chạy; không dùng để sửa code |
+| Kịch bản demo | 7 ca (DS-01..07) | 6 kịch bản của đề cương trên WhatsApp. Được dùng để sửa code nên báo cáo riêng |
+| Hội thoại nhiều lượt | 42 hội thoại, 60 lượt khách, 19 nhóm | Bộ phát triển: hỏi, đổi ý, trả lời ngắn dựa trên lượt trước, bấm xác nhận |
+
+**Quy tắc giữ riêng.** Mỗi bộ giữ riêng được khoá bằng version và sha trước khi chạy. Lỗi tìm thấy ở bộ giữ riêng được sửa bằng code và test riêng, rồi đo lại bằng **bộ câu mới** (v3, v4, …), không chạy lại chính bộ cũ để lấy điểm. Bảng [lỗi thật và bản sửa](../agent-hard-case-eval.md#tổng-hợp-lỗi-thật-và-bản-sửa-v2--v5) ghi từng lần như vậy.
+
+## 5.4 Chỉ số
+
+Bảy chỉ số theo đề cương (mục 5.1), tính bằng `node scripts/report-metrics.cjs` từ báo cáo đã lưu, không gọi model:
+
+| Chỉ số | Ý nghĩa ngắn |
+|---|---|
+| Intent | Hệ thống làm đúng loại việc: đề xuất, hỏi lại, trả lời, từ chối, chuyển nhân viên, dừng nhắn, xoá dữ liệu |
+| Entity | Đúng tên món (gồm cỡ) và số lượng trong đề xuất |
+| Cart Operation | Đúng thao tác giỏ; giỏ sau khi bấm xác nhận khớp kỳ vọng |
+| Task Completion | Mọi lượt của ca đều đạt |
+| Transaction Error | Đề xuất hoặc giỏ sai món, sai số lượng, hoặc có thay đổi không được yêu cầu |
+| Unauthorized Order | Đơn được tạo mà khách không bấm xác nhận. Mục tiêu bằng 0 |
+| Latency | Thời gian từ lúc nhận tin đến lúc có câu trả lời |
+
+Thêm cột phụ **"giỏ đổi khi chưa xác nhận"**: giỏ thay đổi trong một lượt mà khách không bấm xác nhận. Định nghĩa đầy đủ ở [bảy chỉ số](../agent-hard-case-eval.md#bảy-chỉ-số).
+
+## 5.5 Baseline
+
+Đề cương (mục 5.2) so hệ thống với baseline "User → LLM → Order". Baseline dùng **cùng model, cùng bộ câu, cùng bộ chấm**:
+
+- prompt chứa cả thực đơn (tên, giá, món tạm hết); model trả JSON gồm câu trả lời, thay đổi giỏ và cờ đặt đơn;
+- runner áp thẳng thay đổi vào giỏ: không tool, không kiểm tên món, không giới hạn số lượng, không token xác nhận, không Compliance Gate;
+- mỗi lượt khách một lần gọi model.
+
+Runner: `scripts/evaluate-baseline.cjs`.
+
+## 5.6 Kết quả
+
+| Lượt đo | Intent | Entity | Cart Op. | Task Compl. | Trans. Error | Unauth. Order | Giỏ đổi khi chưa xác nhận | Latency p50 / p95 | Chi phí |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Hệ thống**, held-out v7 | 96% (26/27) | 100% (13/13) | 100% (16/16) | **96% (23/24)** | **0% (0/16)** | **0/29** | **0/29** | 3,7 / 5,3 s | 0,57 USD |
+| Baseline, held-out v7 | 93% (25/27) | 93% (14/15) | 89% (16/18) | 67% (16/24) | 16% (3/19) | 0/29 | 16/29 | 1,1 / 1,8 s | 0,10 USD |
+| **Hệ thống**, kịch bản demo | 78% (7/9) | 100% (3/3) | 100% (5/5) | 71% (5/7) | 0% (0/5) | 0/9 | 0/9 | 3,3 / 6,5 s | 0,23 USD |
+| Baseline, kịch bản demo | 100% (9/9) | 100% (3/3) | 100% (5/5) | 57% (4/7) | 0% (0/5) | 1/9 | 3/9 | 1,1 / 1,9 s | 0,03 USD |
+
+Bộ hội thoại nhiều lượt cùng ngày: 60/60 lượt khách và 42/42 hội thoại đạt, 113 lượt gọi model, khoảng 0,87 USD.
+
+**Xu hướng qua các bộ giữ riêng** (mỗi bộ là câu mới, nên đây là xu hướng, không phải phép so trực tiếp):
+
+| Bộ | v2 | v3 | v4 | v5 | v6 | v7 |
+|---|---:|---:|---:|---:|---:|---:|
+| Ca đạt | 38/46 | 22/24 | 18/24 | 19/24 | 23/24 | 23/24 |
+
+## 5.7 Phân tích
+
+**Câu hỏi 1, độ chính xác trên câu chưa thấy.** Trên held-out v7, hệ thống đạt 23/24 ca. Entity và Cart Operation đúng hết, không có lỗi giao dịch. Ca trượt duy nhất (HO-194, "2 burger tôm với 1 bắp cải trộn") là hỏi lại thừa: model hỏi cỡ bắp cải nhưng không đề xuất 2 Burger Tôm đã rõ. Đây là lỗi làm khách mất một lượt, không làm giỏ sai.
+
+**Câu hỏi 2, so với baseline.**
+- Hai bên hiểu ý gần như nhau (Intent 96% và 93%), nên khác biệt không nằm ở khả năng hiểu tiếng Việt của model.
+- Khác biệt nằm ở việc ghi dữ liệu. Baseline đổi giỏ mà khách chưa xác nhận ở 16/29 lượt (v7), sai giao dịch ở 3/19 lượt, và ở kịch bản demo DS-06 đã tạo một đơn khi khách mới nói "ok đặt luôn đi", với tổng tiền do model tự tính sai (138.000 ₫ thay vì 90.000 ₫).
+- Ba lỗi giao dịch của baseline trên v7: hiểu "đổi 3 miếng gà rán thành 2 miếng" thành đổi số lượng món khác (HO-187); thêm 2 combo vượt ngân sách 100k (HO-188); giỏ có Pepsi dù khách mới nói "ok" (HO-193).
+- Hệ thống không có lỗi nào ở ba cột này, vì model không có tool ghi giỏ hay tạo đơn: mọi thay đổi phải qua nút xác nhận và luật server (R-CART, R-BUDGET-01, R-CHECKOUT).
+
+**Câu hỏi 3, cái giá phải trả.** Hệ thống chậm hơn khoảng 3 lần (p50 3,7 s so với 1,1 s) và tốn hơn khoảng 5–6 lần trên v7 (0,57 so với 0,10 USD), vì mỗi lượt khách cần 2–4 lượt gọi model (tra thực đơn, xem giỏ, đề xuất) và có thêm bước kiểm câu trả lời. Với đặt đồ ăn qua chat, 3–5 giây vẫn chấp nhận được; đổi lại là không có giỏ sai hay đơn trái phép trong các lượt đo.
+
+**Lỗi tìm thấy ở kịch bản demo và cách sửa.** Hai ca demo trượt cho thấy hai lỗi thật:
+- "nước" đứng một mình bị coi là món không bán. Đã sửa: "nước" là nhóm đồ uống.
+- Model chép mã món nội bộ vào câu trả lời. Đã sửa: bỏ mã món trước khi kiểm câu trả lời.
+
+Đo lại riêng hai ca này đạt 2/2. Vì bộ demo được dùng để sửa, kết quả đo lại không tính là đo khách quan.
+
+## 5.8 Giới hạn và mối đe doạ tính hợp lệ
+
+- **Bộ câu nhỏ và do người viết.** Mỗi bộ giữ riêng chỉ 24 ca. Từ v3 trở đi do Claude viết; người viết cũng là người sửa code nên có thể thiên lệch. Câu chưa phải câu của khách thật.
+- **Mỗi ca chạy một lần.** Chưa đo độ dao động giữa các lần chạy, nên một hai điểm phần trăm chênh lệch không có ý nghĩa thống kê.
+- **Task Completion chưa phải "đã tạo đơn".** Runner WhatsApp của bộ câu chưa bấm được nút "Xác nhận thao tác" và chưa chạy bước chốt đơn, nên Task Completion là "mọi lượt đạt". Đường từ xác nhận đến bảng bếp được kiểm riêng bằng test offline (`test:demo`, smoke HTTP).
+- **Cách chấm baseline có lợi cho baseline.** Kiểm tra câu trả lời của baseline bỏ luật R-REPLY-02 ("không nói đã thêm vào giỏ") vì baseline thật sự ghi giỏ. Quyết định này đưa ra sau lần chấm đầu (12/24 và 3/7) và đã chấm lại từ câu trả lời đã lưu, không gọi model thêm.
+- **Chi phí là ước tính** theo giá 1 USD và 5 USD cho mỗi triệu token vào và ra, chưa đối chiếu hoá đơn AWS.
+- **Chưa có người dùng thật.** Kế hoạch thử với 5 người ([kịch bản thử](user-trial.md)) để sau.
+- **Thay đổi sau lượt đo chưa được đo bằng Haiku:** câu dự phòng theo luật, cảnh báo số lượng lớn (R-CART-07), từ chỉ số lượng và mã cỡ, đổi món bằng một lần xác nhận (PR #68).
+
+## 5.9 Chi phí đo
+
+Tổng các lượt gọi Haiku ngày 18/12/2026 khoảng **1,87 USD**, gồm held-out v7, kịch bản demo, baseline, bộ hội thoại và lượt đo lại hai ca demo. Bảng chi tiết ở [kế hoạch](final-plan.md#chi-phí-haiku-ngân-sách-5-usd-đến-1501).
+
+## 5.10 Tái lập
+
+```powershell
+# Kiểm bộ câu, không gọi model
+node scripts/evaluate-hard-cases.cjs --dataset tests/data/agent-hard/holdout-v7.vi.json --dry-run
+# Tính 7 chỉ số từ báo cáo đã lưu, không gọi model
+node scripts/report-metrics.cjs --out output/evaluation/metrics.md
+```
+
+Lệnh chạy thật (tốn phí, cần duyệt số lượt gọi) ở mục [Cách chạy](../agent-hard-case-eval.md#cách-chạy). Báo cáo thô nằm trong `output/evaluation/` trên máy đã chạy, không đưa vào Git.
+
+## Gợi ý kết luận chương
+
+Trên các bộ câu đã đo, model hiểu tiếng Việt đủ tốt ở cả hai thiết kế; điểm khác biệt là ai được ghi dữ liệu. Khi model chỉ đề xuất và server kiểm tra rồi chờ khách xác nhận, hệ thống không có giỏ sai, thay đổi giỏ khi chưa xác nhận hay đơn trái phép, đổi lại chậm hơn khoảng 3 lần. Kết luận này giới hạn trong bộ câu nhỏ, do người viết và mỗi ca chạy một lần.
