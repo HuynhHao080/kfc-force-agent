@@ -63,6 +63,8 @@ Khi bấm "Đặt đơn", server gọi `checkoutService.checkout` với cùng sc
 - "Huỷ chốt đơn" giữ nguyên giỏ. Bản nháp chốt đơn hết hạn sau 30 phút.
 - Chế độ `KFC_PURCHASE_ASSISTANT=1` (chuyển sang website KFC) không nhận đặt đơn qua WhatsApp.
 
+**Tra cứu đơn gần nhất.** Bấm “Xem đơn gần nhất” trong tin đặt đơn thành công hoặc nhắn “xem đơn”, “trạng thái đơn”. Bot đọc đơn mới nhất gắn với người gửi và trả mã đơn, trạng thái, hình thức nhận và tổng tiền. Mỗi lần hỏi đều đọc trạng thái hiện tại từ hệ thống. Tra cứu không gọi AI và khách có thể hỏi ngay khi đang điền thông tin cho đơn tiếp theo.
+
 **Món hết giữa chừng.** Bếp báo "Hết món" hoặc "Có lại" bằng một lần bấm ở mục "Món tạm hết" trên bảng bếp (`PATCH /api/admin/menu/availability`). Lệnh này chỉ đổi cờ còn món (`isAvailable`), ghi lịch sử thay đổi thực đơn và chạy dưới cùng khoá `SHOP_ORDER_GATE` với bước đặt đơn. Dữ liệu menu chỉ có một nguồn là kho của server, không có cache riêng.
 
 - **Agent:** mỗi công cụ (tìm món, đơn cũ, tạo đề xuất) và bước kiểm tra câu trả lời đều đọc lại menu, không dùng bản đọc lúc đầu lượt. Món vừa hết bị giữ lại khỏi đề xuất; model nhận tên món và các món gần giống đang bán.

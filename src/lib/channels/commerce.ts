@@ -1,4 +1,7 @@
 import type { PendingConfirmation } from "@/lib/agent/confirmation";
+import type { Order } from "@/lib/types/order";
+
+export type ChannelOrderSummary = Pick<Order, "id" | "status" | "fulfillment" | "total">;
 
 export interface ChannelCartLine {
   name: string;
@@ -24,6 +27,7 @@ export interface ChannelQuote {
 export interface ChannelCommercePort {
   /** Giỏ hiện tại; null khi trống. */
   cart(userId: string): Promise<{ lines: ChannelCartLine[]; subtotal: number } | null>;
+  latestOrder(userId: string): Promise<ChannelOrderSummary | null>;
   /** Lời báo cho khách khi giỏ có món vừa hết hoặc đã ngừng bán (theo menu lúc này); undefined khi không có. */
   soldOut?(userId: string): Promise<string | undefined>;
   pendingConfirmation(userId: string): Promise<PendingConfirmation | null>;
@@ -67,6 +71,16 @@ export function servicesCommercePort(): ChannelCommercePort {
         lines: view.items.map((line) => ({ name: line.nameSnapshot, quantity: line.quantity, unitPrice: line.unitPrice })),
         subtotal: view.cart.subtotal,
       };
+    },
+    async latestOrder(userId) {
+      const orders = await (await load()).orderService.getUserOrders(userId);
+      let latest: Order | undefined;
+      for (const order of orders) {
+        if (order.userId === userId && (!latest || order.createdAt >= latest.createdAt)) latest = order;
+      }
+      if (!latest) return null;
+      const { id, status, fulfillment, total } = latest;
+      return { id, status, fulfillment, total };
     },
     async soldOut(userId) {
       const view = await (await load()).cartService.getCartView(userId);

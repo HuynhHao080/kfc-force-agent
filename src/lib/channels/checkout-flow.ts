@@ -1,15 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { DomainError } from "@/lib/domain-error";
 import type { ChannelCommercePort, ChannelQuote } from "./commerce";
-import { BUTTON, CANCEL_CHECKOUT_BUTTON, DEMO_PRICE_NOTE, money, withCheckoutButton } from "./messages";
+import { BUTTON, CANCEL_CHECKOUT_BUTTON, DEMO_PRICE_NOTE, money, orderCode, withCheckoutButton, withLatestOrderButton } from "./messages";
 import type { CheckoutDraft, ConversationState, OutboundMessage } from "./types";
 import { vietnamPhoneFromWaId } from "./whatsapp/identity";
 
 /** Bản nháp chốt đơn bỏ dở quá lâu thì hết hạn; tin chữ sau đó lại đi tới agent. */
 export const CHECKOUT_TTL_MS = 30 * 60 * 1000;
-
-/** Mã đơn như admin và kitchen board hiển thị. */
-export const orderCode = (orderId: string) => "#" + orderId.slice(-8).toUpperCase();
 
 export interface FlowContext {
   userId: string;
@@ -171,7 +168,7 @@ export function cancelCheckout(): FlowResult {
 export async function placeOrder(ctx: FlowContext, token: string): Promise<FlowResult> {
   const last = ctx.state.lastOrder;
   if (last?.token === token)
-    return { replies: [text(`Đơn ${orderCode(last.orderId)} đã được đặt rồi (tổng ${money(last.total)}), bạn không cần bấm lại nhé.`)] };
+    return { replies: [withLatestOrderButton(`Đơn ${orderCode(last.orderId)} đã được đặt rồi (tổng ${money(last.total)}), bạn không cần bấm lại nhé.`)] };
   const draft = activeCheckout(ctx.state, ctx.now?.());
   if (!draft?.review) return restart();
   if (draft.review.token !== token) return advance(ctx, draft, "Nút này thuộc bản xem lại cũ, mình gửi lại thông tin đơn mới nhất:");
@@ -187,7 +184,7 @@ export async function placeOrder(ctx: FlowContext, token: string): Promise<FlowR
     const placedAt = (ctx.now ?? (() => new Date()))().toISOString();
     return {
       patch: { checkout: null, lastOrder: { token, orderId: order.orderId, total: order.total, placedAt } },
-      replies: [text(`Đặt đơn thành công. Mã đơn ${orderCode(order.orderId)}, tổng ${money(order.total)}. Cửa hàng đã nhận đơn; mình sẽ nhắn khi đơn được chuẩn bị nhé.`)],
+      replies: [withLatestOrderButton(`Đặt đơn thành công. Mã đơn ${orderCode(order.orderId)}, tổng ${money(order.total)}. Cửa hàng đã nhận đơn; mình sẽ nhắn khi đơn được chuẩn bị nhé.`)],
     };
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
