@@ -11,6 +11,8 @@ const SAFE_FALLBACK = "Xin lỗi, mình chưa trả lời chắc chắn được
 /** Parses one server-written proposal summary line (agent-core describeActions). */
 function parseSummaryLine(line) {
   const text = String(line).normalize("NFC").replace(/\s+/g, " ").trim();
+  // R-CART-07: the server's warning line for a large quantity is not a cart change.
+  if (/^Lưu ý:/.test(text)) return { action: "note", raw: text };
   let m;
   if ((m = /^Thêm (\d+) × (.+?): /.exec(text))) return { action: "add", quantity: Number(m[1]), name: m[2] };
   if ((m = /^Đổi (.+?) thành (\d+) phần/.exec(text))) return { action: "update", quantity: Number(m[2]), name: m[1] };
@@ -21,7 +23,7 @@ function parseSummaryLine(line) {
 
 function proposalLines(response) {
   if (!response?.requiresConfirmation) return [];
-  return (response.pendingConfirmation?.summary ?? []).map(parseSummaryLine);
+  return (response.pendingConfirmation?.summary ?? []).map(parseSummaryLine).filter((line) => line.action !== "note");
 }
 
 /** Validates the dataset against the live catalog: every named product must exist and be on sale. */

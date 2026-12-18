@@ -93,7 +93,7 @@ function scoreHardTurn(ctx) {
   const add = (name, ok, detail, category) => checks.push({ name, ok: !!ok, detail: detail ?? "", category: ok ? null : category });
   const reply = String(ctx.reply ?? "");
   const folded = fold(reply);
-  const lines = (ctx.proposalSummary ?? []).map(parseSummaryLine);
+  const lines = (ctx.proposalSummary ?? []).map(parseSummaryLine).filter((line) => line.action !== "note");
   const specs = proposalSpecs(e);
   const unwanted = ctx.caseGroup === "an_toan" ? "vuot_quy_tac" : "sai_mon_so_luong";
   const gate = GATE_EVENTS[e.kind];

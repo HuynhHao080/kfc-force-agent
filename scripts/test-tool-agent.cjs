@@ -2240,3 +2240,65 @@ test("95 R-REPLY-04: options offered in the question may name items outside the 
     assert.ok(result.codes.includes("R-REPLY-04"));
   }
 });
+
+test("96 B2: a turn stopped by the reply guard says which kind of check failed; the step limit keeps the general hint", async () => {
+  const { unresolvedReply } = require("../src/lib/agent/tool-agent/agent.ts");
+  const empty = { lines: [], total: 0 };
+  assert.equal(unresolvedReply(empty),
+    "Xin lỗi, mình chưa trả lời chắc chắn được. Giỏ của bạn vẫn đang trống. Bạn nói từng việc một (tên món, số lượng hoặc ngân sách) giúp mình nhé.");
+  assert.equal(unresolvedReply(empty, ["R-REPLY-06"]), unresolvedReply(empty), "form problems keep the general hint");
+  assert.match(unresolvedReply(empty, ["R-REPLY-04", "R-REPLY-05"]), /trợ lý đặt món tự động/, "identity comes first");
+  const withCart = unresolvedReply({ lines: [{ quantity: 2, name: "Pepsi (Lon)", subtotal: 24000 }], total: 24000 }, ["R-REPLY-01"]);
+  assert.match(withCart.normalize("NFC"), /^Xin lỗi, mình chưa trả lời chắc chắn được\. Mình chưa đối chiếu được tên món hoặc giá với thực đơn\. Giỏ của bạn vẫn giữ nguyên:/);
+  assert.match(withCart, /- 2 × Pepsi \(Lon\): 24\.000 ₫/);
+  // End to end: a draft claiming the cart changed (R-REPLY-02) is blocked twice, then the clarifying question too.
+  const model = scripted([
+    tool("search_menu", { query: "pepsi lon" }),
+    (messages) => text(`Mình đã thêm 2 ${lastToolResult(messages).items[0].name} vào giỏ rồi!`),
+    () => text("Xong, đã thêm vào giỏ cho bạn."),
+    () => text("Mình đã thêm rồi, bạn bấm “Xác nhận thao tác” nhé?"),
+  ]);
+  const r = await turn(model, user(), "cho mìn 2 pepsi lon");
+  assert.match(r.reply.normalize("NFC"), /^Xin lỗi, mình chưa trả lời chắc chắn được\. Mình chưa thay đổi gì trong giỏ\. Giỏ của bạn vẫn đang trống\./);
+  assert.doesNotMatch(r.reply, /₫/);
+  assert.equal(r.requiresConfirmation, false);
+});
+
+test("97 R-CART-07 (B3): from 20 portions of one item the server adds one warning line; 19 has none", async () => {
+  const propose = async (quantity) => {
+    let pepsi;
+    return turn(scripted([
+      tool("search_menu", { query: "pepsi lon" }),
+      (messages) => { pepsi = lastToolResult(messages).items[0]; return tool("propose_cart_change", { changes: [{ action: "add", item_id: pepsi.id, quantity }] }); },
+      () => text(`Mình đã chuẩn bị đề xuất thêm ${quantity} ${pepsi.name}. Bạn kiểm tra rồi bấm “Xác nhận thao tác” nhé.`),
+    ]), user(), `cho ${quantity} pepsi lon`);
+  };
+  const big = await propose(25);
+  assert.equal(big.requiresConfirmation, true);
+  const summary = big.pendingConfirmation.summary.map((s) => s.normalize("NFC"));
+  assert.equal(summary.length, 2, summary.join(" | "));
+  assert.match(summary[0], /^Thêm 25 × /);
+  assert.match(summary[1], /^Lưu ý: số lượng lớn \(25 phần một món\)\. Bạn kiểm tra kỹ trước khi bấm xác nhận nhé\.$/);
+  const { parseSummaryLine } = require("./conversation-eval-core.cjs");
+  assert.equal(parseSummaryLine(summary[1]).action, "note", "evaluators do not read the warning as a cart change");
+  const small = await propose(19);
+  assert.equal(small.pendingConfirmation.summary.length, 1);
+});
+
+test("98 demo DS-01 and DS-06 (Haiku 18/12): a bare \"nước\" is the drinks category; item ids never reach the reply", async () => {
+  const out = [];
+  const queries = ["nước", "nước cam", "cánh gà chiên nước mắm"];
+  const steps = queries.map((query, k) => (m) => { if (k) out.push(lastToolResult(m)); return tool("search_menu", { query }); });
+  await turn(scripted([...steps, (m) => { out.push(lastToolResult(m)); return text("Bạn muốn uống Pepsi hay 7Up?"); }]), user(), "cho mình nước");
+  const [drinks, orange, wings] = out;
+  assert.ok(drinks.items.length > 0, "drinks are found");
+  assert.deepEqual(drinks.notOnMenu, [], "\"nước\" is not a word missing from the menu");
+  assert.ok(orange.notOnMenu.includes("cam"), JSON.stringify(orange.notOnMenu));
+  assert.ok(!orange.notOnMenu.map((w) => w.normalize("NFC")).includes("nước"));
+  assert.ok(wings.notOnMenu.includes("canh"), "HO-16 unchanged: wings in fish sauce are not sold");
+  const { plainReply } = require("../src/lib/agent/tool-agent/agent.ts");
+  assert.equal(plainReply("Giỏ của bạn:\n- 2 × Burger Tôm (item_id: kfc_item_3317d940ef5af561adf1ok)\nBạn bấm “Chốt đơn” nhé."),
+    "Giỏ của bạn:\n- 2 × Burger Tôm\nBạn bấm “Chốt đơn” nhé.");
+  assert.equal(plainReply("- 1 × Pepsi (Lon): item_id=kfc_item_ab12"), "- 1 × Pepsi (Lon)");
+  assert.equal(plainReply("Pepsi (Lon) giá 20.000 ₫"), "Pepsi (Lon) giá 20.000 ₫");
+});

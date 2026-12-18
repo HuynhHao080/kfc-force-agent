@@ -44,7 +44,7 @@ import {
 } from "@/lib/agent/providers/llm-provider";
 import { ToolExecutionContext, ToolResult } from "@/lib/agent/tools/agent-tool";
 import { toolRegistry } from "@/lib/agent/tools/tool-registry";
-import { getToolMapping, PolicyEngine } from "@/lib/policy/policy-engine";
+import { getToolMapping, LARGE_QUANTITY_FROM, largeQuantityNote, PolicyEngine } from "@/lib/policy/policy-engine";
 import { systemPrompt } from "@/lib/agent/prompts/system-prompt";
 import { catalogContext } from "./catalog-context";
 import { resolveMenuMention } from "./understanding/menu-resolver";
@@ -1726,7 +1726,7 @@ async function describeActions(
       style: "currency",
       currency: "VND",
     }).format(value);
-  return Promise.all(
+  const lines = await Promise.all(
     actions.map(async (action) => {
       const id = String(
         action.parameters.itemId ?? action.parameters.menuItemId ?? "",
@@ -1746,6 +1746,11 @@ async function describeActions(
       return "Xoá toàn bộ món trong giỏ hàng";
     }),
   );
+  // R-CART-07 (B3): a large quantity is still allowed up to MAX_ACTION_QUANTITY, with one warning line next to the button.
+  const largest = Math.max(0, ...actions
+    .filter((action) => action.type === "ADD_TO_CART" || action.type === "UPDATE_CART")
+    .map((action) => Number(action.parameters.quantity ?? 1)));
+  return largest >= LARGE_QUANTITY_FROM ? [...lines, largeQuantityNote(largest)] : lines;
 }
 
 function buildUserPrompt(message: string): string {

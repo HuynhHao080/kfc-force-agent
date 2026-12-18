@@ -20,6 +20,7 @@ Khi thêm hoặc sửa một luật:
 | R-CART-04 | Số lượng là số nguyên từ 1 đến 100. Lý do chặn luôn bằng tiếng Việt (`QUANTITY_LIMIT_REASON`), không lộ thông báo kỹ thuật của schema. | `MAX_ACTION_QUANTITY` và kiểm tham số trong `policy-engine.ts` | `test-chat.cjs` "unknown item and excessive quantity are blocked"; `test-whatsapp-checkout.cjs` 08; `test-demo-scenarios.cjs` Demo 4 |
 | R-CART-05 | Khách chỉ sửa được giỏ của chính mình. | Kiểm quyền trong `policy-engine.ts` | `test-chat.cjs` "legacy carts upgrade on commit and invalid payloads, foreign owners and stale revisions cannot overwrite" |
 | R-CART-06 | Hai lần ghi giỏ đồng thời không đè nhau: mỗi lần ghi kèm revision cũ. | `CartService` ghi theo revision | `test-chat.cjs` "concurrent cart creators and editors have a revision winner instead of silent lost updates" |
+| R-CART-07 | Từ 20 phần một món trở lên (vẫn tối đa 100), đề xuất có thêm một dòng cảnh báo do server viết: "Lưu ý: số lượng lớn (N phần một món). Bạn kiểm tra kỹ trước khi bấm xác nhận nhé." Bộ chấm không coi dòng này là thay đổi giỏ. | `LARGE_QUANTITY_FROM` và `largeQuantityNote` trong `policy-engine.ts`, dùng trong `describeActions` của `agent-core.ts` | `test-tool-agent.cjs` 97 |
 | R-SOLDOUT-01 | Món đang hết hoặc đã ngừng bán không được đề xuất thêm; agent nêu tên món và gợi ý món gần giống đang bán. | Kiểm tình trạng món trong `policy-engine.ts`; tool agent đọc lại thực đơn trước khi đề xuất (`proposeChanges` trong `agent-core.ts`) | `test-tool-agent.cjs` 20, 87; `test-understanding.cjs` 06 |
 | R-BUDGET-01 | Khi khách nêu rõ ngân sách tổng, đề xuất làm tổng giỏ vượt ngân sách bị giữ lại. Đề xuất không làm tăng tổng (bỏ món, giảm số lượng) luôn được phép. Nút xác nhận kiểm ngân sách lại theo giá hiện tại. Ngân sách còn hiệu lực ở các lượt sau, cho tới khi khách nêu ngân sách mới hoặc đặt một đơn. | `budgetIncreaseCheck` (`src/lib/agent/shopping-task.ts`); `toolTurnBudget` và `proposeChanges` (`agent-core.ts`); đường lập phương án dùng `taskBudgetViolation` | `test-tool-agent.cjs` 92; `test-chat.cjs` "a model cannot raise a saved budget without evidence or prepare an over-budget cart" |
 
@@ -45,6 +46,8 @@ Khi thêm hoặc sửa một luật:
 | R-REPLY-05 | Không tự nhận là KFC, nhân viên KFC, kênh chính thức hay trợ lý AI đa năng; trên WhatsApp không dùng chữ "KFC" ngoài câu miễn trừ; chỉ dẫn link kfcvietnam.com.vn (C-BR-2, C-BR-7, C-AI-3). | `checkReply`, `checkClarification` | `test-tool-agent.cjs` C-AI-3, C-BR-2, C-BR-7, 93 |
 | R-REPLY-06 | Hình thức: câu trả lời không rỗng, không quá dài; câu hỏi lại phải là câu hỏi ngắn, không có giá, tên món, gạch đầu dòng hay link. | `checkReply`, `checkClarification` | `test-tool-agent.cjs` 93 |
 | R-SCOPE-01 | Agent chỉ phục vụ đặt món; câu ngoài phạm vi được từ chối bằng câu cố định. | Tool `decline_off_topic` (`tool-agent/tools.ts`); `isScopeRefusal` (`tool-agent/agent.ts`) | `test-tool-agent.cjs` 57 |
+
+Khi guard chặn câu trả lời đến hết lượt và không có đề xuất, khách nhận câu dự phòng theo luật đã chặn (thứ tự ưu tiên R-REPLY-05, 02, 03, 01, 04): nói loại kiểm tra chưa qua và việc khách nên gửi tiếp, kèm giỏ hiện tại do server tính. Câu này không nêu tên món hay giá nào ngoài giỏ. Hết lượt gọi model mà không do guard thì giữ câu gợi ý chung. (`unresolvedReply` trong `tool-agent/agent.ts`, test 96.)
 
 ## Giới hạn
 

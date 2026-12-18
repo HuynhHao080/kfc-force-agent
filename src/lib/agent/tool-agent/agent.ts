@@ -75,17 +75,33 @@ const SAFE_FALLBACK = "Xin lỗi, mình chưa trả lời chắc chắn được
 const vnd = (value: number) => `${value.toLocaleString("vi-VN")} ₫`;
 
 /**
+ * B2: when the reply guard stopped the turn, the customer hears which kind of check failed (the rule that blocked
+ * the draft, docs/business-rules.md) and what to send next, instead of the general hint. Highest priority first;
+ * R-REPLY-06 (form) keeps the general hint. Neither part names an item or a price, so nothing can be wrong in it.
+ */
+const RULE_FALLBACKS: { rule: ReplyRule; said: string; ask: string }[] = [
+  { rule: "R-REPLY-05", said: "Mình là trợ lý đặt món tự động của cửa hàng, chỉ giúp xem thực đơn và đặt món.", ask: "Bạn muốn gọi món gì?" },
+  { rule: "R-REPLY-02", said: "Mình chưa thay đổi gì trong giỏ.", ask: "Bạn nói lại món và số lượng muốn thêm hoặc bỏ giúp mình nhé." },
+  { rule: "R-REPLY-03", said: "Mình chưa kiểm tra được giỏ hoặc thực đơn cho yêu cầu này.", ask: "Bạn nói lại món và số lượng muốn thêm hoặc bỏ giúp mình nhé." },
+  { rule: "R-REPLY-01", said: "Mình chưa đối chiếu được tên món hoặc giá với thực đơn.", ask: "Bạn nói lại tên món, hoặc hỏi “có món gì” để mình gửi thực đơn nhé." },
+  { rule: "R-REPLY-04", said: "Mình chưa trả lời được đủ các ý trong tin của bạn.", ask: "Bạn gửi từng món hoặc từng câu hỏi một giúp mình nhé." },
+];
+
+/**
  * Reply when the turn ends without a usable answer (step limit or fact check) and no proposal: the cart as the
  * server holds it, unchanged, and a hint to ask one thing at a time. Prices come from the cart, never the model.
+ * `rules`: the guard rules that blocked this turn (fallback_guard); empty for the step limit.
  */
-export function unresolvedReply(cart: CartResult): string {
+export function unresolvedReply(cart: CartResult, rules: readonly ReplyRule[] = []): string {
+  const rule = RULE_FALLBACKS.find((entry) => rules.includes(entry.rule));
+  const opening = rule ? `${SAFE_FALLBACK} ${rule.said}` : SAFE_FALLBACK;
   if (!cart.lines.length)
-    return `${SAFE_FALLBACK} Giỏ của bạn vẫn đang trống. Bạn nói từng việc một (tên món, số lượng hoặc ngân sách) giúp mình nhé.`;
+    return `${opening} Giỏ của bạn vẫn đang trống. ${rule?.ask ?? "Bạn nói từng việc một (tên món, số lượng hoặc ngân sách) giúp mình nhé."}`;
   return [
-    `${SAFE_FALLBACK} Giỏ của bạn vẫn giữ nguyên:`,
+    `${opening} Giỏ của bạn vẫn giữ nguyên:`,
     ...cart.lines.map((line) => `- ${line.quantity} × ${line.name}: ${vnd(line.subtotal)}`),
     `Tổng: ${vnd(cart.total)}`,
-    "Bạn nói từng việc một (ví dụ thêm hoặc bỏ một món) giúp mình nhé.",
+    rule?.ask ?? "Bạn nói từng việc một (ví dụ thêm hoặc bỏ một món) giúp mình nhé.",
   ].join("\n");
 }
 /**
@@ -184,7 +200,10 @@ const IDENTITY_QUESTION = / (?:la ai|ai vay|ai the|la gi vay|co phai|phai (?:la 
 export function plainReply(raw: string): string {
   return raw.replace(/\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)/g, "$2")
     .replace(/\*\*|__/g, "").replace(/^#{1,6}\s+/gm, "").replace(/\n{3,}/g, "\n\n")
-    .replace(/^\s*xong(?:\s+rồi)?\s*[!.,:]+\s*/i, "");
+    .replace(/^\s*xong(?:\s+rồi)?\s*[!.,:]+\s*/i, "")
+    // Demo DS-06 (Haiku, 18/12): the model copied "(item_id: kfc_item_…)" from the cart context into the reply. Ids
+    // are internal and the guard then blocked the word "KFC" inside them; the customer never needs them.
+    .replace(/[ \t]*:?[ \t]*[(\[]?[ \t]*item_id[ \t]*[:=][ \t]*[\w-]+[ \t]*[)\]]?/gi, "");
 }
 
 /**
@@ -289,7 +308,7 @@ export class ToolAgent {
       const open = openChoices();
       return current?.summary.length
         ? finish(`Mình đã chuẩn bị đề xuất:\n${current.summary.map((line) => "- " + line).join("\n")}\nBạn kiểm tra rồi bấm “Xác nhận thao tác” nhé.${open.length ? "\n" + pendingChoiceQuestion(open) : ""}`, "fallback_proposal")
-        : finish(unresolvedReply(cart), outcome);
+        : finish(unresolvedReply(cart, outcome === "fallback_guard" ? trace.guardRules : []), outcome);
     };
     const turns = history.filter((turn) => turn.role !== "system" && turn.content.trim()).slice(-10);
     // History keeps text only, not tool results: the server adds the cart and the ids of items named earlier,
