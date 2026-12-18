@@ -109,7 +109,7 @@ Một tin cần lập phương án có thể dùng đến 4 lượt gọi model 
 
 - Chụp màn hình điện thoại (che số điện thoại) và bảng bếp. Ghi kết quả vào mục "Thử với Meta thật" của [kênh WhatsApp](whatsapp-channel.md).
 - Log của app chỉ ghi số đã che. Không đưa token, App secret, số điện thoại hay nội dung chat thật vào Git.
-- Xong thì tắt tunnel. Nếu không demo nữa, xoá app Meta hoặc thu hồi token.
+- Xong thì tắt tunnel. Token, vai trò thành viên và việc cần làm khi kết thúc dự án: xem [thiết lập Meta](whatsapp-setup.md).
 
 ## Giới hạn
 
