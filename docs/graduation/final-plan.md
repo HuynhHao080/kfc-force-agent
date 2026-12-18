@@ -26,8 +26,8 @@ Cập nhật ngày 18/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 
 - [x] P1 semantic layer (PR #71), P2 luật ngân sách R-BUDGET-01 và bảng luật (PR #72), P3 trace từng lượt có mã luật và phiên bản (PR #73). Đã vào `main` qua #74 (`a745b3b`), CI xanh.
 - [x] A1. Rút gọn prompt (5.948 → 5.586 ký tự, test 94) và held-out v7 (khoá ngày 18/12, commit `9016fd4`): PR #75, chờ review.
-- [ ] A2. Merge các PR WhatsApp của Hào theo thứ tự #67 → #68 → #64 → #66. #64 sẽ xung đột file test với #68; cách giải đã ghi trong comment ở #64. #65 chỉ sửa giao diện nên để sau. #69 chờ sau khi phát hành.
-- [ ] A3. Sau khi #68 vào main: gộp tham số mới của `storePendingProposal` từ #68 và #72 thành một object.
+- [ ] A2. Merge các PR WhatsApp của Hào theo thứ tự #67 → #68 → #64 → #66. #67 (`763bb93`) và #68 (`9e98ec5`) đã vào `main` ngày 18/12, CI xanh. #64 và #66 còn là nháp; #64 giờ xung đột file test với `main`, cách giải đã ghi trong comment ở #64. #65 chỉ sửa giao diện nên để sau. #69 chờ sau khi phát hành.
+- [x] A3. Gộp tham số của `storePendingProposal` từ #68 và #72 thành một object `{ budgetVnd, replacementSummary }` (commit `cad23d6` trên nhánh của #68). Đổi món vẫn kiểm ngân sách chặt hơn R-BUDGET-01: giỏ đã vượt ngân sách thì đổi sang món rẻ hơn cũng bị chặn; muốn thống nhất thì làm PR riêng.
 
 ## B. Agent làm đúng tác vụ (offline, không tốn phí)
 
@@ -62,7 +62,7 @@ Cập nhật ngày 18/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 - [x] Chọn stack `kfc-graduation-pilot` ở tài khoản ...0098.
 - [ ] D1. Làm rõ ai giữ tài khoản ...0098, ai phát hành và có nâng được trần 25 lượt/ngày không. Đã hỏi trong PR #69, chưa có trả lời. Máy của VINO chưa có quyền vào tài khoản này.
 - [ ] D2. Kiểm tra stack đang chạy gọi được Haiku 4.5 (template trên `main` đã cấp quyền).
-- [ ] D3. Phát hành mã mới, cấu hình webhook WhatsApp (người dùng tự dán token), viết `docs/whatsapp-setup.md`.
+- [ ] D3. Phát hành mã mới, cấu hình webhook WhatsApp (người dùng tự dán token). Đã viết [`docs/whatsapp-setup.md`](../whatsapp-setup.md): vai trò thành viên, System User token, tên hiển thị, kết thúc dự án.
 - [ ] D4. Nghiệm thu trên AWS bằng số máy của người dùng: chạy mock trước, rồi 6 kịch bản demo với Haiku.
 - [ ] D5. Các mục tuân thủ còn mở: deploy lịch xoá dữ liệu 90 ngày, C-SEC-3, C-SEC-4, ảnh đại diện. Nếu không làm WAF thì ghi là giới hạn.
 
@@ -84,7 +84,7 @@ Cập nhật ngày 18/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 
 ## Thứ tự làm
 
-A1 → B1 → B7 → C1–C3 → C4 → B2–B5 → E1: đã xong ngày 18/12, chờ review và merge theo thứ tự #75, #77 → #78 → #79 → #80 → #81 → #82. Còn lại: B4 (Hào, sau #66), B6 (chờ quyết định), D (chờ Hào trả lời ở #69), E2 (người dùng cài Ollama, rồi đo), F.
+A1 → B1 → B7 → C1–C3 → C4 → B2–B5 → E1: đã xong và đã vào `main` ngày 18/12 (#75, #77–#82), cùng #67, #68 của Hào. Còn lại: B4 (Hào, sau #66), B6 (chờ quyết định), D (chờ Hào trả lời ở #69), E2 (người dùng cài Ollama, rồi đo), F.
 
 ## Chi phí Haiku (ngân sách 5 USD đến 15/01)
 
