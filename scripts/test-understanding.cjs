@@ -334,3 +334,28 @@ test("24 run 16, CV-02#2: product families a customer names, without the ones tu
   assert.deepEqual(namedProductFamilies("có pepsi với 7up không"), ["pepsi", "7up"], "'không' after the products is a question, not a refusal");
   assert.deepEqual(namedProductFamilies("chào shop"), []);
 });
+
+test("25 the shared vocabulary keeps the size and unit words the parsers used before it existed", () => {
+  const vocabulary = require("../src/lib/semantic/vocabulary.ts");
+  assert.match(vocabulary.SEMANTIC_VERSION, /^\d{4}-\d{2}-\d{2}\.\d+$/);
+  assert.deepEqual([...vocabulary.SIZE_TOKENS].sort(), ["chuan", "dai", "large", "lon", "tieu", "vua"]);
+  assert.deepEqual(vocabulary.SIZE_ALIAS_RULES.map(([pattern, token]) => [pattern.source, pattern.flags, token]), [
+    ["\\b(?:size m|medium|size vua|co vua)\\b", "g", "vua"],
+    ["\\b(?:size l|large|size lon)\\b", "g", "large"],
+    ["\\b(?:size xl|extra large|size dai)\\b", "g", "dai"],
+  ]);
+  assert.deepEqual(vocabulary.UNIT_WORDS, ["cai", "phan", "mieng", "lon", "ly", "hop", "suat", "chai"]);
+  assert.deepEqual(vocabulary.DRINK_CONTAINERS, ["ly", "lon", "chai"]);
+  assert.equal(vocabulary.SIZE_HINT, "vừa/lớn/đại/lon");
+  assert.deepEqual([...vocabulary.ACCENTLESS_SIZE_AMBIGUITY], [["lon", ["large"]]]);
+  assert.equal(vocabulary.ACCENTLESS_SIZE_AMBIGUITY.get("constructor"), undefined);
+  const { TOOL_DEFINITIONS } = require("../src/lib/agent/tool-agent/tools.ts");
+  assert.match(TOOL_DEFINITIONS.find((tool) => tool.name === "search_menu").description, /và cỡ \(vừa\/lớn\/đại\/lon\)\. /);
+  // Every bracketed label in the catalog is a defined size, except the two fries shakes' "(L)" and "( R)".
+  const labels = new Set(menu.flatMap((item) => [...item.name.matchAll(/\(([^)]+)\)/g)].map((match) => match[1])));
+  const defined = new Set(vocabulary.SIZES.map((size) => size.label));
+  assert.deepEqual([...labels].filter((label) => !defined.has(label)).sort(), [" R", "L"]);
+  assert.deepEqual([...defined].filter((label) => !labels.has(label)), []);
+  assert.deepEqual(names(resolve("pepsi size l")), ["Pepsi (Đại)"]);
+  assert.deepEqual(names(resolve("khoai tây chiên size m")), ["Khoai Tây Chiên (Vừa)"]);
+});

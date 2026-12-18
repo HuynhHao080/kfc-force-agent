@@ -97,6 +97,7 @@ async function main() {
   require("./register-typescript.cjs");
   const { services } = require("../src/lib/agent/agent-core.ts");
   const { ToolAgent, TOOL_AGENT_PROMPT, WHATSAPP_PROMPT_ADDENDUM } = require("../src/lib/agent/tool-agent/agent.ts");
+  const { SEMANTIC_VERSION } = require("../src/lib/semantic/vocabulary.ts");
   const { checkReply } = require("../src/lib/agent/tool-agent/reply-guard.ts");
   const { createChannelWorker } = require("../src/lib/channels/worker.ts");
   const { gateKeyword } = require("../src/lib/channels/compliance-gate.ts");
@@ -267,14 +268,14 @@ async function main() {
     runId, at: new Date().toISOString(), mode: args.real ? "bedrock" : "fake-model",
     model: args.real ? process.env.BEDROCK_MODEL_ID : "offline-fake-model", region: process.env.AWS_REGION ?? null,
     commit: git("rev-parse", "HEAD"), dirty: !!git("status", "--porcelain"),
-    promptSha256: sha256(TOOL_AGENT_PROMPT), whatsappPromptSha256: sha256(TOOL_AGENT_PROMPT + WHATSAPP_PROMPT_ADDENDUM), datasetVersion: dataset.version, datasetStatus: dataset.status, datasetSha256: sha256(raw),
+    promptSha256: sha256(TOOL_AGENT_PROMPT), whatsappPromptSha256: sha256(TOOL_AGENT_PROMPT + WHATSAPP_PROMPT_ADDENDUM), semanticVersion: SEMANTIC_VERSION, datasetVersion: dataset.version, datasetStatus: dataset.status, datasetSha256: sha256(raw),
     pricingUsdPerMTok: args.priceIn === null ? null : { input: args.priceIn, output: args.priceOut },
     approvedCalls: args.real ? args.approve : 0, modelCalls: args.real ? budgetUsed() : callsUsed,
     casesComplete: complete.length, casesNotComplete: results.length - complete.length,
     summary: rows, results,
   };
   print("\n" + markdownTable(rows));
-  print(`\nModel ${report.model} | prompt sha256 ${report.promptSha256.slice(0, 12)} (WhatsApp ${report.whatsappPromptSha256.slice(0, 12)}) | dataset v${report.datasetVersion} ${report.datasetSha256.slice(0, 12)} | commit ${String(report.commit).slice(0, 7)}${report.dirty ? "+dirty" : ""}`);
+  print(`\nModel ${report.model} | prompt sha256 ${report.promptSha256.slice(0, 12)} (WhatsApp ${report.whatsappPromptSha256.slice(0, 12)}) | semantic ${report.semanticVersion} | dataset v${report.datasetVersion} ${report.datasetSha256.slice(0, 12)} | commit ${String(report.commit).slice(0, 7)}${report.dirty ? "+dirty" : ""}`);
   print(`Lượt gọi model: ${report.modelCalls}${args.real ? `/${args.approve}` : " (model giả)"}; ca chưa chạy xong: ${report.casesNotComplete}`);
   const outDir = path.join(root, "output", "evaluation");
   fs.mkdirSync(outDir, { recursive: true });

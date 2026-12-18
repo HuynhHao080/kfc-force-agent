@@ -1,5 +1,6 @@
 import type { MenuItem } from "@/lib/types/menu";
 import { expandShorthand, foldText, hasDiacritics } from "./vietnamese-input";
+import { ACCENTLESS_SIZE_AMBIGUITY, DRINK_CONTAINERS, SIZE_ALIAS_RULES, SIZE_TOKENS, wordAlternation } from "@/lib/semantic/vocabulary";
 
 /**
  * Grounded menu mention resolution. The resolver can only return items that
@@ -62,9 +63,7 @@ const PHRASE_ALIASES: [RegExp, string][] = [
   [/\b(?:thuc uong|nuoc ngot|nuoc uong|do uong|nuoc giai khat|drinks?)\b/g, "douong"],
   [/\b(?:trang mieng|desserts?|do ngot)\b/g, "trangmieng"],
   [/\b(?:thuc an nhe|do an vat|an vat|snacks?|mon phu)\b/g, "anvat"],
-  [/\b(?:size m|medium|size vua|co vua)\b/g, "vua"],
-  [/\b(?:size l|large|size lon)\b/g, "large"],
-  [/\b(?:size xl|extra large|size dai)\b/g, "dai"],
+  ...SIZE_ALIAS_RULES,
 ];
 
 /**
@@ -139,9 +138,10 @@ export function partySize(message: string): number | undefined {
  * Whether an item is made for several people: the group and deal menus ("Combo Nhóm", buckets in "Ưu Đãi"), or a
  * description with two or more drinks ("… + 2 Ly Pepsi"). Catalog data only; no portion is guessed.
  */
+const DRINK_COUNT = new RegExp(`(?:^| )(\\d+) ${wordAlternation(DRINK_CONTAINERS)}(?= |$)`, "g");
 export function servesGroup(item: Pick<CatalogItem, "description" | "categoryName">): boolean {
   if (/(?:^| )(?:combo nhom|uu dai)(?: |$)/.test(foldText(item.categoryName ?? ""))) return true;
-  const drinks = [...foldText(item.description ?? "").replace(/[^a-z0-9]+/g, " ").matchAll(/(?:^| )(\d+) (?:ly|lon|chai)(?= |$)/g)]
+  const drinks = [...foldText(item.description ?? "").replace(/[^a-z0-9]+/g, " ").matchAll(DRINK_COUNT)]
     .reduce((sum, match) => sum + Number(match[1]), 0);
   return drinks >= 2;
 }
@@ -237,7 +237,7 @@ function expandQuery(mention: string, vocabulary: Vocabulary, options: { skipNum
     const options_ = new Set<string>();
     if (vocabulary.all.has(token)) options_.add(token);
     // Without accents "lon" may mean "lớn" (large) as well as "lon" (can).
-    if (accentFree && token === "lon") options_.add("large");
+    if (accentFree) for (const reading of ACCENTLESS_SIZE_AMBIGUITY.get(token) ?? []) options_.add(reading);
     // Held-out v4, HO-117 (14/12): "gà sốt mắm tỏi" for the menu's "Xốt"; "sốt" was a word not on the menu, so the model
     // said the dish was not sold. Initial consonants written either way (s/x, ch/tr) count when the swapped word is in
     // a product name.
@@ -273,7 +273,7 @@ const covers = (set: Set<string>, groups: Set<string>[]) =>
   groups.every((group) => [...group].some((token) => set.has(token)));
 
 /** Size words, after folding and aliasing ("Lớn" -> large). */
-const SIZE_WORDS = new Set(["large", "vua", "dai", "lon", "tieu", "chuan"]);
+const SIZE_WORDS = SIZE_TOKENS;
 
 const BUNDLE_WORDS = ["combo", "deal", "xo"];
 const isBundle = (row: Indexed) => BUNDLE_WORDS.some((word) => row.name.has(word));
