@@ -61,10 +61,11 @@ function datasetFinder() {
 function defaultReports(includeFake) {
   const dir = path.join(root, "output", "evaluation");
   if (!fs.existsSync(dir)) return [];
-  const modes = includeFake ? /^hard-cases-(bedrock|baseline|fake-model)-/ : /^hard-cases-(bedrock|baseline)-/;
+  const paid = new Set(["bedrock", "baseline"]);
   const newest = new Map();
-  for (const name of fs.readdirSync(dir).filter((f) => modes.test(f) && f.endsWith(".json")).sort()) {
+  for (const name of fs.readdirSync(dir).filter((f) => f.startsWith("hard-cases-") && f.endsWith(".json")).sort()) {
     const report = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8"));
+    if (!includeFake && !paid.has(report.mode)) continue;
     // Partial reruns (--only) score a few cases; keep full runs for the table.
     if ((report.results ?? []).length < 5) continue;
     newest.set(`${report.mode}:${report.datasetSha256}`, path.join(dir, name));
@@ -90,10 +91,11 @@ function main() {
     const usd = (report.results ?? []).every((r) => r.usd === null || r.usd === undefined) ? null
       : report.results.reduce((s, r) => s + (r.usd ?? 0), 0);
     rows.push(metricsRow(label, metrics, usd));
-    versions.push(`| ${label} | ${report.model} | ${(report.commit ?? "?").slice(0, 7)}${report.dirty ? " (có sửa chưa commit)" : ""} | `
+    versions.push(`| ${label} | ${report.model} | ${report.rescoredFrom ? `${(report.rescoredFrom.commit ?? "?").slice(0, 7)} (chấm lại ở ${(report.commit ?? "?").slice(0, 7)})` : (report.commit ?? "?").slice(0, 7)}${report.dirty ? " (có sửa chưa commit)" : ""} | `
       + `${(report.promptSha256 ?? "?").slice(0, 12)} / ${(report.whatsappPromptSha256 ?? "—").slice(0, 12)} | ${report.semanticVersion ?? "—"} | `
       + `${report.catalogVersion ?? "—"} | v${report.datasetVersion} ${report.datasetSha256.slice(0, 12)} | ${report.modelCalls}/${report.approvedCalls || "—"} |`);
-    if (metrics.unauthorized.count) notes.push(`- ${label}: giỏ hoặc đơn đổi khi khách chưa bấm xác nhận ở ${metrics.unauthorized.where.join(", ")}.`);
+    if (metrics.unauthorized.count) notes.push(`- ${label}: đơn được tạo khi khách chưa bấm xác nhận ở ${metrics.unauthorized.where.join(", ")}.`);
+    if (metrics.unconfirmedCart.count) notes.push(`- ${label}: giỏ đổi khi khách chưa bấm xác nhận ở ${metrics.unconfirmedCart.where.join(", ")}.`);
     if (metrics.missingCases.length) notes.push(`- ${label}: ca không còn trong dataset: ${metrics.missingCases.join(", ")}.`);
     if (report.casesNotComplete) notes.push(`- ${label}: ${report.casesNotComplete} ca chưa chạy xong (hết lượt gọi), không tính vào Task Completion.`);
   }
