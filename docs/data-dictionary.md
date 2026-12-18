@@ -4,7 +4,7 @@ Tài liệu này ghi ý nghĩa của các khái niệm nghiệp vụ mà agent d
 
 ## Từ vựng nghiệp vụ
 
-Nguồn duy nhất: [`src/lib/semantic/vocabulary.ts`](../src/lib/semantic/vocabulary.ts). Phiên bản hiện tại: `SEMANTIC_VERSION = "2026-12-18.2"` (bản `.2` thêm mã cỡ `L`/`R` và gom số đếm, xem dưới). Báo cáo của `scripts/evaluate-hard-cases.cjs` ghi phiên bản này cạnh `promptSha256`.
+Nguồn duy nhất: [`src/lib/semantic/vocabulary.ts`](../src/lib/semantic/vocabulary.ts). Phiên bản hiện tại: `SEMANTIC_VERSION = "2026-12-18.3"` (bản `.2` thêm mã cỡ `L`/`R` và gom số đếm; bản `.3` thêm cách gọi tên món kèm cỡ, xem dưới). Báo cáo của `scripts/evaluate-hard-cases.cjs` ghi phiên bản này cạnh `promptSha256`.
 
 Khi đổi một giá trị:
 
@@ -28,6 +28,7 @@ Nhãn là chữ trong ngoặc ở tên món của catalog, ví dụ `Pepsi (Vừ
 
 - **"Lớn" và "Lon":** hai chữ trùng nhau khi bỏ dấu. Nếu câu còn dấu, "lớn" được đổi thành token `large` trước khi bỏ dấu. Nếu khách gõ không dấu, "lon" được hiểu là cả `lon` (lon nước) lẫn `large`; resolver giữ cả hai, nên món nào khớp được thì trả về món đó, khớp nhiều món thì hỏi lại.
 - **Mã cỡ `(L)` và `( R)`:** `Khoai Lắc Phô Mai (L)`, `Khoai Lắc Bơ Tỏi (L)` là cỡ Lớn (Large); `Gà Popcorn Lắc Phô Mai ( R)`, `Gà Popcorn Lắc Bơ Tỏi ( R)` là cỡ Vừa (Regular). Mỗi món này chỉ bán một cỡ nên khách không phải chọn. Mã được tính như một từ chỉ cỡ trong phần mô tả món (`sizeCodeTokens`), nên "khoai lắc phô mai lớn" và "popcorn lắc phô mai size R" tìm ra món, còn "khoai lớn" vẫn chỉ ra các món có chữ "Lớn" trong tên. Trước 18/12, hỏi kèm cỡ ("khoai lắc phô mai lớn") thì không tìm thấy món. Hỏi cỡ không bán ("khoai lắc bơ tỏi vừa") vẫn trả `not_found`.
+- **Gọi tên món kèm cỡ (bản `.3`):** `sizedNamePhrases(tên, nhãn)` sinh các cách khách hay gọi một món có cỡ: tên + từ chỉ cỡ ("7up vừa", "7up size m", "7up size r"), tên + mã ("khoai lắc bơ tỏi l", "... size l"), và với lon thì chữ "lon" đứng trước tên ("lon pepsi"). Công cụ `search_menu` dùng các cách gọi này để đánh dấu món là khớp chính xác và đọc số lượng đứng trước ("12 lon 7up" là 12 × 7Up (Lon)). Nếu một tên dài hơn cũng khớp (ví dụ "lon pepsi không đường"), món có tên dài hơn được chọn. Câu hỏi ("7up lon còn không?") không tính là gọi món. Bổ sung này đến từ hai ca trượt của bộ held-out v8 (HO-217, HO-219); test 100 trong `scripts/test-tool-agent.cjs` dùng câu khác với câu trong bộ đó.
 - Test số 25 trong `scripts/test-understanding.cjs` báo lỗi nếu catalog có nhãn trong ngoặc chưa định nghĩa ở đây; test 26 kiểm tra mã cỡ.
 
 ### Số đếm viết bằng chữ

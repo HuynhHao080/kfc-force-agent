@@ -2420,3 +2420,32 @@ test("99 E1 local model: chat-completions translation, localhost only, controlle
   const traced = logged.filter((line) => line.startsWith("tool_agent_turn ")).map((line) => JSON.parse(line.slice("tool_agent_turn ".length)));
   assert.equal(traced.at(-1)?.provider, "local");
 });
+
+test("100 held-out v8 findings: \"còn 60k\" states a total budget; a size phrase or a can before the name orders that item", async () => {
+  const { explicitTotalBudget } = require("../src/lib/agent/tool-agent/agent.ts");
+  const { sizedNamePhrases } = require("../src/lib/semantic/vocabulary.ts");
+  assert.equal(explicitTotalBudget("mình còn 60k thôi"), 60000);
+  assert.equal(explicitTotalBudget("chỉ còn lại 120 nghìn nha"), 120000);
+  assert.equal(explicitTotalBudget("có mỗi 50k à"), 50000);
+  assert.equal(explicitTotalBudget("mình chỉ còn có 90k"), 90000);
+  for (const plain of ["pepsi không đường còn không bạn", "còn món nào khoảng 50k không", "mình còn muốn thêm burger 45k", "còn 2 phần gà thôi"])
+    assert.equal(explicitTotalBudget(plain), undefined, plain);
+  assert.ok(sizedNamePhrases("pepsi", "Lon").includes("lon pepsi"));
+  assert.ok(sizedNamePhrases("7up", "Vừa").includes("7up size r"));
+  assert.ok(sizedNamePhrases("khoai lac bo toi", "L").includes("khoai lac bo toi l"));
+  assert.ok(!sizedNamePhrases("khoai tay chien", "Lớn").some((phrase) => phrase.startsWith("lon ")), "Lớn is a size, not a can");
+  assert.deepEqual(sizedNamePhrases("com trang", "Cơm"), [], "a label that is not a size");
+  const searchFor = async (query, message) => {
+    let found;
+    await turn(scripted([
+      tool("search_menu", { query }),
+      (m) => { found = lastToolResult(m); return text("Mình tra rồi nhé."); },
+    ]), user(), message);
+    return found.items.filter((i) => i.exact).map((i) => `${i.ordered_quantity ?? "-"} × ${i.name.normalize("NFC")}`).sort();
+  };
+  assert.deepEqual(await searchFor("7up", "lấy 12 lon 7up cho lớp mình"), ["12 × 7Up (Lon)"]);
+  assert.deepEqual(await searchFor("7up", "cho 1 7up size m"), ["1 × 7Up (Vừa)"]);
+  assert.deepEqual(await searchFor("pepsi", "thêm 2 lon pepsi không đường"), ["2 × Pepsi Không Đường (Lon)"], "the longer name wins over 'lon pepsi'");
+  assert.deepEqual(await searchFor("khoai lắc", "cho 2 khoai lắc bơ tỏi size L"), ["2 × Khoai Lắc Bơ Tỏi (L)"]);
+  assert.deepEqual(await searchFor("7up", "7up lon còn không?"), ["- × 7Up (Lon)"], "a question orders nothing");
+});

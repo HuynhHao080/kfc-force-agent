@@ -4,7 +4,7 @@ import {
   type PendingConfirmation,
 } from "./confirmation";
 import { createHash, randomUUID } from "node:crypto";
-import { ITEM_COUNT_WORDS, LATER_COUNT_WORDS, SEMANTIC_VERSION, UNIT_WORDS } from "@/lib/semantic/vocabulary";
+import { ITEM_COUNT_WORDS, LATER_COUNT_WORDS, SEMANTIC_VERSION, sizedNamePhrases, UNIT_WORDS } from "@/lib/semantic/vocabulary";
 import { catalogFingerprint } from "@/lib/catalog/catalog-fingerprint";
 import { FeedbackService } from "@/lib/services/feedback-service";
 import { AdminService } from "@/lib/services/admin-service";
@@ -1368,9 +1368,23 @@ async function runToolAgent(
       // "xô zone zã" for "xô zòn zã"), so names are also matched against the customer's own words.
       const said = ` ${normalizeVietnamese(message)} `;
       const inMessage = (name: string) => said.includes(` ${normalizeVietnamese(name)} `);
-      const namesExactly = (name: string) => inMessage(name)
+      // Held-out v8 (HO-217, HO-219): "pepsi size R" and "30 lon pepsi" name "Pepsi (Vừa)" and "Pepsi (Lon)" in other words.
+      const sizedPhrase = (name: string) => {
+        const sized = /^(.*?)\s*\(([^)]*)\)\s*$/.exec(name);
+        return sized ? sizedNamePhrases(normalizeVietnamese(sized[1]), sized[2]).find((phrase) => said.includes(` ${phrase} `)) : undefined;
+      };
+      const saidPhrase = (name: string) => inMessage(name) ? normalizeVietnamese(name) : sizedPhrase(name);
+      const namesExactly = (name: string) => saidPhrase(name) !== undefined
         || (!!query && (normalizeVietnamese(name) === normalizeVietnamese(query) || bare(name) === bare(query)));
       const exactIds = new Set(all.filter((item) => namesExactly(item.name)).map((item) => item.id));
+      // "lon pepsi khong duong" also contains "lon pepsi": an item named only through a size phrase gives way to another
+      // exact item whose phrase in the message is longer and contains it.
+      for (const item of all) {
+        const phrase = inMessage(item.name) ? undefined : sizedPhrase(item.name);
+        if (!phrase || !exactIds.has(item.id)) continue;
+        if (all.some((other) => other !== item && exactIds.has(other.id) && (saidPhrase(other.name) ?? "").length > phrase.length
+          && (saidPhrase(other.name) ?? "").includes(phrase))) exactIds.delete(item.id);
+      }
       // Runs 5–6 (CV-20): "hai cái bánh trứng" made both "1 Bánh Trứng" and "4 Bánh Trứng" exact and the model
       // asked which one. When the customer states a count, only the portion with that count stays exact,
       // otherwise the single portion ("1 …", ordered N times). Without a stated count both stay exact.
@@ -1391,7 +1405,7 @@ async function runToolAgent(
       const ordering = ORDER_WORDS.test(said) && !/ (?:khong|ko|hong|chua|ha) $/.test(said) && !message.trim().endsWith("?");
       const orderedQuantity = (item: (typeof all)[number]) => {
         if (!ordering || !isExact(item)) return undefined;
-        const stated = countSaidBefore(said, bare(item.name), menuWords);
+        const stated = countSaidBefore(said, bare(saidPhrase(item.name) ?? item.name), menuWords);
         const portion = leadingCount(item.name);
         if (stated === undefined) return undefined;
         return portion === undefined ? stated : portion === stated ? 1 : portion === 1 ? stated : undefined;

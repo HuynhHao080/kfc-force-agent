@@ -264,7 +264,10 @@ const json = (value: unknown) => JSON.stringify(value);
  */
 export function explicitTotalBudget(message: string): number | undefined {
   const folded = normalizeVietnamese(message);
-  if (!/\b(?:ngan sach|budget|(?:minh|toi|em|chi) co)\b/.test(folded) ||
+  // Held-out v8 (HO-225): "chỉ còn 70 nghìn", "còn lại 100k", "có mỗi 50k" state a total too; "còn" must come right before the amount.
+  const stated = /\b(?:ngan sach|budget|(?:minh|toi|em|chi) co)\b/.test(folded) || /\b(?:chi )?con (?:lai |co )?\d/.test(folded)
+    || /\bco (?:moi|dung) \d/.test(folded);
+  if (!stated ||
       /\b(?:moi|mot|1) (?:mon|phan|nguoi)\b/.test(folded)) return undefined;
   const amounts = extractVndAmounts(message);
   const constraint = parsePriceConstraint(message);
