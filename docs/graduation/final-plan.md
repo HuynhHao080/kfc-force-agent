@@ -25,13 +25,13 @@ Cập nhật ngày 18/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 ## A. Đưa phần đang làm dở vào main
 
 - [x] P1 semantic layer (PR #71), P2 luật ngân sách R-BUDGET-01 và bảng luật (PR #72), P3 trace từng lượt có mã luật và phiên bản (PR #73). Đã vào `main` qua #74 (`a745b3b`), CI xanh.
-- [ ] A1. Rút gọn prompt (5.948 → 5.586 ký tự, test 94) và nháp held-out v7: PR #75, chờ review.
+- [x] A1. Rút gọn prompt (5.948 → 5.586 ký tự, test 94) và held-out v7 (khoá ngày 18/12, commit `9016fd4`): PR #75, chờ review.
 - [ ] A2. Merge các PR WhatsApp của Hào theo thứ tự #67 → #68 → #64 → #66. #64 sẽ xung đột file test với #68; cách giải đã ghi trong comment ở #64. #65 chỉ sửa giao diện nên để sau. #69 chờ sau khi phát hành.
 - [ ] A3. Sau khi #68 vào main: gộp tham số mới của `storePendingProposal` từ #68 và #72 thành một object.
 
 ## B. Agent làm đúng tác vụ (offline, không tốn phí)
 
-- [ ] B1. Biến 6 kịch bản demo của đề cương thành một bộ test chạy hết đường đi trên WhatsApp và web: tin nhắn → giỏ → xác nhận → chốt đơn → bảng bếp `CONFIRMED`:
+- [x] B1. Biến 6 kịch bản demo của đề cương thành một bộ test chạy hết đường đi trên WhatsApp và web: tin nhắn → giỏ → xác nhận → chốt đơn → bảng bếp `CONFIRMED`. Xong ở PR #77 (`npm run test:demo`, 6/6), kèm bộ dữ liệu `demo-scenarios.vi.json` (7 ca) để đo bằng Haiku. Khi làm phát hiện và sửa hai lỗi: câu "999 combo" lộ thông báo tiếng Anh, và guard chặn kiểu "đề xuất món đã rõ, hỏi lại món còn lại":
   1. đặt hàng tự nhiên, khách đổi khoai sang cỡ lớn giữa câu;
   2. thêm Pepsi rồi bỏ Pepsi;
   3. món không có (Burger XYZ);
@@ -39,20 +39,23 @@ Cập nhật ngày 18/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
   5. xác nhận trước khi đặt đơn;
   6. nhân viên tiếp quản.
 
-  Mỗi kịch bản đã có test riêng lẻ, nhưng chưa có bộ ghép theo đúng thứ tự này.
-- [ ] B2. Khi guard chặn câu trả lời hai lần, khách nhận câu giải thích theo luật bị vi phạm thay vì câu xin lỗi chung chung.
-- [ ] B3. Từ 20 phần trở lên, đề xuất có thêm một dòng cảnh báo do server viết. Vẫn chặn khi trên 100 phần.
-- [ ] B4. Mã giảm giá trong chat và WhatsApp: model chỉ chuyển mã khách gửi, server kiểm tra mã và tính tiền bằng `PromotionService` hiện có.
+- [x] B2. Khi guard chặn câu trả lời hai lần, khách nhận câu giải thích theo luật bị vi phạm thay vì câu xin lỗi chung chung. PR #80 (`RULE_FALLBACKS`, test 96).
+- [x] B3. Từ 20 phần trở lên, đề xuất có thêm một dòng cảnh báo do server viết (luật R-CART-07). Vẫn chặn khi trên 100 phần. PR #80 (test 97).
+- [ ] B4. Mã giảm giá trong chat và WhatsApp: model chỉ chuyển mã khách gửi, server kiểm tra mã và tính tiền bằng `PromotionService` hiện có. **Hoãn, chuyển cho Hào sau khi #66 vào main.** Mã giảm giá phải nhập ở bước xem lại đơn của WhatsApp (`checkout-flow.ts`), đúng chỗ PR #66 đang sửa; làm bây giờ sẽ xung đột. Cách làm đề xuất:
+  1. `ChannelCommercePort.quote(userId, fulfillment, promotionCode?)` gọi `PromotionService.evaluate(code, subtotal)`, trả thêm tiền giảm, tổng mới và `promotionRevision`.
+  2. Bước xem lại đơn nhận tin "mã ABC" (hoặc nút "Nhập mã"), hiện lại tổng do server tính; mã sai thì báo lý do, đơn giữ nguyên.
+  3. `placeOrder` gửi `promotionCode` cùng `promotionRevision` (schema đơn đòi cả hai), `checkoutService` kiểm tra lại lần nữa khi chốt.
+  4. Agent không cần tool mới: khách gửi mã giữa cuộc chat thì agent nhắc nhập ở bước xem lại đơn. Sửa prompt thì phải đo lại bằng Haiku.
 - [ ] B5. Gom từ chỉ số lượng về `src/lib/semantic/vocabulary.ts`; quyết định cách hiểu nhãn `(L)` và `( R)` của hai món khoai lắc.
 - [ ] B6. Khách tự huỷ đơn qua chat: **chưa chốt**. Hiện chỉ nhân viên huỷ được và phải ghi lý do.
-- [ ] B7. Script gom đủ 7 chỉ số (Intent, Entity, Cart Operation, Task Completion, Transaction Error, Unauthorized Order, Latency) từ các báo cáo đo thành một bảng, ghi kèm phiên bản prompt, từ vựng, catalog và dataset.
+- [x] B7. Script gom đủ 7 chỉ số (Intent, Entity, Cart Operation, Task Completion, Transaction Error, Unauthorized Order, Latency) từ các báo cáo đo thành một bảng, ghi kèm phiên bản prompt, từ vựng, catalog và dataset. PR #78 (`node scripts/report-metrics.cjs`), thêm cột phụ "giỏ đổi không qua xác nhận" ở PR #79.
 
 ## C. Đo bằng Haiku thật (tính vào ngân sách 5 USD)
 
-- [ ] C1. Người dùng duyệt, sửa hoặc thêm ca rồi khoá held-out v7 (ghi ngày khoá và sha vào file).
-- [ ] C2. Đo trên mã mới: bộ hội thoại (khoảng 0,8 USD), v7 (khoảng 0,5 USD), 6 kịch bản demo (khoảng 0,1 USD).
-- [ ] C3. Sửa offline các ca trượt, rồi chỉ đo lại những ca đó. Không dùng v7 để sửa code; nếu một bản sửa xuất phát từ ca v7 thì ghi rõ.
-- [ ] C4. Thí nghiệm Baseline: Haiku nhận menu trong prompt và trả thẳng đơn, không tool và không bước xác nhận. Chạy trên cùng bộ câu với hệ thống đề xuất, so theo Accuracy, Task Completion, Transaction Error, Unauthorized Order và Latency. Khoảng 0,5–1 USD.
+- [x] C1. Khoá held-out v7 ngày 18/12 (sha256 `dc601ad4fd81…`, commit `9016fd4` trong PR #75). Claude khoá theo uỷ quyền; người dùng chưa đọc lại từng ca, điều này được ghi trong file.
+- [x] C2. Đo trên mã mới ngày 18/12 (PR #79): v7 **23/24**, kịch bản demo 5/7, bộ hội thoại 60/60 lượt và 42/42 hội thoại. Ca trượt của v7 là HO-194 (model hỏi cỡ thay vì đề xuất Burger Tôm); vì là ca held-out nên không sửa, ghi là giới hạn.
+- [x] C3. Sửa offline hai ca demo trượt (DS-01: chữ "nước" đứng một mình là nhóm đồ uống; DS-06: mã `item_id` lọt vào câu trả lời), đo lại riêng hai ca: 2/2 đạt (PR #80). Không sửa theo ca v7.
+- [x] C4. Thí nghiệm Baseline (PR #79): trên v7, hệ thống đề xuất đạt 23/24 ca, 0 lỗi giao dịch, 0 lần đổi giỏ không qua xác nhận; baseline đạt 16/24 ca, 3/19 lỗi giao dịch, 16/29 lượt đổi giỏ không qua xác nhận, nhưng nhanh hơn (trung vị 1,1 s so với 3,7 s). Trên kịch bản demo, baseline tự đặt một đơn sai tổng tiền (DS-06). Cách chấm baseline có một điều chỉnh sau lần chạy đầu (bỏ luật R-REPLY-02), đã ghi rõ.
 
 ## D. Kênh và hạ tầng (Hào phụ trách, deploy cần duyệt)
 
@@ -85,6 +88,11 @@ A1 → B1 → B7 → C1–C3 → C4 → B2–B5. Các việc này không phụ t
 
 ## Chi phí Haiku (ngân sách 5 USD đến 15/01)
 
-| Ngày | Lượt chạy | Trần lượt gọi | Chi phí ước tính | Cộng dồn |
+| Ngày | Lượt chạy | Lượt gọi (dùng/trần) | Chi phí ước tính | Cộng dồn |
 |---|---|---:|---:|---:|
-| — | Chưa chạy | — | — | 0 USD |
+| 18/12 | Held-out v7, hệ thống đề xuất | 73/90 | 0,568 USD | 0,57 USD |
+| 18/12 | Kịch bản demo, hệ thống đề xuất | 25/28 | 0,235 USD | 0,80 USD |
+| 18/12 | Baseline trên v7 | 29 (1 lượt gọi mỗi lượt khách) | 0,104 USD | 0,91 USD |
+| 18/12 | Baseline trên kịch bản demo | 9 | 0,032 USD | 0,94 USD |
+| 18/12 | Bộ hội thoại (60 lượt) | 113/160 | khoảng 0,872 USD | 1,81 USD |
+| 18/12 | Đo lại DS-01 và DS-06 sau khi sửa | 6/12 | khoảng 0,056 USD | **khoảng 1,87 USD** |
