@@ -4,6 +4,7 @@ import {
   type PendingConfirmation,
 } from "./confirmation";
 import { createHash, randomUUID } from "node:crypto";
+import { UNIT_WORDS } from "@/lib/semantic/vocabulary";
 import { FeedbackService } from "@/lib/services/feedback-service";
 import { AdminService } from "@/lib/services/admin-service";
 import { AccountService } from "@/lib/services/account-service";
@@ -94,7 +95,8 @@ const LATER_COUNT = / (?:\d+|mot|hai|ba|bon)(?= )/g;
  * Held-out v2 (HO-43, 2026-12-12): in "1 burger gà yo, ờ không, cho 2 cái đi", "cái" is also in "Bắp Cải", so the
  * change to 2 was read as a new item and the model's proposal of 2 was held back three times as "not 1".
  */
-const GENERIC_MENU_WORDS = new Set(["cai", "phan", "mieng", "lon", "hop", "suat", "ly", "chai", "vua", "khong"]);
+// Unit words plus "vua" (size) and "khong" ("Không Đường") never tell two names apart on their own.
+const GENERIC_MENU_WORDS = new Set([...UNIT_WORDS, "vua", "khong"]);
 /**
  * The count a customer put right before a name ("hai cái bánh trứng", "4 bánh trứng"); `said` is folded and space-padded.
  * `menuWords` are the words of every catalog name (folded).
