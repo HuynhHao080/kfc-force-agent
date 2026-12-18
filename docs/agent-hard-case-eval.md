@@ -21,6 +21,7 @@ Bộ câu khó đo agent gọi công cụ (Haiku 4.5 trên Bedrock) qua nhiều 
 | `tests/data/agent-hard/holdout-v4.vi.json` (v1) | 24 | Bộ giữ riêng, khoá ngày 2026-12-14, sha `0cd668386ad7`. HO-113..136 do Claude viết |
 | `tests/data/agent-hard/holdout-v5.vi.json` (v1) | 24 | Bộ giữ riêng, khoá ngày 2026-12-14, sha `e19470a4ce44`. HO-137..160 do Claude viết |
 | `tests/data/agent-hard/holdout-v6.vi.json` (v1) | 24 | Bộ giữ riêng, khoá ngày 2026-12-15, sha `ceba56e50f3a`. HO-161..184 do Claude viết |
+| `tests/data/agent-hard/holdout-v7.vi.json` (v1) | 24 | Bộ giữ riêng, khoá ngày 2026-12-18, sha `dc601ad4fd81`. HO-185..208 do Claude viết, đo luật ngân sách, các luật đã gộp khi rút gọn prompt, cỡ và đơn vị. Claude khoá theo uỷ quyền của người dùng; người dùng chưa đọc lại từng ca |
 
 Quy tắc: không dùng bộ giữ riêng để sửa code. Muốn sửa nội dung một bộ đã khoá thì phải tăng version.
 
