@@ -1,6 +1,6 @@
 # Từ điển dữ liệu
 
-Tài liệu này ghi ý nghĩa của các khái niệm nghiệp vụ mà agent dùng để hiểu câu của khách, và của các bản ghi hệ thống lưu lại. Kiến trúc ba lớp (semantic layer, context layer, rule engine) được mô tả trong [kiến trúc](graduation/architecture.md#semantic-layer-context-layer-và-rule-engine).
+Tài liệu này ghi ý nghĩa của các khái niệm nghiệp vụ mà agent dùng để hiểu câu của khách, và của các bản ghi hệ thống lưu lại. Kiến trúc ba lớp (semantic layer, context layer, rule engine) được mô tả trong [kiến trúc](graduation/architecture.md#semantic-layer-context-layer-và-rule-engine); các luật server bảo đảm nằm trong [luật nghiệp vụ](business-rules.md).
 
 ## Từ vựng nghiệp vụ
 

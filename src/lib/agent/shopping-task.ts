@@ -207,6 +207,42 @@ export function projectedCartTotal(
   return calculateCartTotals(lines).total;
 }
 
+/**
+ * An edit may name the menu item instead of the cart line; the policy engine accepts either. Map it to the one cart line
+ * holding that item so the projection reads the same line the policy would change.
+ */
+function onCartLines(actions: ProposedAction[], cart: CartItem[]): ProposedAction[] {
+  return actions.map((action) => {
+    if (action.type !== "REMOVE_FROM_CART" && action.type !== "UPDATE_CART") return action;
+    const id = String(action.parameters.itemId ?? "");
+    if (cart.some((line) => line.id === id)) return action;
+    const lines = cart.filter((line) => line.menuItemId === id);
+    return lines.length === 1 ? { ...action, parameters: { ...action.parameters, itemId: lines[0].id } } : action;
+  });
+}
+
+/**
+ * R-BUDGET-01 (docs/business-rules.md): a proposal may not raise the cart total above the customer's explicit budget.
+ * A change that does not raise the total (removing a line, lowering a count) is always allowed, even when the cart is
+ * already over budget. `raises` says whether the change raises the total, so a confirmation can be bound to the budget.
+ */
+export function budgetIncreaseCheck(
+  budget: number,
+  actions: ProposedAction[],
+  cart: CartItem[],
+  menu: MenuItem[],
+): { violation: string | null; raises: boolean } {
+  const mapped = onCartLines(actions, cart);
+  const before = projectedCartTotal([], cart, menu) ?? 0;
+  const after = projectedCartTotal(mapped, cart, menu);
+  if (after === null) {
+    const adds = mapped.some((action) => action.type === "ADD_TO_CART");
+    return { violation: adds ? taskBudgetViolation(budget, mapped, cart, menu) : null, raises: adds };
+  }
+  const raises = after > before;
+  return { violation: raises && after > budget ? taskBudgetViolation(budget, mapped, cart, menu) : null, raises };
+}
+
 export function taskBudgetViolation(
   budget: number | null,
   actions: ProposedAction[],

@@ -2108,3 +2108,59 @@ test("89 sold-out notice: names each item with the right wording, offers close i
     "Giỏ có món chưa đặt được: Gà Cay 1 Miếng vừa tạm hết. Món gần giống đang có: Gà Cay 2 Miếng, Gà Rán 1 Miếng. Bạn nhắn để bỏ hoặc đổi món đó.");
   assert.equal(soldOutNotice([out[2]], menu, "", "Bạn nhắn lại nhé."), "Món Cũ hiện không còn bán. Bạn nhắn lại nhé.", "no close item: no empty list");
 });
+
+test("92 R-BUDGET-01: a stated total budget holds back proposals that raise the cart above it, in later turns too, until an order", async () => {
+  const { budgetIncreaseCheck } = require("../src/lib/agent/shopping-task.ts");
+  const { explicitTotalBudget } = require("../src/lib/agent/tool-agent/agent.ts");
+  assert.equal(explicitTotalBudget("ngân sách của mình là 50k"), 50000);
+  assert.equal(explicitTotalBudget("mỗi người 50k"), undefined, "per person is not a total budget");
+  assert.equal(explicitTotalBudget("cho 2 pepsi"), undefined);
+  const menu = await services.menuService.getMenuItems();
+  const byName = (n) => menu.find((i) => i.name.normalize("NFC") === n);
+  const pepsi = byName("Pepsi (Đại)"), shrimp = byName("Burger Tôm");
+  assert.deepEqual([pepsi.price, shrimp.price], [20000, 45000]);
+  const add = (quantity) => ({ id: crypto.randomUUID(), type: "ADD_TO_CART", parameters: { itemId: pepsi.id, quantity }, requiresConfirmation: true });
+  assert.equal(budgetIncreaseCheck(50000, [add(2)], [], menu).violation, null);
+  assert.match(budgetIncreaseCheck(50000, [add(3)], [], menu).violation.replace(/\s/g, " "), /60\.000 ₫, vượt ngân sách 50\.000 ₫/);
+
+  const userId = user();
+  const sessionOf = async (result) => (await services.sessionService.getConversationContext(result.sessionId))?.context;
+  // Turn 1 only states the budget; turn 2 asks for 3 × 20.000 ₫ = 60.000 ₫.
+  await turn(scripted([text("Bạn muốn chọn món gì nè?")]), userId, "ngân sách của mình là 50k");
+  let result;
+  const over = await turn(scripted([
+    tool("propose_cart_change", { changes: [{ action: "add", item_id: pepsi.id, quantity: 3 }] }),
+    (messages) => { result = lastToolResult(messages); return text("Mình chưa đề xuất được vì vượt ngân sách. Bạn muốn chọn ít hơn không?"); },
+  ]), userId, "lấy 3 pepsi đại");
+  assert.equal(result.status, "blocked");
+  assert.ok(result.blocked.some((reason) => /vượt ngân sách 50\.000/.test(reason.replace(/\s/g, " "))), JSON.stringify(result.blocked));
+  assert.equal(over.requiresConfirmation, false);
+
+  // 2 × 20.000 ₫ fits: a proposal bound to the budget, so the button checks it again.
+  const fits = await turn(scripted([
+    tool("propose_cart_change", { changes: [{ action: "add", item_id: pepsi.id, quantity: 2 }] }),
+    text(`Mình đã chuẩn bị đề xuất thêm 2 × ${pepsi.name}. Bạn kiểm tra rồi bấm “Xác nhận thao tác” nhé.`),
+  ]), userId, "vậy lấy 2 pepsi đại");
+  assert.equal(fits.requiresConfirmation, true);
+  assert.equal((await sessionOf(fits)).pendingTaskBudgetVnd, 50000);
+  await services.chatService.processChat({ platform: "web", userId, sessionId: "s", message: "Xác nhận", confirm: true, confirmationId: fits.pendingConfirmation.id });
+  assert.equal((await services.cartService.getCartView(userId)).cart.total, 40000);
+
+  // Over budget already (85.000 ₫): removing a line lowers the total and stays allowed, named by its menu id.
+  await services.cartService.addMenuItem(userId, shrimp, 1);
+  const lower = await turn(scripted([
+    tool("propose_cart_change", { changes: [{ action: "remove", item_id: pepsi.id }] }),
+    text(`Mình đã chuẩn bị đề xuất bỏ ${pepsi.name}. Bạn bấm “Xác nhận thao tác” nhé.`),
+  ]), userId, "bỏ pepsi đi");
+  assert.equal(lower.requiresConfirmation, true);
+  assert.equal((await sessionOf(lower)).pendingTaskBudgetVnd, null, "a change that lowers the total is not bound");
+
+  // An order placed after the budget ends it: the next purchase is not held to it.
+  await placeOrder(userId, []);
+  const next = await turn(scripted([
+    tool("propose_cart_change", { changes: [{ action: "add", item_id: pepsi.id, quantity: 3 }] }),
+    text(`Mình đã chuẩn bị đề xuất thêm 3 × ${pepsi.name}. Bạn bấm “Xác nhận thao tác” nhé.`),
+  ]), userId, "cho 3 pepsi đại");
+  assert.equal(next.requiresConfirmation, true);
+  assert.equal((await sessionOf(next)).shoppingTask.maxCartTotalVnd, null);
+});
