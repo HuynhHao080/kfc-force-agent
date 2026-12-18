@@ -6,7 +6,7 @@
  * và ghi lại trong docs/data-dictionary.md. Dạng "fold" là chữ thường, bỏ dấu, bỏ dấu câu
  * (xem `foldText` trong understanding/vietnamese-input.ts).
  */
-export const SEMANTIC_VERSION = "2026-12-18.2";
+export const SEMANTIC_VERSION = "2026-12-18.3";
 
 /**
  * "Lớn" (cỡ) và "Lon" (lon nước) trùng nhau khi bỏ dấu. Khi câu còn dấu, "lớn" được đổi thành
@@ -76,6 +76,25 @@ export const UNIT_WORDS: readonly string[] = ["cai", "phan", "mieng", "lon", "ly
 
 /** Vật chứa đồ uống, dùng để đếm số nước trong mô tả combo ("2 ly", "1 lon"). */
 export const DRINK_CONTAINERS: readonly string[] = ["ly", "lon", "chai"];
+
+/**
+ * Cách khách gọi một món có cỡ ngoài tên đúng của catalog (dạng fold):
+ * - alias của cỡ sau tên: "pepsi size r", "pepsi size m" cho "Pepsi (Vừa)";
+ * - mã cỡ sau tên: "khoai lac pho mai l", "khoai lac pho mai size l" cho "Khoai Lắc Phô Mai (L)";
+ * - vật chứa đứng trước tên: "lon pepsi" cho "Pepsi (Lon)".
+ * `base` là phần tên trước ngoặc, đã fold. `label` là chữ trong ngoặc, còn dấu, vì "Lớn" và "Lon" trùng nhau khi bỏ dấu.
+ * Held-out v8 (HO-217, HO-219): model chỉ tra "pepsi", nên server phải tự nhận ra khách đã gọi đúng món.
+ */
+export function sizedNamePhrases(base: string, label: string): string[] {
+  const text = label.normalize("NFC").trim();
+  const code = text.length === 1 ? text.toUpperCase() : "";
+  const size = code ? SIZES.find((entry) => entry.codes?.includes(code)) : SIZES.find((entry) => entry.label === text);
+  if (!size) return [];
+  const phrases = size.aliases.map((alias) => `${base} ${alias}`);
+  if (code) phrases.push(`${base} ${code.toLowerCase()}`, `${base} size ${code.toLowerCase()}`);
+  if (size.label === "Lon" && DRINK_CONTAINERS.includes(size.tokens[0])) phrases.push(`${size.tokens[0]} ${base}`);
+  return [...new Set(phrases)];
+}
 
 /**
  * Số đếm viết bằng chữ (dạng fold) và giá trị. Khi bỏ dấu, vài chữ trùng từ thường:
