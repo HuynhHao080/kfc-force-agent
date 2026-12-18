@@ -111,6 +111,8 @@ Bảng sinh bằng `node scripts/report-metrics.cjs`. Bộ hội thoại cùng n
 
 Chi phí 18/12: v7 0,57 + demo 0,23 + baseline 0,14 + bộ hội thoại 0,87 = **1,81 USD** (ước tính theo 1 USD và 5 USD cho mỗi triệu token vào và ra).
 
+**Sửa sau lượt 18/12 và đo lại riêng hai ca demo (C3).** Commit `d16c93f`: "nước" đứng một mình là nhóm đồ uống, mã món bị bỏ khỏi câu trả lời. Đo lại chỉ DS-01 và DS-06: **2/2 đạt**, 6 lượt gọi, khoảng 0,06 USD. Đây là bộ dùng để sửa nên không phải đo khách quan; không đo lại v7. Cùng commit có câu dự phòng theo luật (B2) và dòng cảnh báo số lượng lớn (B3, R-CART-07); hai thay đổi này chưa được đo bằng Haiku.
+
 ## Lỗi được phát hiện ở bộ giữ riêng v2
 
 | Ca | Chuyện gì xảy ra | Loại lỗi |
