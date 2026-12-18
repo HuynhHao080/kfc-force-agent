@@ -267,7 +267,9 @@ test("C-DP-4b: khách gửi số thẻ → lưu và gửi cho LLM dạng đã ch
   assert.ok(h.texts().includes(notices.SENSITIVE_DATA_WARNING));
   const event = (await h.states.events("whatsapp", channelUserId(waId, ID_SECRET))).find((e) => e.type === "SENSITIVE_DATA_REDACTED");
   assert.equal(event.detail, "card_or_id_number");
-  assert.doesNotMatch(JSON.stringify(await h.states.events("whatsapp", channelUserId(waId, ID_SECRET))), /\d{12}|4111/);
+  // Every stored field except the random event id (a UUID can contain "4111" or 12 digits in a row and made CI flaky).
+  const stored = (await h.states.events("whatsapp", channelUserId(waId, ID_SECRET))).map((stored) => ({ ...stored, id: undefined }));
+  assert.doesNotMatch(JSON.stringify(stored), /\d{12}|4111/);
   // Labelled values and ID numbers; phone numbers and amounts stay.
   assert.equal(redactSensitive("CCCD: 079201001234").text, `CCCD: ${REDACTED}`);
   assert.equal(redactSensitive("stk của mình là 0123456789").text, `stk của mình là ${REDACTED}`);
