@@ -46,7 +46,7 @@ Cập nhật ngày 18/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
   2. Bước xem lại đơn nhận tin "mã ABC" (hoặc nút "Nhập mã"), hiện lại tổng do server tính; mã sai thì báo lý do, đơn giữ nguyên.
   3. `placeOrder` gửi `promotionCode` cùng `promotionRevision` (schema đơn đòi cả hai), `checkoutService` kiểm tra lại lần nữa khi chốt.
   4. Agent không cần tool mới: khách gửi mã giữa cuộc chat thì agent nhắc nhập ở bước xem lại đơn. Sửa prompt thì phải đo lại bằng Haiku.
-- [ ] B5. Gom từ chỉ số lượng về `src/lib/semantic/vocabulary.ts`; quyết định cách hiểu nhãn `(L)` và `( R)` của hai món khoai lắc.
+- [x] B5. Gom từ chỉ số lượng về `src/lib/semantic/vocabulary.ts` (một bảng giá trị, mỗi parser giữ tập con cũ nên hành vi không đổi); `(L)` = cỡ Lớn, `( R)` = cỡ Vừa. Sửa lỗi "khoai lắc phô mai lớn" trước đây trả `not_found`. PR #81, `SEMANTIC_VERSION` 2026-12-18.2.
 - [ ] B6. Khách tự huỷ đơn qua chat: **chưa chốt**. Hiện chỉ nhân viên huỷ được và phải ghi lý do.
 - [x] B7. Script gom đủ 7 chỉ số (Intent, Entity, Cart Operation, Task Completion, Transaction Error, Unauthorized Order, Latency) từ các báo cáo đo thành một bảng, ghi kèm phiên bản prompt, từ vựng, catalog và dataset. PR #78 (`node scripts/report-metrics.cjs`), thêm cột phụ "giỏ đổi không qua xác nhận" ở PR #79.
 
@@ -68,7 +68,7 @@ Cập nhật ngày 18/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 
 ## E. AI local (để sau, dùng để lấy dữ liệu)
 
-- [ ] E1. Interface `ToolModel` và provider Ollama, chọn bằng `AI_PROVIDER=local`. Chỉ nhận địa chỉ localhost; lỗi thì báo có kiểm soát, không chuyển sang mock.
+- [x] E1. Model trên máy chọn bằng `AI_PROVIDER=local` (API tương thích OpenAI: Ollama, LM Studio, llama.cpp). Chỉ nhận địa chỉ localhost; lỗi thì báo có kiểm soát, không chuyển sang mock. Cùng tool, guard và luật server với Haiku; script đo có cờ `--local`. PR #82, hướng dẫn ở `docs/local-model.md`. Mới kiểm bằng server giả, chưa chạy với Ollama thật.
 - [ ] E2. Người dùng tự cập nhật driver NVIDIA và cài Ollama. Chạy `qwen2.5:3b` trên cùng bộ đo với Haiku và lập bảng so sánh.
 - [ ] E3. Tuỳ chọn: fine-tune trên Colab. Không dùng bộ held-out và không dùng câu trả lời của Haiku làm dữ liệu huấn luyện.
 
@@ -84,7 +84,7 @@ Cập nhật ngày 18/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 
 ## Thứ tự làm
 
-A1 → B1 → B7 → C1–C3 → C4 → B2–B5. Các việc này không phụ thuộc Hào hay AWS. D chạy song song khi Hào trả lời. E và F làm sau.
+A1 → B1 → B7 → C1–C3 → C4 → B2–B5 → E1: đã xong ngày 18/12, chờ review và merge theo thứ tự #75, #77 → #78 → #79 → #80 → #81 → #82. Còn lại: B4 (Hào, sau #66), B6 (chờ quyết định), D (chờ Hào trả lời ở #69), E2 (người dùng cài Ollama, rồi đo), F.
 
 ## Chi phí Haiku (ngân sách 5 USD đến 15/01)
 
