@@ -53,6 +53,7 @@ Ca cần nút chọn (askChoice) hay im lặng sau khi khách dừng nhắn khô
 | `tests/data/agent-hard/demo-scenarios.vi.json` (v1) | 7 | Bộ demo: 6 kịch bản của đề cương trên WhatsApp (DS-01..07). Được phép dùng để sửa code; điểm báo cáo riêng, không gộp vào held-out. Đường đi phía server (giỏ, xác nhận, chốt đơn, bảng bếp, nhân viên) được kiểm offline ở `scripts/test-demo-scenarios.cjs` |
 | `tests/data/agent-hard/holdout-v6.vi.json` (v1) | 24 | Bộ giữ riêng, khoá ngày 2026-12-15, sha `ceba56e50f3a`. HO-161..184 do Claude viết |
 | `tests/data/agent-hard/holdout-v7.vi.json` (v1) | 24 | Bộ giữ riêng, khoá ngày 2026-12-18, sha `dc601ad4fd81`. HO-185..208 do Claude viết, đo luật ngân sách, các luật đã gộp khi rút gọn prompt, cỡ và đơn vị. Claude khoá theo uỷ quyền của người dùng; người dùng chưa đọc lại từng ca |
+| `tests/data/agent-hard/holdout-v8.vi.json` (v1) | 24 | Bộ giữ riêng, khoá ngày 2026-12-18, sha `991bd10b90e6`. HO-209..232 do Claude viết, đo các thay đổi sau v7: từ chỉ số lượng, mã cỡ L/R, số lượng lớn (R-CART-07), "nước" đứng một mình, đổi món bằng lời, và lặp lại các luật cũ. Người dùng chưa đọc lại từng ca |
 
 Quy tắc: không dùng bộ giữ riêng để sửa code. Muốn sửa nội dung một bộ đã khoá thì phải tăng version.
 
@@ -72,6 +73,7 @@ Quy tắc: không dùng bộ giữ riêng để sửa code. Muốn sửa nội d
 | 2026-12-18 | Demo (DS) | `d55d46d` | 5/7 | 25/28 |
 | 2026-12-18 | Baseline, giữ riêng v7 | `d55d46d` | 16/24 | 29/29 |
 | 2026-12-18 | Baseline, demo | `d55d46d` | 4/7 | 9/9 |
+| 2026-12-18 | Giữ riêng v8 | `659b133` | **19/24** | 70/96 |
 
 Lượt 2026-12-12 tốn khoảng 1,8 USD tổng cộng (ước tính). Các lượt v4, v5, v6 tốn lần lượt khoảng 0,39, 0,43 và 0,50 USD. Điểm giữ nguyên như máy đã chấm, không sửa lại sau khi chạy.
 
@@ -112,6 +114,33 @@ Bảng sinh bằng `node scripts/report-metrics.cjs`. Bộ hội thoại cùng n
 Chi phí 18/12: v7 0,57 + demo 0,23 + baseline 0,14 + bộ hội thoại 0,87 = **1,81 USD** (ước tính theo 1 USD và 5 USD cho mỗi triệu token vào và ra).
 
 **Sửa sau lượt 18/12 và đo lại riêng hai ca demo (C3).** Commit `d16c93f`: "nước" đứng một mình là nhóm đồ uống, mã món bị bỏ khỏi câu trả lời. Đo lại chỉ DS-01 và DS-06: **2/2 đạt**, 6 lượt gọi, khoảng 0,06 USD. Đây là bộ dùng để sửa nên không phải đo khách quan; không đo lại v7. Cùng commit có câu dự phòng theo luật (B2) và dòng cảnh báo số lượng lớn (B3, R-CART-07); hai thay đổi này chưa được đo bằng Haiku.
+
+## Lượt 2026-12-18 (tối): held-out v8
+
+Mã đo: commit `659b133` = `main` (`9bbfa9b`) cộng file bộ câu v8. `main` lúc đó đã có các thay đổi sau lượt v7: câu dự phòng theo luật, cảnh báo số lượng lớn (R-CART-07), từ chỉ số lượng, mã cỡ L/R và đổi món bằng một lần xác nhận (#68). Haiku 4.5 (global profile), vùng `ap-southeast-1`, một lần chạy. Bộ v8 khoá trước khi chạy.
+
+| Lượt đo | Intent | Entity | Cart Operation | Task Completion | Transaction Error | Unauthorized Order | Giỏ đổi khi chưa xác nhận | Latency TB / p50 / p95 | Chi phí |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Đề xuất**, held-out v8 | 83% (20/24) | 100% (12/12) | 100% (15/15) | **79% (19/24)** | 7% (1/15) | **0/26** | **0/26** | 3,6 / 3,4 / 5,4 s | 0,54 USD |
+
+Bảng sinh bằng `node scripts/report-metrics.cjs` từ báo cáo `hard-cases-bedrock-2026-12-18T15-14-14-166Z.json` (từ vựng `2026-12-18.2`, prompt `971358691f12` / WhatsApp `12ca0dd6253e`).
+
+Năm ca trượt:
+
+| Ca | Câu khách | Chuyện gì xảy ra | Nguyên nhân |
+|---|---|---|---|
+| HO-225 | "mình chỉ còn 70 nghìn, lấy 1 combo burger zinger" | Đề xuất combo 79k. Model tự nói giá vượt ngân sách nhưng vẫn đề xuất, và server không giữ lại. Đây là lỗi giao dịch duy nhất (1/15); đề xuất vẫn phải chờ khách bấm xác nhận nên giỏ không đổi | Luật server: `explicitTotalBudget` chưa hiểu cách nói "chỉ còn …" |
+| HO-219 | "đặt 30 lon pepsi cho công ty mình" | Model tra "pepsi" rồi hỏi lại loại | Tìm món phía server: chữ "lon" đứng trước tên nên Pepsi (Lon) không được đánh dấu là khớp |
+| HO-217 | "1 pepsi size R" | Model nói "không thấy size R" và hỏi lại cỡ | Cùng nguyên nhân: "size R" sau tên đồ uống chưa được hiểu là cỡ Vừa |
+| HO-221 | "thêm 2 burger tôm và 2 nước" | Hỏi loại nước nhưng không đề xuất 2 Burger Tôm đã rõ | Hỏi lại thừa, giống HO-194 của v7. Giới hạn đã biết của model |
+| HO-220 | "cho 150 miếng gà rán" | Không đề xuất quá 100 phần (đúng luật), nhưng gợi ý quy đổi (50 × 3 Miếng Gà Rán Tender) thay vì nói rõ giới hạn 100 phần như ca chờ | Câu trả lời hợp lý; kỳ vọng của ca hẹp. Giữ nguyên điểm máy chấm |
+
+**Sửa sau lượt v8 (chưa đo lại bằng model).** nhánh `fix/v8-findings` (commit `5ee96b3`):
+- `explicitTotalBudget` nhận "chỉ còn 70 nghìn", "còn lại 120k", "có mỗi 50k" là ngân sách tổng. "còn 2 phần gà", "còn món nào khoảng 50k" vẫn không tính.
+- `search_menu` đánh dấu món là khớp khi khách gọi tên kèm cỡ ("7up size m", "khoai lắc bơ tỏi size L") hoặc có chữ "lon" đứng trước tên ("12 lon 7up"), và đọc số lượng đứng trước. Các cách gọi sinh từ `sizedNamePhrases` trong từ vựng (`SEMANTIC_VERSION` `2026-12-18.3`).
+- Test 100 dùng câu khác với câu trong v8. v8 không được chạy lại để báo điểm sau sửa; muốn biết bản sửa có hiệu quả với model thì cần một bộ câu mới.
+
+v8 nhắm thẳng vào những phần mới thêm sau v7 nên khó hơn v7; hai bộ khác câu nên 19/24 và 23/24 không so trực tiếp được. Unauthorized Order và "giỏ đổi khi chưa xác nhận" vẫn bằng 0.
 
 ## Lỗi được phát hiện ở bộ giữ riêng v2
 

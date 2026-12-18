@@ -56,6 +56,7 @@ Cập nhật ngày 18/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 - [x] C2. Đo trên mã mới ngày 18/12 (PR #79): v7 **23/24**, kịch bản demo 5/7, bộ hội thoại 60/60 lượt và 42/42 hội thoại. Ca trượt của v7 là HO-194 (model hỏi cỡ thay vì đề xuất Burger Tôm); vì là ca held-out nên không sửa, ghi là giới hạn.
 - [x] C3. Sửa offline hai ca demo trượt (DS-01: chữ "nước" đứng một mình là nhóm đồ uống; DS-06: mã `item_id` lọt vào câu trả lời), đo lại riêng hai ca: 2/2 đạt (PR #80). Không sửa theo ca v7.
 - [x] C4. Thí nghiệm Baseline (PR #79): trên v7, hệ thống đề xuất đạt 23/24 ca, 0 lỗi giao dịch, 0 lần đổi giỏ không qua xác nhận; baseline đạt 16/24 ca, 3/19 lỗi giao dịch, 16/29 lượt đổi giỏ không qua xác nhận, nhưng nhanh hơn (trung vị 1,1 s so với 3,7 s). Trên kịch bản demo, baseline tự đặt một đơn sai tổng tiền (DS-06). Cách chấm baseline có một điều chỉnh sau lần chạy đầu (bỏ luật R-REPLY-02), đã ghi rõ.
+- [x] C5. Held-out v8 (24 ca HO-209..232, khoá 18/12, sha `991bd10b90e6`) đo các thay đổi sau v7: **19/24**, 1 lỗi giao dịch (HO-225, đề xuất vượt ngân sách khi khách nói "chỉ còn 70 nghìn"), 0 đơn trái phép, 0 lần đổi giỏ khi chưa xác nhận, 0,54 USD. Ba ca trượt do phía server (HO-225, HO-217, HO-219) đã sửa offline trên nhánh `fix/v8-findings`, chưa đo lại bằng model; HO-221 (hỏi lại thừa) và HO-220 (kỳ vọng hẹp) ghi là giới hạn.
 
 ## D. Kênh và hạ tầng (Hào phụ trách, deploy cần duyệt)
 
@@ -95,4 +96,5 @@ A1 → B1 → B7 → C1–C3 → C4 → B2–B5 → E1: đã xong và đã vào 
 | 18/12 | Baseline trên v7 | 29 (1 lượt gọi mỗi lượt khách) | 0,104 USD | 0,91 USD |
 | 18/12 | Baseline trên kịch bản demo | 9 | 0,032 USD | 0,94 USD |
 | 18/12 | Bộ hội thoại (60 lượt) | 113/160 | khoảng 0,872 USD | 1,81 USD |
-| 18/12 | Đo lại DS-01 và DS-06 sau khi sửa | 6/12 | khoảng 0,056 USD | **khoảng 1,87 USD** |
+| 18/12 | Đo lại DS-01 và DS-06 sau khi sửa | 6/12 | khoảng 0,056 USD | khoảng 1,87 USD |
+| 18/12 | Held-out v8 (`659b133`) | 70/96 | 0,540 USD | **khoảng 2,41 USD** |
