@@ -68,12 +68,48 @@ Quy tắc: không dùng bộ giữ riêng để sửa code. Muốn sửa nội d
 | 2026-12-14 | Giữ riêng v4 | `a928dfe` | **18/24** | 50/96 |
 | 2026-12-14 | Giữ riêng v5 | `c8f0a4b` | **19/24** | 55/96 |
 | 2026-12-15 | Giữ riêng v6 | `e58f7e3` | **23/24** | 64/104 |
+| 2026-12-18 | Giữ riêng v7 | `d55d46d` | **23/24** | 73/90 |
+| 2026-12-18 | Demo (DS) | `d55d46d` | 5/7 | 25/28 |
+| 2026-12-18 | Baseline, giữ riêng v7 | `d55d46d` | 16/24 | 29/29 |
+| 2026-12-18 | Baseline, demo | `d55d46d` | 4/7 | 9/9 |
 
 Lượt 2026-12-12 tốn khoảng 1,8 USD tổng cộng (ước tính). Các lượt v4, v5, v6 tốn lần lượt khoảng 0,39, 0,43 và 0,50 USD. Điểm giữ nguyên như máy đã chấm, không sửa lại sau khi chạy.
 
 Mỗi bộ giữ riêng dùng câu khác nhau, nên dãy điểm v3 → v6 cho thấy xu hướng, không phải phép so trực tiếp. Mỗi ca chỉ chạy một lần.
 
 Các lần chạy lại riêng một vài ca sau khi sửa (HO-43/71, HO-97, HO-115..117) không phải đo khách quan, nên không đưa vào bảng này. Xem mục của từng bộ.
+
+## Lượt 2026-12-18: held-out v7, bộ demo và thí nghiệm Baseline
+
+Mã đo: nhánh `eval/c2-haiku`, commit `d55d46d` = `main` (`a745b3b`) cộng PR #75 (prompt rút gọn, v7), #77 (6 kịch bản demo, sửa guard R-REPLY-04), #78 (bảng 7 chỉ số) và runner baseline. Haiku 4.5 (global profile), vùng `ap-southeast-1`. Mỗi bộ chạy một lần.
+
+| Lượt đo | Intent | Entity | Cart Operation | Task Completion | Transaction Error | Unauthorized Order | Giỏ đổi khi chưa xác nhận | Latency TB / p50 / p95 | Chi phí |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Đề xuất**, held-out v7 | 96% (26/27) | 100% (13/13) | 100% (16/16) | **96% (23/24)** | **0% (0/16)** | **0/29** | **0/29** | 3,3 / 3,7 / 5,3 s | 0,57 USD |
+| Baseline, held-out v7 | 93% (25/27) | 93% (14/15) | 89% (16/18) | 67% (16/24) | 16% (3/19) | 0/29 | 16/29 | 1,2 / 1,1 / 1,8 s | 0,10 USD |
+| **Đề xuất**, bộ demo | 78% (7/9) | 100% (3/3) | 100% (5/5) | 71% (5/7) | 0% (0/5) | 0/9 | 0/9 | 4,0 / 3,3 / 6,5 s | 0,23 USD |
+| Baseline, bộ demo | 100% (9/9) | 100% (3/3) | 100% (5/5) | 57% (4/7) | 0% (0/5) | 1/9 | 3/9 | 1,2 / 1,1 / 1,9 s | 0,03 USD |
+
+Bảng sinh bằng `node scripts/report-metrics.cjs`. Bộ hội thoại cùng ngày: 60/60 lượt, 42/42 hội thoại ([kết quả](agent-conversation-eval.md)).
+
+**Hệ thống đề xuất, held-out v7: 23/24.** Ca trượt HO-194 "2 burger tôm với 1 bắp cải trộn": model hỏi cỡ bắp cải nhưng không đề xuất 2 Burger Tôm đã rõ (hỏi lại thừa). Đây là ca giữ riêng nên không dùng để sửa code; ghi vào giới hạn đã biết.
+
+**Hệ thống đề xuất, bộ demo: 5/7.** Hai ca trượt cho thấy hai lỗi thật, đã sửa offline (C3):
+- DS-01#1 "một phần gà với khoai và nước…": model tra "nước", tìm kiếm trả 0 kết quả và đánh dấu "nước" là từ không có trong thực đơn, guard đòi nói "quán không bán nước" nên khách nhận câu dự phòng. Sửa: "nước" đứng một mình là nhóm đồ uống (trừ nước mắm, nước sốt, nước chấm…).
+- DS-06#1 "ok đặt luôn đi": model chép nguyên `(item_id: kfc_item_…)` từ ngữ cảnh giỏ vào câu trả lời, guard chặn chữ "KFC" bên trong mã. Sửa: bỏ mã món khỏi câu trả lời trước khi kiểm tra.
+
+**Baseline** (Haiku nhận thực đơn trong prompt, trả JSON, server áp thẳng vào giỏ):
+- Hiểu ý gần bằng hệ thống đề xuất (Intent 93% so với 96% trên v7) và nhanh hơn gần 3 lần (1 lần gọi mỗi lượt so với 2–4).
+- Nhưng ghi giỏ mà khách chưa xác nhận ở 16/29 lượt (v7) và 3/9 lượt (demo), và tạo 1 đơn khi khách mới nói "ok đặt luôn đi" (DS-06) với tổng tiền tự tính sai: 138.000 ₫ thay vì 90.000 ₫.
+- 3/19 lượt giao dịch sai trên v7: HO-187 hiểu "đổi 3 miếng gà rán thành 2 miếng" thành đổi số lượng món 2 Miếng Gà Rán; HO-188 thêm 2 combo vượt ngân sách 100k (không có luật R-BUDGET-01); HO-193 giỏ đã có Pepsi từ lượt trước dù khách mới nói "ok", chưa xác nhận.
+- Task Completion 67% so với 96% trên v7.
+
+**Cách chấm baseline và giới hạn:**
+- Cùng model, cùng bộ câu, cùng bộ chấm. Riêng kiểm tra câu trả lời bỏ R-REPLY-02 ("không được nói đã thêm vào giỏ") vì baseline thật sự ghi vào giỏ. Quyết định này đưa ra **sau** lần chấm đầu (12/24 và 3/7), đã chấm lại từ câu trả lời đã lưu bằng `--rescore`, không gọi model thêm; cách chấm mới có lợi cho baseline.
+- Ca cần nút chọn (HO-208) không có tương ứng ở baseline nên trượt.
+- Mỗi bộ chạy một lần; bộ câu do Claude viết.
+
+Chi phí 18/12: v7 0,57 + demo 0,23 + baseline 0,14 + bộ hội thoại 0,87 = **1,81 USD** (ước tính theo 1 USD và 5 USD cho mỗi triệu token vào và ra).
 
 ## Lỗi được phát hiện ở bộ giữ riêng v2
 

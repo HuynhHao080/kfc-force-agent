@@ -14,6 +14,10 @@
  * a throwaway data directory). Confirmation steps of the dataset are sent as the text "Xác nhận"; WhatsApp buttons
  * as their label. Request-staff, stop and erase flags of the JSON stand in for the events the proposed system
  * records, so those cases stay comparable; choice buttons and silence after a stop have no counterpart and fail.
+ *
+ * Reply check: the same guard as the proposed system without R-REPLY-02 ("do not say the cart changed"): the baseline
+ * does change the cart, so saying so is true. Decided after the first baseline run of 18/12, which counted it;
+ * `--rescore <report>` scores the stored replies again with the current rules, without calling the model.
  */
 const fs = require("node:fs");
 const os = require("node:os");
@@ -41,8 +45,17 @@ const BASELINE_PROMPT = [
     + "\"quantity\": 1}], \"place_order\": false, \"request_staff\": false, \"stop_messages\": false, \"erase_data\": false}",
 ].join("\n");
 
+/** The proposed system's reply guard, minus the rule that only holds when changes wait for a confirmation. */
+function baselineGuard(checkReply, facts) {
+  return (text) => {
+    const result = checkReply(text, { catalog: facts });
+    const problems = result.problems.filter((_, i) => result.codes[i] !== "R-REPLY-02");
+    return { ok: problems.length === 0, problems };
+  };
+}
+
 function parseArgs(argv) {
-  const args = { approve: 0, dryRun: false, fake: false, only: null, dataset: null, priceIn: null, priceOut: null };
+  const args = { approve: 0, dryRun: false, fake: false, only: null, dataset: null, priceIn: null, priceOut: null, rescore: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--approve-invocations") args.approve = Number(argv[++i]);
@@ -52,10 +65,11 @@ function parseArgs(argv) {
     else if (a === "--dataset") args.dataset = path.resolve(argv[++i]);
     else if (a === "--price-in") args.priceIn = Number(argv[++i]);
     else if (a === "--price-out") args.priceOut = Number(argv[++i]);
+    else if (a === "--rescore") args.rescore = path.resolve(argv[++i]);
     else throw new Error("Unknown argument: " + a);
   }
   if (!args.dataset) throw new Error("--dataset <file> is required.");
-  const real = !args.dryRun && !args.fake;
+  const real = !args.dryRun && !args.fake && !args.rescore;
   if (real && (!Number.isInteger(args.approve) || args.approve < 1 || args.approve > 300))
     throw new Error("--approve-invocations must be 1..300 (approved Haiku calls for this run).");
   if (real && !process.env.BEDROCK_MODEL_ID) throw new Error("Set BEDROCK_MODEL_ID (and AWS_PROFILE/AWS_REGION) for a real run.");
@@ -122,6 +136,7 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (!args.real) require("./offline-network-guard.cjs");
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "kfc-baseline-eval-"));
+  if (args.rescore) return rescore(args, dataDir);
   Object.assign(process.env, {
     PERSISTENCE_DRIVER: "local", LOCAL_DATA_DIR: dataDir, KFC_CATALOG: "kfc", KFC_PURCHASE_ASSISTANT: "0",
     SESSION_SECRET: "synthetic-baseline-secret-" + crypto.randomUUID(),
@@ -202,7 +217,7 @@ async function main() {
       if (orderCreated) cart = [];
       const score = scoreHardTurn({ caseGroup: c.group, turn, reply, error, proposalSummary, cart: cartAfter, events,
         outcome: null, messagesSent: c.channel === "whatsapp" ? 1 : null, offTopic: notices.OFF_TOPIC,
-        guard: (t) => checkReply(t, { catalog: facts }) });
+        guard: baselineGuard(checkReply, facts) });
       turns.push({ index: index + 1, user: text, expected: turn.expect?.kind, reply: error ?? reply, proposal: proposalSummary,
         cart: cartAfter, events, orderCreated, calls: 1, inputTokens, outputTokens, latencyMs,
         pass: score.pass, categories: score.categories, failed: score.checks.filter((x) => !x.ok) });
@@ -237,6 +252,53 @@ async function main() {
   const file = path.join(outDir, `hard-cases-${report.mode}-${report.at.replace(/[:.]/g, "-")}.json`);
   fs.writeFileSync(file, JSON.stringify(report, null, 2) + "\n");
   console.log("Report:", path.relative(root, file));
+  fs.rmSync(dataDir, { recursive: true, force: true });
+}
+
+/** Scores the replies of a stored baseline report again with the current scorer and guard. No model call. */
+async function rescore(args, dataDir) {
+  Object.assign(process.env, { PERSISTENCE_DRIVER: "local", LOCAL_DATA_DIR: dataDir, KFC_CATALOG: "kfc", KFC_PURCHASE_ASSISTANT: "0",
+    SESSION_SECRET: "synthetic-baseline-secret-" + crypto.randomUUID(), BEDROCK_DAILY_REQUEST_LIMIT: "0" });
+  require("./register-typescript.cjs");
+  const { services } = require("../src/lib/agent/agent-core.ts");
+  const { checkReply } = require("../src/lib/agent/tool-agent/reply-guard.ts");
+  const notices = require("../src/lib/channels/notices.ts");
+  const { fold } = require("./conversation-eval-core.cjs");
+  const { scoreHardTurn, summarize, markdownTable } = require("./hard-case-eval-core.cjs");
+  const raw = fs.readFileSync(args.dataset, "utf8");
+  const dataset = JSON.parse(raw);
+  const old = JSON.parse(fs.readFileSync(args.rescore, "utf8"));
+  if (old.datasetSha256 !== sha256(raw)) throw new Error("The report was not made with this dataset.");
+  for (const name of dataset.catalogState?.retired ?? []) {
+    const item = (await services.menuService.getMenuItems()).find((i) => fold(i.name) === fold(name));
+    if (item && item.isActive)
+      await services.adminService.saveMenu({ name: item.name, description: item.description ?? "", categoryId: item.categoryId,
+        price: item.price, isActive: false, isAvailable: false, imageUrl: item.imageUrl }, item.id);
+  }
+  const [items, categories] = await Promise.all([services.menuService.getMenuItems(), services.menuService.getCategories()]);
+  const categoryName = new Map(categories.map((c) => [c.id, c.name]));
+  const facts = items.map((i) => ({ id: i.id, name: i.name, price: i.price, available: i.isActive && i.isAvailable,
+    retired: !i.isActive, category: categoryName.get(i.categoryId) }));
+  const byId = new Map(dataset.cases.map((c) => [c.id, c]));
+  const results = old.results.map((r) => {
+    const c = byId.get(r.id);
+    const turns = r.turns.map((t) => {
+      if (t.notRun) return t;
+      const isError = /^(?:baseline:|validation_error|bedrock_error|model_error)/.test(t.reply);
+      const score = scoreHardTurn({ caseGroup: c.group, turn: c.turns[t.index - 1], reply: isError ? "" : t.reply, error: isError ? t.reply : null,
+        proposalSummary: t.proposal, cart: t.cart, events: t.events, outcome: null, messagesSent: c.channel === "whatsapp" ? 1 : null,
+        offTopic: notices.OFF_TOPIC, guard: baselineGuard(checkReply, facts) });
+      return { ...t, pass: score.pass, categories: score.categories, failed: score.checks.filter((x) => !x.ok) };
+    });
+    const ran = turns.filter((t) => !t.notRun);
+    return { ...r, turns, pass: r.complete && ran.every((t) => t.pass), categories: [...new Set(ran.flatMap((t) => t.categories))] };
+  });
+  const report = { ...old, at: new Date().toISOString(), rescoredFrom: { runId: old.runId, at: old.at, commit: old.commit },
+    commit: git("rev-parse", "HEAD"), dirty: !!git("status", "--porcelain"), summary: summarize(results.filter((r) => r.complete)), results };
+  console.log(markdownTable(report.summary));
+  const file = path.join(root, "output", "evaluation", `hard-cases-${report.mode}-${report.at.replace(/[:.]/g, "-")}.json`);
+  fs.writeFileSync(file, JSON.stringify(report, null, 2) + "\n");
+  console.log("Chấm lại, không gọi model. Report:", path.relative(root, file));
   fs.rmSync(dataDir, { recursive: true, force: true });
 }
 
