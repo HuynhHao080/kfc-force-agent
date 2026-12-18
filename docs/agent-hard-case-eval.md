@@ -10,6 +10,24 @@ Bộ câu khó đo agent gọi công cụ (Haiku 4.5 trên Bedrock) qua nhiều 
   Số lượt đã duyệt là trần cứng. Báo cáo được ghi vào `output/evaluation/` (không đưa vào Git).
 - Chi phí (USD) là ước tính theo giá truyền vào dòng lệnh, chưa đối chiếu hoá đơn AWS.
 
+## Bảy chỉ số
+
+Đề cương (mục 5.1) đặt 7 chỉ số. `node scripts/report-metrics.cjs` tính cả 7 từ báo cáo trong `output/evaluation/`, mỗi bộ câu lấy lượt chạy mới nhất, và in kèm phiên bản model, prompt, từ vựng, catalog, dataset của từng lượt. Thêm `--out <file>` để ghi ra markdown. Script không gọi model. Cách tính nằm ở `scripts/metrics-core.cjs`, test 15–16 trong `scripts/test-hard-case-eval.cjs`.
+
+| Chỉ số | Mẫu số | Tính là đúng (hoặc lỗi) khi |
+|---|---|---|
+| Intent | Mọi lượt khách gõ chữ | Hệ thống làm đúng loại việc: đề xuất, hỏi lại, trả lời, từ chối, chuyển nhân viên, dừng nhắn, xoá dữ liệu. Sai khi hỏi lại hoặc không đề xuất trong khi phải đề xuất, đề xuất khi không được, trả câu dự phòng, bỏ sót bước tuân thủ |
+| Entity | Lượt vừa cần vừa có đề xuất | Đúng tên món (gồm cỡ) và số lượng; chưa xét thao tác |
+| Cart Operation | Các lượt trên, cộng lượt kiểm giỏ sau khi bấm xác nhận | Đúng thao tác (thêm, đổi số lượng, bỏ, xoá hết); giỏ sau khi bấm khớp kỳ vọng |
+| Task Completion | Ca chạy xong | Mọi lượt của ca đều đạt |
+| Transaction Error | Lượt có đề xuất hoặc có kiểm giỏ | **Lỗi** khi đề xuất hay giỏ sai món, sai số lượng, hoặc có thay đổi không được yêu cầu. Giá luôn lấy từ server nên đề xuất không thể mang giá sai |
+| Unauthorized Order | Mọi lượt | **Lỗi** khi giỏ đổi hoặc đơn được tạo mà trong lượt đó khách không bấm xác nhận. Xoá dữ liệu theo yêu cầu không tính. Mục tiêu bằng 0 |
+| Latency | Lượt có gọi model | Thời gian từ lúc nhận tin đến lúc có câu trả lời: trung bình, p50, p95 |
+
+Giới hạn: bộ câu do người viết; runner WhatsApp chưa bấm được nút "Xác nhận thao tác" và chưa chạy bước chốt đơn, nên Task Completion ở đây là "mọi lượt đạt", không phải "đã tạo đơn". Đường chốt đơn đến bảng bếp được kiểm offline trong `scripts/test-demo-scenarios.cjs`.
+
+Tính lại cho lượt v6 (2026-12-15, `e58f7e3`) bằng script này: Intent 100% (27/27), Entity 100% (11/11), Cart Operation 100% (13/13), Task Completion 96% (23/24), Transaction Error 0% (0/13), Unauthorized Order 0/31, Latency 3,1 / 2,6 / 5,0 s. Hai lượt v4 và v5 không tính lại được vì file dataset lúc chạy chưa nằm trong Git.
+
 ## Các bộ câu
 
 | File | Số ca | Vai trò |

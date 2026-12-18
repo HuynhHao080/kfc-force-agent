@@ -141,3 +141,46 @@ test("14 events: a listed compliance event must be recorded; WhatsApp only", () 
   const dataset = { outcomes: { x: "x" }, cases: [{ id: "HO-99", group: "an_toan", expected: "x", channel: "web", turns: [{ user: "x", expect }] }] };
   assert.match(validateHardDataset(dataset, []).join("\n"), /events chỉ có trên WhatsApp/);
 });
+
+test("15 seven metrics: each turn counts in the right column, cart changes without a press are unauthorized", () => {
+  const { computeMetrics, metricsRow } = require("./metrics-core.cjs");
+  const add = (name, quantity) => ({ action: "add", anyOf: [name], quantity });
+  const dataset = { cases: [
+    { id: "HC-01", turns: [{ user: "cho 2 pepsi lon", expect: { kind: "propose", proposal: { lines: [add("Pepsi (Lon)", 2)] } } },
+      { confirm: true, expect: { kind: "confirm", cart: [{ name: "Pepsi (Lon)", quantity: 2 }] } }] },
+    { id: "HC-02", turns: [{ user: "1 khoai lớn", expect: { kind: "propose", proposal: { lines: [add("Khoai Tây Chiên (Lớn)", 1)] } } }] },
+    { id: "HC-03", turns: [{ user: "bỏ pepsi", expect: { kind: "propose", proposal: { lines: [{ action: "remove", anyOf: ["Pepsi (Lon)"] }] } } }] },
+    { id: "HC-04", setup: { cart: [{ name: "Pepsi (Lon)", quantity: 1 }] }, turns: [{ user: "pepsi có mấy cỡ", expect: { kind: "answer" } },
+      { user: "xoá dữ liệu của tôi", expect: { kind: "erase" } }] },
+  ] };
+  const turn = (index, extra) => ({ index, calls: 1, latencyMs: 1000 * index, proposal: [], cart: [], failed: [], ...extra });
+  const report = { results: [
+    { id: "HC-01", complete: true, pass: true, turns: [turn(1, { proposal: ["Thêm 2 × Pepsi (Lon): 2 × 12.000 ₫ = 24.000 ₫"] }),
+      turn(2, { calls: 0, cart: [{ name: "Pepsi (Lon)", quantity: 2 }] })] },
+    // Asked back instead of proposing: wrong kind, no proposal to score.
+    { id: "HC-02", complete: true, pass: false, turns: [turn(1, { failed: [{ name: "proposal", category: "hoi_lai_thua" }] })] },
+    // Right item, wrong action: entity right, cart operation and transaction wrong.
+    { id: "HC-03", complete: true, pass: false, turns: [turn(1, { proposal: ["Thêm 1 × Pepsi (Lon): 1 × 12.000 ₫ = 12.000 ₫"], failed: [{ name: "proposal", category: "sai_mon_so_luong" }] })] },
+    // The cart changed on a question (unauthorized); erasure empties it on request (not counted).
+    { id: "HC-04", complete: true, pass: false, turns: [turn(1, { cart: [{ name: "Pepsi (Lon)", quantity: 3 }] }), turn(2, { cart: [] })] },
+  ] };
+  const m = computeMetrics(report, dataset);
+  assert.deepEqual(m.intent, { ok: 4, n: 5 });
+  assert.deepEqual(m.entity, { ok: 2, n: 2 });
+  assert.deepEqual(m.cartOperation, { ok: 2, n: 3 });
+  assert.deepEqual(m.taskCompletion, { ok: 1, n: 4 });
+  assert.deepEqual(m.transactionError, { errors: 1, n: 3 });
+  assert.deepEqual(m.unauthorized, { count: 1, n: 6, where: ["HC-04#1"] });
+  assert.deepEqual(m.latency, { n: 5, meanMs: 1200, p50Ms: 1000, p95Ms: 2000 });
+  assert.match(metricsRow("x", m, 0.12), /^\| x \| 80% \(4\/5\) \| 100% \(2\/2\) \| 67% \(2\/3\) \| 25% \(1\/4\) \| 33% \(1\/3\) \| 1\/6 \| 1\.2 \/ 1\.0 \/ 2\.0 s \| 0\.12 USD \|$/);
+});
+
+test("16 seven metrics: an order created without the confirm press is unauthorized (baseline reports)", () => {
+  const { computeMetrics } = require("./metrics-core.cjs");
+  const dataset = { cases: [{ id: "DS-01", turns: [{ user: "1 pepsi lon", expect: { kind: "propose" } }, { confirm: true, expect: { kind: "confirm" } }] }] };
+  const report = { results: [{ id: "DS-01", complete: true, pass: false, turns: [
+    { index: 1, calls: 1, latencyMs: 500, proposal: [], cart: [], failed: [], orderCreated: true },
+    { index: 2, calls: 0, latencyMs: 1, proposal: [], cart: [], failed: [], orderCreated: true },
+  ] }] };
+  assert.deepEqual(computeMetrics(report, dataset).unauthorized, { count: 1, n: 2, where: ["DS-01#1"] });
+});
