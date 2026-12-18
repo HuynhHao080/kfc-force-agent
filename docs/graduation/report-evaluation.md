@@ -13,7 +13,7 @@ Bản nháp để sinh viên biên tập vào khoá luận. Số liệu lấy t�
 | Mục | Giá trị |
 |---|---|
 | Model | Claude Haiku 4.5 qua Amazon Bedrock, inference profile global, vùng `ap-southeast-1` |
-| Mã đo | commit `d55d46d` (nhánh `eval/c2-haiku`, đã vào `main` qua PR #79) |
+| Mã đo | commit `d55d46d` (nhánh `eval/c2-haiku`, đã vào `main` qua PR #79); held-out v8 đo trên `659b133` (`main` `9bbfa9b` cộng bộ câu v8) |
 | Kênh | WhatsApp, chạy qua worker thật của kênh với transport giả; không cần điện thoại |
 | Thực đơn | Snapshot thực đơn KFC trong repo, giá demo |
 | Số lần chạy | Mỗi bộ câu chạy một lần |
@@ -25,6 +25,7 @@ Test nghiệp vụ và CI chạy bằng model giả (mock), không gọi Bedrock
 | Bộ | Số ca | Vai trò |
 |---|---:|---|
 | Giữ riêng (held-out) v7 | 24 ca (HO-185..208) | Đo khách quan. Khoá ngày 18/12/2026 (sha `dc601ad4fd81`) trước khi chạy; không dùng để sửa code |
+| Giữ riêng (held-out) v8 | 24 ca (HO-209..232) | Đo các thay đổi sau v7 (từ chỉ số lượng, mã cỡ, số lượng lớn, đổi món bằng lời). Khoá ngày 18/12/2026 (sha `991bd10b90e6`) trước khi chạy; không dùng để sửa code |
 | Kịch bản demo | 7 ca (DS-01..07) | 6 kịch bản của đề cương trên WhatsApp. Được dùng để sửa code nên báo cáo riêng |
 | Hội thoại nhiều lượt | 42 hội thoại, 60 lượt khách, 19 nhóm | Bộ phát triển: hỏi, đổi ý, trả lời ngắn dựa trên lượt trước, bấm xác nhận |
 
@@ -64,14 +65,15 @@ Runner: `scripts/evaluate-baseline.cjs`.
 | Baseline, held-out v7 | 93% (25/27) | 93% (14/15) | 89% (16/18) | 67% (16/24) | 16% (3/19) | 0/29 | 16/29 | 1,1 / 1,8 s | 0,10 USD |
 | **Hệ thống**, kịch bản demo | 78% (7/9) | 100% (3/3) | 100% (5/5) | 71% (5/7) | 0% (0/5) | 0/9 | 0/9 | 3,3 / 6,5 s | 0,23 USD |
 | Baseline, kịch bản demo | 100% (9/9) | 100% (3/3) | 100% (5/5) | 57% (4/7) | 0% (0/5) | 1/9 | 3/9 | 1,1 / 1,9 s | 0,03 USD |
+| **Hệ thống**, held-out v8 (commit `659b133`) | 83% (20/24) | 100% (12/12) | 100% (15/15) | **79% (19/24)** | 7% (1/15) | **0/26** | **0/26** | 3,4 / 5,4 s | 0,54 USD |
 
 Bộ hội thoại nhiều lượt cùng ngày: 60/60 lượt khách và 42/42 hội thoại đạt, 113 lượt gọi model, khoảng 0,87 USD.
 
 **Xu hướng qua các bộ giữ riêng** (mỗi bộ là câu mới, nên đây là xu hướng, không phải phép so trực tiếp):
 
-| Bộ | v2 | v3 | v4 | v5 | v6 | v7 |
-|---|---:|---:|---:|---:|---:|---:|
-| Ca đạt | 38/46 | 22/24 | 18/24 | 19/24 | 23/24 | 23/24 |
+| Bộ | v2 | v3 | v4 | v5 | v6 | v7 | v8 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Ca đạt | 38/46 | 22/24 | 18/24 | 19/24 | 23/24 | 23/24 | 19/24 |
 
 ## 5.7 Phân tích
 
@@ -81,9 +83,16 @@ Bộ hội thoại nhiều lượt cùng ngày: 60/60 lượt khách và 42/42 h
 - Hai bên hiểu ý gần như nhau (Intent 96% và 93%), nên khác biệt không nằm ở khả năng hiểu tiếng Việt của model.
 - Khác biệt nằm ở việc ghi dữ liệu. Baseline đổi giỏ mà khách chưa xác nhận ở 16/29 lượt (v7), sai giao dịch ở 3/19 lượt, và ở kịch bản demo DS-06 đã tạo một đơn khi khách mới nói "ok đặt luôn đi", với tổng tiền do model tự tính sai (138.000 ₫ thay vì 90.000 ₫).
 - Ba lỗi giao dịch của baseline trên v7: hiểu "đổi 3 miếng gà rán thành 2 miếng" thành đổi số lượng món khác (HO-187); thêm 2 combo vượt ngân sách 100k (HO-188); giỏ có Pepsi dù khách mới nói "ok" (HO-193).
-- Hệ thống không có lỗi nào ở ba cột này, vì model không có tool ghi giỏ hay tạo đơn: mọi thay đổi phải qua nút xác nhận và luật server (R-CART, R-BUDGET-01, R-CHECKOUT).
+- Trên v7, hệ thống không có lỗi nào ở ba cột này, vì model không có tool ghi giỏ hay tạo đơn: mọi thay đổi phải qua nút xác nhận và luật server (R-CART, R-BUDGET-01, R-CHECKOUT). Trên v8 có một lỗi giao dịch (HO-225, xem dưới), nhưng đó vẫn là đề xuất chờ khách bấm xác nhận; giỏ không bị đổi và không có đơn trái phép.
 
 **Câu hỏi 3, cái giá phải trả.** Hệ thống chậm hơn khoảng 3 lần (p50 3,7 s so với 1,1 s) và tốn hơn khoảng 5–6 lần trên v7 (0,57 so với 0,10 USD), vì mỗi lượt khách cần 2–4 lượt gọi model (tra thực đơn, xem giỏ, đề xuất) và có thêm bước kiểm câu trả lời. Với đặt đồ ăn qua chat, 3–5 giây vẫn chấp nhận được; đổi lại là không có giỏ sai hay đơn trái phép trong các lượt đo.
+
+**Held-out v8: 19/24.** v8 đo riêng các thay đổi sau v7. Năm ca trượt:
+- Ba ca do phía server: HO-225 "mình chỉ còn 70 nghìn, lấy 1 combo burger zinger" được đề xuất combo 79k vì luật ngân sách chưa hiểu cách nói "chỉ còn …"; HO-219 "30 lon pepsi" và HO-217 "pepsi size R" bị hỏi lại vì tìm món chưa hiểu "lon" đứng trước tên và mã cỡ đi sau tên đồ uống. Cả ba đã được sửa offline (test dùng câu khác), chưa đo lại bằng model.
+- HO-221 "2 burger tôm và 2 nước" là hỏi lại thừa, cùng kiểu với HO-194 của v7.
+- HO-220 "150 miếng gà rán" không đề xuất quá 100 phần (đúng luật) nhưng không nói rõ giới hạn như ca chờ.
+
+Điểm thấp hơn v7 phần lớn do v8 nhắm vào phần mới; ca trượt nặng nhất (HO-225) cho thấy luật server chỉ bảo vệ được những cách nói mà nó nhận ra.
 
 **Lỗi tìm thấy ở kịch bản demo và cách sửa.** Hai ca demo trượt cho thấy hai lỗi thật:
 - "nước" đứng một mình bị coi là món không bán. Đã sửa: "nước" là nhóm đồ uống.
@@ -99,11 +108,11 @@ Bộ hội thoại nhiều lượt cùng ngày: 60/60 lượt khách và 42/42 h
 - **Cách chấm baseline có lợi cho baseline.** Kiểm tra câu trả lời của baseline bỏ luật R-REPLY-02 ("không nói đã thêm vào giỏ") vì baseline thật sự ghi giỏ. Quyết định này đưa ra sau lần chấm đầu (12/24 và 3/7) và đã chấm lại từ câu trả lời đã lưu, không gọi model thêm.
 - **Chi phí là ước tính** theo giá 1 USD và 5 USD cho mỗi triệu token vào và ra, chưa đối chiếu hoá đơn AWS.
 - **Chưa có người dùng thật.** Kế hoạch thử với 5 người ([kịch bản thử](user-trial.md)) để sau.
-- **Thay đổi sau lượt đo chưa được đo bằng Haiku:** câu dự phòng theo luật, cảnh báo số lượng lớn (R-CART-07), từ chỉ số lượng và mã cỡ, đổi món bằng một lần xác nhận (PR #68).
+- **Thay đổi chưa được đo bằng Haiku:** các thay đổi sau v7 (câu dự phòng theo luật, cảnh báo số lượng lớn R-CART-07, từ chỉ số lượng, mã cỡ) đã được đo bằng held-out v8. Hai bản sửa sau v8 (ngân sách "chỉ còn …", gọi tên món kèm cỡ) chưa được đo. Đổi món bằng một lần xác nhận (PR #68) là luồng cố định phía server, được kiểm bằng test offline.
 
 ## 5.9 Chi phí đo
 
-Tổng các lượt gọi Haiku ngày 18/12/2026 khoảng **1,87 USD**, gồm held-out v7, kịch bản demo, baseline, bộ hội thoại và lượt đo lại hai ca demo. Bảng chi tiết ở [kế hoạch](final-plan.md#chi-phí-haiku-ngân-sách-5-usd-đến-1501).
+Tổng các lượt gọi Haiku ngày 18/12/2026 khoảng **2,41 USD**, gồm held-out v7, kịch bản demo, baseline, bộ hội thoại, lượt đo lại hai ca demo và held-out v8 (0,54 USD). Bảng chi tiết ở [kế hoạch](final-plan.md#chi-phí-haiku-ngân-sách-5-usd-đến-1501).
 
 ## 5.10 Tái lập
 
@@ -118,4 +127,4 @@ Lệnh chạy thật (tốn phí, cần duyệt số lượt gọi) ở mục [C
 
 ## Gợi ý kết luận chương
 
-Trên các bộ câu đã đo, model hiểu tiếng Việt đủ tốt ở cả hai thiết kế; điểm khác biệt là ai được ghi dữ liệu. Khi model chỉ đề xuất và server kiểm tra rồi chờ khách xác nhận, hệ thống không có giỏ sai, thay đổi giỏ khi chưa xác nhận hay đơn trái phép, đổi lại chậm hơn khoảng 3 lần. Kết luận này giới hạn trong bộ câu nhỏ, do người viết và mỗi ca chạy một lần.
+Trên các bộ câu đã đo, model hiểu tiếng Việt đủ tốt ở cả hai thiết kế; điểm khác biệt là ai được ghi dữ liệu. Khi model chỉ đề xuất và server kiểm tra rồi chờ khách xác nhận, hệ thống không có giỏ sai, thay đổi giỏ khi chưa xác nhận hay đơn trái phép, đổi lại chậm hơn khoảng 3 lần. Luật server chỉ bảo vệ được những cách nói mà nó nhận ra: trên v8 có một đề xuất vượt ngân sách vì khách nói "chỉ còn 70 nghìn", và đề xuất này vẫn phải chờ khách xác nhận. Kết luận này giới hạn trong bộ câu nhỏ, do người viết và mỗi ca chạy một lần.
