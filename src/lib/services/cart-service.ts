@@ -110,6 +110,40 @@ export class CartService {
     quantity: number,
     options: Record<string, string> = {},
   ): Promise<CartView> {
+    const currentCart = await this.getActiveCart(userId);
+    const cart = currentCart ?? this.newCart(userId);
+    const items = currentCart ? await this.cartRepository.getCartItems(cart.id) : [];
+    return this.commit(cart, this.itemsWithAddedMenuItem(cart.id, items, menuItem, quantity, options), !currentCart);
+  }
+
+  /** Replace the reviewed line in one revision-checked write, preserving its quantity. */
+  async replaceMenuItem(
+    userId: string,
+    lineId: string,
+    menuItem: MenuItem,
+    expectedSignature: string,
+  ): Promise<CartView> {
+    const cart = await this.requireActiveCart(userId);
+    const items = await this.cartRepository.getCartItems(cart.id);
+    if (this.signature(cart, items) !== expectedSignature) {
+      throw new CartDomainError("CART_CHANGED", "Giỏ đã thay đổi. Hãy yêu cầu đổi món lại.");
+    }
+    const source = this.requireItem(items, lineId);
+    if (source.menuItemId === menuItem.id) {
+      throw new CartDomainError("ITEM_UNCHANGED", "Hãy chọn món thay thế khác với món trong giỏ.");
+    }
+    const remaining = items.filter((item) => item.id !== source.id);
+    const next = this.itemsWithAddedMenuItem(cart.id, remaining, menuItem, source.quantity, source.options ?? {});
+    return this.commit(cart, next);
+  }
+
+  private itemsWithAddedMenuItem(
+    cartId: string,
+    currentItems: CartItem[],
+    menuItem: MenuItem,
+    quantity: number,
+    options: Record<string, string>,
+  ): CartItem[] {
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 100) {
       throw new CartDomainError(
         "INVALID_QUANTITY",
@@ -120,9 +154,7 @@ export class CartService {
       throw new CartDomainError("ITEM_UNAVAILABLE", "Món ăn không có sẵn.");
     }
 
-    const currentCart = await this.getActiveCart(userId);
-    const cart = currentCart ?? this.newCart(userId);
-    const items = currentCart ? [...await this.cartRepository.getCartItems(cart.id)] : [];
+    const items = [...currentItems];
     const now = new Date().toISOString();
 
     if (Object.keys(options).length)
@@ -155,7 +187,7 @@ export class CartService {
     } else {
       const item: CartItem = {
         id: `item_${menuItem.id}_${Date.now()}`,
-        cartId: cart.id,
+        cartId,
         menuItemId: menuItem.id,
         nameSnapshot: menuItem.name,
         unitPrice: menuItem.price,
@@ -168,7 +200,7 @@ export class CartService {
       items.push(item);
     }
 
-    return this.commit(cart, items, !currentCart);
+    return items;
   }
 
   /**

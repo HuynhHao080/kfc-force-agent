@@ -19,7 +19,7 @@ import { ChatService } from "@/lib/services/chat-service";
 import { SessionService } from "@/lib/services/session-service";
 import { UserService } from "@/lib/services/user-service";
 import { normalizeVietnamese, MenuService } from "@/lib/services/menu-service";
-import { CartService } from "@/lib/services/cart-service";
+import { CartDomainError, CartService, type CartView } from "@/lib/services/cart-service";
 import { OrderService } from "@/lib/services/order-service";
 import { createRepositories } from "@/lib/db/repositories/repositories";
 import { MenuTool } from "@/lib/agent/tools/menu-tool";
@@ -82,6 +82,10 @@ import { ChannelStateService } from "@/lib/channels/state-service";
 import { ChannelStaffService } from "@/lib/channels/staff-service";
 import { CustomerErasureService } from "@/lib/channels/erasure-service";
 import { servicesTranscript } from "@/lib/channels/transcript";
+
+// Bind an atomic replacement to its own menu signature. Older versions will
+// reject the pending pair on rollback instead of trying two separate writes.
+const REPLACEMENT_SIGNATURE_PREFIX = "cart-replacement:";
 
 /** Pieces in one portion: the leading number of a menu name ("4 Bánh Trứng" → 4). */
 const leadingCount = (name: string): number | undefined => {
@@ -369,7 +373,10 @@ async function runAgentCore(
         const actions = pending.map((action) =>
           ProposedActionSchema.parse(action),
         );
-        const menuSignature = await proposalMenuSignature(actions);
+        const savedMenuSignature = saved?.context.pendingMenuSignature;
+        const replacement = typeof savedMenuSignature === "string" &&
+          savedMenuSignature.startsWith(REPLACEMENT_SIGNATURE_PREFIX);
+        const menuSignature = await proposalMenuSignature(actions, replacement);
         // Staff marked an item sold out while the proposal waited behind the button: name it and close items on sale,
         // not only "đã thay đổi", so the customer knows what to ask for next. Nothing of the proposal is executed.
         const addedIds = actions
@@ -380,7 +387,7 @@ async function runAgentCore(
         if (
           unavailable.length ||
           (view?.signature ?? null) !== saved?.context.pendingCartSignature ||
-          menuSignature !== saved?.context.pendingMenuSignature
+          menuSignature !== savedMenuSignature
         ) {
           await services.sessionService.saveConversationContext({
             sessionId,
@@ -441,11 +448,14 @@ async function runAgentCore(
           },
           updatedAt: new Date().toISOString(),
         });
-        const execution = await executeProposedActions(actions, {
+        const context = {
           userId: request.userId,
           sessionId,
           confirmed: true,
-        });
+        };
+        const execution = replacement
+          ? await executeCartReplacement(actions, view, context)
+          : await executeProposedActions(actions, context);
         updateAgentRun(request.userId, runId, "applying", execution);
         if (shoppingTask) {
           const actual = await services.cartService.getCartView(request.userId);
@@ -517,6 +527,14 @@ async function runAgentCore(
       },
       updatedAt: new Date().toISOString(),
     });
+    if (request.platform === "whatsapp" && !request.selectedProduct && !services.readOnlyAgent) {
+      const swap = /^(?:đổi|doi)\s+([^,;?!\r\n]+?)\s+sang\s+([^,;?!\r\n]+?)\.?$/iu.exec(request.message.trim().normalize("NFC"));
+      if (swap) {
+        return await withUserLock(SHOP_ORDER_GATE, () => proposeCartReplacement(
+          request.userId, sessionId, swap[1], swap[2], shoppingTask?.maxCartTotalVnd ?? null,
+        ));
+      }
+    }
     if (resetTask) {
       await services.sessionService.saveConversationContext({
         sessionId,
@@ -1142,21 +1160,24 @@ function menuOperationFor(actionType: ActionType): string {
  * Stores the actions awaiting the customer's button confirmation, with a new
  * confirmation id, TTL and the cart/menu signatures the confirmation will be
  * checked against. Shared by the classic and the tool-agent paths.
+ * `budgetVnd` is the budget the confirmation checks again (R-BUDGET-01);
+ * `replacementSummary` marks an atomic WhatsApp item swap and is shown as is.
  */
 async function storePendingProposal(
   sessionId: string,
   userId: string,
   pendingActions: ProposedAction[],
-  boundBudgetVnd: number | null = null,
+  options: { budgetVnd?: number | null; replacementSummary?: string } = {},
 ): Promise<PendingConfirmation | null> {
+  const { budgetVnd = null, replacementSummary } = options;
   const latest = await services.sessionService.getConversationContext(sessionId);
   const view = pendingActions.length ? await services.cartService.getCartView(userId) : null;
-  const pendingMenuSignature = pendingActions.length ? await proposalMenuSignature(pendingActions) : null;
+  const pendingMenuSignature = pendingActions.length ? await proposalMenuSignature(pendingActions, replacementSummary !== undefined) : null;
   const pendingConfirmation: PendingConfirmation | null = pendingActions.length
     ? {
         id: randomUUID(),
         expiresAt: new Date(Date.now() + CONFIRMATION_TTL_MS).toISOString(),
-        summary: await describeActions(pendingActions, userId),
+        summary: replacementSummary !== undefined ? [replacementSummary] : await describeActions(pendingActions, userId),
       }
     : null;
   await services.sessionService.saveConversationContext({
@@ -1168,11 +1189,100 @@ async function storePendingProposal(
       pendingCartSignature: view?.signature ?? null,
       pendingMenuSignature,
       // R-BUDGET-01: the confirmation checks the budget again against current prices.
-      pendingTaskBudgetVnd: pendingActions.length ? boundBudgetVnd : null,
+      pendingTaskBudgetVnd: pendingActions.length ? budgetVnd : null,
     },
     updatedAt: new Date().toISOString(),
   });
   return pendingConfirmation;
+}
+
+async function proposeCartReplacement(
+  userId: string,
+  sessionId: string,
+  sourceText: string,
+  replacementText: string,
+  budgetVnd: number | null,
+): Promise<AgentCoreResult> {
+  const replyOnly = (reply: string): AgentCoreResult =>
+    ({ reply, sessionId, requiresConfirmation: false, actions: [], execution: [] });
+  const view = await services.cartService.getCartView(userId);
+  if (!view?.items.length) return replyOnly("Giỏ của bạn đang trống. Bạn muốn thêm món gì?");
+  const sourceMatch = resolveMenuMention(sourceText, view.items.map((line) => ({
+    id: line.id, name: line.nameSnapshot, price: line.unitPrice, isActive: true, isAvailable: true,
+  })));
+  const source = sourceMatch.status === "resolved"
+    ? view.items.find((line) => line.id === sourceMatch.items[0].id)
+    : undefined;
+  if (!source) return replyOnly("Bạn muốn đổi món nào trong giỏ? Hãy ghi tên và kích cỡ như trên giỏ nhé.");
+  if (Object.keys(source.options ?? {}).length)
+    return replyOnly("Món này có tuỳ chọn riêng. Bạn cần xoá dòng món rồi chọn món mới.");
+
+  const menu = await services.menuService.getMenuItems();
+  const targetMatch = resolveMenuMention(replacementText, menu);
+  if (targetMatch.status === "unavailable")
+    return replyOnly(soldOutNotice(unavailableItems(targetMatch.unavailable.map((item) => item.id), menu), menu, "", "Giỏ hàng vẫn giữ nguyên."));
+  if (targetMatch.status !== "resolved")
+    return replyOnly("Bạn muốn đổi sang món nào? Hãy ghi rõ tên và kích cỡ món thay thế nhé.");
+  const target = targetMatch.items[0];
+  if (target.id === source.menuItemId)
+    return replyOnly("Món này đã có trong giỏ. Bạn muốn đổi sang món nào khác?");
+
+  const actions: ProposedAction[] = [
+    { id: randomUUID(), type: "REMOVE_FROM_CART", parameters: { itemId: source.id }, requiresConfirmation: true },
+    { id: randomUUID(), type: "ADD_TO_CART", parameters: { itemId: target.id, quantity: source.quantity }, requiresConfirmation: true },
+  ];
+  const execution = await executeProposedActions(actions, { userId, sessionId, confirmed: false });
+  const rejected = execution.find((step) => step.decision !== "REQUIRE_CONFIRMATION");
+  if (rejected) return replyOnly(rejected.reason);
+  const violation = taskBudgetViolation(budgetVnd, actions, view.items, menu);
+  if (violation) return replyOnly(violation);
+  const total = projectedCartTotal(actions, view.items, menu);
+  if (total === null) return replyOnly("Mỗi món tối đa 100 phần. Bạn hãy kiểm tra số lượng trong giỏ rồi thử lại.");
+  const money = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" });
+  const pendingConfirmation = await storePendingProposal(sessionId, userId, actions, {
+    budgetVnd,
+    replacementSummary: `Đổi ${source.quantity} × ${source.nameSnapshot} sang ${source.quantity} × ${target.name}. Tổng giỏ sau khi đổi: ${money.format(total)}.`,
+  });
+  return { reply: "Bạn kiểm tra món thay thế rồi bấm xác nhận nhé.", sessionId, actions, execution, requiresConfirmation: true, pendingConfirmation };
+}
+
+async function executeCartReplacement(
+  actions: ProposedAction[],
+  view: CartView | null,
+  context: ToolExecutionContext,
+): Promise<ActionExecutionResult[]> {
+  const [remove, add] = actions;
+  const source = view?.items.find((line) => line.id === remove?.parameters.itemId);
+  if (
+    actions.length !== 2 || remove?.type !== "REMOVE_FROM_CART" || add?.type !== "ADD_TO_CART" ||
+    !view || !source || add.parameters.quantity !== source.quantity || typeof add.parameters.itemId !== "string"
+  ) {
+    return [{ actionId: remove.id, actionType: remove.type, decision: "BLOCK", executed: false, reason: "Đề xuất đổi món đã thay đổi. Bạn hãy gửi lại yêu cầu." }];
+  }
+  for (const action of actions) {
+    const policy = await services.policyEngine.evaluateAction(action, context);
+    if (policy.decision !== "ALLOW")
+      return [{ actionId: action.id, actionType: action.type, decision: "BLOCK", executed: false, reason: policy.reason }];
+  }
+  const target = await services.menuService.getMenuItemById(add.parameters.itemId);
+  try {
+    if (!target) throw new CartDomainError("ITEM_UNAVAILABLE", "Món thay thế hiện không có sẵn.");
+    const updated = await services.cartService.replaceMenuItem(context.userId, source.id, target, view.signature);
+    return [
+      { actionId: remove.id, actionType: remove.type, decision: "ALLOW", executed: true, reason: "Đã đổi món trong giỏ." },
+      {
+        actionId: add.id, actionType: add.type, decision: "ALLOW", executed: true, reason: "Đã đổi món trong giỏ.",
+        data: {
+          cart: updated.cart,
+          items: updated.items,
+          message: `Đã đổi ${source.quantity} × ${source.nameSnapshot} sang ${source.quantity} × ${target.name}.`,
+        },
+      },
+    ];
+  } catch (error) {
+    const reason = error instanceof CartDomainError ? error.message : "Chưa lưu được thay đổi. Bạn hãy kiểm tra giỏ rồi gửi lại yêu cầu.";
+    return [{ actionId: add.id, actionType: add.type, decision: "BLOCK", executed: false, reason }];
+  }
 }
 
 /**
@@ -1503,7 +1613,7 @@ async function runToolAgent(
         ...execution.filter((row) => row.decision === "BLOCK").map((row) => row.reason ?? "Không thực hiện được."),
       ];
       // The latest proposal in a turn replaces earlier ones, as a new request does.
-      pendingConfirmation = await storePendingProposal(sessionId, userId, pending, budget?.raises ? budgetVnd : null);
+      pendingConfirmation = await storePendingProposal(sessionId, userId, pending, { budgetVnd: budget?.raises ? budgetVnd : null });
       proposedActions = pending;
       proposalExecution = execution;
       // Product names in the proposal (catalog id for additions, cart line for edits), for the reply check.
@@ -1702,6 +1812,7 @@ export async function persistConversation(
 /** Added products need their own price/name binding even if the cart is empty. */
 async function proposalMenuSignature(
   actions: ProposedAction[],
+  replacement = false,
 ): Promise<string> {
   const ids = [
     ...new Set(
@@ -1722,7 +1833,8 @@ async function proposalMenuSignature(
         : [id, null];
     }),
   );
-  return createHash("sha256").update(JSON.stringify(products)).digest("hex");
+  const digest = createHash("sha256").update(JSON.stringify(products)).digest("hex");
+  return replacement ? REPLACEMENT_SIGNATURE_PREFIX + digest : digest;
 }
 
 async function describeActions(
