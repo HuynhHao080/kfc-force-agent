@@ -5,6 +5,7 @@ import { calculateCartTotals, type CartItem } from "@/lib/types/cart";
 import type { AgentResponse, ProposedAction } from "@/lib/types/agent";
 import type { MenuItem } from "@/lib/types/menu";
 import { writtenNumber } from "./providers/mock-message";
+import { COUNT_WORD_VALUES } from "@/lib/semantic/vocabulary";
 
 const taskSchema = z.object({
   id: z.string().uuid(),
@@ -56,7 +57,7 @@ export function budgetEvidenceMatches(
       multiplier;
     if (Number.isSafeInteger(value)) amounts.push(value);
   }
-  const words = "mot|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi|tram|linh|le";
+  const words = [...COUNT_WORD_VALUES.keys(), "tram", "linh", "le"].join("|");
   const wordMoney = new RegExp(
     "\\b((?:" + words + ")(?: (?:" + words + "))*) (nghin|ngan|trieu|dong)\\b",
     "g",

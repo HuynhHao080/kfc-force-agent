@@ -4,7 +4,7 @@ import {
   type PendingConfirmation,
 } from "./confirmation";
 import { createHash, randomUUID } from "node:crypto";
-import { SEMANTIC_VERSION, UNIT_WORDS } from "@/lib/semantic/vocabulary";
+import { ITEM_COUNT_WORDS, LATER_COUNT_WORDS, SEMANTIC_VERSION, UNIT_WORDS } from "@/lib/semantic/vocabulary";
 import { catalogFingerprint } from "@/lib/catalog/catalog-fingerprint";
 import { FeedbackService } from "@/lib/services/feedback-service";
 import { AdminService } from "@/lib/services/admin-service";
@@ -89,9 +89,9 @@ const leadingCount = (name: string): number | undefined => {
 };
 /** An order rather than a question ("lấy/cho/thêm/đặt …"), in folded, space-padded text. */
 const ORDER_WORDS = / (?:lay|cho|them|dat|mua|goi|order|add) /;
-const COUNT_WORDS: Record<string, number> = { mot: 1, hai: 2, ba: 3, bon: 4, nam: 5, sau: 6, bay: 7, tam: 8, chin: 9, muoi: 10 };
+const COUNT_WORDS = ITEM_COUNT_WORDS;
 /** A count later in the message; spelled-out counts that are also common words ("sau", "nam", "bay") are left out. */
-const LATER_COUNT = / (?:\d+|mot|hai|ba|bon)(?= )/g;
+const LATER_COUNT = new RegExp(` (?:\\d+|${LATER_COUNT_WORDS.join("|")})(?= )`, "g");
 /**
  * Menu-name words that are also units, sizes or "không": after a later count they do not start another item.
  * Held-out v2 (HO-43, 2026-12-12): in "1 burger gà yo, ờ không, cho 2 cái đi", "cái" is also in "Bắp Cải", so the

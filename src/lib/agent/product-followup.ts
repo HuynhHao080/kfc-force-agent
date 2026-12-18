@@ -1,25 +1,14 @@
 import { normalizeVietnamese } from "@/lib/menu-search";
 import type { MenuItem } from "@/lib/types/menu";
 import type { Message } from "@/lib/types/session";
+import { ALL_COUNT_WORDS } from "@/lib/semantic/vocabulary";
 
 type Followup =
   | { clarification: string }
   | { type: "ADD_TO_CART"; itemId: string; quantity: number }
   | { type: "GET_MENU_ITEM"; itemId: string };
 
-const numberWords: Record<string, number> = {
-  mot: 1,
-  hai: 2,
-  ba: 3,
-  bon: 4,
-  tu: 4,
-  nam: 5,
-  sau: 6,
-  bay: 7,
-  tam: 8,
-  chin: 9,
-  muoi: 10,
-};
+const numberWords: Readonly<Record<string, number>> = ALL_COUNT_WORDS;
 
 /** Resolve only explicit references to the latest visible server-owned cards. */
 export function productFollowup(
@@ -34,7 +23,7 @@ export function productFollowup(
   const reference = "mon (?:thu ([a-z0-9]+)|(dau tien)|(cuoi cung)|(do|nay))";
   const addition = text.match(
     new RegExp(
-      "^(?:them|lay|chon|goi|cho minh|cho toi)(?: (\\d+|mot|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi)(?: phan| suat)?)? " +
+      "^(?:them|lay|chon|goi|cho minh|cho toi)(?: (\\d+|" + Object.keys(numberWords).join("|") + ")(?: phan| suat)?)? " +
         reference +
         "$",
     ),
