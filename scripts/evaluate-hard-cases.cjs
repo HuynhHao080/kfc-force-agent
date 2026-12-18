@@ -98,6 +98,7 @@ async function main() {
   const { services } = require("../src/lib/agent/agent-core.ts");
   const { ToolAgent, TOOL_AGENT_PROMPT, WHATSAPP_PROMPT_ADDENDUM } = require("../src/lib/agent/tool-agent/agent.ts");
   const { SEMANTIC_VERSION } = require("../src/lib/semantic/vocabulary.ts");
+  const { catalogFingerprint } = require("../src/lib/catalog/catalog-fingerprint.ts");
   const { checkReply } = require("../src/lib/agent/tool-agent/reply-guard.ts");
   const { createChannelWorker } = require("../src/lib/channels/worker.ts");
   const { gateKeyword } = require("../src/lib/channels/compliance-gate.ts");
@@ -268,7 +269,7 @@ async function main() {
     runId, at: new Date().toISOString(), mode: args.real ? "bedrock" : "fake-model",
     model: args.real ? process.env.BEDROCK_MODEL_ID : "offline-fake-model", region: process.env.AWS_REGION ?? null,
     commit: git("rev-parse", "HEAD"), dirty: !!git("status", "--porcelain"),
-    promptSha256: sha256(TOOL_AGENT_PROMPT), whatsappPromptSha256: sha256(TOOL_AGENT_PROMPT + WHATSAPP_PROMPT_ADDENDUM), semanticVersion: SEMANTIC_VERSION, datasetVersion: dataset.version, datasetStatus: dataset.status, datasetSha256: sha256(raw),
+    promptSha256: sha256(TOOL_AGENT_PROMPT), whatsappPromptSha256: sha256(TOOL_AGENT_PROMPT + WHATSAPP_PROMPT_ADDENDUM), semanticVersion: SEMANTIC_VERSION, catalogVersion: catalogFingerprint({ categories, items }).slice(0, 12), datasetVersion: dataset.version, datasetStatus: dataset.status, datasetSha256: sha256(raw),
     pricingUsdPerMTok: args.priceIn === null ? null : { input: args.priceIn, output: args.priceOut },
     approvedCalls: args.real ? args.approve : 0, modelCalls: args.real ? budgetUsed() : callsUsed,
     casesComplete: complete.length, casesNotComplete: results.length - complete.length,

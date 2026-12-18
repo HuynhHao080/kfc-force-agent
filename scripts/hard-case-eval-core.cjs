@@ -175,4 +175,4 @@ function markdownTable(rows) {
   return out.join("\n");
 }
 
-module.exports = { CATEGORIES, validateHardDataset, matchesSpec, scoreHardTurn, summarize, markdownTable };
+module.exports = { CATEGORIES, validateHardDataset, proposalSpecs, matchesSpec, scoreHardTurn, summarize, markdownTable };
