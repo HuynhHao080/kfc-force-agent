@@ -12,6 +12,7 @@ Hồ sơ này bám theo mã nguồn và kết quả chạy của KFC Force Agent
 | [Kết quả parser](evaluation-results.md) | Số đo thực tế, hash dataset/provider và các ca lỗi          |
 | [Đánh giá lớp kiểm tra câu trả lời WhatsApp](../whatsapp-reply-ablation.md) | Đối chứng trên 34 câu giả lập, kèm lỗi còn lọt và lệnh chạy lại |
 | [Vận hành và demo](demo-runbook.md)     | Chuẩn bị, quản trị, kịch bản bảo vệ và khôi phục            |
+| [Kế hoạch hoàn thiện agent](final-plan.md) | Checklist A–F đến ngày đóng băng 15/01, quyết định ngày 18/12 và ngân sách Haiku |
 | [Phiếu đồng ý tham gia](participant-consent.md) | Quy trình và nội dung phiếu cho người thử WhatsApp (C-DP-7) |
 | [Thử nghiệm với người dùng](user-trial.md) | Kịch bản 7 nhiệm vụ, phiếu ghi, khảo sát SUS và cách tổng hợp |
 | [Khung báo cáo](report-outline.md)      | Cấu trúc chương để sinh viên biên tập                       |
