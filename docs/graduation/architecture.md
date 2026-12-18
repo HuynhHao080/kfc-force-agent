@@ -120,6 +120,77 @@ Bước chốt phương án và bước xác nhận lấy `SHOP_ORDER_GATE` bên
 
 Nút “Nhiệm vụ mới” gửi yêu cầu quản lý nhiệm vụ, xoá bộ nhớ ràng buộc và đề xuất cũ, bắt đầu lại ngữ cảnh model ngắn hạn. Giỏ hàng và lịch sử tin nhắn vẫn là các bản ghi riêng. Trường optional mới cho phép đọc dữ liệu các phiên trước nâng cấp.
 
+## Semantic layer, context layer và rule engine
+
+Mục này nhìn agent theo cách làm context engineering, gồm ba khái niệm:
+
+- **Semantic layer** (lớp ngữ nghĩa): nơi định nghĩa dữ liệu và luật nghiệp vụ có nghĩa là gì. Mỗi định nghĩa chỉ nên nằm ở một chỗ.
+- **Context layer** (lớp ngữ cảnh): phần code chọn đúng và đủ thông tin đưa cho model ở mỗi lần gọi.
+- **Rule engine**: phần code tất định (deterministic) ra quyết định nghiệp vụ. Model chỉ đề xuất và viết câu trả lời.
+
+Mục này mô tả đường đi của tool agent (`runToolAgent` trong `agent-core.ts`), là đường WhatsApp dùng khi bật Bedrock. Trạng thái: đã code và đã test offline, chưa deploy AWS.
+
+```mermaid
+flowchart LR
+  K[Tin nhắn khách] --> CL[Context layer: tool search_menu, view_cart, get_recent_orders, official_info]
+  SL[Semantic layer: thực đơn trong kho server + từ vựng menu-resolver] --> CL
+  CL --> LLM[Haiku 4.5: chọn tool, đề xuất, viết câu trả lời]
+  LLM -->|propose_cart_change: item ID + số lượng| RE[Rule engine: policy, xác nhận, checkout, state machine]
+  SL --> RE
+  RE -->|tóm tắt đề xuất do server dựng + nút| OUT[Tin gửi khách]
+  LLM -->|câu trả lời| RG[reply-guard: đối chiếu thực đơn hiện tại]
+  SL --> RG
+  RG --> OUT
+```
+
+### Ba lớp nằm ở đâu
+
+| Lớp | Thành phần | File chính |
+|---|---|---|
+| Semantic layer | Thực đơn trong kho server: tên, giá, `isActive`, `isAvailable`. Đây là nguồn duy nhất, không có cache riêng; version là `catalogFingerprint` | `catalog/`, `services/menu-service.ts` |
+| | Từ vựng khách dùng: alias ("my y" → mì ý, "fries" → khoai tây chiên), từ chỉ cỡ, khái niệm ("không xương"), cách xử lý không dấu và gõ sai | `agent/understanding/menu-resolver.ts`, `vietnamese-input.ts` |
+| | Luật nghiệp vụ: giỏ, đề xuất, checkout, trạng thái đơn, điều kiện cửa hàng, quy tắc tuân thủ C-* | `policy/policy-engine.ts`, `agent/confirmation.ts`, `services/checkout-service.ts`, `order-workflow.ts`, `docs/compliance.md` |
+| Context layer | Tool chỉ trả phần liên quan tới câu khách hỏi, không đưa cả thực đơn. `search_menu` trả món khớp kèm các cờ `exact`, `similar`, `discontinued`, `soldOut`, `unknownTerms`; lọc theo giá khi model đặt `max_price`. Mỗi tool đọc lại thực đơn khi được gọi | `agent/tool-agent/tools.ts`, `agent-core.ts` |
+| Rule engine | Kiểm item ID có thật và còn bán, số lượng, chữ ký giỏ, hạn 15 phút của đề xuất, giá; checkout có idempotency dưới `SHOP_ORDER_GATE` | như dòng luật nghiệp vụ ở trên |
+| Kiểm tra output | reply-guard chặn câu trả lời bịa món hoặc giá, cộng tổng sai, nói "đã thêm" khi chưa có xác nhận, nhắc nút khi không có đề xuất, tự nhận là KFC | `agent/tool-agent/reply-guard.ts` |
+
+### Model làm gì, server làm gì
+
+| Việc | Model | Server |
+|---|---|---|
+| Hiểu khách muốn món nào | Chọn trong danh sách item ID do tool trả về | Chỉ nhận item ID có thật; không chắc thì trả `ambiguous`, `not_found`, `unknownTerms` để model hỏi lại |
+| Thay đổi giỏ | Gọi `propose_cart_change` | Tạo đề xuất có mã, hạn và chữ ký giỏ. Giỏ chỉ đổi khi khách bấm nút; gõ "ok" không có tác dụng |
+| Giá, tổng tiền | Không tính | Tính từ thực đơn; tóm tắt đề xuất do server dựng |
+| Đặt đơn | Không có tool | Luồng chốt đơn cố định, không qua model |
+| Món hết | Được báo qua cờ `soldOut` | Giữ món đó khỏi đề xuất; từ chối lúc xác nhận và lúc đặt đơn |
+| Câu trả lời | Viết bằng lời tự nhiên | reply-guard đối chiếu với thực đơn; sai thì yêu cầu model viết lại, cuối cùng dùng câu cố định |
+
+"Không biết" là kết quả hợp lệ ở mọi bước: resolver trả trạng thái không chắc, model hỏi lại, và lỗi Bedrock được báo cho khách chứ không chuyển ngầm sang mock.
+
+### Quy tắc khi sửa agent
+
+- Alias và từ khách dùng chỉ thêm vào `PHRASE_ALIASES` hoặc `CONCEPT_TAGS` trong `menu-resolver.ts`. Không viết bảng từ riêng trong prompt, tool hay guard.
+- Sự thật về món (tên, giá, còn bán, thành phần) chỉ lấy từ kho thực đơn. Prompt không chép giá hay danh sách món.
+- Luật mới viết trong code tất định (policy, guard, checkout) và có test; không viết luật chỉ bằng câu trong prompt.
+- Đổi prompt, alias hoặc guard thì chạy lại bộ đo offline. Lượt đo có Bedrock phải ghi `promptSha256`, phiên bản dataset và commit ([đo hard-case](../agent-hard-case-eval.md)).
+- Bộ held-out không dùng để sửa code. Nếu một bản sửa xuất phát từ ca held-out thì ghi rõ, và không tính lại ca đó như ca chưa thấy.
+
+### Giới hạn đã biết
+
+- **Từ vựng cỡ món nằm ở nhiều nơi.** Phân biệt "lớn" (cỡ Đại) với "lon", cùng các từ chỉ cỡ khác, đang có ở ít nhất 7 chỗ:
+  - `vietnamese-input.ts`;
+  - `PHRASE_ALIASES`, `SIZE_WORDS` và cách xử lý "lon" không dấu trong `menu-resolver.ts`;
+  - phần so cỡ trong `tool-agent/item-ids.ts`;
+  - `GENERIC_MENU_WORDS` trong `agent-core.ts`;
+  - `LIST_WORDS` trong `reply-guard.ts`;
+  - mô tả tool `search_menu` trong `tool-agent/tools.ts`;
+  - ví dụ viết tay trong `prompts/system-prompt.ts` và prompt tool agent.
+
+  Thêm hoặc đổi tên một cỡ thì phải sửa đủ các chỗ này. Hướng sửa là gom về một module từ vựng và sinh ví dụ trong prompt từ module đó. Chưa làm.
+- **Prompt và guard lớn dần theo từng ca lỗi.** Prompt tool agent khoảng 6.000 ký tự; reply-guard và resolver mỗi file khoảng 450–480 dòng. Một số alias được thêm sau khi trượt ca held-out (ghi chú như "HO-142"). Các lần này đã được công khai, nhưng điểm held-out của các vòng sau vì vậy lạc quan hơn so với dữ liệu thật sự chưa thấy. Đánh giá với người dùng thật mới là số liệu độc lập.
+- **Gợi ý theo ngân sách do model chọn.** Ở đường tool agent, model tự đặt `max_price` (giá mỗi món) khi gọi `search_menu`, server lọc theo đó, và trên WhatsApp guard kiểm phép cộng và số tiền còn dư. Nhưng chọn và xếp combo nào là do model, và đề xuất vượt ngân sách không bị chặn. Đường lập phương án (`shopping-task.ts`) thì có chặn. Đây là đánh đổi có chủ đích: khách luôn tự xem tổng và bấm xác nhận.
+- **Không có file từ vựng có version riêng.** Thay đổi từ vựng được theo dõi qua Git, qua `promptSha256` trong báo cáo đo, và qua `catalogFingerprint` của thực đơn.
+
 ## Checkout
 
 ```mermaid
