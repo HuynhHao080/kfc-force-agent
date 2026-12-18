@@ -33,12 +33,12 @@ Mỗi PR sau phải cập nhật hai cột này.
 | C-AI (5) | 5 | 0 | 0 | 0 | 0 |
 | C-DP (8) | 6 | 0 | 1 | 0 | 1 |
 | C-BR (7) | 6 | 0 | 0 | 0 | 1 |
-| C-SEC (8) | 4 | 0 | 2 | 0 | 2 |
+| C-SEC (8) | 5 | 0 | 1 | 0 | 2 |
 
 Compliance Gate (`compliance-gate.ts` + `worker.ts`), Outbound Guard (`outbound-guard.ts`), nhật ký `ComplianceEvent` và `notices.ts` đã có. Còn lại:
 - **Đo bằng Haiku thật** cho phần `feat/compliance-agent`: đã đo lượt 9 (132/150 lượt duyệt), xem `docs/agent-conversation-eval.md`.
 - **C-DP-5:** stack EC2 (local JSON) có lịch xoá trong tiến trình (15/12/2026, chưa deploy). Bản DynamoDB còn bật TTL trên bảng thật (`npm run dynamodb:table ttl -- --approve-aws <account>`, cần duyệt) và lịch chạy `channel:purge` (giai đoạn 7).
-- **Tài liệu:** `docs/whatsapp-setup.md` (C-SEC-3, C-SEC-4, C-SEC-7, C-BR-1), `docs/graduation/participant-consent.md` (C-DP-7).
+- **Tài liệu:** đã có `docs/whatsapp-setup.md` (C-SEC-3, C-SEC-4, C-SEC-7, C-BR-1) và `docs/graduation/participant-consent.md` (C-DP-7); các mục thủ công vẫn chờ người làm.
 - **Giai đoạn 7:** WAF (C-SEC-6).
 
 ## 6.1. C-WA: chính sách nhắn tin WhatsApp [POLICY]
@@ -97,7 +97,7 @@ Compliance Gate (`compliance-gate.ts` + `worker.ts`), Outbound Guard (`outbound-
 |---|---|---|---|---|---|---|
 | C-SEC-1 | MUST NOT | Không commit/log token, App Secret, verify token; trên AWS lưu trong SSM/Secrets Manager | Secret scan thêm mẫu `EAA[A-Za-z0-9]+`; logger chặn các key này | `C-SEC-1`, `C-SEC-1b` | **Đạt** | Secret scan bắt token Meta `EAA…` (`scripts/team-check.cjs`, test trong `scripts/test-team-guard.cjs`); log không in token/App Secret (`scripts/test-compliance.cjs`: `C-SEC-1b`) |
 | C-SEC-2 | MUST | Kiểm `X-Hub-Signature-256` trên raw body, constant-time; sai/thiếu → 401 | `crypto.timingSafeEqual` | `C-SEC-2` | **Đạt** | `signature.ts`, `webhook.ts`; `scripts/test-compliance.cjs`: `C-SEC-2` và `scripts/test-whatsapp-channel.cjs` |
-| C-SEC-3 | MUST | Dùng System User token cho môi trường chung và AWS; lỗi 190 báo rõ, không retry vô hạn | Ghi trong `docs/whatsapp-setup.md`; health check báo token hết hạn | `C-SEC-3` | Một phần | Lỗi 190 không thử lại, log `whatsapp_token_invalid` hướng dẫn tạo System User token (`scripts/test-compliance.cjs`: `C-SEC-3`). Cách tạo và thay System User token ở mục 2 của `docs/whatsapp-setup.md`. **Chưa** có health check báo token hết hạn |
+| C-SEC-3 | MUST | Dùng System User token cho môi trường chung và AWS; lỗi 190 báo rõ, không retry vô hạn | Ghi trong `docs/whatsapp-setup.md`; health check báo token hết hạn | `C-SEC-3` | **Đạt** | Lỗi 190 không thử lại, log `whatsapp_token_invalid` hướng dẫn tạo System User token. `/api/health` trả `whatsappToken: "invalid"` sau lỗi 190, `"ok"` khi gửi lại được, `"unknown"` khi chưa gửi tin nào (`token-status.ts`; `scripts/test-compliance.cjs`: hai test `C-SEC-3`). Dùng System User token là việc thủ công, ở mục 2 của `docs/whatsapp-setup.md` |
 | C-SEC-4 | MUST | Mỗi thành viên dùng tài khoản riêng với vai trò Developer | `docs/whatsapp-setup.md` | Checklist thủ công | Thủ công | Hướng dẫn ở mục 1 của `docs/whatsapp-setup.md`; chưa xác nhận từng thành viên |
 | C-SEC-5 | MUST | Retry có backoff tối đa 3 lần cho 5xx/429; không retry 4xx; log mã lỗi đã che | Sender | `C-SEC-5` | **Đạt** | `sender.ts`: tối đa 3 lần gửi, chỉ thử lại 429/5xx/lỗi mạng; `scripts/test-compliance.cjs`: `C-SEC-5` |
 | C-SEC-6 | MUST | Rate limit webhook (WAF) và giới hạn kích thước body | WAF + `bounded-json` | `C-SEC-6` | Một phần | Body > 1 MB → 413 (`scripts/test-compliance.cjs`: `C-SEC-6`). **Chưa** có WAF (giai đoạn 7) |

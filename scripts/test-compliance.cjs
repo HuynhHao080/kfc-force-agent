@@ -16,6 +16,7 @@ const { readOutboundPolicy, readInboundAllowlist, readWhatsAppConfig } = require
 const { channelUserId } = require("../src/lib/channels/whatsapp/identity.ts");
 const { normalizeWebhook } = require("../src/lib/channels/whatsapp/normalize.ts");
 const { toGraphPayloads, createWhatsAppSender } = require("../src/lib/channels/whatsapp/sender.ts");
+const { whatsappTokenStatus, resetWhatsAppTokenStatus } = require("../src/lib/channels/whatsapp/token-status.ts");
 const { verifySignature } = require("../src/lib/channels/whatsapp/signature.ts");
 const { handleNotification, MAX_WEBHOOK_BYTES } = require("../src/lib/channels/whatsapp/webhook.ts");
 const { maskPhone, redactSensitive, REDACTED } = require("../src/lib/privacy/index.ts");
@@ -358,6 +359,27 @@ test("C-SEC-3: lỗi 190 (token hết hạn) báo cấu hình rõ, không thử 
   assert.equal(calls, 1);
   assert.equal(result.errorCode, 190);
   assert.match(logs, /whatsapp_token_invalid/);
+});
+
+test("C-SEC-3: /api/health báo token hết hạn sau lỗi 190 và hết báo khi gửi lại được", async () => {
+  resetWhatsAppTokenStatus();
+  const { GET } = require("../src/app/api/health/route.ts");
+  const health = async () => (await (await GET()).json()).whatsappToken;
+  assert.equal(await health(), "unknown", "chưa gửi tin nào thì chưa biết");
+  let reply = { status: 401, body: { error: { code: 190 } } };
+  const sender = createWhatsAppSender({ accessToken: "t", phoneNumberId: "200000000000001", graphVersion: "v21.0", sleep: async () => {},
+    fetch: async () => new Response(JSON.stringify(reply.body), { status: reply.status }) });
+  await captureLogs(() => sender.send("84900000043", { kind: "text", text: "Xin chào" }));
+  assert.equal(await health(), "invalid");
+  assert.ok(whatsappTokenStatus().since, "ghi thời điểm token bị từ chối");
+  // Lỗi khác (503) không đổi trạng thái token.
+  reply = { status: 503, body: { error: { code: 1 } } };
+  await captureLogs(() => sender.send("84900000043", { kind: "text", text: "Xin chào" }));
+  assert.equal(await health(), "invalid");
+  reply = { status: 200, body: { messages: [{ id: "wamid.1" }] } };
+  await captureLogs(() => sender.send("84900000043", { kind: "text", text: "Xin chào" }));
+  assert.equal(await health(), "ok");
+  resetWhatsAppTokenStatus();
 });
 
 test("C-SEC-5: lỗi 131030 không thử lại; 503 thử lại, tối đa 3 lần gửi", async () => {

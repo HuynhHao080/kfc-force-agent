@@ -41,7 +41,13 @@ Tạo System User token:
 
 Khách sẽ không nhận được tin trả lời. Cách xử lý: tạo token mới theo các bước trên, cập nhật, nạp lại cấu hình rồi nhắn thử một tin.
 
-**Giới hạn:** `/api/health` không gọi Graph API, nên không tự phát hiện token hết hạn. Phải xem log hoặc nhắn thử. Vì vậy C-SEC-3 vẫn ở mức "Một phần".
+**Theo dõi bằng health check:** `/api/health` có trường `whatsappToken`:
+
+- `"invalid"`: lần gửi gần nhất bị Graph API từ chối với lỗi 190;
+- `"ok"`: lần gửi gần nhất thành công;
+- `"unknown"`: chưa gửi tin nào từ lúc ứng dụng khởi động.
+
+Health check không tự gọi Graph API để dò token, nên token hết hạn chỉ hiện ra sau lần gửi đầu tiên bị từ chối. Trạng thái nằm trong bộ nhớ của tiến trình và về `"unknown"` khi khởi động lại. Health vẫn trả 200 khi token hỏng, vì web và bảng bếp vẫn chạy.
 
 ## 3. Tên hiển thị và hồ sơ (C-BR-1, C-BR-7)
 
