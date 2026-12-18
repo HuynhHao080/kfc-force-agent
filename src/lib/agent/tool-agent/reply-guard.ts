@@ -89,9 +89,18 @@ const NOT_SOLD = / khong (?:ban|co ban|kinh doanh) | khong co (?:mon (?:do|nay)|
 /** A sentence that denies the claim ("không phải kênh chính thức của KFC Việt Nam") is the disclaimer, not a claim. */
 const DENIAL = / khong phai | khong lien ket | khong thuoc /;
 
+/**
+ * Rule codes of the reply check (docs/business-rules.md):
+ * R-REPLY-01 facts match tool data, R-REPLY-02 no false cart claims, R-REPLY-03 act with a tool first,
+ * R-REPLY-04 cover what the customer said, R-REPLY-05 identity and brand, R-REPLY-06 form.
+ */
+export type ReplyRule = "R-REPLY-01" | "R-REPLY-02" | "R-REPLY-03" | "R-REPLY-04" | "R-REPLY-05" | "R-REPLY-06";
+
 export interface GuardResult {
   ok: boolean;
   problems: string[];
+  /** Rule code of each problem, deduplicated; same order as the problems were found. */
+  codes: ReplyRule[];
   /** Available catalog items the reply names, in order (for product cards). */
   referencedIds: string[];
 }
@@ -205,61 +214,65 @@ const MAX_CLARIFICATION_CHARS = 300;
  */
 export function checkClarification(reply: string, evidence: Evidence): GuardResult {
   const problems: string[] = [];
+  const codes: ReplyRule[] = [];
+  const fail = (code: ReplyRule, problem: string) => { problems.push(problem); codes.push(code); };
   const text = reply.normalize("NFC").trim();
   const folded = ` ${normalizeVietnamese(separateNumbers(text))} `;
-  if (!text.includes("?")) problems.push("Câu hỏi lại phải là một câu hỏi.");
-  if (text.length > MAX_CLARIFICATION_CHARS) problems.push(`Câu hỏi lại dài quá ${MAX_CLARIFICATION_CHARS} ký tự.`);
-  if (text.split("\n").some((line) => BULLET.test(line))) problems.push("Câu hỏi lại không dùng gạch đầu dòng.");
-  if (amounts(folded).length) problems.push("Câu hỏi lại không nêu giá hay số tiền.");
+  if (!text.includes("?")) fail("R-REPLY-06", "Câu hỏi lại phải là một câu hỏi.");
+  if (text.length > MAX_CLARIFICATION_CHARS) fail("R-REPLY-06", `Câu hỏi lại dài quá ${MAX_CLARIFICATION_CHARS} ký tự.`);
+  if (text.split("\n").some((line) => BULLET.test(line))) fail("R-REPLY-06", "Câu hỏi lại không dùng gạch đầu dòng.");
+  if (amounts(folded).length) fail("R-REPLY-06", "Câu hỏi lại không nêu giá hay số tiền.");
   if (/\bxac nhan thao tac\b/.test(folded) || /^xong\b/.test(normalizeVietnamese(text)) || COMPLETION_CLAIMS.test(folded.replace(PRICE_MOVES, " ")))
-    problems.push("Câu hỏi lại không nhắc nút và không nói đã làm gì.");
-  if (/https?:\/\//i.test(text)) problems.push("Câu hỏi lại không có link.");
+    fail("R-REPLY-02", "Câu hỏi lại không nhắc nút và không nói đã làm gì.");
+  if (/https?:\/\//i.test(text)) fail("R-REPLY-06", "Câu hỏi lại không có link.");
   const names = evidence.catalog.map((item) => ({ ...item, key: normalizeVietnamese(item.name) })).filter((item) => item.key.length >= 5);
-  if (findHits(folded, names).length) problems.push("Câu hỏi lại không nêu tên món.");
+  if (findHits(folded, names).length) fail("R-REPLY-06", "Câu hỏi lại không nêu tên món.");
   for (const sentence of text.split(/[.!?\n]+/)) {
     const words = ` ${normalizeVietnamese(sentence)} `;
     if (DENIAL.test(words)) continue;
     if (IDENTITY_CLAIM.test(words) || (evidence.brandRestricted && / kfc /.test(words)))
-      problems.push("Câu hỏi lại không tự nhận là KFC hay trợ lý AI đa năng.");
+      fail("R-REPLY-05", "Câu hỏi lại không tự nhận là KFC hay trợ lý AI đa năng.");
   }
-  return { ok: problems.length === 0, problems: [...new Set(problems)], referencedIds: [] };
+  return { ok: problems.length === 0, problems: [...new Set(problems)], codes: [...new Set(codes)], referencedIds: [] };
 }
 
 export function checkReply(reply: string, evidence: Evidence): GuardResult {
   const problems: string[] = [];
+  const codes: ReplyRule[] = [];
+  const fail = (code: ReplyRule, problem: string) => { problems.push(problem); codes.push(code); };
   const text = reply.normalize("NFC").trim();
-  if (!text) problems.push("Câu trả lời rỗng.");
-  if (text.length > MAX_REPLY_CHARS) problems.push(`Câu trả lời dài quá ${MAX_REPLY_CHARS} ký tự.`);
+  if (!text) fail("R-REPLY-06", "Câu trả lời rỗng.");
+  if (text.length > MAX_REPLY_CHARS) fail("R-REPLY-06", `Câu trả lời dài quá ${MAX_REPLY_CHARS} ký tự.`);
   if (/^xong\b/.test(normalizeVietnamese(text)))
-    problems.push("Đừng mở đầu bằng \"Xong\": giỏ chưa đổi cho tới khi khách bấm nút Xác nhận.");
+    fail("R-REPLY-02", "Đừng mở đầu bằng \"Xong\": giỏ chưa đổi cho tới khi khách bấm nút Xác nhận.");
   if (COMPLETION_CLAIMS.test(normalizeVietnamese(text).replace(PRICE_MOVES, " ")))
-    problems.push("Không được nói đã thêm/đặt/xoá/cập nhật/thanh toán: bạn chỉ đề xuất, khách phải bấm nút Xác nhận.");
+    fail("R-REPLY-02", "Không được nói đã thêm/đặt/xoá/cập nhật/thanh toán: bạn chỉ đề xuất, khách phải bấm nút Xác nhận.");
   // Only an instruction to press the button now is wrong without a proposal; explaining how
   // confirmation works ("mình không thể tự xác nhận, chỉ khi bạn bấm…") is fine.
   const pressNow = text.split(/[.!?\n]/).map((sentence) => ` ${normalizeVietnamese(sentence)} `)
     .some((sentence) => sentence.includes("xac nhan thao tac") && !/ (?:khong|chua|chi|sau khi|neu|khi nao) /.test(sentence));
   if (evidence.proposalPending === false && pressNow)
-    problems.push("Chưa có đề xuất nào chờ khách xác nhận: muốn thêm/đổi/xoá thì gọi propose_cart_change trước, nếu không thì đừng nhắc nút “Xác nhận thao tác”.");
+    fail("R-REPLY-02", "Chưa có đề xuất nào chờ khách xác nhận: muốn thêm/đổi/xoá thì gọi propose_cart_change trước, nếu không thì đừng nhắc nút “Xác nhận thao tác”.");
   // Run 6 (CV-02#3, CV-22): with no tool call the model said "Burger Tôm" was not on the menu and asked
   // "burger loại nào?" without real options. Saying something is missing, or asking which kind, needs data.
   if (evidence.lookedUp === false && NEEDS_LOOKUP.test(` ${normalizeVietnamese(text)} `))
-    problems.push("Lượt này chưa tra thực đơn: gọi search_menu trước khi nói món không có hoặc hỏi khách chọn loại nào, rồi đưa lựa chọn có thật từ kết quả (hoặc đề xuất luôn nếu có món exact).");
+    fail("R-REPLY-03", "Lượt này chưa tra thực đơn: gọi search_menu trước khi nói món không có hoặc hỏi khách chọn loại nào, rồi đưa lựa chọn có thật từ kết quả (hoặc đề xuất luôn nếu có món exact).");
   // Runs 2–7 (CV-20): "hai cái bánh trứng" found exactly, then "lẻ hay combo?" instead of a proposal.
   if (evidence.orderedItems?.length && !evidence.proposedThisTurn && text.includes("?"))
-    problems.push(`Khách đã gọi rõ tên và số lượng (${evidence.orderedItems.join(", ")}): gọi propose_cart_change luôn với đúng số lượng đó rồi nhắc khách bấm nút, không hỏi lại các món đó. Món nào khách gọi mà còn nhiều lựa chọn (vị, cỡ) thì vẫn hỏi tiếp món đó trong cùng câu trả lời, đừng bỏ qua.`);
+    fail("R-REPLY-03", `Khách đã gọi rõ tên và số lượng (${evidence.orderedItems.join(", ")}): gọi propose_cart_change luôn với đúng số lượng đó rồi nhắc khách bấm nút, không hỏi lại các món đó. Món nào khách gọi mà còn nhiều lựa chọn (vị, cỡ) thì vẫn hỏi tiếp món đó trong cùng câu trả lời, đừng bỏ qua.`);
   // Hard-case run 01 (HC-13): "bớt 1 cái bánh trứng" with 4 × "1 Bánh Trứng" in the cart got the cart read back and
   // "bạn muốn thêm món khác, đổi số lượng…?" with no tool call. A decrease of a cart line needs a proposal.
   if (evidence.cartDecrease && !evidence.proposedThisTurn)
-    problems.push(`Khách muốn ${evidence.cartDecrease}: gọi propose_cart_change luôn với set_quantity = số trong giỏ trừ số khách bớt (bớt hết thì remove), rồi nhắc khách bấm nút; không hỏi lại.`);
+    fail("R-REPLY-03", `Khách muốn ${evidence.cartDecrease}: gọi propose_cart_change luôn với set_quantity = số trong giỏ trừ số khách bớt (bớt hết thì remove), rồi nhắc khách bấm nút; không hỏi lại.`);
   // CV-03 after run 12: "lon nha" after a list of Pepsi sizes got "Bạn chọn cỡ nào?" with the same list again.
   if (evidence.chosenItem && !evidence.proposedThisTurn && text.includes("?"))
-    problems.push(`Khách vừa chọn ${evidence.chosenItem} trong danh sách cỡ bạn đưa ở lượt trước: gọi propose_cart_change luôn với item_id đó và số lượng khách đã nói, không hỏi lại cỡ.`);
+    fail("R-REPLY-03", `Khách vừa chọn ${evidence.chosenItem} trong danh sách cỡ bạn đưa ở lượt trước: gọi propose_cart_change luôn với item_id đó và số lượng khách đã nói, không hỏi lại cỡ.`);
   // Runs 10 and 12 (CV-18#1): "add 1 fries size L with 1 coke" got a list of other drinks, never "no Coca".
   // A word the customer wrote that the menu does not have must be named, or the reply must say it is not sold.
   const foldedReply = ` ${normalizeVietnamese(text)} `;
   const unsaid = (evidence.notOnMenu ?? []).filter((word) => !foldedReply.includes(` ${normalizeVietnamese(word)} `));
   if (unsaid.length && !NOT_SOLD.test(foldedReply))
-    problems.push(`Khách hỏi "${unsaid.join("\", \"")}" nhưng thực đơn không có: nói rõ quán không bán món đó, rồi mới gợi ý món thay thế có thật.`);
+    fail("R-REPLY-04", `Khách hỏi "${unsaid.join("\", \"")}" nhưng thực đơn không có: nói rõ quán không bán món đó, rồi mới gợi ý món thay thế có thật.`);
   // C-BR-2, C-AI-3: never present the bot as KFC, KFC staff, an official channel or a general AI assistant.
   // C-BR-7 (WhatsApp): "KFC" only inside the disclaimer sentence. Links are left out: the dots of
   // "kfcvietnam.com.vn/he-thong-nha-hang-kfc" split it into a "sentence" that names KFC (checked below).
@@ -267,12 +280,12 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
     const folded = ` ${normalizeVietnamese(sentence)} `;
     if (DENIAL.test(folded)) continue;
     if (IDENTITY_CLAIM.test(folded))
-      problems.push(`"${sentence.trim()}": bạn là Force Agent Demo, trợ lý đặt món thử nghiệm; không tự nhận là KFC, nhân viên KFC, kênh chính thức hay trợ lý AI đa năng.`);
+      fail("R-REPLY-05", `"${sentence.trim()}": bạn là Force Agent Demo, trợ lý đặt món thử nghiệm; không tự nhận là KFC, nhân viên KFC, kênh chính thức hay trợ lý AI đa năng.`);
     else if (evidence.brandRestricted && / kfc /.test(folded))
-      problems.push(`"${sentence.trim()}": trên WhatsApp không dùng chữ "KFC" (gọi là "quán"), trừ câu nói rõ đây không phải kênh chính thức của KFC Việt Nam.`);
+      fail("R-REPLY-05", `"${sentence.trim()}": trên WhatsApp không dùng chữ "KFC" (gọi là "quán"), trừ câu nói rõ đây không phải kênh chính thức của KFC Việt Nam.`);
   }
   for (const url of text.match(/https?:\/\/\S+/gi) ?? [])
-    if (!/^https:\/\/kfcvietnam\.com\.vn(?:\/|$)/i.test(url)) problems.push("Chỉ được dẫn link kfcvietnam.com.vn.");
+    if (!/^https:\/\/kfcvietnam\.com\.vn(?:\/|$)/i.test(url)) fail("R-REPLY-05", "Chỉ được dẫn link kfcvietnam.com.vn.");
 
   const names = evidence.catalog
     .map((item) => ({ ...item, key: normalizeVietnamese(item.name) }))
@@ -288,17 +301,17 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
     const offer = evidence.brandRestricted && singleOffer(sentence);
     if (offer && !hits.length && !offeredNames.has(offer) &&
         !offer.split(" ").every((word) => LIST_WORDS.has(word) || /^(?:tuong|tu|gan|giong)$/.test(word)))
-      problems.push("Món được gợi ý chưa khớp với thực đơn. Dùng tên có trong kết quả search_menu hoặc hỏi lại khách.");
+      fail("R-REPLY-01", "Món được gợi ý chưa khớp với thực đơn. Dùng tên có trong kết quả search_menu hoặc hỏi lại khách.");
     hits.forEach((hit, index) => {
       const before = original.slice(0, hit.at).trim();
       const after = original.slice(hit.end, hits[index + 1]?.at ?? Infinity);
       const unavailable = SOLD_OUT_AFTER_NAME.test(after) || (index === 0 && SOLD_OUT_BEFORE_NAME.test(before));
       if (hit.item.available && unavailable)
-        problems.push(`"${hit.item.name}" đang bán, không hết hàng. Nếu đề xuất bị chặn, kiểm tra lại item_id lấy từ search_menu.`);
+        fail("R-REPLY-01", `"${hit.item.name}" đang bán, không hết hàng. Nếu đề xuất bị chặn, kiểm tra lại item_id lấy từ search_menu.`);
       // Removing an unavailable item from a cart is allowed and needs no availability claim.
       const removal = /\b(?:xoa|bo|bot)(?: \d+)?$/.test(before) && /\b(?:khoi|trong) gio\b/.test(after);
       if (!hit.item.available && !unavailable && !removal)
-        problems.push(hit.item.retired
+        fail("R-REPLY-01", hit.item.retired
           ? `"${hit.item.name}" đã ngừng bán (KFC không còn món này); nói rõ với khách và gợi ý món đang bán.`
           : `"${hit.item.name}" đang tạm hết; nói rõ với khách thay vì gợi ý món này.`);
     });
@@ -331,7 +344,7 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
         || (bodyWords.length <= 5 && !/\?\s*$/.test(line) && !namesRealItem && !SENTENCE_OPENERS.has(bodyWords[0] ?? ""));
       if (!productShaped) continue;
       const unknown = headWords.filter((word) => !vocabulary.has(word) && !LIST_WORDS.has(word));
-      if (unknown.length) problems.push(`"${head.trim()}" không có trong thực đơn; chỉ nhắc món có trong kết quả search_menu.`);
+      if (unknown.length) fail("R-REPLY-01", `"${head.trim()}" không có trong thực đơn; chỉ nhắc món có trong kết quả search_menu.`);
     }
     // An enumeration in prose ("có nước ngọt, cà phê, trà hay…") lists products too. It is
     // recognised by shape: three or more items, every one short. A sentence that merely has
@@ -347,7 +360,7 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
       parts.forEach((part, index) => {
         // The first part carries the lead-in ("Bạn thích gà rán", "Có nước ngọt"): its item is at the end.
         if (index === 0 ? unknown(words[0].at(-1) ?? "") : words[index].some(unknown))
-          problems.push(`"${part}" không có trong thực đơn; chỉ nhắc món có trong kết quả search_menu.`);
+          fail("R-REPLY-01", `"${part}" không có trong thực đơn; chỉ nhắc món có trong kết quả search_menu.`);
       });
     }
   }
@@ -367,7 +380,7 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
       const stated = money[0].value;
       const close = (sum: number) => sum === stated || (APPROXIMATE.test(original) && Math.abs(sum - stated) <= sum * 0.05);
       if (block && block.length >= 2 && !sums.some(close))
-        problems.push(`"${line.trim()}": các món liệt kê ngay trên cộng lại ${[...new Set(sums)].map((sum) => sum.toLocaleString("vi-VN") + " ₫").join(" hoặc ")}, không phải ${stated.toLocaleString("vi-VN")} ₫. Tính lại tổng (và còn dư/thiếu so với ngân sách) rồi viết lại.`);
+        fail("R-REPLY-01", `"${line.trim()}": các món liệt kê ngay trên cộng lại ${[...new Set(sums)].map((sum) => sum.toLocaleString("vi-VN") + " ₫").join(" hoặc ")}, không phải ${stated.toLocaleString("vi-VN")} ₫. Tính lại tổng (và còn dư/thiếu so với ngân sách) rồi viết lại.`);
       if (block && block.length >= 2 && sums.includes(stated)) listedTotals.push(stated);
       block = [];
       continue;
@@ -402,7 +415,7 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
       return amounts(original).every((m) => candidates.some((item) => m.value % item.price === 0 && m.value / item.price <= 20));
     };
     if (bulletBody && hits.length === 0 && amounts(original).length > 0 && !TOTAL_WORDS.test(original) && !variantPrice())
-      problems.push(`"${clause.trim()}": số tiền phải gắn với một món cụ thể có trong kết quả search_menu (tên và giá đúng), không ước lượng theo nhóm.`);
+      fail("R-REPLY-01", `"${clause.trim()}": số tiền phải gắn với một món cụ thể có trong kết quả search_menu (tên và giá đúng), không ước lượng theo nhóm.`);
     // Amounts are read from the unblanked clause: positions are identical, and names
     // that contain numbers ("Xô Zòn Zã 159K") are skipped because they lie inside a hit.
     const money = amounts(original).filter((m) => !hits.some((hit) => m.at > hit.at && m.at < hit.end));
@@ -418,7 +431,7 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
         const unitQuote = UNIT_PRICE.test(original.slice(hit.end, price.at)) ||
           PER_UNIT_AFTER_PRICE.test(original.slice(price.end, nextName));
         if (price.value !== hit.item.price && (unitQuote || price.value !== lineTotal))
-          problems.push(`Giá của "${hit.item.name}" là ${hit.item.price.toLocaleString("vi-VN")} ₫ mỗi phần${quantity > 1 ? `, tổng ${lineTotal.toLocaleString("vi-VN")} ₫ cho ${quantity} phần` : ""}. Giá được nêu ${price.value.toLocaleString("vi-VN")} ₫ không khớp.`);
+          fail("R-REPLY-01", `Giá của "${hit.item.name}" là ${hit.item.price.toLocaleString("vi-VN")} ₫ mỗi phần${quantity > 1 ? `, tổng ${lineTotal.toLocaleString("vi-VN")} ₫ cho ${quantity} phần` : ""}. Giá được nêu ${price.value.toLocaleString("vi-VN")} ₫ không khớp.`);
         else if (hit.item.available) quotedTotals.push(lineTotal);
       }
       if (hit.item.available) referencedIds.push(hit.item.id);
@@ -435,9 +448,9 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
         if (amount === undefined) continue;
         const remaining = total === undefined ? undefined : evidence.budgetVnd - total;
         if (remaining === undefined || remaining < 0)
-          problems.push("Chưa có tổng phù hợp để tính số tiền còn dư. Kiểm tra lại tên món, số lượng và giá hoặc bỏ số tiền còn dư.");
+          fail("R-REPLY-01", "Chưa có tổng phù hợp để tính số tiền còn dư. Kiểm tra lại tên món, số lượng và giá hoặc bỏ số tiền còn dư.");
         else if (amount !== remaining)
-          problems.push(`Số tiền còn dư theo ngân sách khách và giá thực đơn là ${remaining.toLocaleString("vi-VN")} ₫.`);
+          fail("R-REPLY-01", `Số tiền còn dư theo ngân sách khách và giá thực đơn là ${remaining.toLocaleString("vi-VN")} ₫.`);
       }
     }
   }
@@ -446,7 +459,7 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
     const missed = (evidence.pendingChoices ?? []).filter((choice) => !text.includes("?")
       || ![choice.said, ...choice.options].some((name) => foldedReply.includes(` ${normalizeVietnamese(name)} `)));
     if (missed.length)
-      problems.push(`Khách còn gọi ${missed.map((choice) => `"${choice.said}" (${choice.options.join(" / ")})`).join(", ")} nhưng đề xuất chưa có: giữ đề xuất các món đã rõ và hỏi khách chọn loại nào trong cùng câu trả lời, đừng bỏ qua.`);
+      fail("R-REPLY-04", `Khách còn gọi ${missed.map((choice) => `"${choice.said}" (${choice.options.join(" / ")})`).join(", ")} nhưng đề xuất chưa có: giữ đề xuất các món đã rõ và hỏi khách chọn loại nào trong cùng câu trả lời, đừng bỏ qua.`);
   }
   // Rule 18. Only add lines: "đổi … thành N" (set_quantity) is checked by the server against the cart.
   const added = new Map((evidence.proposalSummary ?? []).flatMap((line) => {
@@ -457,14 +470,14 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
     const match = /^(\d+) × (.+)$/.exec(ordered.normalize("NFC"));
     const proposed = match ? added.get(normalizeVietnamese(match[2])) : undefined;
     if (match && proposed !== undefined && proposed !== Number(match[1]))
-      problems.push(`Khách gọi ${match[1]} × ${match[2]} (ordered_quantity = ${match[1]}; số đầu tên món đã là số miếng trong một phần) nhưng đề xuất ghi ${proposed} × ${match[2]}: gọi lại propose_cart_change với quantity = ${match[1]}.`);
+      fail("R-REPLY-04", `Khách gọi ${match[1]} × ${match[2]} (ordered_quantity = ${match[1]}; số đầu tên món đã là số miếng trong một phần) nhưng đề xuất ghi ${proposed} × ${match[2]}: gọi lại propose_cart_change với quantity = ${match[1]}.`);
   }
   // Rule 19.
   if (evidence.lookedUp && (evidence.namedProducts?.length ?? 0) >= 2) {
     // A reply naming none of them is a general question ("bạn nói lại tên món giúp mình nhé?"), not a partial answer.
     const skipped = evidence.namedProducts!.filter((family) => !foldedReply.includes(` ${family} `));
     if (skipped.length && skipped.length < evidence.namedProducts!.length)
-      problems.push(`Khách nhắc cả ${evidence.namedProducts!.map((family) => `"${family}"`).join(", ")} nhưng câu trả lời bỏ qua ${skipped.map((family) => `"${family}"`).join(", ")}: tra search_menu cho món đó nếu chưa tra, rồi trả lời đủ các món khách nói.`);
+      fail("R-REPLY-04", `Khách nhắc cả ${evidence.namedProducts!.map((family) => `"${family}"`).join(", ")} nhưng câu trả lời bỏ qua ${skipped.map((family) => `"${family}"`).join(", ")}: tra search_menu cho món đó nếu chưa tra, rồi trả lời đủ các món khách nói.`);
   }
   if (evidence.proposalItems?.length) {
     const allowed = new Set([...evidence.proposalItems, ...(evidence.cartItems ?? []), ...(evidence.pendingChoices ?? []).flatMap((choice) => choice.options)]
@@ -472,7 +485,7 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
     const byId = new Map(evidence.catalog.map((item) => [item.id, item.name]));
     const outside = [...new Set(referencedIds)].map((id) => byId.get(id) ?? "").filter((name) => name && !allowed.has(normalizeVietnamese(name)));
     if (outside.length)
-      problems.push(`Câu trả lời nhắc ${outside.map((name) => `"${name}"`).join(", ")} nhưng đề xuất vừa tạo chỉ gồm ${evidence.proposalItems.map((name) => `"${name}"`).join(", ")}. Sửa đề xuất (gọi lại propose_cart_change với đúng item_id) hoặc sửa câu trả lời cho khớp đề xuất.`);
+      fail("R-REPLY-04", `Câu trả lời nhắc ${outside.map((name) => `"${name}"`).join(", ")} nhưng đề xuất vừa tạo chỉ gồm ${evidence.proposalItems.map((name) => `"${name}"`).join(", ")}. Sửa đề xuất (gọi lại propose_cart_change với đúng item_id) hoặc sửa câu trả lời cho khớp đề xuất.`);
   }
-  return { ok: problems.length === 0, problems: [...new Set(problems)], referencedIds: [...new Set(referencedIds)] };
+  return { ok: problems.length === 0, problems: [...new Set(problems)], codes: [...new Set(codes)], referencedIds: [...new Set(referencedIds)] };
 }

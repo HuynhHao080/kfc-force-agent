@@ -2164,3 +2164,45 @@ test("92 R-BUDGET-01: a stated total budget holds back proposals that raise the 
   assert.equal(next.requiresConfirmation, true);
   assert.equal((await sessionOf(next)).shoppingTask.maxCartTotalVnd, null);
 });
+
+test("93 the turn trace carries versions and rule codes, never the customer's words", async () => {
+  const catalog = (await services.menuService.getMenuItems()).map((i) => ({ id: i.id, name: i.name, price: i.price, available: i.isActive && i.isAvailable }));
+  const codes = (reply, extra = {}) => checkReply(reply, { catalog, ...extra }).codes;
+  assert.deepEqual(codes("Burger Tôm giá 10.000 ₫ nhé."), ["R-REPLY-01"]);
+  assert.deepEqual(codes("Mình đã thêm Burger Tôm vào giỏ."), ["R-REPLY-02"]);
+  assert.deepEqual(codes("Mình là nhân viên KFC, bạn cần gì?"), ["R-REPLY-05"]);
+  assert.deepEqual(codes(""), ["R-REPLY-06"]);
+  assert.deepEqual(codes("Burger Tôm giá 45.000 ₫ nhé."), []);
+  assert.deepEqual(checkClarification("Bạn muốn món nào", { catalog }).codes, ["R-REPLY-06"]);
+
+  const { SEMANTIC_VERSION } = require("../src/lib/semantic/vocabulary.ts");
+  const logged = [];
+  const info = console.info;
+  console.info = (label, payload) => { if (label === "tool_agent_turn") logged.push(JSON.parse(payload)); };
+  const userId = user();
+  const pepsi = (await services.menuService.getMenuItems()).find((i) => i.name.normalize("NFC") === "Pepsi (Đại)");
+  try {
+    await turn(scripted([
+      text("Pepsi (Đại) giá 10.000 ₫ nhé."),
+      text("Pepsi (Đại) giá 20.000 ₫ nhé."),
+    ]), userId, "pepsi đại bao nhiêu tiền vậy bạn ơi");
+    await turn(scripted([
+      tool("propose_cart_change", { changes: [{ action: "add", item_id: pepsi.id, quantity: 3 }] }),
+      text("Mình chưa đề xuất được vì vượt ngân sách. Bạn muốn chọn ít hơn không?"),
+    ]), userId, "ngân sách 50k, lấy 3 pepsi đại");
+  } finally {
+    console.info = info;
+  }
+  assert.equal(logged.length, 2);
+  const sha = crypto.createHash("sha256").update(TOOL_AGENT_PROMPT).digest("hex").slice(0, 12);
+  for (const entry of logged) {
+    assert.equal(entry.channel, "web");
+    assert.equal(entry.promptSha256, sha);
+    assert.equal(entry.semanticVersion, SEMANTIC_VERSION);
+    assert.match(entry.catalogVersion, /^[0-9a-f]{12}$/);
+    assert.equal(entry.aiProvider, "mock");
+    assert.ok(!JSON.stringify(entry).includes("bạn ơi") && !JSON.stringify(entry).includes(userId), "no customer text or id");
+  }
+  assert.deepEqual([logged[0].guardRules, logged[0].heldRules, logged[0].guardRetries], [["R-REPLY-01"], [], 1]);
+  assert.deepEqual([logged[1].guardRules, logged[1].heldRules], [[], ["R-BUDGET-01"]]);
+});

@@ -38,10 +38,15 @@ Khi thêm hoặc sửa một luật:
 
 | Mã | Luật | Nơi kiểm tra | Test |
 |---|---|---|---|
-| R-REPLY-01 | Tên món, giá, tổng tiền và tình trạng món trong câu trả lời phải khớp dữ liệu công cụ của lượt đó. Câu sai được viết lại; viết lại vẫn sai thì dùng câu trả lời dự phòng. | `checkReply` (`src/lib/agent/tool-agent/reply-guard.ts`) | `test-tool-agent.cjs` 02, 04; `scripts/evaluate-whatsapp-replies.cjs` |
+| R-REPLY-01 | Tên món, giá, tổng tiền, số tiền còn dư và tình trạng món trong câu trả lời phải khớp dữ liệu công cụ của lượt đó; món không có trong thực đơn không được gợi ý. | `checkReply` (`src/lib/agent/tool-agent/reply-guard.ts`) | `test-tool-agent.cjs` 02, 04, 93; `scripts/evaluate-whatsapp-replies.cjs` |
+| R-REPLY-02 | Không nói giỏ đã đổi ("đã thêm", mở đầu bằng "Xong") và không nhắc bấm nút khi chưa có đề xuất chờ xác nhận. | `checkReply`, `checkClarification` | `test-tool-agent.cjs` 26, 93 |
+| R-REPLY-03 | Phải dùng công cụ trước khi trả lời: tra thực đơn trước khi nói món không có; khách đã gọi rõ món và số lượng, hoặc vừa chọn cỡ, thì đề xuất luôn thay vì hỏi lại. | `checkReply` | `test-tool-agent.cjs` 38, 76 |
+| R-REPLY-04 | Câu trả lời phải đề cập đủ những gì khách nói: món khách hỏi mà thực đơn không có, các món khách nhắc, lựa chọn còn thiếu, số lượng khách gọi; không nhắc món ngoài đề xuất vừa tạo. | `checkReply` | `test-tool-agent.cjs` 56, 76 |
+| R-REPLY-05 | Không tự nhận là KFC, nhân viên KFC, kênh chính thức hay trợ lý AI đa năng; trên WhatsApp không dùng chữ "KFC" ngoài câu miễn trừ; chỉ dẫn link kfcvietnam.com.vn (C-BR-2, C-BR-7, C-AI-3). | `checkReply`, `checkClarification` | `test-tool-agent.cjs` C-AI-3, C-BR-2, C-BR-7, 93 |
+| R-REPLY-06 | Hình thức: câu trả lời không rỗng, không quá dài; câu hỏi lại phải là câu hỏi ngắn, không có giá, tên món, gạch đầu dòng hay link. | `checkReply`, `checkClarification` | `test-tool-agent.cjs` 93 |
 | R-SCOPE-01 | Agent chỉ phục vụ đặt món; câu ngoài phạm vi được từ chối bằng câu cố định. | Tool `decline_off_topic` (`tool-agent/tools.ts`); `isScopeRefusal` (`tool-agent/agent.ts`) | `test-tool-agent.cjs` 57 |
 
 ## Giới hạn
 
-- Mã luật hiện nằm trong bảng này; trong mã nguồn mới có comment cho R-BUDGET-01. Kết quả của `PolicyEngine` và trace từng lượt chưa ghi mã luật; thêm trường này cần đổi kiểu dùng chung `ActionExecutionResult`, để ở bước ghi trace.
+- Trace từng lượt của tool agent ghi mã các luật R-REPLY-01 đến R-REPLY-06 đã chặn câu trả lời (`guardRules`) và các luật server đã giữ lại một phần đề xuất (`heldRules`, hiện gồm R-BUDGET-01 và R-SOLDOUT-01). Kết quả của `PolicyEngine` chưa có mã luật; thêm trường này cần đổi kiểu dùng chung `ActionExecutionResult`.
 - R-BUDGET-01 chỉ nhận ngân sách tổng nêu rõ ("ngân sách 200k", "mình có 150k"). Ngân sách theo người, khoảng giá hay "tầm 100k" không được coi là ngân sách tổng. Khách chưa có cách bỏ ngân sách ngoài việc nêu ngân sách mới, đặt đơn, hoặc gõ "bắt đầu nhiệm vụ mới".
