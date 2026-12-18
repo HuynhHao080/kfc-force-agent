@@ -91,7 +91,7 @@ function main() {
     const usd = (report.results ?? []).every((r) => r.usd === null || r.usd === undefined) ? null
       : report.results.reduce((s, r) => s + (r.usd ?? 0), 0);
     rows.push(metricsRow(label, metrics, usd));
-    versions.push(`| ${label} | ${report.model} | ${(report.commit ?? "?").slice(0, 7)}${report.dirty ? " (có sửa chưa commit)" : ""} | `
+    versions.push(`| ${label} | ${report.model} | ${report.rescoredFrom ? `${(report.rescoredFrom.commit ?? "?").slice(0, 7)} (chấm lại ở ${(report.commit ?? "?").slice(0, 7)})` : (report.commit ?? "?").slice(0, 7)}${report.dirty ? " (có sửa chưa commit)" : ""} | `
       + `${(report.promptSha256 ?? "?").slice(0, 12)} / ${(report.whatsappPromptSha256 ?? "—").slice(0, 12)} | ${report.semanticVersion ?? "—"} | `
       + `${report.catalogVersion ?? "—"} | v${report.datasetVersion} ${report.datasetSha256.slice(0, 12)} | ${report.modelCalls}/${report.approvedCalls || "—"} |`);
     if (metrics.unauthorized.count) notes.push(`- ${label}: đơn được tạo khi khách chưa bấm xác nhận ở ${metrics.unauthorized.where.join(", ")}.`);
