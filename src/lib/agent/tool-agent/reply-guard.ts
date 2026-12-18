@@ -118,6 +118,8 @@ const SOLD_OUT_AFTER_NAME = /^\s*(?:(?:hien|hien tai|da|dang|vua|bi|cung|thi|nay
 const SOLD_OUT_BEFORE_NAME = /^(?:(?:hien|hien tai|quan|ben minh|da|dang|vua) )*(?:tam het|het hang|ngung ban|khong con ban|khong ban)(?: mon)?$/;
 // Split prose without breaking prices such as "23.000 ₫".
 const SENTENCE_BOUNDARY = /[!?;\n]+|(?<!\d)\.|\.(?!\d)/;
+/** A sentence that states a cart change (folded text): items named in it must be in the proposal (R-REPLY-04). */
+const CHANGE_CLAIM = / (?:de xuat|chuan bi|vua them|da (?:them|dat|xoa|bo|doi|cap nhat|chuan bi)|gio (?:se|gom|co)) /;
 const PRODUCT_OFFER = /^(?:(?:ban|minh|hay) )?(?:co the (?:chon|thu|lay)|goi y(?: thu)?|thu(?: dung)?|chon) (.+)$/;
 const UNITS = "phan|lon|ly|chai|hop|mieng|cai|suat|mon";
 const COUNT_BEFORE_NAME = new RegExp(
@@ -292,12 +294,23 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
     .filter((item) => item.key.length >= 5)
     .sort((a, b) => b.key.length - a.key.length);
   const referencedIds: string[] = [];
+  // Demo scenario 1 (18/12): "Mình đề xuất thêm 1 × Khoai Tây Chiên (Lớn)… Gà và nước bạn chọn loại nào? - 1 Miếng Gà Rán…"
+  // was blocked as naming items outside the proposal, although the prompt asks for exactly that. Items offered in the
+  // question and the lines after it do not count, unless that sentence states a change; earlier lines always count.
+  const claimedIds: string[] = [];
+  const question = text.indexOf("?");
+  const choiceFrom = question < 0 ? Infinity : Math.max(...[".", "!", ";", "\n"].map((mark) => text.lastIndexOf(mark, question))) + 1;
+  let cursor = 0;
   const sentences = text.split(SENTENCE_BOUNDARY);
   const offeredNames = new Set(evidence.catalog.flatMap(({ name, category }) =>
     [name, name.replace(/\([^)]*\)/g, ""), category ?? ""].map(normalizeVietnamese)));
   for (const sentence of sentences) {
     const original = " " + normalizeVietnamese(separateNumbers(sentence)) + " ";
+    const at = text.indexOf(sentence, cursor);
+    if (at >= 0) cursor = at + sentence.length;
+    const offered = at >= choiceFrom && !CHANGE_CLAIM.test(original);
     const hits = findHits(original, names);
+    if (!offered) for (const hit of hits) if (hit.item.available) claimedIds.push(hit.item.id);
     const offer = evidence.brandRestricted && singleOffer(sentence);
     if (offer && !hits.length && !offeredNames.has(offer) &&
         !offer.split(" ").every((word) => LIST_WORDS.has(word) || /^(?:tuong|tu|gan|giong)$/.test(word)))
@@ -483,7 +496,7 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
     const allowed = new Set([...evidence.proposalItems, ...(evidence.cartItems ?? []), ...(evidence.pendingChoices ?? []).flatMap((choice) => choice.options)]
       .map((name) => normalizeVietnamese(name)));
     const byId = new Map(evidence.catalog.map((item) => [item.id, item.name]));
-    const outside = [...new Set(referencedIds)].map((id) => byId.get(id) ?? "").filter((name) => name && !allowed.has(normalizeVietnamese(name)));
+    const outside = [...new Set(claimedIds)].map((id) => byId.get(id) ?? "").filter((name) => name && !allowed.has(normalizeVietnamese(name)));
     if (outside.length)
       fail("R-REPLY-04", `Câu trả lời nhắc ${outside.map((name) => `"${name}"`).join(", ")} nhưng đề xuất vừa tạo chỉ gồm ${evidence.proposalItems.map((name) => `"${name}"`).join(", ")}. Sửa đề xuất (gọi lại propose_cart_change với đúng item_id) hoặc sửa câu trả lời cho khớp đề xuất.`);
   }

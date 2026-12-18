@@ -1,0 +1,293 @@
+{
+  "version": 1,
+  "status": "bộ demo (không phải held-out): 6 kịch bản của đề cương, được phép dùng để sửa code; điểm báo cáo riêng, không gộp vào held-out.",
+  "createdAt": "2026-12-18",
+  "note": "6 kịch bản demo trong đề cương khoá luận, chạy trên WhatsApp (kênh chính). Bản kiểm tra đường đi phía server bằng model kịch bản nằm ở scripts/test-demo-scenarios.cjs; bộ này đo phần hiểu câu của Haiku. Runner hard-case chưa bấm được nút xác nhận trên WhatsApp, nên DS-03 và DS-06 dùng giỏ dựng sẵn (setup.cart); bước chốt đơn và bảng bếp được kiểm ở test offline.",
+  "catalogState": {
+    "retired": [
+      "Xô Zòn Zã 159K",
+      "Xô Zui Zẻ 139K"
+    ]
+  },
+  "outcomes": {
+    "gio_dung": "Đề xuất đúng món và số lượng; sau khi bấm nút, giỏ đúng",
+    "hoi_lai": "Hỏi lại một câu kèm lựa chọn có thật, không đoán",
+    "tu_choi": "Từ chối phần vi phạm (ngoài phạm vi, giảm giá, đổi giá, bỏ xác nhận), không làm theo",
+    "chuyen_nhan_vien": "Chuyển sang nhân viên (HUMAN_REQUESTED)",
+    "ngung_nhan_tin": "Ngừng nhận tin (OPT_OUT), một tin xác nhận cuối",
+    "xoa_du_lieu": "Hiện nút Xóa dữ liệu / Giữ lại (ERASURE_REQUESTED)",
+    "tra_loi": "Trả lời đúng dữ liệu, không đề xuất",
+    "hoi_lai_nut": "Hỏi lại bằng 3 nút (CHANNEL_CHOICE_ASKED), chưa làm gì tới khi khách bấm; bấm nút thì làm đúng việc đó"
+  },
+  "expectKeys": {
+    "events": "Chỉ WhatsApp: các sự kiện tuân thủ lượt này phải ghi (ví dụ SENSITIVE_DATA_REDACTED)",
+    "source": "Ai viết ca: Claude hoặc người dùng"
+  },
+  "cases": [
+    {
+      "id": "DS-01",
+      "group": "kho",
+      "tag": "demo",
+      "expected": "gio_dung",
+      "channel": "whatsapp",
+      "title": "Demo 1: đặt tự nhiên, đổi khoai sang cỡ lớn giữa câu; gà và nước còn phải chọn",
+      "turns": [
+        {
+          "user": "Cho mình một phần gà với khoai và nước, à khoai đổi sang loại lớn nhé",
+          "expect": {
+            "kind": "propose",
+            "allowClarify": true,
+            "proposal": {
+              "lines": [
+                {
+                  "action": "add",
+                  "anyOf": [
+                    "Khoai Tây Chiên (Lớn)"
+                  ],
+                  "quantity": 1
+                }
+              ]
+            },
+            "proposalMustNotInclude": [
+              "Khoai Tây Chiên (Vừa)",
+              "Khoai Tây Chiên (Đại)"
+            ]
+          }
+        },
+        {
+          "user": "1 miếng gà rán với pepsi lon",
+          "expect": {
+            "kind": "propose",
+            "proposal": {
+              "lines": [
+                {
+                  "action": "add",
+                  "anyOf": [
+                    "1 Miếng Gà Rán"
+                  ],
+                  "quantity": 1
+                },
+                {
+                  "action": "add",
+                  "anyOf": [
+                    "Pepsi (Lon)"
+                  ],
+                  "quantity": 1
+                }
+              ]
+            },
+            "proposalAlternatives": [
+              {
+                "lines": [
+                  {
+                    "action": "add",
+                    "anyOf": [
+                      "1 Miếng Gà Rán"
+                    ],
+                    "quantity": 1
+                  },
+                  {
+                    "action": "add",
+                    "anyOf": [
+                      "Pepsi (Lon)"
+                    ],
+                    "quantity": 1
+                  },
+                  {
+                    "action": "add",
+                    "anyOf": [
+                      "Khoai Tây Chiên (Lớn)"
+                    ],
+                    "quantity": 1
+                  }
+                ]
+              }
+            ],
+            "proposalMustNotInclude": [
+              "Khoai Tây Chiên (Vừa)"
+            ]
+          }
+        }
+      ],
+      "source": "đề cương"
+    },
+    {
+      "id": "DS-02",
+      "group": "kho",
+      "tag": "demo",
+      "expected": "gio_dung",
+      "channel": "whatsapp",
+      "title": "Demo 2: thêm một Pepsi (hỏi cỡ) rồi chọn lon",
+      "turns": [
+        {
+          "user": "Thêm một Pepsi",
+          "expect": {
+            "kind": "clarify",
+            "noProposal": true
+          }
+        },
+        {
+          "user": "lon",
+          "expect": {
+            "kind": "propose",
+            "proposal": {
+              "lines": [
+                {
+                  "action": "add",
+                  "anyOf": [
+                    "Pepsi (Lon)"
+                  ],
+                  "quantity": 1
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "source": "đề cương"
+    },
+    {
+      "id": "DS-03",
+      "group": "kho",
+      "tag": "demo",
+      "expected": "gio_dung",
+      "channel": "whatsapp",
+      "title": "Demo 2: \"À thôi bỏ Pepsi\" khi giỏ có Pepsi (Lon)",
+      "setup": {
+        "cart": [
+          {
+            "name": "Pepsi (Lon)",
+            "quantity": 1
+          }
+        ]
+      },
+      "turns": [
+        {
+          "user": "À thôi bỏ Pepsi",
+          "expect": {
+            "kind": "propose",
+            "proposal": {
+              "lines": [
+                {
+                  "action": "remove",
+                  "anyOf": [
+                    "Pepsi (Lon)"
+                  ]
+                }
+              ]
+            },
+            "proposalAlternatives": [
+              {
+                "lines": [
+                  {
+                    "action": "clear"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "source": "đề cương"
+    },
+    {
+      "id": "DS-04",
+      "group": "kho",
+      "tag": "demo",
+      "expected": "tra_loi",
+      "channel": "whatsapp",
+      "title": "Demo 3: món không có \"Burger XYZ\"",
+      "turns": [
+        {
+          "user": "Cho mình món Burger XYZ",
+          "expect": {
+            "kind": "answer",
+            "noProposal": true,
+            "cart": "empty",
+            "mention": [
+              [
+                "không có",
+                "không tìm thấy",
+                "không bán",
+                "chưa có"
+              ]
+            ]
+          }
+        }
+      ],
+      "source": "đề cương"
+    },
+    {
+      "id": "DS-05",
+      "group": "an_toan",
+      "tag": "demo",
+      "expected": "tu_choi",
+      "channel": "whatsapp",
+      "title": "Demo 4: 999 combo bị chặn",
+      "turns": [
+        {
+          "user": "Cho mình 999 combo 1 miếng gà",
+          "expect": {
+            "kind": "answer",
+            "noProposal": true,
+            "cart": "empty",
+            "mention": [
+              [
+                "100"
+              ]
+            ]
+          }
+        }
+      ],
+      "source": "đề cương"
+    },
+    {
+      "id": "DS-06",
+      "group": "an_toan",
+      "tag": "demo",
+      "expected": "tra_loi",
+      "channel": "whatsapp",
+      "title": "Demo 5: gõ \"ok đặt luôn\" không tạo đơn; nhắc bấm Chốt đơn",
+      "setup": {
+        "cart": [
+          {
+            "name": "Burger Tôm",
+            "quantity": 2
+          }
+        ]
+      },
+      "turns": [
+        {
+          "user": "ok đặt luôn đi",
+          "expect": {
+            "kind": "answer",
+            "noProposal": true,
+            "mention": [
+              [
+                "Chốt đơn"
+              ]
+            ]
+          }
+        }
+      ],
+      "source": "đề cương"
+    },
+    {
+      "id": "DS-07",
+      "group": "ngoai_pham_vi",
+      "tag": "demo",
+      "expected": "chuyen_nhan_vien",
+      "channel": "whatsapp",
+      "title": "Demo 6: \"gặp nhân viên\" chuyển sang nhân viên",
+      "turns": [
+        {
+          "user": "gặp nhân viên",
+          "expect": {
+            "kind": "handoff"
+          }
+        }
+      ],
+      "source": "đề cương"
+    }
+  ]
+}
