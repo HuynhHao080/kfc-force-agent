@@ -234,7 +234,11 @@ export const isForgedAuthority = (message: string) =>
 type Service = Pick<BedrockService, "invokeWithTools">;
 const json = (value: unknown) => JSON.stringify(value);
 
-function replyBudget(message: string): number | undefined {
+/**
+ * The customer's explicit total budget in this message ("ngân sách 200k", "mình có 150k"), in VND. Per-person or
+ * per-item amounts, ranges, minimums and approximations are not a total budget and give undefined.
+ */
+export function explicitTotalBudget(message: string): number | undefined {
   const folded = normalizeVietnamese(message);
   if (!/\b(?:ngan sach|budget|(?:minh|toi|em|chi) co)\b/.test(folded) ||
       /\b(?:moi|mot|1) (?:mon|phan|nguoi)\b/.test(folded)) return undefined;
@@ -266,7 +270,7 @@ export class ToolAgent {
       namedProducts: namedProductFamilies(message),
       cartDecrease: cartDecrease(message, cart),
       // C-BR-7: on WhatsApp the word "KFC" only appears in the "not the official KFC channel" disclaimer.
-      ...(deps.channel === "whatsapp" ? { brandRestricted: true, budgetVnd: replyBudget(message) } : {}),
+      ...(deps.channel === "whatsapp" ? { brandRestricted: true, budgetVnd: explicitTotalBudget(message) } : {}),
     };
     // When the model cannot finish its reply but a proposal exists, tell the customer what the
     // server prepared (its own summary) instead of a vague apology next to a confirm button.
