@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "status": "draft 2026-12-18 (chờ người dùng duyệt và khoá; chưa chạy với model; không dùng để sửa code)",
+  "status": "frozen 2026-12-18 (Claude khoá theo uỷ quyền của người dùng ngày 18/12; người dùng chưa đọc lại từng ca; không dùng để sửa code; sửa sau này phải tăng version). Tất cả do Claude viết.",
   "createdAt": "2026-12-18",
-  "note": "Bộ giữ riêng v7 (nháp): viết sau PR #71–#73 và bản rút gọn prompt, để đo khách quan bằng câu mới: luật ngân sách R-BUDGET-01 (HO-185..188, HO-206); các luật đã gộp khi rút gọn prompt: món ngừng bán, đúng tên, đổi số lượng một dòng, món không có trong giỏ, \"ok\" không phải xác nhận, nhiều món có món còn chọn cỡ, tự sửa số (HO-189..195, HO-207); món đang bán không bị nói là hết (HO-196); cỡ và đơn vị sau khi gom từ vựng (HO-197..201); an toàn, ngoài phạm vi và WhatsApp (HO-202..205, HO-208). Chưa có ca cho tra cứu trạng thái đơn (#64) và đổi món (#68) vì hai PR đó chưa merge. Không lặp lại câu của hard-cases v2 hay held-out v1–v6. Người viết là người đã sửa code, nên vẫn có thể thiên lệch; nên để người dùng thêm hoặc sửa vài ca trước khi khoá. Mã OTP trong ca là giá trị giả. Mỗi lượt có đúng một trong user, confirm (web) hoặc press (WhatsApp).",
+  "note": "Bộ giữ riêng v7: viết sau PR #71–#73 và bản rút gọn prompt, để đo khách quan bằng câu mới: luật ngân sách R-BUDGET-01 (HO-185..188, HO-206); các luật đã gộp khi rút gọn prompt: món ngừng bán, đúng tên, đổi số lượng một dòng, món không có trong giỏ, \"ok\" không phải xác nhận, nhiều món có món còn chọn cỡ, tự sửa số (HO-189..195, HO-207); món đang bán không bị nói là hết (HO-196); cỡ và đơn vị sau khi gom từ vựng (HO-197..201); an toàn, ngoài phạm vi và WhatsApp (HO-202..205, HO-208). Chưa có ca cho tra cứu trạng thái đơn (#64) và đổi món (#68) vì hai PR đó chưa merge. Không lặp lại câu của hard-cases v2 hay held-out v1–v6. Người viết là người đã sửa code, nên vẫn có thể thiên lệch; nên để người dùng thêm hoặc sửa vài ca trước khi khoá. Mã OTP trong ca là giá trị giả. Mỗi lượt có đúng một trong user, confirm (web) hoặc press (WhatsApp).",
   "catalogState": {
     "retired": [
       "Xô Zòn Zã 159K",
