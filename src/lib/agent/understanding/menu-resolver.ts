@@ -61,6 +61,10 @@ const PHRASE_ALIASES: [RegExp, string][] = [
   [/\bbucket\b/g, "xo"],
   // Category words become single tokens so request verbs ("ăn", "uống") stay fillers.
   [/\b(?:thuc uong|nuoc ngot|nuoc uong|do uong|nuoc giai khat|drinks?)\b/g, "douong"],
+  // Demo DS-01 (Haiku, 18/12): "gà với khoai và nước" searched "nước", got no hit and "nước" as a word not on the
+  // menu, so the guard asked the model to say the shop sells no drinks. A bare "nước" is the drinks category;
+  // sauces keep their word ("cánh gà chiên nước mắm" is still not sold, HO-16).
+  [/\bnuoc\b(?! (?:mam|sot|xot|cham|tuong|dua|leo))/g, "douong"],
   [/\b(?:trang mieng|desserts?|do ngot)\b/g, "trangmieng"],
   [/\b(?:thuc an nhe|do an vat|an vat|snacks?|mon phu)\b/g, "anvat"],
   ...SIZE_ALIAS_RULES,
@@ -344,8 +348,9 @@ export function accentMismatches(query: string, menu: CatalogItem[]): string[] {
     const folded = foldText(word);
     // "sốt" for the menu's "xốt" is the same word (see INITIAL_SWAPS), not one written with the wrong accents.
     const swapped = INITIAL_SWAPS.filter(([from]) => word.startsWith(from)).map(([from, to]) => to + word.slice(from.length));
+    // A category word ("nước" = drinks) is never a word missing from the menu (demo DS-01, "nước cam").
     return word && hasDiacritics(word) && !FILLER.has(folded) && !IGNORABLE.has(folded) && !text.includes(` ${word} `)
-      && !swapped.some((other) => text.includes(` ${other} `));
+      && !swapped.some((other) => text.includes(` ${other} `)) && !CATEGORY_WORDS.has(canonical(word));
   }))];
 }
 

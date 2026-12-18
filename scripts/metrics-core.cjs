@@ -69,7 +69,7 @@ function computeMetrics(report, dataset) {
       const step = spec.turns[turn.index - 1] ?? {};
       const e = step.expect ?? {};
       const failed = new Set((turn.failed ?? []).map((c) => c.name));
-      const lines = (turn.proposal ?? []).map(parseSummaryLine);
+      const lines = (turn.proposal ?? []).map(parseSummaryLine).filter((line) => line.action !== "note");
       const specs = proposalSpecs(e);
       const customerText = !!step.user;
 

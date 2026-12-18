@@ -26,6 +26,11 @@ export interface PolicyResult {
 
 /** Maximum quantity allowed for a single add-to-cart action. */
 export const MAX_ACTION_QUANTITY = 100;
+/** R-CART-07 (B3): from this quantity of one item the proposal carries a warning line written by the server. */
+export const LARGE_QUANTITY_FROM = 20;
+export const LARGE_QUANTITY_NOTE_PREFIX = "Lưu ý:";
+export const largeQuantityNote = (quantity: number) =>
+  `${LARGE_QUANTITY_NOTE_PREFIX} số lượng lớn (${quantity} phần một món). Bạn kiểm tra kỹ trước khi bấm xác nhận nhé.`;
 /** Shown when a quantity is above the limit (demo scenario 4: "999 combo"). */
 export const QUANTITY_LIMIT_REASON = `Mỗi món chỉ đặt tối đa ${MAX_ACTION_QUANTITY} phần một lần. Bạn gửi lại số lượng nhỏ hơn giúp mình nhé.`;
 
