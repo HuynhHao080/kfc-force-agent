@@ -7,7 +7,7 @@
 1. **Đặt món phiền:** khách phải cài app, tạo tài khoản và lướt menu qua nhiều bước. Hướng giải quyết là đặt món ngay trong chat. Kênh chính là WhatsApp; web là kênh phụ để demo và test, đồng thời là giao diện quản trị.
 2. **AI đặt sai đơn:** hệ thống đặt món phải giữ nhất quán giữa món đang bán, giá, giỏ và đơn. Phần hiểu câu có thể thiếu hoặc hiểu sai thông tin, nên đề tài tách đề xuất khỏi thực thi: policy và xác nhận của khách kiểm soát các thao tác thay đổi giỏ.
 
-Đầu ra là đơn CONFIRMED trên kitchen board. Chế độ chuyển khách sang website KFC (`KFC_PURCHASE_ASSISTANT=1`) là chế độ phụ, không thuộc phạm vi. Thanh toán thật và POS thật nằm ngoài phạm vi. Kênh WhatsApp đã code và test offline ([kênh WhatsApp](../whatsapp-channel.md)); chưa deploy AWS, chưa thử với Meta thật.
+Đầu ra là đơn CONFIRMED trên kitchen board. Chế độ chuyển khách sang website KFC (`KFC_PURCHASE_ASSISTANT=1`) là chế độ phụ, không thuộc phạm vi. Thanh toán thật và POS thật nằm ngoài phạm vi. Kênh WhatsApp đã code và test offline ([kênh WhatsApp](../whatsapp-channel.md)). Ngày 19/12/2026 bản trên AWS đã nghiệm thu đường web và đã cấu hình WhatsApp, app Meta đã phát hành; kênh WhatsApp trên AWS chưa nghiệm thu bằng điện thoại thật ([AWS readiness](aws-readiness.md)).
 
 Quy mô đến từ các phân hệ khách–vận hành, ràng buộc dữ liệu, xử lý lỗi và bằng chứng kiểm chứng. Chưa có yêu cầu đo đạc chứng minh cần microservice hoặc khả năng chịu tải lớn.
 

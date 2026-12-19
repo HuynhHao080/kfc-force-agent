@@ -22,7 +22,7 @@ Dùng nguồn chính thức trong references.md. Nếu cần nghiên cứu liên
 
 ## Chương 3 — Phân tích và thiết kế
 
-Đưa use case, ma trận quyền, component/sequence/ER/state diagrams, data dictionary và các quyết định trong architecture.md. Giải thích một tiến trình, snapshot, giới hạn báo cáo và đường đi khi lỗi.
+Bản nháp: [chương 3](report-design.md). Đưa use case, ma trận quyền, component/sequence/ER/state diagrams, data dictionary và các quyết định trong architecture.md. Giải thích một tiến trình, snapshot, giới hạn báo cáo và đường đi khi lỗi.
 
 Với kênh WhatsApp và tool agent, dùng mục [Kênh WhatsApp](architecture.md#kênh-whatsapp-issue-16) (sơ đồ một đơn đi qua hệ thống), [semantic layer, context layer và rule engine](architecture.md#semantic-layer-context-layer-và-rule-engine) và [bảng luật](../business-rules.md) có mã R-….
 
