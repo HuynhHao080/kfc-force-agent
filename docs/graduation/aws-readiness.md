@@ -6,12 +6,17 @@ Các mục từ "Bản AWS đã nghiệm thu ngày 15/11/2026" trở xuống ghi
 
 | Mục | Trạng thái ngày 19/12 |
 | --- | --- |
-| Stack mới | Chưa tạo tài nguyên. Ngày 19/12 đã tạo change set CREATE `kfc-create-1797659197713` bằng profile `default` (người dùng duyệt): trạng thái `CREATE_COMPLETE`, 24 thay đổi đều là Add, tham số AMI `ami-0c3a88dd75aba2ca5`, `t3.medium`, 40 lượt AI/ngày. Stack ở `REVIEW_IN_PROGRESS`, chưa execute, chưa tốn tiền, chưa có URL |
+| Stack mới | Ngày 19/12 người dùng duyệt execute change set `kfc-create-1797659197713`: `CREATE_COMPLETE` sau 7 phút, 24 tài nguyên. URL https://d3vnu4o5596hsb.cloudfront.net, host `i-002e138d15c6f8c33` (SSM online), CloudFront `E3L2AV6B9F1MWW`, ổ dữ liệu `vol-0779702f54c9dd82f`. AMI `ami-0c3a88dd75aba2ca5`, `t3.medium`, 40 lượt AI/ngày. Bắt đầu tính tiền từ 19/12 |
+| Phát hành mã | Gói `295474ee…` (294 file, đúng `main` 9eeef25, không có `.env` hay secret) tải lên S3 và chạy qua SSM, lệnh `7b1e6cb4…` Success sau 2 phút 38 giây |
+| Nghiệm thu không tốn phí (19/12) | `/` chuyển tới `/chat` (200); `/privacy` 200; `/admin` hiện trang đăng nhập; `/api/health` ok với `aiProvider: bedrock`, `persistence: local`, `paymentsEnabled: false`, header `no-store`, `nosniff`, `DENY`; `/api/menu` trả catalog; webhook WhatsApp trả 403 khi thiếu hoặc sai verify token; `/api/orders` và `/api/admin/orders` trả 401 khi chưa đăng nhập; IP công khai của host không trả lời ở cổng 80, 443, 3000 (chỉ vào được qua CloudFront) |
+| Chat bằng Haiku trên AWS (19/12, người dùng duyệt) | Một phiên khách mới, 3 lệnh chat (tối đa đặt trong script). POST có `Origin` CloudFront qua được kiểm tra cùng nguồn. Tin 1 "Cho mình 1 Burger Tôm và 1 Pepsi lon nhé" (5,0 s): đề xuất 1 Burger Tôm 45.000 ₫ + 1 Pepsi (Lon) 20.000 ₫, tổng 65.000 ₫, chờ xác nhận; giỏ vẫn trống. Bấm xác nhận (0,4 s): giỏ có đúng 2 món, tổng server 65.000 ₫. Tin 3 hỏi tổng tiền (1,0 s): trả lời 65.000 ₫, khớp server. CloudWatch: 5 lượt gọi `global.anthropic.claude-haiku-4-5-20251001-v1:0`, 37.196 token vào, 505 token ra, khoảng 0,04 USD |
+| Đặt đơn trên AWS (19/12, không gọi Haiku) | Phiên khách mới thêm 1 Burger Tôm + 1 Pepsi (Lon) qua `/api/cart`, tổng 65.000 ₫. Đơn thiếu xác nhận bị từ chối (400); tổng tiền bị sửa bị từ chối (400, "Giá giỏ hàng đã thay đổi"). Đơn nhận tại cửa hàng tạo thành công (201) `order_cb9ec4c9…`, trạng thái `CONFIRMED`, tổng 65.000 ₫; gửi lại cùng idempotency key trả đúng đơn đó; `/api/checkout/status` trỏ về đơn; giỏ trống sau khi đặt. Thông tin nhận hàng là dữ liệu thử của repo |
+| Chưa nghiệm thu | Bảng bếp trên AWS: cần đăng nhập `/admin` bằng mật khẩu trong secret `AdminSecret`, người dùng tự xem (agent không đăng nhập). WhatsApp trên AWS: đang tắt vì secret WhatsApp còn trống; người dùng tự điền rồi chạy `whatsapp-refresh`, trỏ webhook Meta về URL mới |
 | `aws:plan` (chỉ đọc) | User `vino-dev` bị từ chối ở `ssm:GetParameter`. Chạy lại bằng profile `default` (người dùng cho phép đúng một lần chạy): account kết thúc 0407 khớp target, 24 tài nguyên, template SHA256 `72562e93…003e91`, AMI đề xuất `ami-0c3a88dd75aba2ca5` (chưa ghim), không có thay đổi nào. Trong tài khoản chưa có stack nào tên `kfc-graduation-pilot` |
 | Quyền deploy | Người dùng tự gắn [`aws-deployer-policy.json`](aws-deployer-policy.json) cho `vino-dev`; agent không sửa IAM |
 | Chi phí | Khoảng 48 USD/tháng khi chạy; dự kiến chỉ chạy từ khoảng 05/01 đến sau 23/01 |
 
-Bước tiếp: người dùng duyệt riêng việc `execute` change set (bắt đầu tốn tiền) → phát hành mã → nghiệm thu mock trước, Haiku sau. Nếu không dùng change set này thì xoá change set và stack rỗng ở `REVIEW_IN_PROGRESS` (cũng cần duyệt).
+Bản AWS luôn chạy `AI_PROVIDER=bedrock`, không có chế độ mock; phần mock đã nghiệm thu trên máy. Bước tiếp: người dùng điền secret WhatsApp, `whatsapp-refresh`, trỏ webhook Meta về URL mới. Gỡ stack sau ngày bảo vệ 23/01.
 
 ## Phiên bản trợ lý mua hàng mới
 
