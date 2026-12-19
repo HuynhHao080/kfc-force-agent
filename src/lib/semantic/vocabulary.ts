@@ -6,7 +6,7 @@
  * và ghi lại trong docs/data-dictionary.md. Dạng "fold" là chữ thường, bỏ dấu, bỏ dấu câu
  * (xem `foldText` trong understanding/vietnamese-input.ts).
  */
-export const SEMANTIC_VERSION = "2026-12-18.3";
+export const SEMANTIC_VERSION = "2026-12-19.1";
 
 /**
  * "Lớn" (cỡ) và "Lon" (lon nước) trùng nhau khi bỏ dấu. Khi câu còn dấu, "lớn" được đổi thành
@@ -30,6 +30,11 @@ export interface SizeDefinition {
    * Món mang mã chỉ bán đúng một cỡ, nên khách không phải chọn; mã chỉ giúp hiểu "khoai lắc phô mai lớn".
    */
   readonly codes?: readonly string[];
+  /**
+   * Chữ cỡ khách hoặc model viết ngay sau tên món, không có chữ "size" ("7up m", "pepsi r").
+   * Chỉ hiểu là cỡ khi đứng ngay sau tên món: "m" đứng riêng thường là "mình".
+   */
+  readonly letters?: readonly string[];
 }
 
 /**
@@ -37,9 +42,9 @@ export interface SizeDefinition {
  * (test 25 trong test-understanding kiểm tra mọi nhãn trong ngoặc của catalog đều có ở đây).
  */
 export const SIZES: readonly SizeDefinition[] = [
-  { label: "Vừa", tokens: ["vua"], aliases: ["size m", "medium", "size vua", "co vua", "size r"], spoken: "vừa", codes: ["R"] },
-  { label: "Lớn", tokens: [LARGE_TOKEN], aliases: ["size l", "large", "size lon"], spoken: "lớn", codes: ["L"] },
-  { label: "Đại", tokens: ["dai"], aliases: ["size xl", "extra large", "size dai"], spoken: "đại" },
+  { label: "Vừa", tokens: ["vua"], aliases: ["size m", "medium", "size vua", "co vua", "size r"], spoken: "vừa", codes: ["R"], letters: ["m", "r"] },
+  { label: "Lớn", tokens: [LARGE_TOKEN], aliases: ["size l", "large", "size lon"], spoken: "lớn", codes: ["L"], letters: ["l"] },
+  { label: "Đại", tokens: ["dai"], aliases: ["size xl", "extra large", "size dai"], spoken: "đại", letters: ["xl"] },
   { label: "Lon", tokens: ["lon"], aliases: [], spoken: "lon" },
   { label: "Tiêu Chuẩn", tokens: ["tieu", "chuan"], aliases: [] },
 ];
@@ -81,6 +86,7 @@ export const DRINK_CONTAINERS: readonly string[] = ["ly", "lon", "chai"];
  * Cách khách gọi một món có cỡ ngoài tên đúng của catalog (dạng fold):
  * - alias của cỡ sau tên: "pepsi size r", "pepsi size m" cho "Pepsi (Vừa)";
  * - mã cỡ sau tên: "khoai lac pho mai l", "khoai lac pho mai size l" cho "Khoai Lắc Phô Mai (L)";
+ * - chữ cỡ ngay sau tên: "pepsi m", "pepsi r" cho "Pepsi (Vừa)" (held-out v9);
  * - vật chứa đứng trước tên: "lon pepsi" cho "Pepsi (Lon)".
  * `base` là phần tên trước ngoặc, đã fold. `label` là chữ trong ngoặc, còn dấu, vì "Lớn" và "Lon" trùng nhau khi bỏ dấu.
  * Held-out v8 (HO-217, HO-219): model chỉ tra "pepsi", nên server phải tự nhận ra khách đã gọi đúng món.
@@ -92,8 +98,23 @@ export function sizedNamePhrases(base: string, label: string): string[] {
   if (!size) return [];
   const phrases = size.aliases.map((alias) => `${base} ${alias}`);
   if (code) phrases.push(`${base} ${code.toLowerCase()}`, `${base} size ${code.toLowerCase()}`);
+  for (const letter of size.letters ?? []) phrases.push(`${base} ${letter}`);
   if (size.label === "Lon" && DRINK_CONTAINERS.includes(size.tokens[0])) phrases.push(`${size.tokens[0]} ${base}`);
   return [...new Set(phrases)];
+}
+
+/** Mọi chữ cỡ ("m", "r", "l", "xl"). */
+const SIZE_LETTERS: ReadonlySet<string> = new Set(SIZES.flatMap((size) => size.letters ?? []));
+
+/**
+ * Câu tra món kết thúc bằng chữ cỡ ("7up M", "lipton m") được viết lại thành "7up size m", là cách gọi
+ * mà thực đơn và resolver đã hiểu. Held-out v9 (HO-240, HO-255): model tra "lipton M", thực đơn không có
+ * chữ "m" nên không tìm được món nào. Câu chỉ có một chữ, hoặc đã có "size", giữ nguyên.
+ */
+export function spellSizeLetter(query: string): string {
+  const match = /^(.*\S)\s+([A-Za-z]{1,2})$/.exec(query.trim());
+  if (!match || !SIZE_LETTERS.has(match[2].toLowerCase()) || /\bsize$/i.test(match[1])) return query;
+  return `${match[1]} size ${match[2].toLowerCase()}`;
 }
 
 /**

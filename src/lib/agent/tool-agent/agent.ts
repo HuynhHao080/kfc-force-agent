@@ -296,6 +296,7 @@ export class ToolAgent {
       cartItems: cart.lines.map((line) => line.name),
       lookedUp: false,
       namedProducts: namedProductFamilies(message),
+      ...(deps.activeBudgetVnd ? { activeBudgetVnd: deps.activeBudgetVnd } : {}),
       cartDecrease: cartDecrease(message, cart),
       // C-BR-7: on WhatsApp the word "KFC" only appears in the "not the official KFC channel" disclaimer.
       ...(deps.channel === "whatsapp" ? { brandRestricted: true, budgetVnd: explicitTotalBudget(message) } : {}),

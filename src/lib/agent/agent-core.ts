@@ -4,7 +4,7 @@ import {
   type PendingConfirmation,
 } from "./confirmation";
 import { createHash, randomUUID } from "node:crypto";
-import { ITEM_COUNT_WORDS, LATER_COUNT_WORDS, SEMANTIC_VERSION, sizedNamePhrases, UNIT_WORDS } from "@/lib/semantic/vocabulary";
+import { ITEM_COUNT_WORDS, LATER_COUNT_WORDS, SEMANTIC_VERSION, sizedNamePhrases, spellSizeLetter, UNIT_WORDS } from "@/lib/semantic/vocabulary";
 import { catalogFingerprint } from "@/lib/catalog/catalog-fingerprint";
 import { FeedbackService } from "@/lib/services/feedback-service";
 import { AdminService } from "@/lib/services/admin-service";
@@ -118,7 +118,8 @@ const GENERIC_MENU_WORDS = new Set([...UNIT_WORDS, "vua", "khong"]);
 function countSaidBefore(said: string, bareName: string, menuWords: ReadonlySet<string>): number | undefined {
   const name = bareName.replace(/[^a-z0-9 ]/g, "");
   const count = `(?:\\d+|${Object.keys(COUNT_WORDS).join("|")})`;
-  const match = new RegExp(` (${count}) (?:(?:cai|phan|mieng|hop|suat) )?${name} `).exec(said);
+  // Unit words come from the vocabulary: "3 ly 7up size r" (held-out v9, HO-236) lost its count when "ly" was missing here.
+  const match = new RegExp(` (${count}) (?:(?:${UNIT_WORDS.join("|")}) )?${name} `).exec(said);
   if (!match) return undefined;
   const own = new Set(name.split(" "));
   const after = said.slice(match.index + match[0].length - 1);
@@ -1424,9 +1425,11 @@ async function runToolAgent(
   const orderedQuantities = new Map<string, number>();
   const deps: ToolAgentDeps = {
     channel,
+    activeBudgetVnd: budgetVnd,
     async searchMenu(input) {
       await readCatalog();
-      const query = input.query?.trim() ?? "";
+      // "lipton M" (held-out v9) is searched as "lipton size m".
+      const query = spellSizeLetter(input.query?.trim() ?? "");
       const wanted = input.category ? normalizeVietnamese(input.category) : "";
       const category = wanted ? categories.find((entry) => normalizeVietnamese(entry.name) === wanted)
         ?? categories.find((entry) => normalizeVietnamese(entry.name).includes(wanted)) : undefined;

@@ -2449,3 +2449,43 @@ test("100 held-out v8 findings: \"còn 60k\" states a total budget; a size phras
   assert.deepEqual(await searchFor("khoai lắc", "cho 2 khoai lắc bơ tỏi size L"), ["2 × Khoai Lắc Bơ Tỏi (L)"]);
   assert.deepEqual(await searchFor("7up", "7up lon còn không?"), ["- × 7Up (Lon)"], "a question orders nothing");
 });
+
+test("101 held-out v9 findings: a size letter right after the name is a size; the customer's own budget is not a menu price", async () => {
+  const { sizedNamePhrases, spellSizeLetter } = require("../src/lib/semantic/vocabulary.ts");
+  assert.equal(spellSizeLetter("pepsi không đường M"), "pepsi không đường size m");
+  assert.equal(spellSizeLetter("pepsi r"), "pepsi size r");
+  for (const kept of ["pepsi size m", "pepsi", "m", "combo nhóm", "2 miếng gà"]) assert.equal(spellSizeLetter(kept), kept, kept);
+  assert.ok(sizedNamePhrases("pepsi khong duong", "Vừa").includes("pepsi khong duong m"));
+  assert.ok(!sizedNamePhrases("pepsi", "Lon").includes("pepsi m"), "only Vừa/Lớn/Đại have letters");
+  const searchFor = async (query, message) => {
+    let found;
+    await turn(scripted([
+      tool("search_menu", { query }),
+      (m) => { found = lastToolResult(m); return text("Mình tra rồi nhé."); },
+    ]), user(), message);
+    return found.items.filter((i) => i.exact).map((i) => `${i.ordered_quantity ?? "-"} × ${i.name.normalize("NFC")}`).sort();
+  };
+  // The model wrote the size letter without "size" in its search ("… M"): the search found nothing before.
+  assert.deepEqual(await searchFor("pepsi không đường M", "mình lấy 2 pepsi không đường m nhé"), ["2 × Pepsi Không Đường (Vừa)"]);
+  assert.deepEqual(await searchFor("pepsi R", "cho 3 pepsi r với"), ["3 × Pepsi (Vừa)"]);
+  // The model searched only the name; the customer's "size r" still marks the item.
+  assert.deepEqual(await searchFor("lipton", "lấy 2 ly lipton size r nha"), ["2 × Lipton (Vừa)"]);
+
+  // After R-BUDGET-01 held a proposal back, the model offered options and repeated the customer's budget.
+  const catalog = [
+    { id: "c1", name: "Combo 1 Miếng Gà", price: 59000, available: true, category: "Combo 1 Người" },
+    { id: "pl", name: "Pepsi (Lon)", price: 20000, available: true, category: "Thức Uống" },
+  ];
+  const options = "Hai phần là 118.000 ₫, vượt ngân sách của bạn. Bạn có thể:\n- Lấy 1 Combo 1 Miếng Gà (59.000 ₫)\n- Hoặc đổi sang món khác dưới 80k nhé?";
+  assert.equal(checkReply(options, { catalog }).ok, false, "without the budget the amount reads like a price");
+  const kept = checkReply(options, { catalog, activeBudgetVnd: 80000 });
+  assert.equal(kept.ok, true, kept.problems.join(" "));
+  assert.equal(checkReply(options.replace("80k", "70k"), { catalog, activeBudgetVnd: 80000 }).ok, false, "another amount is still checked");
+
+  // End to end: the budget came in an earlier turn, the reply that repeats it reaches the customer.
+  const userId = user();
+  await turn(scripted([text("Mình ghi nhận ngân sách 80k nhé. Bạn muốn ăn gì?")]), userId, "mình chỉ có 80k thôi nha");
+  const reply = "Bạn có thể chọn món khác nhé:\n- Hoặc đổi sang món khác dưới 80k nhé?";
+  const r = await turn(scripted([tool("search_menu", { query: "combo" }), text(reply)]), userId, "có gì ngon không");
+  assert.equal(r.reply.normalize("NFC"), reply);
+});

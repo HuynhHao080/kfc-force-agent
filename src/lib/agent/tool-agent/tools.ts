@@ -199,6 +199,8 @@ export interface RecentOrdersResult {
 export interface ToolAgentDeps {
   /** Channel of the conversation; WhatsApp adds the brand rule (C-BR-7). */
   channel?: "web" | "whatsapp";
+  /** Total budget the customer stated in this or an earlier turn and that is still in force (R-BUDGET-01). */
+  activeBudgetVnd?: number | null;
   searchMenu(input: SearchInput): Promise<SearchResult>;
   viewCart(): Promise<CartResult>;
   proposeChanges(changes: CartChange[]): Promise<ProposalResult>;
