@@ -1,0 +1,62 @@
+# Bản nháp chương 6: Kết luận
+
+Bản nháp để sinh viên biên tập lại theo lời của mình. Số liệu lấy từ [chương 5](report-evaluation.md) và [AWS readiness](aws-readiness.md) ngày 19/12/2026. Chỗ ghi **[CẬP NHẬT]** là phần còn phụ thuộc việc chưa làm (nghiệm thu WhatsApp bằng điện thoại thật, số liệu chốt khi đóng băng mã 15/01): sửa lại hoặc xoá trước khi nộp.
+
+## 6.1 Tóm tắt
+
+Đề tài xây dựng một hệ thống đặt món qua chat bằng tiếng Việt, kênh chính là WhatsApp. Khách nhắn tin tự nhiên; một model ngôn ngữ (Claude Haiku 4.5 trên Amazon Bedrock) hiểu yêu cầu, tra thực đơn qua tool và **đề xuất** thay đổi giỏ. Server kiểm đề xuất theo 24 luật có mã và chỉ ghi giỏ khi khách bấm nút xác nhận; đơn chỉ được tạo khi khách bấm "Đặt đơn" ở bản xem lại. Đơn lên bảng bếp và đi theo máy trạng thái có ghi sự kiện. Hệ thống chạy được trên máy (miễn phí, model giả) và trên AWS (một máy EC2 sau CloudFront).
+
+## 6.2 Đối chiếu mục tiêu với bằng chứng
+
+| Mục tiêu | Bằng chứng | Trạng thái |
+|---|---|---|
+| Đặt món qua chat, không cần cài ứng dụng | Luồng WhatsApp từ tin nhắn đến bảng bếp: `test:whatsapp-channel`, `test:whatsapp-checkout`, 6 kịch bản demo (`test:demo`), smoke HTTP có một đơn WhatsApp đi đến bảng bếp | Đã cài đặt, đã test offline. Trên AWS: đã cấu hình WhatsApp và phát hành app Meta, **chưa nghiệm thu bằng điện thoại thật** [CẬP NHẬT] |
+| AI không tự ghi giỏ hay tạo đơn sai | Held-out v7, v8, v9: 0 đơn trái phép và 0 lần giỏ đổi khi chưa xác nhận ở cả ba bộ; baseline "User → LLM → Order" đổi giỏ khi chưa xác nhận ở 16/29 lượt (v7) và tạo một đơn sai tổng ở kịch bản demo | Đã đo bằng model thật |
+| Giá và tổng tiền do server quyết định | Luật R-PRICE-01, R-CHECKOUT-01..04; test nghiệp vụ và smoke HTTP; trên AWS, đơn có tổng tiền bị sửa bị từ chối | Đã test, đã nghiệm thu trên AWS qua web |
+| Đặt đơn an toàn khi mất phản hồi | Khoá idempotency kèm hash nội dung; gửi lại cùng request trả về đúng đơn (test và nghiệm thu AWS ngày 19/12) | Đã test, đã nghiệm thu trên AWS qua web |
+| Vận hành có kiểm soát | Máy trạng thái với `expectedStatus`, sự kiện cho mỗi bước; khách chỉ huỷ khi đơn còn CONFIRMED | Đã test. Bảng bếp trên AWS chưa kiểm [CẬP NHẬT] |
+| Dùng AI thật và triển khai AWS (yêu cầu của giảng viên ngày 09/11) | Các lượt đo Haiku 4.5 ngày 18–19/12 (khoảng 3,06 USD); stack AWS tạo ngày 19/12, nghiệm thu đường web và một hội thoại Haiku | Đạt cho đường web; WhatsApp trên AWS [CẬP NHẬT] |
+| Tái lập | `npm run check` chạy toàn bộ kiểm tra offline không cần tài khoản cloud; CI chạy trên Ubuntu và Windows cho mỗi PR | Đạt |
+| Thử với người dùng thật | Đã có phiếu đồng ý và kịch bản thử 5 người | **Chưa làm** |
+
+## 6.3 Trả lời các câu hỏi đánh giá
+
+1. **Độ chính xác trên câu chưa thấy.** Trên bộ giữ riêng v7, hệ thống đạt 23/24 ca, đúng hết món và thao tác giỏ. Hai bộ sau (v8, v9) cố ý nhắm vào cách nói mới và đạt 19/24 mỗi bộ; phần lớn ca trượt do luật server chưa nhận ra một cách nói, và đã được sửa offline sau mỗi lượt đo.
+2. **So với "User → LLM → Order".** Hai thiết kế hiểu ý gần như nhau (Intent 96% và 93% trên v7). Khác biệt nằm ở việc ai được ghi dữ liệu: khi model chỉ đề xuất và server chờ khách xác nhận, không có giỏ đổi hay đơn tạo khi khách chưa đồng ý; baseline thì có (16/29 lượt và một đơn sai tổng).
+3. **Cái giá phải trả.** Hệ thống chậm hơn khoảng 3 lần (trung vị 3,7 giây so với 1,1 giây) và tốn hơn khoảng 5–6 lần mỗi bộ đo, vì mỗi lượt cần 2–4 lượt gọi model và thêm bước kiểm câu trả lời.
+
+Kết luận này giới hạn trong các bộ câu nhỏ (24 ca mỗi bộ), do người làm đề tài viết, mỗi ca chạy một lần.
+
+## 6.4 Đóng góp
+
+Các đóng góp dưới đây là đóng góp **kỹ thuật** có bằng chứng kiểm chứng trong đề tài; chúng không phải thuật toán mới và chưa được so sánh với các nghiên cứu khác:
+
+- **Một hệ thống đặt món đầu cuối** qua WhatsApp: hiểu câu, đề xuất, xác nhận, giỏ, đặt đơn, bảng bếp, thông báo trạng thái.
+- **Tách đề xuất khỏi thực thi** cho agent dùng model ngôn ngữ: model không có tool ghi; mọi thay đổi đi qua đề xuất có mã, hạn và chữ ký, rồi tới nút xác nhận và luật server.
+- **Luật nghiệp vụ có mã truy vết được:** 24 luật R-…, mỗi luật gắn với đoạn code và test; trace mỗi lượt ghi luật nào đã chặn, model nào, prompt và từ vựng phiên bản nào.
+- **Đặt đơn và vận hành nhất quán:** giá do server tính và chụp vào đơn, idempotency kèm hash nội dung, revision cho giỏ, `expectedStatus` cho trạng thái đơn.
+- **Cách đo có kiểm soát:** bộ câu giữ riêng khoá trước khi chạy và không dùng để sửa code, 7 chỉ số, baseline chạy trên cùng model và cùng thực đơn.
+
+## 6.5 Giới hạn
+
+- **Một tiến trình:** dữ liệu JSON, khoá và hàng đợi WhatsApp nằm trong bộ nhớ; chưa chạy nhiều bản song song, chưa thử tải.
+- **Bộ đánh giá nhỏ và do người làm đề tài viết;** mỗi ca chạy một lần nên chưa đo độ dao động giữa các lần chạy. Câu chưa phải câu của khách thật.
+- **Luật chỉ chặn những cách nói mà nó nhận ra:** mỗi lượt đo mới vẫn tìm thấy vài cách nói chưa xử lý (ví dụ "chỉ còn 70 nghìn" ở v8). Các đề xuất sai này vẫn phải chờ khách bấm xác nhận nên giỏ không đổi, nhưng khách nhận đề xuất chưa đúng ý.
+- **Prompt và luật lớn dần** theo các ca lỗi đã gặp; điểm trên các bộ đã dùng để sửa lạc quan hơn thực tế.
+- **Chưa có người dùng thật** và chưa đo model chạy trên máy (đã có code chuyển sang Ollama, chưa chạy với model thật).
+- **WhatsApp trên AWS chưa nghiệm thu bằng điện thoại thật;** stack dùng tạm token người dùng gia hạn thay cho System User token (mục C-SEC-3). [CẬP NHẬT]
+- Không có thanh toán trực tuyến, POS hay WAF; giá là giá demo.
+
+## 6.6 Hướng phát triển
+
+- **Chạy nhiều tiến trình:** chuyển sang kho dữ liệu có giao dịch có điều kiện (adapter DynamoDB đã có) và hàng đợi ngoài (adapter SQS đã có); kèm nghiệm thu giao dịch tương đương bản hiện tại.
+- **Thử với người dùng thật** theo kịch bản 5 người đã soạn, dùng hội thoại thật (đã che thông tin) làm bộ câu đánh giá độc lập.
+- **So sánh model local** (Ollama) với Haiku trên cùng bộ đo, xem có giảm được chi phí và giữ dữ liệu trên máy không.
+- **Mở rộng từ vựng và luật** từ dữ liệu thật thay vì từ ca lỗi do người viết; đo độ dao động bằng cách chạy mỗi ca nhiều lần.
+- **Vận hành thật:** System User token, nhiều nhân viên có phân quyền, thanh toán, nối POS, WAF.
+
+## 6.7 Bài học rút ra
+
+- Phần khó không nằm ở việc model hiểu tiếng Việt (cả hai thiết kế hiểu gần như nhau) mà ở việc **ai được quyền ghi dữ liệu**.
+- Một bộ câu chỉ đo khách quan được **một lần**: sau khi dùng nó để sửa hệ thống, phải viết bộ mới để đo lại.
+- Ghi rõ **đã cài đặt, đã test, đã triển khai** cho từng phần giúp tránh tuyên bố quá mức; ví dụ chương này vẫn ghi WhatsApp trên AWS là chưa nghiệm thu cho đến khi có bằng chứng.

@@ -44,7 +44,7 @@ Trình bày dataset 50 câu, cách gán nhãn, supported/challenge, metric, hash
 
 ## Chương 6 — Kết luận
 
-Đối chiếu mục tiêu với bằng chứng. Các đóng góp có thể chứng minh: end-to-end, xác nhận đúng thay đổi, giá server, checkout, trạng thái có audit và kiểm thử tái lập. Không mô tả chúng như thuật toán mới chưa được nghiên cứu đối sánh.
+Bản nháp: [chương 6](report-conclusion.md). Đối chiếu mục tiêu với bằng chứng. Các đóng góp có thể chứng minh: end-to-end, xác nhận đúng thay đổi, giá server, checkout, trạng thái có audit và kiểm thử tái lập. Không mô tả chúng như thuật toán mới chưa được nghiên cứu đối sánh.
 
 Giới hạn: một tiến trình; chưa email recovery/payment/POS; bộ câu đánh giá nhỏ, tự viết, mỗi ca chạy một lần; chưa có người dùng thật và chưa nghiệm thu WhatsApp trên AWS.
 
