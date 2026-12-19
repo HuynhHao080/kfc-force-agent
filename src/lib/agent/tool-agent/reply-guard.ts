@@ -18,7 +18,8 @@ import { writtenNumber } from "@/lib/agent/providers/mock-message";
  *      as a bullet or in an enumeration ("có nước ngọt, cà phê, trà"); a bullet that names a real
  *      item or opens like a sentence ("- Giữ phương án 1", "- Hay đổi sang …") is an option, not a product;
  *   6. put a price on something that is not a product ("Gà rán – từ 25–50 nghìn")
- *      in a bullet that is not a total or budget line;
+ *      in a bullet that is not a total or budget line. The customer's own budget repeated in an option
+ *      ("- Hay chọn món khác dưới 80k?") is the customer's number, not a price;
  *   7. open with "Xong" before the customer has confirmed anything;
  *   8. tell the customer to press “Xác nhận thao tác” when no proposal is waiting;
  *   9. after proposing, name a product that is neither in the proposal nor in the cart
@@ -45,6 +46,8 @@ export interface Evidence {
   catalog: CatalogFact[];
   /** Explicit total budget in the current customer message, in VND. */
   budgetVnd?: number;
+  /** Total budget stated in this or an earlier turn and still in force (R-BUDGET-01), in VND. */
+  activeBudgetVnd?: number;
   /** A cart proposal is waiting for the customer's button (this turn or an earlier one). Unknown when omitted. */
   proposalPending?: boolean;
   /** Products in the proposal made in this turn; when set, the reply may only name these or cart items. */
@@ -330,6 +333,8 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
     });
   }
 
+  // The customer's own budget, repeated in an option, is not a price to check (rule 6).
+  const budgetAmount = (value: number) => value === evidence.activeBudgetVnd || value === evidence.budgetVnd;
   // A bullet introduces a product: every word of its head must exist somewhere in the real menu.
   const vocabulary = new Set(evidence.catalog.flatMap((item) => normalizeVietnamese(`${item.name} ${item.category ?? ""}`).split(" ")));
   if (vocabulary.size > 0) {
@@ -353,7 +358,7 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
       // A short line that names a real item is a label around it ("- Giữ 3 Miếng Gà Rán Tender");
       // one that opens with a sentence word is a sentence ("- Giữ phương án 1", "- Hay đổi sang combo").
       const productShaped = line.includes("+")
-        || (amounts(folded).length > 0 && !namesRealItem)
+        || (amounts(folded).some((m) => !budgetAmount(m.value)) && !namesRealItem)
         || (bodyWords.length <= 5 && !/\?\s*$/.test(line) && !namesRealItem && !SENTENCE_OPENERS.has(bodyWords[0] ?? ""));
       if (!productShaped) continue;
       const unknown = headWords.filter((word) => !vocabulary.has(word) && !LIST_WORDS.has(word));
@@ -418,6 +423,9 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
     // A size or variant line under a product ("- Vừa: 17.000 ₫" after "Pepsi") is fine when a real
     // item whose name holds those words costs exactly that; "- Gà rán – từ 25–50 nghìn" is not.
     const bulletBody = BULLET.exec(clause)?.[1];
+    // Held-out v9 (HO-245): after R-BUDGET-01 held a proposal back, "- Hay chọn combo khác trong 90 nghìn?" repeated the
+    // customer's budget and was blocked twice as a made-up price, so the customer got the fixed apology.
+    const priced = amounts(original).filter((m) => !budgetAmount(m.value));
     const variantPrice = () => {
       const alternatives = bulletHead(bulletBody ?? "").split("/").map((part) =>
         normalizeVietnamese(part).split(" ").filter((word) => word && !LIST_WORDS.has(word))).filter((words) => words.length);
@@ -425,9 +433,9 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
         const nameWords = new Set(normalizeVietnamese(item.name).split(" "));
         return alternatives.some((words) => words.every((word) => nameWords.has(word)));
       });
-      return amounts(original).every((m) => candidates.some((item) => m.value % item.price === 0 && m.value / item.price <= 20));
+      return priced.every((m) => candidates.some((item) => m.value % item.price === 0 && m.value / item.price <= 20));
     };
-    if (bulletBody && hits.length === 0 && amounts(original).length > 0 && !TOTAL_WORDS.test(original) && !variantPrice())
+    if (bulletBody && hits.length === 0 && priced.length > 0 && !TOTAL_WORDS.test(original) && !variantPrice())
       fail("R-REPLY-01", `"${clause.trim()}": số tiền phải gắn với một món cụ thể có trong kết quả search_menu (tên và giá đúng), không ước lượng theo nhóm.`);
     // Amounts are read from the unblanked clause: positions are identical, and names
     // that contain numbers ("Xô Zòn Zã 159K") are skipped because they lie inside a hit.

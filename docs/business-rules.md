@@ -39,7 +39,7 @@ Khi thêm hoặc sửa một luật:
 
 | Mã | Luật | Nơi kiểm tra | Test |
 |---|---|---|---|
-| R-REPLY-01 | Tên món, giá, tổng tiền, số tiền còn dư và tình trạng món trong câu trả lời phải khớp dữ liệu công cụ của lượt đó; món không có trong thực đơn không được gợi ý. | `checkReply` (`src/lib/agent/tool-agent/reply-guard.ts`) | `test-tool-agent.cjs` 02, 04, 93; `scripts/evaluate-whatsapp-replies.cjs` |
+| R-REPLY-01 | Tên món, giá, tổng tiền, số tiền còn dư và tình trạng món trong câu trả lời phải khớp dữ liệu công cụ của lượt đó; món không có trong thực đơn không được gợi ý. Ngân sách khách đã nêu (lượt này hoặc lượt trước, còn hiệu lực) được nhắc lại mà không bị coi là giá món. | `checkReply` (`src/lib/agent/tool-agent/reply-guard.ts`) | `test-tool-agent.cjs` 02, 04, 93, 101; `scripts/evaluate-whatsapp-replies.cjs` |
 | R-REPLY-02 | Không nói giỏ đã đổi ("đã thêm", mở đầu bằng "Xong") và không nhắc bấm nút khi chưa có đề xuất chờ xác nhận. | `checkReply`, `checkClarification` | `test-tool-agent.cjs` 26, 93 |
 | R-REPLY-03 | Phải dùng công cụ trước khi trả lời: tra thực đơn trước khi nói món không có; khách đã gọi rõ món và số lượng, hoặc vừa chọn cỡ, thì đề xuất luôn thay vì hỏi lại. | `checkReply` | `test-tool-agent.cjs` 38, 76 |
 | R-REPLY-04 | Câu trả lời phải đề cập đủ những gì khách nói: món khách hỏi mà thực đơn không có, các món khách nhắc, lựa chọn còn thiếu, số lượng khách gọi; câu khẳng định thay đổi giỏ không nhắc món ngoài đề xuất vừa tạo. Lựa chọn đưa ra trong câu hỏi và các dòng sau câu hỏi được phép nhắc món khác (đề xuất món đã rõ, hỏi món còn lại). | `checkReply` | `test-tool-agent.cjs` 27, 56, 76, 95; `test-demo-scenarios.cjs` Demo 1 |
