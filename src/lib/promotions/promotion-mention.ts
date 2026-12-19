@@ -1,0 +1,38 @@
+import { normalizeVietnamese } from "@/lib/services/menu-service";
+
+/**
+ * Nhận ra mã giảm giá khách gửi trong chat (B4). Chỉ đọc chữ, không kiểm mã: `PromotionService.evaluate`
+ * mới quyết định mã có dùng được và giảm bao nhiêu. Cùng một định nghĩa cho bước xem lại đơn WhatsApp
+ * (`checkout-flow.ts`) và cho agent khi khách gửi mã giữa cuộc chat.
+ */
+const CODE = /^[A-Za-z0-9_-]{3,24}$/;
+/** Mã hợp lệ theo schema (`promotionCode`): chữ in hoa hoặc có số, để "mã nào", "mã giảm giá" không bị coi là mã. */
+const looksLikeCode = (token: string) => CODE.test(token) && (/\d/.test(token) || token === token.toUpperCase()) && /[A-Za-z0-9]/.test(token);
+
+const LEAD = /^(?:cho minh |minh co |toi co |em co |co |dung |ap |ap dung |nhap |them )?(?:ma giam gia|ma khuyen mai|ma|voucher|coupon|code)\s*[:\-]?\s*$/;
+const TAIL = /^(?:duoc khong|duoc ko|khong|ko|nhe|nha|a|di|voi)?$/;
+
+/**
+ * Mã khách gửi, viết hoa; null nếu câu không phải là gửi mã.
+ * `bare`: chấp nhận cả câu chỉ có một mã (ví dụ "KFC20"), dùng ở bước xem lại đơn.
+ */
+export function promotionCodeMention(message: string, options: { bare?: boolean } = {}): string | null {
+  const raw = message.normalize("NFC").trim().replace(/[.!?]+$/, "");
+  // Một chữ in hoa ngắn ("OK", "YES", "COD") không phải mã: mã đứng một mình phải có số hoặc dài từ 6 ký tự.
+  if (options.bare && looksLikeCode(raw) && (/\d/.test(raw) || raw.length >= 6)) return raw.toUpperCase();
+  const tokens = raw.split(/\s+/);
+  for (let i = 1; i < tokens.length; i++) {
+    const token = tokens[i].replace(/^[:\-]+/, "");
+    if (!looksLikeCode(token)) continue;
+    const before = normalizeVietnamese(tokens.slice(0, i).join(" ")) + " ";
+    const after = normalizeVietnamese(tokens.slice(i + 1).join(" "));
+    if (LEAD.test(before) && TAIL.test(after)) return token.toUpperCase();
+  }
+  return null;
+}
+
+/** "bỏ mã", "không dùng mã nữa": bỏ mã đã áp ở bước xem lại đơn. */
+export function removePromotionMention(message: string): boolean {
+  const text = normalizeVietnamese(message);
+  return /^(?:bo|xoa|huy|khong dung|thoi khong dung) (?:ma|ma giam gia|voucher|coupon)(?: nua| nhe| nha| di)?$/.test(text);
+}

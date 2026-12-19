@@ -114,7 +114,9 @@ export interface CheckoutDraft {
   customerName?: string;
   phone?: string;
   address?: string;
+  /** Mã giảm giá khách nhắn ở bước xem lại đơn (B4); server kiểm lại mỗi lần báo giá và khi đặt đơn. */
+  promotionCode?: string;
   /** Có ở bước review: khoá idempotency của đơn và dữ liệu giỏ/tổng tiền khách đã xem. */
-  review?: { token: string; cartId: string; cartSignature: string; expectedTotal: number; shopRevision: string };
+  review?: { token: string; cartId: string; cartSignature: string; expectedTotal: number; shopRevision: string; promotionRevision?: string };
   startedAt: string;
 }

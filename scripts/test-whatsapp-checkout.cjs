@@ -685,3 +685,73 @@ test("15 a swap over the quantity cap or saved budget is refused in the preview"
   assert.equal(button(budget, "confirm:"), undefined);
   assert.deepEqual((await cartOf(waId)).map((line) => line.quantity), [1, 1]);
 });
+
+test("16 promotion codes (B4): checked by the server at the review, shown in the total, re-checked when ordering; the model never applies a code", async () => {
+  const promotions = services.promotionService;
+  const window = { startsAt: new Date(Date.now() - 3600000).toISOString(), endsAt: new Date(Date.now() + 86400000).toISOString() };
+  const kfc20 = await promotions.save({ code: "KFC20", title: "Giảm 20%", discountType: "percent", value: 20, minimumSubtotal: 0, maxDiscount: 50000, isActive: true, ...window });
+  await promotions.save({ code: "MIN200K", title: "Giảm 15k cho đơn từ 200k", discountType: "fixed", value: 15000, minimumSubtotal: 200000, maxDiscount: 0, isActive: true, ...window });
+  const vnd = (n) => new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND", maximumFractionDigits: 0 }).format(n).replace(/\s/g, " ");
+  const flat = (out) => textOf(out).replace(/\s/g, " ");
+  const item = await pepsi();
+  const waId = "84900000116";
+  await cartWithPepsi(waId);
+
+  // A code sent mid-chat: the server checks it (read only) and says where to enter it. Nothing is applied.
+  const hint = flat(await say(waId, "mình có mã KFC20 được không"));
+  assert.match(hint, new RegExp(`Mã KFC20 \\(Giảm 20%\\) dùng được với giỏ hiện tại, giảm ${vnd(Math.floor(item.price * 0.2))}`));
+  assert.match(hint, /bước xem lại đơn/);
+  assert.match(flat(await say(waId, "mã NOPE99")), /Mã NOPE99 chưa dùng được: Mã giảm giá không có sẵn/);
+
+  await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
+  await say(waId, { id: BUTTON.pickup, title: "Nhận tại quán" });
+  const plain = await say(waId, { id: BUTTON.profileName, title: "Dùng tên này" });
+  assert.match(textOf(plain), /Có mã giảm giá\? Nhắn “mã” kèm mã/);
+  const plainOrder = button(plain, "order:");
+
+  const tooSmall = await say(waId, "mã MIN200K");
+  assert.match(flat(tooSmall), /Mã MIN200K chưa dùng được: Giỏ chưa đạt giá trị tối thiểu 200\.000đ\./);
+  assert.match(flat(tooSmall), new RegExp(`Tổng: ${vnd(item.price)}`), "a refused code leaves the total unchanged");
+
+  const applied = await say(waId, "KFC20");
+  const discount = Math.floor(item.price * 0.2);
+  assert.match(flat(applied), /Đã áp mã KFC20/);
+  assert.match(flat(applied), new RegExp(`Mã KFC20 \\(Giảm 20%\\): -${vnd(discount)}`));
+  assert.match(flat(applied), new RegExp(`Tổng: ${vnd(item.price - discount)}`), "the total is the server's, after the discount");
+  assert.match(textOf(applied), /Nhắn “bỏ mã”/);
+  const appliedOrder = button(applied, "order:");
+  assert.notEqual(appliedOrder.id, plainOrder.id, "a new total needs a new order button");
+
+  assert.match(textOf(await say(waId, { id: plainOrder.id, title: "Đặt đơn" })), /bản xem lại cũ/, "the button of the review without the code cannot order");
+  assert.equal((await services.orderService.getUserOrders(userOf(waId))).length, 0);
+
+  // Staff changes the code after the customer saw the review: checkout refuses, the customer sees the new discount first.
+  await promotions.save({ code: "KFC20", title: "Giảm 10%", discountType: "percent", value: 10, minimumSubtotal: 0, maxDiscount: 50000, isActive: true, ...window }, kfc20.revision);
+  const changed = await say(waId, { id: appliedOrder.id, title: "Đặt đơn" });
+  const newDiscount = Math.floor(item.price * 0.1);
+  assert.match(flat(changed), /Mã giảm giá đã thay đổi/);
+  assert.match(flat(changed), new RegExp(`Mã KFC20 \\(Giảm 10%\\): -${vnd(newDiscount)}`));
+  assert.equal((await services.orderService.getUserOrders(userOf(waId))).length, 0, "nothing is ordered at the old discount");
+  const placed = await say(waId, { id: button(changed, "order:").id, title: "Đặt đơn" });
+  assert.match(textOf(placed), /Đặt đơn thành công/);
+  const [order] = await services.orderService.getUserOrders(userOf(waId));
+  assert.equal(order.discount, newDiscount);
+  assert.equal(order.promotion.code, "KFC20");
+  assert.equal(order.total, item.price - newDiscount);
+
+  // A code typed while the name is asked is kept as a code, not taken as the name; "bỏ mã" removes it at the review.
+  const other = "84900000117";
+  await cartWithPepsi(other);
+  await say(other, { id: BUTTON.checkout, title: "Chốt đơn" });
+  await say(other, { id: BUTTON.pickup, title: "Nhận tại quán" });
+  const noted = await say(other, "mã KFC20");
+  assert.match(textOf(noted), /Mình ghi nhận mã KFC20/);
+  assert.match(textOf(noted), /Tên người nhận/, "the name is still asked");
+  const review = await say(other, { id: BUTTON.profileName, title: "Dùng tên này" });
+  assert.match(flat(review), /Người nhận: Khách Test/);
+  assert.match(flat(review), new RegExp(`Mã KFC20 \\(Giảm 10%\\): -${vnd(newDiscount)}`));
+  const removed = await say(other, "bỏ mã");
+  assert.match(flat(removed), /Đã bỏ mã giảm giá\./);
+  assert.match(flat(removed), new RegExp(`Tổng: ${vnd(item.price)}`));
+  assert.doesNotMatch(flat(removed), /Mã KFC20 \(/);
+});

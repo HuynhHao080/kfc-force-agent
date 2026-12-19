@@ -11,6 +11,10 @@ export interface ChannelQuote {
   cartSignature: string;
   lines: ChannelCartLine[];
   subtotal: number;
+  /** Tiền giảm của mã đã áp (0 nếu không có mã). */
+  discount: number;
+  /** Mã đã áp, do PromotionService kiểm; `revision` gửi kèm khi đặt đơn để checkout kiểm lại. */
+  promotion?: { code: string; title: string; revision: string };
   deliveryFee: number;
   total: number;
   /** Revision điều kiện cửa hàng khách đã xem; checkout từ chối nếu cửa hàng đổi điều kiện sau đó. */
@@ -30,10 +34,12 @@ export interface ChannelCommercePort {
   /** Như DELETE /api/chat: chỉ bỏ đúng đề xuất khách đang thấy. */
   skipProposal(userId: string, confirmationId: string): Promise<"skipped" | "changed" | "none">;
   /** Ném DomainError khi giỏ trống, có món vừa hết (ITEM_UNAVAILABLE), cửa hàng đóng hoặc chưa đủ tiền tối thiểu. */
-  quote(userId: string, fulfillment: "pickup" | "delivery"): Promise<ChannelQuote>;
+  /** Ném DomainError mã PROMOTION_* khi mã không dùng được (hết hạn, chưa đạt tối thiểu…); giỏ và đơn không đổi. */
+  quote(userId: string, fulfillment: "pickup" | "delivery", promotionCode?: string): Promise<ChannelQuote>;
   placeOrder(userId: string, input: {
     cartId: string; cartSignature: string; customerName: string; phone: string;
     fulfillment: "pickup" | "delivery"; address: string; idempotencyKey: string; expectedTotal: number; shopRevision: string;
+    promotionCode?: string; promotionRevision?: string;
   }): Promise<{ orderId: string; total: number; status: string }>;
   /** false khi chạy chế độ chuyển khách sang website KFC (không nhận đơn xuống bếp). */
   orderingEnabled(): boolean;
@@ -81,7 +87,7 @@ export function servicesCommercePort(): ChannelCommercePort {
       await invalidateProposal(userId);
       return "skipped";
     },
-    async quote(userId, fulfillment) {
+    async quote(userId, fulfillment, promotionCode) {
       const services = await load();
       const { CartDomainError } = await import("@/lib/services/cart-service");
       const view = await services.cartService.getCartView(userId);
@@ -93,13 +99,18 @@ export function servicesCommercePort(): ChannelCommercePort {
       const shop = await services.shopService.view();
       const terms = await services.shopService.checkoutTerms(fulfillment, view.cart.subtotal, shop.settings.revision);
       const deliveryFee = fulfillment === "delivery" ? terms.deliveryFee : 0;
+      // Cùng phép tính với checkout: giảm trên tạm tính, không trừ vào phí giao.
+      const promotion = promotionCode ? await services.promotionService.evaluate(promotionCode, view.cart.subtotal) : undefined;
+      const discount = promotion?.discount ?? 0;
       return {
         cartId: view.cart.id,
         cartSignature: view.signature,
         lines: view.items.map((line) => ({ name: line.nameSnapshot, quantity: line.quantity, unitPrice: line.unitPrice })),
         subtotal: view.cart.subtotal,
+        discount,
+        ...(promotion ? { promotion: { code: promotion.code, title: promotion.title, revision: promotion.revision } } : {}),
         deliveryFee,
-        total: view.cart.subtotal + deliveryFee,
+        total: view.cart.subtotal - discount + deliveryFee,
         shopRevision: terms.revision,
       };
     },

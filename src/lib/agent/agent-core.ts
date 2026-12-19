@@ -37,6 +37,8 @@ import {
   ProposedActionSchema,
 } from "@/lib/types/agent";
 import { MockLLMProvider } from "@/lib/agent/providers/mock-llm-provider";
+import { promotionCodeMention } from "@/lib/promotions/promotion-mention";
+import { DomainError } from "@/lib/domain-error";
 import { BedrockLLMProvider } from "@/lib/agent/providers/bedrock-llm-provider";
 import {
   LLMProvider,
@@ -535,6 +537,10 @@ async function runAgentCore(
         ));
       }
     }
+    // B4: mã giảm giá giữa cuộc chat. Server kiểm mã (chỉ đọc) và chỉ chỗ nhập; model không áp mã.
+    const mentionedCode = !request.selectedProduct ? promotionCodeMention(request.message) : null;
+    if (mentionedCode)
+      return { reply: await promotionHint(request.userId, mentionedCode, request.platform), sessionId, actions: [], requiresConfirmation: false, execution: [] };
     if (resetTask) {
       await services.sessionService.saveConversationContext({
         sessionId,
@@ -1194,6 +1200,23 @@ async function storePendingProposal(
     updatedAt: new Date().toISOString(),
   });
   return pendingConfirmation;
+}
+
+/** Kiểm mã giảm giá với giỏ hiện tại (không ghi gì) và chỉ nơi nhập mã theo kênh. */
+async function promotionHint(userId: string, code: string, platform: string): Promise<string> {
+  const where = platform === "whatsapp"
+    ? `Bạn nhập mã ở bước xem lại đơn: bấm “Chốt đơn”, khi thấy bản xem lại thì nhắn “mã ${code}”.`
+    : "Bạn nhập mã ở ô “Mã giảm giá” trên trang thanh toán nhé.";
+  const view = await services.cartService.getCartView(userId);
+  if (!view?.items.length) return `Mình sẽ kiểm mã ${code} khi giỏ đã có món. ${where}`;
+  try {
+    const promotion = await services.promotionService.evaluate(code, view.cart.subtotal);
+    const discount = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(promotion.discount);
+    return `Mã ${promotion.code} (${promotion.title}) dùng được với giỏ hiện tại, giảm ${discount}. ${where}`;
+  } catch (error) {
+    if (!(error instanceof DomainError)) throw error;
+    return `Mã ${code} chưa dùng được: ${error.message}`;
+  }
 }
 
 async function proposeCartReplacement(
