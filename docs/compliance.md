@@ -39,7 +39,14 @@ Compliance Gate (`compliance-gate.ts` + `worker.ts`), Outbound Guard (`outbound-
 - **Đo bằng Haiku thật** cho phần `feat/compliance-agent`: đã đo lượt 9 (132/150 lượt duyệt), xem `docs/agent-conversation-eval.md`.
 - **C-DP-5:** stack EC2 (local JSON) có lịch xoá trong tiến trình (15/12/2026, chưa deploy). Bản DynamoDB còn bật TTL trên bảng thật (`npm run dynamodb:table ttl -- --approve-aws <account>`, cần duyệt) và lịch chạy `channel:purge` (giai đoạn 7).
 - **Tài liệu:** đã có `docs/whatsapp-setup.md` (C-SEC-3, C-SEC-4, C-SEC-7, C-BR-1) và `docs/graduation/participant-consent.md` (C-DP-7); các mục thủ công vẫn chờ người làm.
-- **Giai đoạn 7:** WAF (C-SEC-6).
+- **WAF (C-SEC-6): không làm trong khoá luận, ghi là giới hạn** (quyết định 19/12/2026 khi hoàn tất kế hoạch). Lý do: pilot chạy một tiến trình trên một EC2, webhook chỉ nhận yêu cầu có chữ ký của Meta, và đợt thử chỉ có vài số trong allowlist. Các lớp đang có thay cho WAF:
+  1. Body lớn hơn 1 MB trả 413: theo `content-length` khai báo trước khi đọc, và theo kích thước thật trước khi kiểm chữ ký (`C-SEC-6`).
+  2. Kiểm chữ ký `x-hub-signature-256` trước khi xử lý; sai chữ ký trả 401, tin không vào hàng đợi.
+  3. Mỗi khách tối đa 10 lượt agent mỗi 10 phút và 40 lượt mỗi ngày (C-SEC-8, `rate-limit.ts`).
+  4. Trần chung `BEDROCK_DAILY_REQUEST_LIMIT` cho cả hệ thống (mặc định 25 lượt gọi model mỗi ngày UTC).
+  5. Hàng đợi xử lý tuần tự từng khách và gộp tin gửi dồn.
+
+  Rủi ro còn lại: một lượng lớn yêu cầu không có chữ ký vẫn tốn CPU cho bước kiểm chữ ký và băng thông của EC2. Nếu chạy thật lâu dài thì cần WAF hoặc rate limit theo IP ở tầng trước ứng dụng.
 
 ## 6.1. C-WA: chính sách nhắn tin WhatsApp [POLICY]
 
@@ -100,7 +107,7 @@ Compliance Gate (`compliance-gate.ts` + `worker.ts`), Outbound Guard (`outbound-
 | C-SEC-3 | MUST | Dùng System User token cho môi trường chung và AWS; lỗi 190 báo rõ, không retry vô hạn | Ghi trong `docs/whatsapp-setup.md`; health check báo token hết hạn | `C-SEC-3` | **Đạt** | Lỗi 190 không thử lại, log `whatsapp_token_invalid` hướng dẫn tạo System User token. `/api/health` trả `whatsappToken: "invalid"` sau lỗi 190, `"ok"` khi gửi lại được, `"unknown"` khi chưa gửi tin nào (`token-status.ts`; `scripts/test-compliance.cjs`: hai test `C-SEC-3`). Dùng System User token là việc thủ công, ở mục 2 của `docs/whatsapp-setup.md` |
 | C-SEC-4 | MUST | Mỗi thành viên dùng tài khoản riêng với vai trò Developer | `docs/whatsapp-setup.md` | Checklist thủ công | Thủ công | Hướng dẫn ở mục 1 của `docs/whatsapp-setup.md`; chưa xác nhận từng thành viên |
 | C-SEC-5 | MUST | Retry có backoff tối đa 3 lần cho 5xx/429; không retry 4xx; log mã lỗi đã che | Sender | `C-SEC-5` | **Đạt** | `sender.ts`: tối đa 3 lần gửi, chỉ thử lại 429/5xx/lỗi mạng; `scripts/test-compliance.cjs`: `C-SEC-5` |
-| C-SEC-6 | MUST | Rate limit webhook (WAF) và giới hạn kích thước body | WAF + `bounded-json` | `C-SEC-6` | Một phần | Body > 1 MB → 413 (`scripts/test-compliance.cjs`: `C-SEC-6`). **Chưa** có WAF (giai đoạn 7) |
+| C-SEC-6 | MUST | Rate limit webhook (WAF) và giới hạn kích thước body | WAF + `bounded-json` | `C-SEC-6` | Một phần | Body > 1 MB → 413 (`scripts/test-compliance.cjs`: `C-SEC-6`). **Không** làm WAF: ghi là giới hạn, các lớp thay thế ở mục "Tình trạng" |
 | C-SEC-8 | MUST | Giới hạn số lượt gọi AI của từng khách để một số điện thoại không dùng hết ngân sách Bedrock | Worker đếm lượt gửi tới agent trong trạng thái hội thoại (compare-and-set): 10 lượt/10 phút, 40 lượt/ngày giờ Việt Nam (đợt thử, duyệt 2026-12-12); vượt thì báo khách một lần, ghi `RATE_LIMITED`, không gọi agent; "dừng", "gặp nhân viên", "xóa dữ liệu", nút bấm và bước chốt đơn không bị chặn | `C-SEC-8a`, `C-SEC-8b` | **Đạt** | `src/lib/channels/rate-limit.ts`, `worker.ts`; `RATE_LIMITED_NOTICE`, `RATE_LIMITED_DAY_NOTICE` trong `notices.ts` (ngoài mục 6.6, chờ duyệt); `scripts/test-compliance.cjs`: `C-SEC-8a`, `C-SEC-8b`, `C-SEC-8c` (mức mặc định không vượt 10/40). Trần chung `BEDROCK_DAILY_REQUEST_LIMIT` vẫn áp dụng |
 | C-SEC-7 | SHOULD | Khi dừng dự án: xoá app Meta hoặc gỡ số test, thu hồi token | Mục "Kết thúc dự án" | Checklist thủ công | Thủ công | Các bước ở mục 6 của `docs/whatsapp-setup.md` |
 

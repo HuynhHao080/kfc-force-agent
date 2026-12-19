@@ -65,7 +65,7 @@ Cập nhật ngày 18/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 - [ ] D2. Kiểm tra stack đang chạy gọi được Haiku 4.5 (template trên `main` đã cấp quyền).
 - [ ] D3. Phát hành mã mới, cấu hình webhook WhatsApp (người dùng tự dán token). Đã viết [`docs/whatsapp-setup.md`](../whatsapp-setup.md): vai trò thành viên, System User token, tên hiển thị, kết thúc dự án.
 - [ ] D4. Nghiệm thu trên AWS bằng số máy của người dùng: chạy mock trước, rồi 6 kịch bản demo với Haiku.
-- [ ] D5. Các mục tuân thủ còn mở: deploy lịch xoá dữ liệu 90 ngày, C-SEC-3, C-SEC-4, ảnh đại diện. Nếu không làm WAF thì ghi là giới hạn.
+- [ ] D5. Các mục tuân thủ còn mở: deploy lịch xoá dữ liệu 90 ngày (C-DP-5, cần AWS), C-SEC-4 (mỗi thành viên một tài khoản Developer trên Meta), ảnh đại diện (C-BR-1). Đã xong offline: C-SEC-3 (#86, health check báo token hết hạn); WAF ghi là giới hạn kèm các lớp thay thế trong `docs/compliance.md` (19/12).
 
 ## E. AI local (để sau, dùng để lấy dữ liệu)
 
