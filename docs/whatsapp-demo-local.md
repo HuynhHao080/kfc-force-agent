@@ -115,4 +115,4 @@ Một tin cần lập phương án có thể dùng đến 4 lượt gọi model 
 
 - Mọi thứ chạy trong một tiến trình (hàng đợi trong bộ nhớ, dữ liệu JSON local). Tắt app khi còn tin đang chờ gộp thì mất các tin đó.
 - Số test của Meta chỉ nhắn được tới tối đa 5 số đã đăng ký; mở cho khách bất kỳ cần số thật đã xác minh doanh nghiệp.
-- Đây chưa phải bản AWS (API Gateway, Lambda, SQS, Step Functions). Phần đó là giai đoạn 7.
+- Bản này chạy trên máy local qua tunnel. Bản pilot AWS chạy cùng mã trong một tiến trình trên EC2 (xem [kiến trúc](graduation/architecture.md#kênh-whatsapp-issue-16)); API Gateway, Lambda, SQS và Step Functions chỉ là hướng mở rộng.
