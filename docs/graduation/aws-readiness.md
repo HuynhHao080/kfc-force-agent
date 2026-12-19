@@ -36,7 +36,7 @@ Sau phát hành, `npm run check` đã chạy lại thành công, gồm lint, typ
 
 ## Cấu hình Singapore ngày 15/11/2026
 
-Vùng ứng dụng, canary và hạ tầng hiện dùng `ap-southeast-1`. Model là `global.anthropic.claude-haiku-5-5`. Cấu hình mẫu nằm trong `.env.example` và `infra/aws/target.example.json`; cấu hình máy chạy nằm trong `.env.local` và `.local/aws-target.json`. Web local đã bật `AI_PROVIDER=bedrock` với hạn mức người dùng duyệt là 25 lượt/ngày UTC cho một tiến trình.
+Vùng ứng dụng, canary và hạ tầng hiện dùng `ap-southeast-1`. Model của khoá luận là Haiku 4.5 (`global.anthropic.claude-haiku-4-5-20251001-v1:0`); template trên `main` cấp quyền cho đúng profile này. Stack đang chạy chưa được kiểm lại xem đã cập nhật theo template này chưa (mục D1 của [kế hoạch](final-plan.md)). Cấu hình mẫu nằm trong `.env.example` và `infra/aws/target.example.json`; cấu hình máy chạy nằm trong `.env.local` và `.local/aws-target.json`. Web local đã bật `AI_PROVIDER=bedrock` với hạn mức người dùng duyệt là 25 lượt/ngày UTC cho một tiến trình.
 
 API chỉ đọc tại Singapore ghi profile `ACTIVE`, quyền `AUTHORIZED`, entitlement và region `AVAILABLE`. Prefix list CloudFront là `pl-31a34658`. Plan đã kiểm tra AMI Amazon Linux 2023 x86_64 `ami-0c7fe98adcbb622fc` trong vùng mới. Các báo cáo preflight và plan dùng tên file có thời điểm trong `output/verification`.
 
@@ -86,7 +86,7 @@ Hướng dẫn được chuẩn bị từ 09/11/2026. Bằng chứng preflight b
 
 CloudFront redirect HTTPS, tắt cache và chuyển cookie/Host/query đến origin. Security group chỉ nhận HTTP từ managed prefix list CloudFront; nginx kiểm tra secret header do distribution chèn. Quản trị máy bằng SSM, không mở SSH. Người xem dùng HTTPS; đoạn CloudFront–origin dùng HTTP có giới hạn nguồn và secret, chưa có TLS xuyên suốt. Pilot một máy có thời gian gián đoạn khi thay container; không cam kết HA/SLA.
 
-Runtime hiện dùng `AI_PROVIDER=bedrock`, `PERSISTENCE_DRIVER=local`, `/data` trên retained EBS, một tiến trình Node. IAM InvokeModel giới hạn đúng global profile Haiku 5.5 cùng các model ARN tương ứng, vùng gọi là Singapore. Dùng dữ liệu giả lập cho canary và đánh giá. Container chạy user node; secret chỉ được materialize vào file root 0600.
+Runtime hiện dùng `AI_PROVIDER=bedrock`, `PERSISTENCE_DRIVER=local`, `/data` trên retained EBS, một tiến trình Node. IAM InvokeModel trong template giới hạn đúng global profile Haiku 4.5 cùng các model ARN tương ứng, vùng gọi là Singapore. Dùng dữ liệu giả lập cho canary và đánh giá. Container chạy user node; secret chỉ được materialize vào file root 0600.
 
 `BEDROCK_DAILY_REQUEST_LIMIT=25` áp dụng toàn bộ ứng dụng theo ngày UTC, giữ trên EBS; 0 tắt inference. Request được giữ chỗ trước gọi, thất bại cũng tiêu một lượt; SDK không tự retry. Body tối đa 32.000 byte UTF-8, output mặc định 512 token. Đây là giới hạn lượt gọi của một tiến trình, **không phải hạn mức USD hay giới hạn đa instance**. Haiku 4.5 chỉ nhận một trong `temperature`/`top_p`; adapter đã sửa theo [tài liệu Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/model-parameters-anthropic-claude-messages-request-response.html).
 
