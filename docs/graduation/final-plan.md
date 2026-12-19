@@ -47,7 +47,7 @@ Cập nhật ngày 18/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
   3. `placeOrder` gửi `promotionCode` cùng `promotionRevision` (schema đơn đòi cả hai), `checkoutService` kiểm tra lại lần nữa khi chốt.
   4. Agent không cần tool mới: khách gửi mã giữa cuộc chat thì agent nhắc nhập ở bước xem lại đơn. Sửa prompt thì phải đo lại bằng Haiku.
 - [x] B5. Gom từ chỉ số lượng về `src/lib/semantic/vocabulary.ts` (một bảng giá trị, mỗi parser giữ tập con cũ nên hành vi không đổi); `(L)` = cỡ Lớn, `( R)` = cỡ Vừa. Sửa lỗi "khoai lắc phô mai lớn" trước đây trả `not_found`. PR #81, `SEMANTIC_VERSION` 2026-12-18.2.
-- [ ] B6. Khách tự huỷ đơn qua chat: **chưa chốt**. Hiện chỉ nhân viên huỷ được và phải ghi lý do.
+- [x] B6. Khách tự huỷ đơn qua chat (người dùng giao làm hết plan ngày 19/12; chọn phương án chặt): chỉ huỷ được khi đơn còn ở `CONFIRMED`, qua nút "Xác nhận thao tác", server tìm đơn và kiểm lại lúc bấm; bếp đã bắt đầu làm thì hướng khách sang "gặp nhân viên". Luật R-ORDER-02, test B6 trong `test-demo-scenarios.cjs`. Trên web, trang "Đơn của tôi" vốn đã có nút huỷ với cùng điều kiện; nhân viên huỷ vẫn phải ghi lý do.
 - [x] B7. Script gom đủ 7 chỉ số (Intent, Entity, Cart Operation, Task Completion, Transaction Error, Unauthorized Order, Latency) từ các báo cáo đo thành một bảng, ghi kèm phiên bản prompt, từ vựng, catalog và dataset. PR #78 (`node scripts/report-metrics.cjs`), thêm cột phụ "giỏ đổi không qua xác nhận" ở PR #79.
 
 ## C. Đo bằng Haiku thật (tính vào ngân sách 5 USD)

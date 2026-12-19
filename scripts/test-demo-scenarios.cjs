@@ -238,6 +238,76 @@ test("Demo 6: 'gặp nhân viên', staff takes over, the AI stays silent, staff 
   assert.match(textOf(back), /Force Agent Demo/, "after release the AI answers again");
 });
 
+test("B6: the customer cancels a CONFIRMED order on WhatsApp with the confirm button; once the kitchen starts, chat can no longer cancel", async () => {
+  const { cancelOrderRequest } = require("../src/lib/agent/order-cancel.ts");
+  for (const phrase of ["huỷ đơn giúp mình", "Hủy đơn hàng vừa đặt", "mình muốn huỷ luôn đơn", "cancel order"])
+    assert.ok(cancelOrderRequest(phrase), phrase);
+  for (const phrase of ["đừng huỷ đơn nhé", "không muốn huỷ đơn", "Huỷ chốt đơn", "huỷ 1 pepsi", "bỏ món gà", "đơn của mình tới đâu rồi"])
+    assert.equal(cancelOrderRequest(phrase), null, phrase);
+
+  const waId = "84900000607";
+  const id = userOf(waId);
+  const menu = await services.menuService.getAvailableMenuItems();
+  const egg = menu.find((item) => item.name.normalize("NFC") === "1 Bánh Trứng");
+  const place = async () => {
+    await services.cartService.addMenuItem(id, egg, 1);
+    noModel();
+    await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
+    await say(waId, { id: BUTTON.pickup, title: "Nhận tại quán" });
+    const review = await say(waId, { id: BUTTON.profileName, title: "Dùng tên này" });
+    assert.match(textOf(await press(waId, button(review, "order:"))), /Đặt đơn thành công/);
+    return (await services.orderService.getUserOrders(id)).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  };
+  const statusOf = async (orderId) => (await services.orderService.getUserOrders(id)).find((order) => order.id === orderId).status;
+  const code = (orderId) => "#" + orderId.slice(-8).toUpperCase();
+
+  const first = await place();
+  noModel();
+  const asked = await say(waId, "huỷ đơn giúp mình");
+  assert.match(textOf(asked), new RegExp(`huỷ đơn ${code(first.id)} \\(1 món`), "the server names the order, its items and total");
+  const confirm = button(asked, "confirm:");
+  assert.ok(confirm, "cancelling waits for the same confirm button as cart changes");
+  assert.equal(await statusOf(first.id), "CONFIRMED", "asking alone cancels nothing");
+  assert.match(textOf(await say(waId, "ok")), /chưa thực hiện thay đổi/, "typing assent is not a confirmation");
+  assert.equal(await statusOf(first.id), "CONFIRMED");
+  assert.match(textOf(await press(waId, confirm)), new RegExp(`Đã huỷ đơn ${code(first.id)}`));
+  assert.equal(await statusOf(first.id), "CANCELLED");
+  const event = (await services.checkoutService.detail(id, first.id)).events.find((entry) => entry.type === "CANCELLED");
+  assert.equal(event.metadata.actor, "customer", "the order history says the customer cancelled");
+  assert.ok(!(await services.adminService.kitchen()).cards.some((card) => card.id === first.id), "the kitchen board drops the cancelled order");
+  assert.match(textOf(await press(waId, confirm)), /Không có thao tác đang chờ xác nhận/, "the button works once");
+
+  // The kitchen starts while the confirm button waits: the cancel is refused and the order keeps going.
+  const second = await place();
+  noModel();
+  const late = button(await say(waId, `huỷ đơn ${code(second.id)}`), "confirm:");
+  await services.adminService.transition(second.id, "CONFIRMED", "PREPARING");
+  assert.match(textOf(await press(waId, late)), /Bếp vừa bắt đầu làm đơn/);
+  assert.equal(await statusOf(second.id), "PREPARING");
+  const refused = await say(waId, "huỷ đơn");
+  assert.match(textOf(refused), /đang ở bước "Đang chuẩn bị".*gặp nhân viên/s);
+  assert.equal(button(refused, "confirm:"), undefined, "no confirm button for an order chat cannot cancel");
+
+  // Two orders still CONFIRMED: ask which one, then cancel the one named by its code (without "#").
+  const third = await place();
+  const fourth = await place();
+  noModel();
+  const which = await say(waId, "hủy đơn hàng");
+  assert.match(textOf(which), /Bạn có 2 đơn còn huỷ được/);
+  assert.equal(button(which, "confirm:"), undefined, "no order is picked for the customer");
+  const named = await say(waId, `huỷ đơn ${third.id.slice(-8)}`);
+  assert.match(textOf(named), new RegExp(`huỷ đơn ${code(third.id)}`));
+  await press(waId, button(named, "confirm:"));
+  assert.equal(await statusOf(third.id), "CANCELLED");
+  assert.equal(await statusOf(fourth.id), "CONFIRMED");
+
+  // Another customer cannot cancel this order by its code.
+  noModel();
+  const other = await say("84900000608", `huỷ đơn ${code(fourth.id)}`);
+  assert.match(textOf(other), new RegExp(`không tìm thấy đơn ${code(fourth.id)}`));
+  assert.equal(await statusOf(fourth.id), "CONFIRMED");
+});
+
 test("the Haiku version of the six scenarios (demo-scenarios.vi.json) matches the live catalog", async () => {
   const dataset = JSON.parse(fs.readFileSync(path.join(__dirname, "../tests/data/agent-hard/demo-scenarios.vi.json"), "utf8"));
   const catalog = (await services.menuService.getMenuItems()).map(({ name, isActive, isAvailable }) => ({ name, isActive, isAvailable }));

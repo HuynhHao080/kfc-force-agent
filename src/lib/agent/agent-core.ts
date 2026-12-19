@@ -52,6 +52,7 @@ import { resolveMenuMention } from "./understanding/menu-resolver";
 import { groundedReply } from "./understanding/grounded-reply";
 import { accentMismatches, conceptNotes, describedMenuItems, nearMenuItems, partySize, rankMenuCandidates, servesGroup } from "./understanding/menu-resolver";
 import { explicitTotalBudget, ToolAgent, unresolvedOutcome } from "./tool-agent/agent";
+import { cancelOrderRequest, ORDER_CANCEL_TOO_LATE, ORDER_CANCELLED_REPLY, planOrderCancel, readPendingOrderCancel } from "./order-cancel";
 import { officialKfcSources } from "@/lib/catalog/official-sources";
 import { partOfNamedItem, resolveBySaidVariant, resolveItemId, similarItems, variantMismatch } from "./tool-agent/item-ids";
 import type { CartChange, ToolAgentDeps } from "./tool-agent/tools";
@@ -348,6 +349,9 @@ async function runAgentCore(
     if (request.confirm === true) {
       return await withUserLock(SHOP_ORDER_GATE, async () => {
         const confirmation = activeConfirmation(saved?.context);
+        const orderCancel = confirmation ? readPendingOrderCancel(saved?.context) : null;
+        if (confirmation && orderCancel?.confirmationId === confirmation.id)
+          return await confirmOrderCancel(request, sessionId, saved?.context, confirmation, orderCancel);
         const pending = saved?.context.pendingActions;
         if (!confirmation || !Array.isArray(pending) || pending.length === 0) {
           return {
@@ -524,9 +528,13 @@ async function runAgentCore(
         pendingActions: [],
         pendingConfirmation: null,
         pendingTaskBudgetVnd: null,
+        pendingOrderCancel: null,
       },
       updatedAt: new Date().toISOString(),
     });
+    // R-ORDER-04: huỷ đơn do server xử lý, model không đề xuất được thao tác này.
+    const cancelRequest = !request.selectedProduct && !services.readOnlyAgent ? cancelOrderRequest(request.message) : null;
+    if (cancelRequest) return await withUserLock(SHOP_ORDER_GATE, () => proposeOrderCancel(request.userId, sessionId, cancelRequest));
     if (request.platform === "whatsapp" && !request.selectedProduct && !services.readOnlyAgent) {
       const swap = /^(?:đổi|doi)\s+([^,;?!\r\n]+?)\s+sang\s+([^,;?!\r\n]+?)\.?$/iu.exec(request.message.trim().normalize("NFC"));
       if (swap) {
@@ -1163,6 +1171,76 @@ function menuOperationFor(actionType: ActionType): string {
  * `budgetVnd` is the budget the confirmation checks again (R-BUDGET-01);
  * `replacementSummary` marks an atomic WhatsApp item swap and is shown as is.
  */
+/** Tìm đơn khách muốn huỷ và lưu đề xuất chờ nút xác nhận; không huỷ gì ở bước này. */
+async function proposeOrderCancel(
+  userId: string,
+  sessionId: string,
+  cancelRequest: NonNullable<ReturnType<typeof cancelOrderRequest>>,
+): Promise<AgentCoreResult> {
+  const orders = await services.orderService.getUserOrders(userId);
+  const itemCounts = new Map<string, number>();
+  for (const order of orders.filter((entry) => entry.status === "CONFIRMED")) {
+    const detail = await services.checkoutService.detail(userId, order.id);
+    itemCounts.set(order.id, (detail?.items ?? []).reduce((sum, item) => sum + item.quantity, 0));
+  }
+  const plan = planOrderCancel(cancelRequest, orders, itemCounts);
+  if (plan.kind === "reply") return { reply: plan.reply, sessionId, actions: [], requiresConfirmation: false, execution: [] };
+  const saved = await services.sessionService.getConversationContext(sessionId);
+  await services.sessionService.saveConversationContext({
+    sessionId,
+    context: {
+      ...saved?.context,
+      pendingActions: [],
+      pendingConfirmation: plan.confirmation,
+      pendingCartSignature: null,
+      pendingMenuSignature: null,
+      pendingTaskBudgetVnd: null,
+      pendingOrderCancel: plan.pending,
+    },
+    updatedAt: new Date().toISOString(),
+  });
+  return { reply: plan.reply, sessionId, actions: [], requiresConfirmation: true, pendingConfirmation: plan.confirmation, execution: [] };
+}
+
+/** Khách bấm xác nhận huỷ đơn: dùng một lần, kiểm đơn chưa đổi, rồi để CheckoutService kiểm chủ đơn và trạng thái. */
+async function confirmOrderCancel(
+  request: AgentRequest,
+  sessionId: string,
+  context: Record<string, unknown> | undefined,
+  confirmation: PendingConfirmation,
+  pending: NonNullable<ReturnType<typeof readPendingOrderCancel>>,
+): Promise<AgentCoreResult> {
+  const done = (reply: string): AgentCoreResult => ({ reply, sessionId, actions: [], requiresConfirmation: false, execution: [] });
+  if (request.confirmationId !== confirmation.id)
+    return {
+      reply: "Đề xuất đã thay đổi ở tab khác. Hãy xem lại nội dung mới và xác nhận lần nữa.",
+      sessionId,
+      actions: [],
+      requiresConfirmation: true,
+      pendingConfirmation: confirmation,
+      execution: [],
+    };
+  // Dùng một lần: xoá trước khi huỷ để bấm lặp không chạy lại.
+  await services.sessionService.saveConversationContext({
+    sessionId,
+    context: { ...context, pendingActions: [], pendingConfirmation: null, pendingOrderCancel: null },
+    updatedAt: new Date().toISOString(),
+  });
+  const order = (await services.orderService.getUserOrders(request.userId)).find((entry) => entry.id === pending.orderId);
+  if (!order) return done("Mình không tìm thấy đơn này nữa, nên chưa huỷ gì.");
+  if (order.status === "CANCELLED") return done(ORDER_CANCELLED_REPLY(order));
+  if (order.status !== "CONFIRMED") return done(ORDER_CANCEL_TOO_LATE(order));
+  if (order.updatedAt !== pending.orderUpdatedAt) return done("Đơn vừa thay đổi nên mình chưa huỷ. Bạn nhắn lại \"huỷ đơn\" để xem đề xuất mới nhé.");
+  try {
+    await services.checkoutService.cancel(request.userId, order.id);
+  } catch (error) {
+    const code = (error as { code?: unknown }).code;
+    if (code === "ORDER_LOCKED" || code === "ORDER_CONFLICT") return done(ORDER_CANCEL_TOO_LATE(order));
+    throw error;
+  }
+  return done(ORDER_CANCELLED_REPLY(order));
+}
+
 async function storePendingProposal(
   sessionId: string,
   userId: string,
