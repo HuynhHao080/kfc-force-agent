@@ -31,7 +31,7 @@ Monolith chia lớp giữ đường đi giao dịch dễ kiểm chứng trong m�
 
 ## Kênh WhatsApp (issue #16)
 
-**Trạng thái:** đã code và đã test offline. Stack EC2 `kfc-graduation-pilot` đã phát hành ngày 17/12/2026 một bản trước các thay đổi ngày 18/12; webhook Meta chưa cấu hình, chưa có đơn đặt bằng điện thoại thật ([Chạy trên AWS](../whatsapp-channel.md#chạy-trên-aws-stack-ec2-một-tiến-trình)).
+**Trạng thái:** đã code và đã test offline. Stack EC2 `kfc-graduation-pilot` cũ (tài khoản 0098) đã phát hành ngày 17/12/2026 một bản trước các thay đổi ngày 18/12; từ 19/12 nhóm chuyển sang stack mới ở tài khoản của VINO, chưa tạo. Webhook Meta trên AWS chưa cấu hình, chưa có đơn đặt bằng điện thoại thật ([Chạy trên AWS](../whatsapp-channel.md#chạy-trên-aws-stack-ec2-một-tiến-trình)).
 
 Kênh chính của khách là WhatsApp. Kênh là một adapter gọi vào `ChatService` hiện có, nên đi qua cùng agent, policy, xác nhận, tool và service như web. Bản triển khai chạy trong **một tiến trình Next.js** (local hoặc EC2), cùng với dữ liệu JSON và budget Bedrock.
 
