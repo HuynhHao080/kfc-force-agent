@@ -79,7 +79,7 @@ cloudflared tunnel --url http://localhost:3110
 
 ## 5. Kịch bản thử (AI mock trước)
 
-**Điều kiện để tin từ điện thoại thật về được webhook:** lần thử ngày 03/12/2026, app ở chế độ Development nhận được tin mẫu gửi từ trang Meta nhưng không nhận tin nhắn từ điện thoại thật. Cần publish app trước. Meta đòi một URL chính sách quyền riêng tư công khai và cố định, nên không dùng được URL tunnel đổi mỗi lần chạy; dùng trang `/privacy` của bản chạy trên AWS hoặc một trang công khai khác có cùng nội dung (xem [kênh WhatsApp](whatsapp-channel.md)). Bấm publish là việc của người phụ trách app Meta.
+**Điều kiện để tin từ điện thoại thật về được webhook:** lần thử ngày 03/12/2026, app ở chế độ Development nhận được tin mẫu gửi từ trang Meta nhưng không nhận tin nhắn từ điện thoại thật. Cần publish app trước. Meta đòi một URL chính sách quyền riêng tư công khai và cố định, nên không dùng được URL tunnel đổi mỗi lần chạy; dùng trang `/privacy` của bản chạy trên AWS hoặc một trang công khai khác có cùng nội dung (xem [kênh WhatsApp](whatsapp-channel.md)). Bấm publish là việc của người phụ trách app Meta. Ngày 19/12/2026 app Force Agent Demo đã được phát hành (Live), dùng trang `/privacy` của stack AWS làm URL chính sách và URL hướng dẫn xoá dữ liệu; webhook trỏ về stack AWS.
 
 1. Từ điện thoại đã thêm ở bước 1.3, nhắn số test, ví dụ "thêm 2 pepsi". Khách phải nhắn trước: WhatsApp chỉ cho cửa hàng trả lời tự do trong 24 giờ kể từ tin gần nhất của khách.
 2. Nhận tin đề xuất kèm nút **Xác nhận thao tác** / **Bỏ qua**. Bấm Xác nhận → nhận tổng giỏ và nút **Chốt đơn**.

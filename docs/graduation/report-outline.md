@@ -4,7 +4,7 @@
 
 ## Tóm tắt gợi ý
 
-Đề tài xây dựng hệ thống đặt món tiếng Việt với giao diện khách và quản trị. Trợ lý chuyển yêu cầu thành đề xuất có cấu trúc; policy, xác nhận và công cụ xác định kiểm soát việc thay đổi giỏ. Hệ thống có account, menu động, checkout kiểm tra lại giá, workflow theo hình thức nhận món, event và báo cáo demo. Triển khai local phục vụ tái lập; adapter cloud tách riêng và chưa nghiệm thu.
+Đề tài xây dựng hệ thống đặt món tiếng Việt với giao diện khách và quản trị. Trợ lý chuyển yêu cầu thành đề xuất có cấu trúc; policy, xác nhận và công cụ xác định kiểm soát việc thay đổi giỏ. Hệ thống có account, menu động, checkout kiểm tra lại giá, workflow theo hình thức nhận món, event và báo cáo demo. Triển khai local phục vụ tái lập; bản trên AWS (một máy EC2 sau CloudFront) đã nghiệm thu đường web ngày 19/12/2026, kênh WhatsApp trên AWS chưa nghiệm thu bằng điện thoại thật.
 
 Cập nhật số liệu từ report ở lần chạy cuối. Phân biệt parser offline, test nghiệp vụ và đánh giá LLM (Haiku 4.5, đo ngày 18/12/2026).
 
