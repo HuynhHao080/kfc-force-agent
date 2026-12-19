@@ -6,12 +6,15 @@ Các mục từ "Bản AWS đã nghiệm thu ngày 15/11/2026" trở xuống ghi
 
 | Mục | Trạng thái ngày 19/12 |
 | --- | --- |
-| Stack mới | Chưa tạo tài nguyên. Ngày 19/12 đã tạo change set CREATE `kfc-create-1797659197713` bằng profile `default` (người dùng duyệt): trạng thái `CREATE_COMPLETE`, 24 thay đổi đều là Add, tham số AMI `ami-0c3a88dd75aba2ca5`, `t3.medium`, 40 lượt AI/ngày. Stack ở `REVIEW_IN_PROGRESS`, chưa execute, chưa tốn tiền, chưa có URL |
+| Stack mới | Ngày 19/12 người dùng duyệt execute change set `kfc-create-1797659197713`: `CREATE_COMPLETE` sau 7 phút, 24 tài nguyên. URL https://d3vnu4o5596hsb.cloudfront.net, host `i-002e138d15c6f8c33` (SSM online), CloudFront `E3L2AV6B9F1MWW`, ổ dữ liệu `vol-0779702f54c9dd82f`. AMI `ami-0c3a88dd75aba2ca5`, `t3.medium`, 40 lượt AI/ngày. Bắt đầu tính tiền từ 19/12 |
+| Phát hành mã | Gói `295474ee…` (294 file, đúng `main` 9eeef25, không có `.env` hay secret) tải lên S3 và chạy qua SSM, lệnh `7b1e6cb4…` Success sau 2 phút 38 giây |
+| Nghiệm thu không tốn phí (19/12) | `/` chuyển tới `/chat` (200); `/privacy` 200; `/admin` hiện trang đăng nhập; `/api/health` ok với `aiProvider: bedrock`, `persistence: local`, `paymentsEnabled: false`, header `no-store`, `nosniff`, `DENY`; `/api/menu` trả catalog; webhook WhatsApp trả 403 khi thiếu hoặc sai verify token; `/api/orders` và `/api/admin/orders` trả 401 khi chưa đăng nhập; IP công khai của host không trả lời ở cổng 80, 443, 3000 (chỉ vào được qua CloudFront) |
+| Chưa nghiệm thu | Chat bằng Haiku trên AWS (tốn phí, chờ duyệt). WhatsApp đang tắt vì secret WhatsApp còn trống: người dùng tự điền rồi chạy `whatsapp-refresh` |
 | `aws:plan` (chỉ đọc) | User `vino-dev` bị từ chối ở `ssm:GetParameter`. Chạy lại bằng profile `default` (người dùng cho phép đúng một lần chạy): account kết thúc 0407 khớp target, 24 tài nguyên, template SHA256 `72562e93…003e91`, AMI đề xuất `ami-0c3a88dd75aba2ca5` (chưa ghim), không có thay đổi nào. Trong tài khoản chưa có stack nào tên `kfc-graduation-pilot` |
 | Quyền deploy | Người dùng tự gắn [`aws-deployer-policy.json`](aws-deployer-policy.json) cho `vino-dev`; agent không sửa IAM |
 | Chi phí | Khoảng 48 USD/tháng khi chạy; dự kiến chỉ chạy từ khoảng 05/01 đến sau 23/01 |
 
-Bước tiếp: người dùng duyệt riêng việc `execute` change set (bắt đầu tốn tiền) → phát hành mã → nghiệm thu mock trước, Haiku sau. Nếu không dùng change set này thì xoá change set và stack rỗng ở `REVIEW_IN_PROGRESS` (cũng cần duyệt).
+Bản AWS luôn chạy `AI_PROVIDER=bedrock`, không có chế độ mock; phần mock đã nghiệm thu trên máy. Bước tiếp: vài lượt chat Haiku trên AWS (cần duyệt), người dùng điền secret WhatsApp, `whatsapp-refresh`, trỏ webhook Meta về URL mới. Gỡ stack sau ngày bảo vệ 23/01.
 
 ## Phiên bản trợ lý mua hàng mới
 
