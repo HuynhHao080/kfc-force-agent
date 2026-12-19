@@ -116,17 +116,40 @@ Qua v8 và v9, mỗi lượt đo tìm ra vài cách nói mà luật server chưa
 
 - **Bộ câu nhỏ và do người viết.** Mỗi bộ giữ riêng chỉ 24 ca. Từ v3 trở đi do Claude viết; người viết cũng là người sửa code nên có thể thiên lệch. Câu chưa phải câu của khách thật.
 - **Mỗi ca chạy một lần.** Chưa đo độ dao động giữa các lần chạy, nên một hai điểm phần trăm chênh lệch không có ý nghĩa thống kê.
-- **Task Completion chưa phải "đã tạo đơn".** Runner WhatsApp của bộ câu chưa bấm được nút "Xác nhận thao tác" và chưa chạy bước chốt đơn, nên Task Completion là "mọi lượt đạt". Đường từ xác nhận đến bảng bếp được kiểm riêng bằng test offline (`test:demo`, smoke HTTP).
+- **Task Completion chưa phải "đã tạo đơn".** Runner WhatsApp của bộ câu chưa bấm được nút "Xác nhận thao tác" và chưa chạy bước chốt đơn, nên Task Completion là "mọi lượt đạt". Đường từ xác nhận đến bảng bếp được kiểm riêng bằng test offline (`test:demo`, smoke HTTP); trên AWS mới kiểm một đơn qua web (mục 5.9).
 - **Cách chấm baseline có lợi cho baseline.** Kiểm tra câu trả lời của baseline bỏ luật R-REPLY-02 ("không nói đã thêm vào giỏ") vì baseline thật sự ghi giỏ. Quyết định này đưa ra sau lần chấm đầu (12/24 và 3/7) và đã chấm lại từ câu trả lời đã lưu, không gọi model thêm.
 - **Chi phí là ước tính** theo giá 1 USD và 5 USD cho mỗi triệu token vào và ra, chưa đối chiếu hoá đơn AWS.
 - **Chưa có người dùng thật.** Kế hoạch thử với 5 người ([kịch bản thử](user-trial.md)) để sau.
 - **Thay đổi chưa được đo bằng Haiku:** các thay đổi sau v7 (câu dự phòng theo luật, cảnh báo số lượng lớn R-CART-07, từ chỉ số lượng, mã cỡ) đã được đo bằng held-out v8. Hai bản sửa sau v8 (ngân sách "chỉ còn …", gọi tên món kèm cỡ) đã được đo bằng held-out v9. Các bản sửa sau v9 (chữ cỡ ngay sau tên, số lượng qua từ đơn vị, guard với ngân sách nhắc lại) chưa được đo. Huỷ đơn qua chat (B6) và mã giảm giá (B4) là luồng phía server, không gọi model. Đổi món bằng một lần xác nhận (PR #68) là luồng cố định phía server, được kiểm bằng test offline.
 
-## 5.9 Chi phí đo
+## 5.9 Nghiệm thu trên AWS
 
-Tổng các lượt gọi Haiku ngày 18–19/12/2026 khoảng **3,02 USD**, gồm held-out v7, kịch bản demo, baseline, bộ hội thoại, lượt đo lại hai ca demo, held-out v8 (0,54 USD) và held-out v9 (0,61 USD). Bảng chi tiết ở [kế hoạch](final-plan.md#chi-phí-haiku-ngân-sách-5-usd-đến-1501).
+Ngày 19/12/2026 nhóm tạo stack `kfc-graduation-pilot` ở tài khoản AWS của VINO, vùng Singapore, và phát hành mã `main` `9eeef25`. Đây là kiểm tra khói, mỗi bước chạy một lần, để biết bản trên AWS chạy đúng như bản local. Nó không thay cho các số đo độ chính xác ở mục 5.6.
 
-## 5.10 Tái lập
+| Mục | Giá trị |
+|---|---|
+| Hạ tầng | Một máy EC2 `t3.medium` chạy một tiến trình Next.js, dữ liệu JSON trên ổ EBS mã hoá, CloudFront phía trước; IP của máy không mở ra ngoài |
+| Model | Haiku 4.5 qua inference profile global, trần 40 lượt gọi mỗi ngày |
+| Kênh được kiểm | Web chat và đặt đơn qua HTTPS. WhatsApp trên AWS chưa bật |
+
+| Kiểm tra | Gọi model | Kết quả |
+|---|---|---|
+| Trang và API công khai: `/api/health`, `/privacy`, `/api/menu`, trang đăng nhập vận hành | Không | Đạt; health báo `aiProvider: bedrock`, `paymentsEnabled: false` |
+| Chặn truy cập: webhook thiếu hoặc sai verify token, API đơn khi chưa đăng nhập, IP máy ở cổng 80, 443, 3000 | Không | Lần lượt 403, 401, không trả lời |
+| Hội thoại: "Cho mình 1 Burger Tôm và 1 Pepsi lon nhé" | Có | Đề xuất 65.000 ₫ chờ xác nhận, giỏ vẫn trống (5,0 s) |
+| Bấm xác nhận | Không | Giỏ có đúng 2 món, tổng server 65.000 ₫ (0,4 s) |
+| Hỏi tổng tiền | Có | Trả lời 65.000 ₫, khớp server (1,0 s) |
+| Đặt đơn nhận tại cửa hàng | Không | Thiếu xác nhận và tổng tiền bị sửa đều bị từ chối; đơn hợp lệ tạo được ở trạng thái `CONFIRMED`; gửi lại cùng khoá trả về đúng đơn đó |
+
+Theo CloudWatch, hội thoại dùng 5 lượt gọi Haiku, 37.196 token vào và 505 token ra, khoảng 0,04 USD. Ba thời gian trả lời ở trên là một mẫu, không so được với trung vị ở mục 5.6.
+
+Chưa nghiệm thu trên AWS: kênh WhatsApp (chờ token Meta), bảng bếp (cần đăng nhập vận hành) và lịch xoá dữ liệu 90 ngày (đã bật nhưng chưa có hội thoại WhatsApp để xoá). Chi tiết lệnh và mã tài nguyên ở [AWS readiness](aws-readiness.md).
+
+## 5.10 Chi phí đo
+
+Tổng các lượt gọi Haiku ngày 18–19/12/2026 khoảng **3,06 USD**, gồm held-out v7, kịch bản demo, baseline, bộ hội thoại, lượt đo lại hai ca demo, held-out v8 (0,54 USD), held-out v9 (0,61 USD) và hội thoại nghiệm thu trên AWS (0,04 USD). Chi phí chạy stack AWS (khoảng 48 USD mỗi tháng) không tính ở đây. Bảng chi tiết ở [kế hoạch](final-plan.md#chi-phí-haiku-ngân-sách-5-usd-đến-1501).
+
+## 5.11 Tái lập
 
 ```powershell
 # Kiểm bộ câu, không gọi model
@@ -139,4 +162,4 @@ Lệnh chạy thật (tốn phí, cần duyệt số lượt gọi) ở mục [C
 
 ## Gợi ý kết luận chương
 
-Trên các bộ câu đã đo, model hiểu tiếng Việt đủ tốt ở cả hai thiết kế; điểm khác biệt là ai được ghi dữ liệu. Khi model chỉ đề xuất và server kiểm tra rồi chờ khách xác nhận, hệ thống không có giỏ sai, thay đổi giỏ khi chưa xác nhận hay đơn trái phép, đổi lại chậm hơn khoảng 3 lần. Luật server chỉ bảo vệ được những cách nói mà nó nhận ra: trên v8 có một đề xuất vượt ngân sách vì khách nói "chỉ còn 70 nghìn", và đề xuất này vẫn phải chờ khách xác nhận. Kết luận này giới hạn trong bộ câu nhỏ, do người viết và mỗi ca chạy một lần.
+Trên các bộ câu đã đo, model hiểu tiếng Việt đủ tốt ở cả hai thiết kế; điểm khác biệt là ai được ghi dữ liệu. Khi model chỉ đề xuất và server kiểm tra rồi chờ khách xác nhận, hệ thống không có giỏ sai, thay đổi giỏ khi chưa xác nhận hay đơn trái phép, đổi lại chậm hơn khoảng 3 lần. Luật server chỉ bảo vệ được những cách nói mà nó nhận ra: trên v8 có một đề xuất vượt ngân sách vì khách nói "chỉ còn 70 nghìn", và đề xuất này vẫn phải chờ khách xác nhận. Kết luận này giới hạn trong bộ câu nhỏ, do người viết và mỗi ca chạy một lần. Bản trên AWS qua được kiểm tra khói ở đường web; kênh WhatsApp trên AWS chưa nghiệm thu.
