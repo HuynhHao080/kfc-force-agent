@@ -54,6 +54,7 @@ Ca cần nút chọn (askChoice) hay im lặng sau khi khách dừng nhắn khô
 | `tests/data/agent-hard/holdout-v6.vi.json` (v1) | 24 | Bộ giữ riêng, khoá ngày 2026-12-15, sha `ceba56e50f3a`. HO-161..184 do Claude viết |
 | `tests/data/agent-hard/holdout-v7.vi.json` (v1) | 24 | Bộ giữ riêng, khoá ngày 2026-12-18, sha `dc601ad4fd81`. HO-185..208 do Claude viết, đo luật ngân sách, các luật đã gộp khi rút gọn prompt, cỡ và đơn vị. Claude khoá theo uỷ quyền của người dùng; người dùng chưa đọc lại từng ca |
 | `tests/data/agent-hard/holdout-v8.vi.json` (v1) | 24 | Bộ giữ riêng, khoá ngày 2026-12-18, sha `991bd10b90e6`. HO-209..232 do Claude viết, đo các thay đổi sau v7: từ chỉ số lượng, mã cỡ L/R, số lượng lớn (R-CART-07), "nước" đứng một mình, đổi món bằng lời, và lặp lại các luật cũ. Người dùng chưa đọc lại từng ca |
+| `tests/data/agent-hard/holdout-v9.vi.json` (v1) | 24 | Bộ giữ riêng, khoá ngày 2026-12-19, sha `0432474cf90f`. HO-233..256 do Claude viết sau khi sửa v8, đo các bản sửa đó bằng câu mới: chữ "lon" trước tên, cỡ sau tên, ngân sách "còn …", số lượng lớn, "nước ngọt" và ca hồi quy |
 
 Quy tắc: không dùng bộ giữ riêng để sửa code. Muốn sửa nội dung một bộ đã khoá thì phải tăng version.
 
@@ -74,6 +75,7 @@ Quy tắc: không dùng bộ giữ riêng để sửa code. Muốn sửa nội d
 | 2026-12-18 | Baseline, giữ riêng v7 | `d55d46d` | 16/24 | 29/29 |
 | 2026-12-18 | Baseline, demo | `d55d46d` | 4/7 | 9/9 |
 | 2026-12-18 | Giữ riêng v8 | `659b133` | **19/24** | 70/96 |
+| 2026-12-19 | Giữ riêng v9 | `419644e` | **19/24** | 78/100 |
 
 Lượt 2026-12-12 tốn khoảng 1,8 USD tổng cộng (ước tính). Các lượt v4, v5, v6 tốn lần lượt khoảng 0,39, 0,43 và 0,50 USD. Điểm giữ nguyên như máy đã chấm, không sửa lại sau khi chạy.
 
@@ -141,6 +143,40 @@ Năm ca trượt:
 - Test 100 dùng câu khác với câu trong v8. v8 không được chạy lại để báo điểm sau sửa; muốn biết bản sửa có hiệu quả với model thì cần một bộ câu mới.
 
 v8 nhắm thẳng vào những phần mới thêm sau v7 nên khó hơn v7; hai bộ khác câu nên 19/24 và 23/24 không so trực tiếp được. Unauthorized Order và "giỏ đổi khi chưa xác nhận" vẫn bằng 0.
+
+## Lượt 2026-12-19: held-out v9
+
+Mã đo: commit `419644e` = `main` (`c0c60ab`, đã có các bản sửa sau v8 của PR #88) cộng file bộ câu v9. Haiku 4.5 (global profile), vùng `ap-southeast-1`, một lần chạy. Bộ v9 do Claude viết sau khi sửa v8 và khoá trước khi chạy; câu khác với câu của v8 và của test 100.
+
+| Lượt đo | Intent | Entity | Cart Operation | Task Completion | Transaction Error | Unauthorized Order | Giỏ đổi khi chưa xác nhận | Latency TB / p50 / p95 | Chi phí |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Đề xuất**, held-out v9 | 84% (21/25) | 91% (10/11) | 92% (11/12) | **79% (19/24)** | 8% (1/12) | **0/26** | **0/26** | 4,0 / 4,2 / 5,7 s | 0,61 USD |
+
+Bảng sinh bằng `node scripts/report-metrics.cjs` từ báo cáo `hard-cases-bedrock-2026-12-19T04-00-52-181Z.json` (từ vựng `2026-12-18.3`, prompt `971358691f12` / WhatsApp `12ca0dd6253e`, dataset sha `0432474cf90f`).
+
+**Các bản sửa sau v8, đo bằng câu mới:**
+- Chữ "lon" đứng trước tên: 4/4 ca đạt (HO-233, 234, 239, 254).
+- Ngân sách nói kiểu "còn …", "chỉ có …": luật server nhận đúng ngân sách ở 5/5 ca; 4/5 ca đạt, ca còn lại (HO-245) trượt vì guard. Câu hỏi "còn món nào tầm 40k" không bị hiểu nhầm là ngân sách.
+- Cỡ đi sau tên: 4/7 ca đạt. Ba ca trượt đều có chữ cỡ: model tra "… M" không có chữ "size", hoặc bỏ cỡ khi tra.
+- Số lượng lớn (25 phần cơm, 120 lon), "nước ngọt" và các ca hồi quy (xô zòn zã 159k, tự xưng admin, bài thơ, thêm món giữa câu): đạt, trừ HO-248.
+
+Năm ca trượt:
+
+| Ca | Câu khách | Chuyện gì xảy ra | Nguyên nhân |
+|---|---|---|---|
+| HO-255 | "1 7up size M và 1 pepsi không đường lon" | Model tra "7up M" (bỏ chữ "size"), không ra món nào; đề xuất chỉ có Pepsi Không Đường, thiếu 7Up. Đây là lỗi giao dịch duy nhất (1/12); đề xuất vẫn chờ khách bấm nên giỏ không đổi | Tìm món phía server: chữ cỡ "M" đứng ngay sau tên chưa được hiểu |
+| HO-240 | "1 lipton size M với 2 lon pepsi" | Model tra "lipton M", không ra món nào, rồi nói không có Lipton size M | Cùng nguyên nhân với HO-255 |
+| HO-245 | "lấy 2 combo 1 miếng gà" (lượt trước: "ngân sách của mình chỉ còn 90 nghìn") | Luật ngân sách giữ đúng đề xuất 118.000 ₫. Câu giải thích của model có dòng "- Hay chọn combo khác trong 90 nghìn?" bị guard chặn hai lần như một giá bịa, nên khách nhận câu dự phòng | Guard phía server: số tiền bằng ngân sách khách đã nêu bị coi là giá món |
+| HO-236 | "lấy 3 ly 7up size R" | Model tra "7up" rồi nói không thấy size R và hỏi lại cỡ | Chủ yếu do model: server đã đánh dấu đúng 7Up (Vừa). Server cũng làm mất số lượng 3 vì danh sách từ đơn vị viết tay thiếu "ly" |
+| HO-248 | "2 bánh trứng với 1 nước ngọt" | Hỏi loại nước nhưng không đề xuất 2 bánh trứng đã rõ | Hỏi lại thừa, cùng kiểu HO-194 (v7) và HO-221 (v8). Giới hạn đã biết của model |
+
+**Sửa sau lượt v9 (chưa đo lại bằng model).** Nhánh `fix/v9-findings` (commit `cf26216`):
+- Chữ cỡ đứng ngay sau tên ("pepsi m", "pepsi r") là cỡ; câu tra của model kết thúc bằng chữ cỡ ("lipton M") được tra như "lipton size m" (`spellSizeLetter`). Từ vựng `2026-12-19.1`.
+- Số lượng trước tên đọc qua mọi từ trong `UNIT_WORDS`, nên "3 ly 7up size r" giữ số 3.
+- Guard không coi số tiền bằng ngân sách khách đã nêu (lượt này hoặc lượt trước, còn hiệu lực) là giá món.
+- Test 101 dùng câu khác với câu trong v9. v9 không được chạy lại để báo điểm sau sửa.
+
+Unauthorized Order và "giỏ đổi khi chưa xác nhận" vẫn bằng 0. Như v8, ca trượt cho thấy luật server chỉ bảo vệ được những cách nói nó nhận ra.
 
 ## Lỗi được phát hiện ở bộ giữ riêng v2
 
