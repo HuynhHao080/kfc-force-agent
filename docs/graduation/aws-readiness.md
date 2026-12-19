@@ -6,12 +6,12 @@ Các mục từ "Bản AWS đã nghiệm thu ngày 15/11/2026" trở xuống ghi
 
 | Mục | Trạng thái ngày 19/12 |
 | --- | --- |
-| Stack mới | Chưa tạo. Chưa có URL, chưa có bằng chứng deploy |
+| Stack mới | Chưa tạo tài nguyên. Ngày 19/12 đã tạo change set CREATE `kfc-create-1797659197713` bằng profile `default` (người dùng duyệt): trạng thái `CREATE_COMPLETE`, 24 thay đổi đều là Add, tham số AMI `ami-0c3a88dd75aba2ca5`, `t3.medium`, 40 lượt AI/ngày. Stack ở `REVIEW_IN_PROGRESS`, chưa execute, chưa tốn tiền, chưa có URL |
 | `aws:plan` (chỉ đọc) | User `vino-dev` bị từ chối ở `ssm:GetParameter`. Chạy lại bằng profile `default` (người dùng cho phép đúng một lần chạy): account kết thúc 0407 khớp target, 24 tài nguyên, template SHA256 `72562e93…003e91`, AMI đề xuất `ami-0c3a88dd75aba2ca5` (chưa ghim), không có thay đổi nào. Trong tài khoản chưa có stack nào tên `kfc-graduation-pilot` |
 | Quyền deploy | Người dùng tự gắn [`aws-deployer-policy.json`](aws-deployer-policy.json) cho `vino-dev`; agent không sửa IAM |
 | Chi phí | Khoảng 48 USD/tháng khi chạy; dự kiến chỉ chạy từ khoảng 05/01 đến sau 23/01 |
 
-Sau khi có quyền: chạy `aws:plan` và ghim AMI trong target riêng, người dùng duyệt chi phí, rồi `prepare` → review change set → `execute` → phát hành mã → nghiệm thu mock trước, Haiku sau.
+Bước tiếp: người dùng duyệt riêng việc `execute` change set (bắt đầu tốn tiền) → phát hành mã → nghiệm thu mock trước, Haiku sau. Nếu không dùng change set này thì xoá change set và stack rỗng ở `REVIEW_IN_PROGRESS` (cũng cần duyệt).
 
 ## Phiên bản trợ lý mua hàng mới
 
