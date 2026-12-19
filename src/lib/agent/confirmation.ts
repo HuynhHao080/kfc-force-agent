@@ -13,10 +13,10 @@ export function activeConfirmation(
   const parsed = PendingConfirmationSchema.safeParse(
     context?.pendingConfirmation,
   );
-  return parsed.success &&
-    Date.parse(parsed.data.expiresAt) > now &&
-    Array.isArray(context?.pendingActions) &&
-    context.pendingActions.length > 0
-    ? parsed.data
-    : null;
+  if (!parsed.success || Date.parse(parsed.data.expiresAt) <= now) return null;
+  const cartChange = Array.isArray(context?.pendingActions) && context.pendingActions.length > 0;
+  // Đề xuất huỷ đơn (order-cancel.ts) không có thao tác giỏ; nó dùng chung nút xác nhận này.
+  const pendingCancel = context?.pendingOrderCancel as { confirmationId?: unknown } | null | undefined;
+  const orderCancel = pendingCancel?.confirmationId === parsed.data.id;
+  return cartChange || orderCancel ? parsed.data : null;
 }
