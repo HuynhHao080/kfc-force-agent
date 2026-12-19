@@ -7,7 +7,7 @@ Các mục từ "Bản AWS đã nghiệm thu ngày 15/11/2026" trở xuống ghi
 | Mục | Trạng thái ngày 19/12 |
 | --- | --- |
 | Stack mới | Chưa tạo. Chưa có URL, chưa có bằng chứng deploy |
-| `aws:plan` (chỉ đọc) | User `vino-dev` bị từ chối ở `ssm:GetParameter`, nên plan chưa ra báo cáo |
+| `aws:plan` (chỉ đọc) | User `vino-dev` bị từ chối ở `ssm:GetParameter`. Chạy lại bằng profile `default` (người dùng cho phép đúng một lần chạy): account kết thúc 0407 khớp target, 24 tài nguyên, template SHA256 `72562e93…003e91`, AMI đề xuất `ami-0c3a88dd75aba2ca5` (chưa ghim), không có thay đổi nào. Trong tài khoản chưa có stack nào tên `kfc-graduation-pilot` |
 | Quyền deploy | Người dùng tự gắn [`aws-deployer-policy.json`](aws-deployer-policy.json) cho `vino-dev`; agent không sửa IAM |
 | Chi phí | Khoảng 48 USD/tháng khi chạy; dự kiến chỉ chạy từ khoảng 05/01 đến sau 23/01 |
 
