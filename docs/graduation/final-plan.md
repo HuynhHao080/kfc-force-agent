@@ -41,7 +41,7 @@ Cập nhật ngày 18/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 
 - [x] B2. Khi guard chặn câu trả lời hai lần, khách nhận câu giải thích theo luật bị vi phạm thay vì câu xin lỗi chung chung. PR #80 (`RULE_FALLBACKS`, test 96).
 - [x] B3. Từ 20 phần trở lên, đề xuất có thêm một dòng cảnh báo do server viết (luật R-CART-07). Vẫn chặn khi trên 100 phần. PR #80 (test 97).
-- [ ] B4. Mã giảm giá trong chat và WhatsApp: model chỉ chuyển mã khách gửi, server kiểm tra mã và tính tiền bằng `PromotionService` hiện có. **Hoãn, chuyển cho Hào sau khi #66 vào main.** Mã giảm giá phải nhập ở bước xem lại đơn của WhatsApp (`checkout-flow.ts`), đúng chỗ PR #66 đang sửa; làm bây giờ sẽ xung đột. Cách làm đề xuất:
+- [x] B4. Mã giảm giá trong chat và WhatsApp: server kiểm tra mã và tính tiền bằng `PromotionService` hiện có; model không áp mã. Làm ngày 19/12 trên nhánh `feat/promo-code-chat`, **chồng lên #66 của Hào** (PR nháp, chỉ merge sau #66). Luật R-CHECKOUT-04, test 16 trong `test-whatsapp-checkout.cjs`. Ghi chú ban đầu: **Hoãn, chuyển cho Hào sau khi #66 vào main.** Mã giảm giá phải nhập ở bước xem lại đơn của WhatsApp (`checkout-flow.ts`), đúng chỗ PR #66 đang sửa; làm bây giờ sẽ xung đột. Cách làm đề xuất:
   1. `ChannelCommercePort.quote(userId, fulfillment, promotionCode?)` gọi `PromotionService.evaluate(code, subtotal)`, trả thêm tiền giảm, tổng mới và `promotionRevision`.
   2. Bước xem lại đơn nhận tin "mã ABC" (hoặc nút "Nhập mã"), hiện lại tổng do server tính; mã sai thì báo lý do, đơn giữ nguyên.
   3. `placeOrder` gửi `promotionCode` cùng `promotionRevision` (schema đơn đòi cả hai), `checkoutService` kiểm tra lại lần nữa khi chốt.

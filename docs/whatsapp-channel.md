@@ -55,6 +55,10 @@ Gõ chữ "xác nhận" hay "ok" **không thực thi**: tin chữ không bao gi�
 4. Địa chỉ (chỉ khi giao hàng).
 5. Xem lại: món, tạm tính, phí giao, tổng, người nhận, kèm nút "Đặt đơn" có khoá idempotency riêng của lần xem lại này.
 
+Ở bản xem lại, khách nhắn **"mã" kèm mã giảm giá** (ví dụ "mã KFC20") để áp mã: server kiểm mã, gửi lại bản xem lại có dòng giảm giá và tổng mới; mã không dùng được thì nói lý do. Nhắn "bỏ mã" để bỏ. Khi bấm "Đặt đơn", checkout kiểm lại mã lần nữa.
+
+Ở bản xem lại, bấm **Sửa thông tin** để đổi tên, số liên hệ, cách nhận hoặc địa chỉ giao. Khách nhập riêng mục cần sửa và xem lại tổng tiền theo cách nhận mới. Bước sửa giữ giỏ hàng, các mục còn lại và thời hạn của bản nháp. Sau khi chọn một mục để sửa, nút "Đặt đơn" của bản xem lại cũ không dùng được nữa.
+
 Khi bấm "Đặt đơn", server gọi `checkoutService.checkout` với cùng schema như `POST /api/orders`, dùng khoá đó làm idempotency key, nên đơn lên kitchen board ở trạng thái CONFIRMED.
 
 - **Bấm hai lần** (kể cả hai lần tới cùng lúc) chỉ có một đơn; lần sau nhận lại mã đơn đã đặt.

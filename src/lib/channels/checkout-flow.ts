@@ -5,6 +5,8 @@ import type { ChannelCommercePort, ChannelQuote } from "./commerce";
 import { BUTTON, CANCEL_CHECKOUT_BUTTON, DEMO_PRICE_NOTE, money, withCheckoutButton } from "./messages";
 import type { CheckoutDraft, ConversationState, OutboundMessage } from "./types";
 import { vietnamPhoneFromWaId } from "./whatsapp/identity";
+import type { ReviewChoice } from "./messages";
+import { promotionCodeMention, removePromotionMention } from "@/lib/promotions/promotion-mention";
 
 /** Bản nháp chốt đơn bỏ dở quá lâu thì hết hạn; tin chữ sau đó lại đi tới agent. */
 export const CHECKOUT_TTL_MS = 30 * 60 * 1000;
@@ -53,18 +55,27 @@ function reviewText(draft: CheckoutDraft, quote: ChannelQuote): string {
     "Bạn kiểm tra lại đơn nhé:",
     ...quote.lines.map((line) => `- ${line.quantity} × ${line.name}: ${money(line.unitPrice * line.quantity)}`),
     `Tạm tính: ${money(quote.subtotal)}`,
+    ...(quote.promotion ? [`Mã ${quote.promotion.code} (${quote.promotion.title}): -${money(quote.discount)}`] : []),
     ...(draft.fulfillment === "delivery" ? [`Phí giao: ${money(quote.deliveryFee)}`] : []),
     `Tổng: ${money(quote.total)} (thanh toán khi nhận món)`,
     DEMO_PRICE_NOTE,
     draft.fulfillment === "delivery" ? `Giao tới: ${draft.address}` : "Nhận tại quán",
     `Người nhận: ${draft.customerName} · ${draft.phone}`,
     "Bấm “Đặt đơn” để gửi đơn tới cửa hàng.",
+    "Bạn có thể bấm “Sửa thông tin” nếu cần thay đổi.",
+    quote.promotion ? "Nhắn “bỏ mã” nếu không muốn dùng mã giảm giá." : "Có mã giảm giá? Nhắn “mã” kèm mã, ví dụ “mã KFC20”.",
   ].join("\n");
 }
 
 /** Chuyển sang bước còn thiếu hoặc gửi bản xem lại theo báo giá mới nhất. */
 async function advance(ctx: FlowContext, draft: CheckoutDraft, note?: string): Promise<FlowResult> {
   const prefix = note ? note + "\n" : "";
+  if (draft.step === "phone" && !draft.phone) {
+    return {
+      patch: { checkout: draft },
+      replies: [ask(prefix + "Bạn nhắn số điện thoại Việt Nam muốn dùng để nhận đơn nhé.")],
+    };
+  }
   if (!draft.fulfillment) {
     const next = { ...draft, step: "fulfillment" as const, review: undefined };
     return { patch: { checkout: next }, replies: [ask(prefix + "Bạn muốn nhận món thế nào?", [
@@ -90,9 +101,12 @@ async function advance(ctx: FlowContext, draft: CheckoutDraft, note?: string): P
   }
   let quote: ChannelQuote;
   try {
-    quote = await ctx.commerce.quote(ctx.userId, draft.fulfillment);
+    quote = await ctx.commerce.quote(ctx.userId, draft.fulfillment, draft.promotionCode);
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
+    // Mã không dùng được: nói lý do của server và báo giá lại không có mã; giỏ và thông tin nhận giữ nguyên.
+    if (error.code.startsWith("PROMOTION_") && draft.promotionCode)
+      return advance(ctx, { ...draft, promotionCode: undefined, review: undefined }, `${prefix}Mã ${draft.promotionCode} chưa dùng được: ${error.message}`);
     if (error.code === "EMPTY_CART") return { patch: { checkout: null }, replies: [text("Giỏ hàng đang trống. Bạn chọn món trước rồi chốt đơn nhé.")] };
     // Giỏ có món vừa hết: dừng chốt đơn và nói món nào (lời báo đã nêu món và việc khách cần làm). Không đưa nút
     // "Đặt đơn" cho giỏ này, nếu không khách bấm, bị từ chối rồi lại thấy đúng bước xem lại đó.
@@ -103,13 +117,18 @@ async function advance(ctx: FlowContext, draft: CheckoutDraft, note?: string): P
   const previous = draft.step === "review" ? draft.review : undefined;
   // Re-sending the same review must keep its button usable, even after a tap on a previous review.
   const unchanged = previous?.cartId === quote.cartId && previous.cartSignature === quote.cartSignature
-    && previous.expectedTotal === quote.total && previous.shopRevision === quote.shopRevision;
+    && previous.expectedTotal === quote.total && previous.shopRevision === quote.shopRevision
+    && previous.promotionRevision === quote.promotion?.revision;
   const review = unchanged ? previous
-    : { token: randomUUID(), cartId: quote.cartId, cartSignature: quote.cartSignature, expectedTotal: quote.total, shopRevision: quote.shopRevision };
+    : { token: randomUUID(), cartId: quote.cartId, cartSignature: quote.cartSignature, expectedTotal: quote.total, shopRevision: quote.shopRevision,
+      ...(quote.promotion ? { promotionRevision: quote.promotion.revision } : {}) };
   const next: CheckoutDraft = { ...draft, step: "review", review };
   return {
     ...(unchanged ? {} : { patch: { checkout: next } }),
-    replies: [ask(prefix + reviewText(next, quote), [{ id: BUTTON.order(review.token), title: "Đặt đơn" }])],
+    replies: [ask(prefix + reviewText(next, quote), [
+      { id: BUTTON.order(review.token), title: "Đặt đơn" },
+      { id: BUTTON.reviewEdit(review.token, "menu"), title: "Sửa thông tin" },
+    ])],
   };
 }
 
@@ -150,6 +169,35 @@ export async function useProfileName(ctx: FlowContext): Promise<FlowResult> {
   return advance(ctx, { ...draft, customerName: name });
 }
 
+const EDITABLE_FIELD = { name: "customerName", phone: "phone", address: "address", fulfillment: "fulfillment" } as const;
+
+/** Các lựa chọn sửa chỉ áp dụng cho bản xem lại hiện tại của người gửi. */
+export async function editCheckoutReview(ctx: FlowContext, token: string, choice: ReviewChoice): Promise<FlowResult> {
+  const draft = activeCheckout(ctx.state, ctx.now?.());
+  if (!draft) return restart();
+  if (draft.step !== "review" || draft.review?.token !== token)
+    return advance(ctx, draft, "Lựa chọn này thuộc bản xem lại cũ. Mình gửi lại bước chốt đơn hiện tại nhé.");
+  if (choice === "back") return advance(ctx, draft);
+  if (choice === "menu") {
+    const row = (field: ReviewChoice, title: string) => ({ id: BUTTON.reviewEdit(token, field), title });
+    return { replies: [{
+      kind: "list",
+      text: "Bạn muốn sửa mục nào? Các thông tin còn lại và giỏ hàng được giữ lại.",
+      buttonLabel: "Chọn thông tin",
+      rows: [
+        row("name", "Đổi tên người nhận"),
+        row("phone", "Đổi số điện thoại"),
+        ...(draft.fulfillment === "delivery" ? [row("address", "Đổi địa chỉ giao")] : []),
+        row("fulfillment", "Đổi cách nhận"),
+        row("back", "Quay lại xem đơn"),
+      ],
+    }] };
+  }
+  if (choice === "address" && draft.fulfillment !== "delivery")
+    return advance(ctx, draft, "Đơn nhận tại quán không cần địa chỉ giao hàng.");
+  return advance(ctx, { ...draft, [EDITABLE_FIELD[choice]]: undefined, review: undefined, step: choice });
+}
+
 /**
  * Tin chữ trong lúc chốt đơn: chỉ các bước tên, số điện thoại, địa chỉ nhận chữ. Bước khác trả null để
  * tin đi tới agent như bình thường (khách vẫn sửa giỏ được; giỏ đổi thì nút "Đặt đơn" cũ bị từ chối).
@@ -157,6 +205,9 @@ export async function useProfileName(ctx: FlowContext): Promise<FlowResult> {
 export async function checkoutText(ctx: FlowContext, value: string): Promise<FlowResult | null> {
   const draft = activeCheckout(ctx.state, ctx.now?.());
   if (!draft) return null;
+  // "mã KFC20" khi đang được hỏi tên/số điện thoại/địa chỉ là mã giảm giá, không phải câu trả lời cho bước đó.
+  const earlyCode = draft.step !== "review" ? promotionCodeMention(value) : null;
+  if (earlyCode) return advance(ctx, { ...draft, promotionCode: earlyCode }, `Mình ghi nhận mã ${earlyCode}, sẽ kiểm ở bước xem lại đơn.`);
   if (draft.step === "name") {
     const name = validName(value);
     return name ? advance(ctx, { ...draft, customerName: name }) : advance(ctx, draft, "Tên cần từ 2 đến 100 ký tự và có chữ cái.");
@@ -168,6 +219,15 @@ export async function checkoutText(ctx: FlowContext, value: string): Promise<Flo
   if (draft.step === "address") {
     const address = validAddress(value);
     return address ? advance(ctx, { ...draft, address }) : advance(ctx, draft, "Địa chỉ cần từ 10 đến 300 ký tự.");
+  }
+  if (draft.step === "review") {
+    // B4: mã giảm giá nhập ở bước xem lại; server kiểm mã khi báo giá lại và khi đặt đơn.
+    if (removePromotionMention(value))
+      return draft.promotionCode
+        ? advance(ctx, { ...draft, promotionCode: undefined, review: undefined }, "Đã bỏ mã giảm giá.")
+        : advance(ctx, draft, "Đơn này chưa áp mã giảm giá nào.");
+    const code = promotionCodeMention(value, { bare: true });
+    if (code) return advance(ctx, { ...draft, promotionCode: code, review: undefined }, `Đã áp mã ${code}, bạn kiểm tra lại tổng tiền nhé.`);
   }
   return null;
 }
@@ -185,8 +245,9 @@ export async function placeOrder(ctx: FlowContext, token: string): Promise<FlowR
   if (last?.token === token)
     return { replies: [text(`Đơn ${orderCode(last.orderId)} đã được đặt rồi (tổng ${money(last.total)}), bạn không cần bấm lại nhé.`)] };
   const draft = activeCheckout(ctx.state, ctx.now?.());
-  if (!draft?.review) return restart();
-  if (draft.review.token !== token) return advance(ctx, draft, "Nút này thuộc bản xem lại cũ, mình gửi lại thông tin đơn mới nhất:");
+  if (!draft) return restart();
+  if (draft.step !== "review" || draft.review?.token !== token)
+    return advance(ctx, draft, "Nút này thuộc bản xem lại cũ, mình gửi lại bước chốt đơn hiện tại:");
   if (!ctx.commerce.orderingEnabled())
     return { patch: { checkout: null }, replies: [text("Hiện cửa hàng chưa nhận đặt đơn qua WhatsApp.")] };
   try {
@@ -195,6 +256,8 @@ export async function placeOrder(ctx: FlowContext, token: string): Promise<FlowR
       customerName: draft.customerName!, phone: draft.phone!, fulfillment: draft.fulfillment!,
       address: draft.fulfillment === "delivery" ? draft.address ?? "" : "",
       idempotencyKey: token, expectedTotal: draft.review.expectedTotal, shopRevision: draft.review.shopRevision,
+      ...(draft.promotionCode && draft.review.promotionRevision
+        ? { promotionCode: draft.promotionCode, promotionRevision: draft.review.promotionRevision } : {}),
     });
     const placedAt = (ctx.now ?? (() => new Date()))().toISOString();
     return {
@@ -204,7 +267,8 @@ export async function placeOrder(ctx: FlowContext, token: string): Promise<FlowR
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
     // Giỏ, giá, món hoặc điều kiện cửa hàng đã đổi: cho khách xem lại với số liệu mới, không đặt theo số liệu cũ.
-    if (["CART_CHANGED", "PRICE_CHANGED", "ITEM_UNAVAILABLE", "SHOP_CHANGED", "SHOP_CLOSED", "MINIMUM_ORDER", "EMPTY_CART"].includes(error.code))
+    if (["CART_CHANGED", "PRICE_CHANGED", "ITEM_UNAVAILABLE", "SHOP_CHANGED", "SHOP_CLOSED", "MINIMUM_ORDER", "EMPTY_CART",
+      "PROMOTION_CHANGED", "PROMOTION_UNAVAILABLE", "PROMOTION_MINIMUM"].includes(error.code))
       return advance(ctx, { ...draft, review: undefined }, error.message);
     return { replies: [text(error.message)] };
   }
