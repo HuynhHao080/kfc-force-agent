@@ -1,5 +1,18 @@
 # Pilot AWS và Bedrock thật
 
+## Đổi sang tài khoản của VINO ngày 19/12/2026
+
+Các mục từ "Bản AWS đã nghiệm thu ngày 15/11/2026" trở xuống ghi stack cũ ở tài khoản kết thúc 0098, nay không dùng nữa. Nhóm tạo stack mới cùng tên `kfc-graduation-pilot` ở tài khoản kết thúc 0407 của VINO, vùng `ap-southeast-1`, từ `infra/aws/stack.json` trên `main` (24 tài nguyên). Lý do và lịch dự kiến ở mục D của [kế hoạch](final-plan.md).
+
+| Mục | Trạng thái ngày 19/12 |
+| --- | --- |
+| Stack mới | Chưa tạo. Chưa có URL, chưa có bằng chứng deploy |
+| `aws:plan` (chỉ đọc) | User `vino-dev` bị từ chối ở `ssm:GetParameter`, nên plan chưa ra báo cáo |
+| Quyền deploy | Người dùng tự gắn [`aws-deployer-policy.json`](aws-deployer-policy.json) cho `vino-dev`; agent không sửa IAM |
+| Chi phí | Khoảng 48 USD/tháng khi chạy; dự kiến chỉ chạy từ khoảng 05/01 đến sau 23/01 |
+
+Sau khi có quyền: chạy `aws:plan` và ghim AMI trong target riêng, người dùng duyệt chi phí, rồi `prepare` → review change set → `execute` → phát hành mã → nghiệm thu mock trước, Haiku sau.
+
 ## Phiên bản trợ lý mua hàng mới
 
 Ngày 15/11/2026 người dùng chốt ứng dụng phục vụ người mua KFC. Bản local mới dùng catalog TinyFish 99 món, UI lựa chọn/so sánh và chuyển sang KFC để đặt hàng. Chi tiết tại [trợ lý mua hàng](../kfc-purchase-assistant.md). Thông tin stack, URL và SHA bên dưới ghi lần phát hành AWS trước thay đổi luồng mua hàng. Phát hành phiên bản mới cần cấu hình chế độ trợ lý và dữ liệu catalog tương ứng, kiểm tra lại HTTPS sau phát hành.
@@ -36,7 +49,7 @@ Sau phát hành, `npm run check` đã chạy lại thành công, gồm lint, typ
 
 ## Cấu hình Singapore ngày 15/11/2026
 
-Vùng ứng dụng, canary và hạ tầng hiện dùng `ap-southeast-1`. Model của khoá luận là Haiku 4.5 (`global.anthropic.claude-haiku-4-5-20251001-v1:0`); template trên `main` cấp quyền cho đúng profile này. Stack đang chạy chưa được kiểm lại xem đã cập nhật theo template này chưa (mục D1 của [kế hoạch](final-plan.md)). Cấu hình mẫu nằm trong `.env.example` và `infra/aws/target.example.json`; cấu hình máy chạy nằm trong `.env.local` và `.local/aws-target.json`. Web local đã bật `AI_PROVIDER=bedrock` với hạn mức người dùng duyệt là 25 lượt/ngày UTC cho một tiến trình.
+Vùng ứng dụng, canary và hạ tầng hiện dùng `ap-southeast-1`. Model của khoá luận là Haiku 4.5 (`global.anthropic.claude-haiku-4-5-20251001-v1:0`); template trên `main` cấp quyền cho đúng profile này. Stack cũ ở tài khoản 0098 chưa được kiểm lại theo template này; stack mới ở tài khoản 0407 sẽ tạo từ template trên `main` (mục D của [kế hoạch](final-plan.md)). Cấu hình mẫu nằm trong `.env.example` và `infra/aws/target.example.json`; cấu hình máy chạy nằm trong `.env.local` và `.local/aws-target.json`. Web local đã bật `AI_PROVIDER=bedrock` với hạn mức người dùng duyệt là 25 lượt/ngày UTC cho một tiến trình.
 
 API chỉ đọc tại Singapore ghi profile `ACTIVE`, quyền `AUTHORIZED`, entitlement và region `AVAILABLE`. Prefix list CloudFront là `pl-31a34658`. Plan đã kiểm tra AMI Amazon Linux 2023 x86_64 `ami-0c7fe98adcbb622fc` trong vùng mới. Các báo cáo preflight và plan dùng tên file có thời điểm trong `output/verification`.
 
@@ -118,7 +131,7 @@ npm run aws:plan
 npm run aws:artifact
 ```
 
-`aws:preflight` đọc STS, inference profile và model availability; `aws:plan` đọc STS, AMI public SSM parameter và DescribeImages, ghi báo cáo local. Account hiện thấy kết thúc 0098, region hiện dùng `ap-southeast-1`. Plan ghi `proposedAmiId`; AMI được ghim rõ trong target và cần review cùng tài khoản, chi phí trước khi triển khai.
+`aws:preflight` đọc STS, inference profile và model availability; `aws:plan` đọc STS, AMI public SSM parameter và DescribeImages, ghi báo cáo local. Lần chạy ngày 15/11 thấy account kết thúc 0098; từ 19/12 target riêng trỏ vào account kết thúc 0407. Region dùng `ap-southeast-1`. Plan ghi `proposedAmiId`; AMI được ghim rõ trong target và cần review cùng tài khoản, chi phí trước khi triển khai.
 
 Dockerfile đã build và chạy qua nghiệm thu Linux local ngày 15/11/2026 như mục trên. Base images Node 24/nginx stable hiện dùng tag; source tar và S3 object version được pin. Cần pin digest image nền nếu nhóm chọn yêu cầu build tái lập giữa các thời điểm khác nhau.
 

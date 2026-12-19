@@ -1,6 +1,13 @@
 # Kế hoạch hoàn thiện agent đến ngày bảo vệ
 
-Cập nhật ngày 18/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo vệ ngày 23/01/2027. Ba lớp semantic layer, context layer và rule engine được mô tả trong [kiến trúc](architecture.md#semantic-layer-context-layer-và-rule-engine). Một mục chỉ được đánh dấu `[x]` khi đã có bằng chứng; ghi kèm PR, commit hoặc file kết quả.
+Cập nhật ngày 19/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo vệ ngày 23/01/2027. Ba lớp semantic layer, context layer và rule engine được mô tả trong [kiến trúc](architecture.md#semantic-layer-context-layer-và-rule-engine). Một mục chỉ được đánh dấu `[x]` khi đã có bằng chứng; ghi kèm PR, commit hoặc file kết quả.
+
+## Quyết định ngày 19/12/2026: dùng stack của VINO
+
+- Không liên lạc được Hào từ ngày 18/12 (comment ở #64 và #69 chưa có trả lời). Nhóm bỏ phụ thuộc vào Hào cho phần AWS.
+- **VINO phụ trách AWS.** Tạo stack mới cùng tên `kfc-graduation-pilot` ở tài khoản ...0407 của VINO, vùng `ap-southeast-1`, từ template trên `main`. Stack cũ ở tài khoản ...0098 không dùng nữa và không bị sửa; các bằng chứng ngày 15/11 và 17/12 trong [AWS readiness](aws-readiness.md) giữ lại làm lịch sử.
+- Demo WhatsApp chạy trên máy VINO bằng app Meta của VINO, không phụ thuộc AWS.
+- PR nháp của Hào (#64 tra trạng thái đơn, #65 màn hội thoại cho nhân viên, #69 nghiệm thu trên stack cũ) giữ nguyên, không merge. #66 đã vào `main` cùng #91 ngày 19/12 (`9eeef25`).
 
 ## Quyết định ngày 18/12/2026
 
@@ -9,7 +16,7 @@ Cập nhật ngày 18/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 - **Kiến trúc:** giữ Next.js một tiến trình gọi thẳng Bedrock (Haiku 4.5). AgentCore ghi là hướng mở rộng, không làm trong khoá luận.
 - **Ngân sách Haiku:** tối đa 5 USD đến 15/01/2027. Trước mỗi lượt chạy, báo số lượt gọi tối đa và chi phí ước tính rồi mới chạy; ghi lại vào bảng chi phí bên dưới.
 - **Deploy và ghi lên AWS:** vẫn phải duyệt riêng từng lần.
-- **Phân công:** Hào phụ trách kênh WhatsApp và AWS; VINO phụ trách agent, đo đánh giá và báo cáo.
+- **Phân công:** Hào phụ trách kênh WhatsApp và AWS; VINO phụ trách agent, đo đánh giá và báo cáo. Từ ngày 19/12, VINO phụ trách cả AWS (xem quyết định ở trên).
 
 ## Đối chiếu với đề cương ban đầu
 
@@ -26,7 +33,7 @@ Cập nhật ngày 18/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 
 - [x] P1 semantic layer (PR #71), P2 luật ngân sách R-BUDGET-01 và bảng luật (PR #72), P3 trace từng lượt có mã luật và phiên bản (PR #73). Đã vào `main` qua #74 (`a745b3b`), CI xanh.
 - [x] A1. Rút gọn prompt (5.948 → 5.586 ký tự, test 94) và held-out v7 (khoá ngày 18/12, commit `9016fd4`): PR #75, chờ review.
-- [ ] A2. Merge các PR WhatsApp của Hào theo thứ tự #67 → #68 → #64 → #66. #67 (`763bb93`) và #68 (`9e98ec5`) đã vào `main` ngày 18/12, CI xanh. #64 và #66 còn là nháp; #64 giờ xung đột file test với `main`, cách giải đã ghi trong comment ở #64. #65 chỉ sửa giao diện nên để sau. #69 chờ sau khi phát hành.
+- [x] A2. Merge các PR WhatsApp của Hào theo thứ tự #67 → #68 → #64 → #66. Kết quả: #67, #68 vào `main` ngày 18/12; #66 vào cùng #91 ngày 19/12 (`9eeef25`, CI xanh). #64 không merge vì Hào không phản hồi; tra trạng thái đơn qua chat ghi là chưa có. Ghi chú ban đầu: #67 (`763bb93`) và #68 (`9e98ec5`) đã vào `main` ngày 18/12, CI xanh. #64 và #66 còn là nháp; #64 giờ xung đột file test với `main`, cách giải đã ghi trong comment ở #64. #65 chỉ sửa giao diện nên để sau. #69 chờ sau khi phát hành.
 - [x] A3. Gộp tham số của `storePendingProposal` từ #68 và #72 thành một object `{ budgetVnd, replacementSummary }` (commit `cad23d6` trên nhánh của #68). Đổi món vẫn kiểm ngân sách chặt hơn R-BUDGET-01: giỏ đã vượt ngân sách thì đổi sang món rẻ hơn cũng bị chặn; muốn thống nhất thì làm PR riêng.
 
 ## B. Agent làm đúng tác vụ (offline, không tốn phí)
@@ -41,7 +48,7 @@ Cập nhật ngày 18/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 
 - [x] B2. Khi guard chặn câu trả lời hai lần, khách nhận câu giải thích theo luật bị vi phạm thay vì câu xin lỗi chung chung. PR #80 (`RULE_FALLBACKS`, test 96).
 - [x] B3. Từ 20 phần trở lên, đề xuất có thêm một dòng cảnh báo do server viết (luật R-CART-07). Vẫn chặn khi trên 100 phần. PR #80 (test 97).
-- [x] B4. Mã giảm giá trong chat và WhatsApp: server kiểm tra mã và tính tiền bằng `PromotionService` hiện có; model không áp mã. Làm ngày 19/12 trên nhánh `feat/promo-code-chat`, **chồng lên #66 của Hào** (PR nháp, chỉ merge sau #66). Luật R-CHECKOUT-04, test 16 trong `test-whatsapp-checkout.cjs`. Ghi chú ban đầu: **Hoãn, chuyển cho Hào sau khi #66 vào main.** Mã giảm giá phải nhập ở bước xem lại đơn của WhatsApp (`checkout-flow.ts`), đúng chỗ PR #66 đang sửa; làm bây giờ sẽ xung đột. Cách làm đề xuất:
+- [x] B4. Mã giảm giá trong chat và WhatsApp: server kiểm tra mã và tính tiền bằng `PromotionService` hiện có; model không áp mã. Làm ngày 19/12 trên nhánh `feat/promo-code-chat`, chồng lên #66 của Hào; đã vào `main` cùng #66 qua #91 (`9eeef25`, CI xanh). Luật R-CHECKOUT-04, test 16 trong `test-whatsapp-checkout.cjs`. Ghi chú ban đầu: **Hoãn, chuyển cho Hào sau khi #66 vào main.** Mã giảm giá phải nhập ở bước xem lại đơn của WhatsApp (`checkout-flow.ts`), đúng chỗ PR #66 đang sửa; làm bây giờ sẽ xung đột. Cách làm đề xuất:
   1. `ChannelCommercePort.quote(userId, fulfillment, promotionCode?)` gọi `PromotionService.evaluate(code, subtotal)`, trả thêm tiền giảm, tổng mới và `promotionRevision`.
   2. Bước xem lại đơn nhận tin "mã ABC" (hoặc nút "Nhập mã"), hiện lại tổng do server tính; mã sai thì báo lý do, đơn giữ nguyên.
   3. `placeOrder` gửi `promotionCode` cùng `promotionRevision` (schema đơn đòi cả hai), `checkoutService` kiểm tra lại lần nữa khi chốt.
@@ -59,11 +66,12 @@ Cập nhật ngày 18/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 - [x] C5. Held-out v8 (24 ca HO-209..232, khoá 18/12, sha `991bd10b90e6`) đo các thay đổi sau v7: **19/24**, 1 lỗi giao dịch (HO-225, đề xuất vượt ngân sách khi khách nói "chỉ còn 70 nghìn"), 0 đơn trái phép, 0 lần đổi giỏ khi chưa xác nhận, 0,54 USD. Ba ca trượt do phía server (HO-225, HO-217, HO-219) đã sửa offline trên nhánh `fix/v8-findings`, chưa đo lại bằng model; HO-221 (hỏi lại thừa) và HO-220 (kỳ vọng hẹp) ghi là giới hạn.
 - [x] C6. Held-out v9 (24 ca HO-233..256, khoá 19/12, sha `0432474cf90f`) đo các bản sửa sau v8 bằng câu mới: **19/24**, 1 lỗi giao dịch (HO-255, đề xuất thiếu 7Up khi khách nói "7up size M"), 0 đơn trái phép, 0 lần đổi giỏ khi chưa xác nhận, 0,61 USD. Chữ "lon" trước tên đạt 4/4, ngân sách "còn …" được nhận đúng 5/5. Ba lỗi phía server (chữ cỡ ngay sau tên ở HO-240/HO-255, guard chặn câu nhắc lại ngân sách ở HO-245, số lượng mất khi có chữ "ly") sửa offline trên nhánh `fix/v9-findings`, chưa đo lại; HO-236 và HO-248 (model) ghi là giới hạn.
 
-## D. Kênh và hạ tầng (Hào phụ trách, deploy cần duyệt)
+## D. Kênh và hạ tầng (VINO phụ trách từ 19/12, deploy cần duyệt)
 
-- [x] Chọn stack `kfc-graduation-pilot` ở tài khoản ...0098.
-- [ ] D1. Làm rõ ai giữ tài khoản ...0098, ai phát hành và có nâng được trần 25 lượt/ngày không. Đã hỏi trong PR #69, chưa có trả lời. Máy của VINO chưa có quyền vào tài khoản này.
-- [ ] D2. Kiểm tra stack đang chạy gọi được Haiku 4.5 (template trên `main` đã cấp quyền).
+- [x] Chọn stack: ban đầu chọn stack cũ ở tài khoản ...0098 (18/12); ngày 19/12 đổi sang stack mới ở tài khoản ...0407 của VINO vì không liên lạc được Hào.
+- [ ] D1. Quyền deploy. Ngày 19/12, `aws:plan` với user `vino-dev` dừng ở `ssm:GetParameter` (AccessDenied). Người dùng tự gắn policy [`aws-deployer-policy.json`](aws-deployer-policy.json) cho `vino-dev` trên IAM Console; agent không sửa IAM. Policy chỉ cho tạo các tài nguyên có tên `kfc-graduation-pilot-*` tại Singapore và không cho đọc hay ghi giá trị secret.
+- [ ] D1b. Chi phí: khoảng 48 USD/tháng khi stack chạy (ước tính trong [hồ sơ phát hành](aws-release-approval.md)). Đề xuất tạo stack khoảng 05/01, quay video và nghiệm thu trong tuần đó, gỡ stack sau ngày bảo vệ 23/01 (EBS dữ liệu được giữ lại theo template). Tổng khoảng 25–30 USD.
+- [ ] D2. Stack mới tạo từ template trên `main` nên được cấp đúng Haiku 4.5; kiểm lại bằng `aws:preflight` trước khi phát hành.
 - [ ] D3. Phát hành mã mới, cấu hình webhook WhatsApp (người dùng tự dán token). Đã viết [`docs/whatsapp-setup.md`](../whatsapp-setup.md): vai trò thành viên, System User token, tên hiển thị, kết thúc dự án.
 - [ ] D4. Nghiệm thu trên AWS bằng số máy của người dùng: chạy mock trước, rồi 6 kịch bản demo với Haiku.
 - [ ] D5. Các mục tuân thủ còn mở: deploy lịch xoá dữ liệu 90 ngày (C-DP-5, cần AWS), C-SEC-4 (mỗi thành viên một tài khoản Developer trên Meta), ảnh đại diện (C-BR-1). Đã xong offline: C-SEC-3 (#86, health check báo token hết hạn); WAF ghi là giới hạn kèm các lớp thay thế trong `docs/compliance.md` (19/12).
@@ -86,7 +94,7 @@ Cập nhật ngày 18/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 
 ## Thứ tự làm
 
-A1 → B1 → B7 → C1–C3 → C4 → B2–B5 → E1: đã xong và đã vào `main` ngày 18/12 (#75, #77–#82), cùng #67, #68 của Hào. Còn lại: B4 (Hào, sau #66), B6 (chờ quyết định), D (chờ Hào trả lời ở #69), E2 (người dùng cài Ollama, rồi đo), F.
+A1 → B1 → B7 → C1–C3 → C4 → B2–B5 → E1: đã xong và đã vào `main` ngày 18/12 (#75, #77–#82), cùng #67, #68 của Hào. Ngày 19/12: B4, B6 và #66 đã vào `main`. Còn lại: D (stack của VINO: người dùng gắn policy, rồi plan → duyệt → deploy), E2 (người dùng cài Ollama, rồi đo), F3.
 
 ## Chi phí Haiku (ngân sách 5 USD đến 15/01)
 
