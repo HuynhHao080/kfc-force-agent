@@ -17,6 +17,7 @@ Hồ sơ này bám theo mã nguồn và kết quả chạy của KFC Force Agent
 | [Phiếu đồng ý tham gia](participant-consent.md) | Quy trình và nội dung phiếu cho người thử WhatsApp (C-DP-7) |
 | [Thử nghiệm với người dùng](user-trial.md) | Kịch bản 7 nhiệm vụ, phiếu ghi, khảo sát SUS và cách tổng hợp |
 | [Khung báo cáo](report-outline.md)      | Cấu trúc chương để sinh viên biên tập                       |
+| [Bản nháp chương cài đặt](report-implementation.md) | Chương 4: công nghệ, cấu trúc mã, agent và tool, đặt đơn, kênh WhatsApp, quản trị, lưu trữ, triển khai AWS |
 | [Bản nháp chương đánh giá](report-evaluation.md) | Chương 5: bộ giữ riêng, 7 chỉ số, so với baseline, giới hạn |
 | [Nguồn tham khảo](references.md)        | Nguồn chính thức và nội dung áp dụng                        |
 

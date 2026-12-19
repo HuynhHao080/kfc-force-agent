@@ -30,7 +30,7 @@ Mô tả nguồn giá server, UUID/hạn/signature, thu hồi phiên và expecte
 
 ## Chương 4 — Cài đặt
 
-Trình bày phân hệ khách, account, chat, giỏ, checkout, quản trị, báo cáo, persistence. Chọn đoạn mã ngắn minh hoạ ranh giới quyền/commit thay vì chép nguyên file. Ảnh phải từ bản chạy thật và không lộ credential/contact thật.
+Bản nháp: [chương 4](report-implementation.md). Trình bày phân hệ khách, account, chat, giỏ, checkout, quản trị, báo cáo, persistence. Chọn đoạn mã ngắn minh hoạ ranh giới quyền/commit thay vì chép nguyên file. Ảnh phải từ bản chạy thật và không lộ credential/contact thật.
 
 Với Bedrock, mô tả adapter đã cài. Haiku 4.5 đã chạy thật trong các lượt đo có duyệt (xem chương 5); test và CI vẫn dùng mock. Bản trên AWS chưa nghiệm thu bằng đơn đặt từ điện thoại thật, nên không ghi "đã triển khai" cho kênh WhatsApp.
 
