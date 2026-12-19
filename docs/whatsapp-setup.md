@@ -24,6 +24,9 @@ Giao diện Meta hay đổi tên mục; các bước dưới đây mô tả vi�
 |---|---|---|
 | Thử nhanh trên máy một người | Token tạm ở trang API Setup | Hết hạn sau khoảng 24 giờ |
 | Môi trường dùng chung, AWS | **System User token** | Bắt buộc theo C-SEC-3 |
+| AWS, khi chưa tạo được System User | Token người dùng đã gia hạn (khoảng 60 ngày) | Ngoại lệ tạm thời, ghi ở C-SEC-3 trong [bảng tuân thủ](compliance.md) |
+
+Ngày 19/12/2026 tạo System User bị Meta từ chối ("Lỗi thực hiện truy vấn") vì tài khoản quản trị chưa xong xác thực 2 bước. Cách tạm thời: lấy token người dùng có hai quyền `whatsapp_business_messaging` và `whatsapp_business_management` ở Trình khám phá API Đồ thị, rồi gia hạn ở [trình gỡ lỗi mã truy cập](https://developers.facebook.com/tools/debug/accesstoken/) bằng nút **Gia hạn mã truy cập**. Token này gắn với tài khoản Facebook của người tạo: đổi mật khẩu hoặc rời doanh nghiệp thì token mất hiệu lực. Khi xong 2FA, thay bằng System User token theo các bước dưới.
 
 Tạo System User token:
 
