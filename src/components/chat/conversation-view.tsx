@@ -71,7 +71,7 @@ export function ConversationView({
       <div className="conversation-heading">
         <span className="assistant-avatar" aria-hidden="true">✦</span>
         <div>
-          <h1 id="conversation-title">Đặt món KFC</h1>
+          <h1 id="conversation-title">Đặt món</h1>
           <p role="status">
             <i className={shopOpen ? "green-dot" : "closed-dot"} aria-hidden="true" />{" "}
             {busy ? "Trợ lý đang trả lời…" : shopMessage ?? "Nhắn món bạn muốn, mình lo phần còn lại"}

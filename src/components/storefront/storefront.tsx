@@ -1019,7 +1019,7 @@ export function Storefront() {
           <Link
             href="/"
             className="wordmark"
-            aria-label="KFC Force Agent, trang chủ"
+            aria-label="Force Agent Demo, trang chủ"
           >
             <span className="brand-stripes" aria-hidden="true">
               <i />
@@ -1027,7 +1027,7 @@ export function Storefront() {
               <i />
             </span>
             <strong>
-              KFC<span>FORCE AGENT</span>
+              FORCE<span>AGENT DEMO</span>
             </strong>
           </Link>
           <nav
@@ -1194,7 +1194,7 @@ export function Storefront() {
           <div className="hero-copy">
             <span className="eyebrow light">{purchaseAssistant ? "Thực đơn KFC Việt Nam" : "GIÒN TỪ MIẾNG ĐẦU · NGON ĐẾN MIẾNG CUỐI"}</span>
             <h1>
-              {purchaseAssistant ? <>Lên bữa KFC<span className="hero-title-continuation"> cùng agent.</span></> : <>Bụng đói?<br /><em>Có KFC đây.</em></>}
+              {purchaseAssistant ? <>Lên bữa KFC<span className="hero-title-continuation"> cùng agent.</span></> : <>Bụng đói?<br /><em>Có món ngon đây.</em></>}
             </h1>
             <p>
               {purchaseAssistant ? "Nêu ngân sách và món bạn thích. Agent tra thực đơn, chọn phương án để bạn duyệt." : <>Chọn món bạn mê, thêm chút giòn vui.<br />Bữa ngon chỉ cách vài lần chạm.</>}
@@ -1500,7 +1500,7 @@ export function Storefront() {
                           className={`food-art-label${categories.find(entry => entry.id === item.categoryId)?.name.toLocaleLowerCase("vi-VN").includes("ưu đãi") ? " is-promo" : ""}`}
                           aria-hidden="true"
                         >
-                          {categories.find(entry => entry.id === item.categoryId)?.name ?? "KFC"}
+                          {categories.find(entry => entry.id === item.categoryId)?.name ?? "Món"}
                         </span>
                         <span className="food-art-index" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
                         <MenuImage
@@ -1598,7 +1598,7 @@ export function Storefront() {
         )}
         {view !== "chat" && <footer className="site-footer scroll-reveal">
           <strong>IT’S FINGER LICKIN’ GOOD.</strong>
-          <p>{purchaseAssistant ? "KFC Force Agent · Trợ lý lựa chọn món độc lập · Đặt hàng tại KFC Việt Nam" : "Project học tập KFC Force Agent · Giá và thực đơn minh hoạ"}</p>
+          <p>{purchaseAssistant ? "KFC Force Agent · Trợ lý lựa chọn món độc lập · Đặt hàng tại KFC Việt Nam" : "Project học tập Force Agent Demo · Giá và thực đơn minh hoạ"}</p>
           <span className="brand-stripes" aria-hidden="true">
             <i />
             <i />

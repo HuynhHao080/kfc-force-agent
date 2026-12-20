@@ -10,7 +10,7 @@ import { PrintReceiptButton } from "@/components/storefront/print-receipt-button
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
-  title: "Phiếu đơn demo | KFC Force Agent",
+  title: "Phiếu đơn demo | Force Agent Demo",
   robots: { index: false, follow: false },
 };
 export default async function ReceiptPage({
@@ -41,7 +41,7 @@ export default async function ReceiptPage({
       <article className="receipt-paper" aria-labelledby="receipt-title">
         <header className="receipt-header">
           <strong className="receipt-brand">
-            KFC <span>FORCE AGENT</span>
+            FORCE <span>AGENT DEMO</span>
           </strong>
           <span className="status-badge">DỮ LIỆU DEMO</span>
         </header>
@@ -128,7 +128,7 @@ export default async function ReceiptPage({
         <footer className="receipt-disclaimer">
           <strong>Chưa thu tiền · Không phải hoá đơn VAT</strong>
           <p>
-            Project học tập KFC Force Agent. Phiếu này không xác nhận thanh
+            Project học tập Force Agent Demo. Phiếu này không xác nhận thanh
             toán, không gửi đơn đến nhà hàng hoặc đơn vị giao hàng thật.
           </p>
           <p>

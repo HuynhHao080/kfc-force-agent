@@ -54,7 +54,7 @@ export function AssistantPanel({
           <i />
         </span>
         <div>
-          <h2 id={`${id}-title`}>KFC Agent</h2>
+          <h2 id={`${id}-title`}>Force Agent</h2>
           {busy ? (
             <p>Đang xử lý yêu cầu…</p>
           ) : usage ? (
