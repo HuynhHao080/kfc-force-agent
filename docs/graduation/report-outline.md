@@ -10,13 +10,13 @@ Cập nhật số liệu từ report ở lần chạy cuối. Phân biệt parse
 
 ## Chương 1 — Giới thiệu
 
-Nêu bài toán đồng bộ hội thoại–giỏ–giá–vận hành; mục tiêu, đối tượng, phạm vi, phương pháp phát triển. Giải thích vì sao thêm hội thoại nhưng không cho model tự ghi dữ liệu. Truy vết tới requirements.md.
+Bản nháp: [chương 1](report-introduction.md). Nêu bài toán đồng bộ hội thoại–giỏ–giá–vận hành; mục tiêu, đối tượng, phạm vi, phương pháp phát triển. Giải thích vì sao thêm hội thoại nhưng không cho model tự ghi dữ liệu. Truy vết tới requirements.md.
 
 Không thêm số liệu thị trường, khảo sát hoặc so sánh đối thủ nếu chưa có nguồn và dữ liệu phù hợp.
 
 ## Chương 2 — Cơ sở kỹ thuật và liên quan
 
-Trình bày App Router/Route Handlers, Client Components, kiến trúc chia lớp, repository/provider, structured output, policy, confirmation, transaction, idempotency, state machine và session.
+Bản nháp: [chương 2](report-background.md). Trình bày App Router/Route Handlers, Client Components, kiến trúc chia lớp, repository/provider, structured output, policy, confirmation, transaction, idempotency, state machine và session.
 
 Dùng nguồn chính thức trong references.md. Nếu cần nghiên cứu liên quan, sinh viên phải chọn và phân tích paper thực sự phù hợp. Tài liệu SDK không thay cho literature review hoặc bằng chứng hiệu quả thuật toán.
 
