@@ -1,5 +1,6 @@
 import type { InboundQueue } from "../queue";
 import { normalizeWebhook } from "./normalize";
+import { maskWaId } from "./identity";
 import { sameSecret, verifySignature } from "./signature";
 
 /** Phản hồi không phụ thuộc framework; cổng Next.js và cổng Lambda tự dịch sang định dạng của mình. */
@@ -12,6 +13,38 @@ export interface WebhookResponse {
 export const MAX_WEBHOOK_BYTES = 1_000_000;
 
 const reply = (status: number, body: string): WebhookResponse => ({ status, body });
+
+const record = (value: unknown): Record<string, unknown> | null =>
+  value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+const items = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+/** Mô tả lỗi của Meta có thể chứa số; che mọi dãy từ 7 chữ số trở lên và cắt ngắn. */
+const safeText = (value: unknown): string | null =>
+  typeof value === "string" ? value.replace(/\d{7,}/g, "***").slice(0, 160) : null;
+
+/**
+ * Meta báo giao tin thất bại qua status callback (`statuses[].status === "failed"`), sau khi lệnh gửi đã trả 200.
+ * Ghi một dòng log cho mỗi lần thất bại: mã lỗi, mô tả, số người nhận đã che. Không ghi nội dung tin hay mã tin.
+ * Trạng thái sent/delivered/read không ghi log.
+ */
+export function logDeliveryFailures(payload: unknown): number {
+  let count = 0;
+  for (const entry of items(record(payload)?.entry))
+    for (const change of items(record(entry)?.changes))
+      for (const status of items(record(record(change)?.value)?.statuses)) {
+        const item = record(status);
+        if (!item || item.status !== "failed") continue;
+        const error = record(items(item.errors)[0]);
+        const recipient = typeof item.recipient_id === "string" ? maskWaId(item.recipient_id) : null;
+        console.warn("whatsapp_delivery_failed", JSON.stringify({
+          code: typeof error?.code === "number" ? error.code : null,
+          title: safeText(error?.title),
+          details: safeText(record(error?.error_data)?.details),
+          to: recipient,
+        }));
+        count++;
+      }
+  return count;
+}
 
 /**
  * GET: Meta xác minh URL webhook. Đúng hub.mode=subscribe và hub.verify_token thì trả hub.challenge.
@@ -47,6 +80,7 @@ export async function handleNotification(input: {
   } catch {
     return reply(400, "Invalid JSON");
   }
+  logDeliveryFailures(payload);
   const messages = normalizeWebhook(payload);
   try {
     if (messages.length) await input.queue.enqueue(messages);

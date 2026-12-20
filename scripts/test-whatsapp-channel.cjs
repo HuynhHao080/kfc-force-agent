@@ -8,7 +8,7 @@ const fixtures = require("../tests/data/whatsapp/meta-webhooks.json");
 const { verifySignature, sameSecret } = require("../src/lib/channels/whatsapp/signature.ts");
 const { normalizeWebhook } = require("../src/lib/channels/whatsapp/normalize.ts");
 const { createLocalInboundQueue } = require("../src/lib/channels/queue.ts");
-const { handleNotification, handleVerification } = require("../src/lib/channels/whatsapp/webhook.ts");
+const { handleNotification, handleVerification, logDeliveryFailures } = require("../src/lib/channels/whatsapp/webhook.ts");
 const { channelUserId, maskWaId, vietnamPhoneFromWaId } = require("../src/lib/channels/whatsapp/identity.ts");
 const { toGraphPayloads, createWhatsAppSender, splitText, WHATSAPP_LIMITS } = require("../src/lib/channels/whatsapp/sender.ts");
 const { UNSUPPORTED_REPLY } = require("../src/lib/channels/whatsapp/replies.ts");
@@ -254,6 +254,31 @@ test("10 Next.js route: GET verification; POST is refused until it can answer, a
     "the local route never pretends to use SQS");
   for (const key of ["WHATSAPP_VERIFY_TOKEN", "WHATSAPP_APP_SECRET", "CHANNEL_QUEUE_DRIVER"]) delete process.env[key];
   assert.equal((await route.GET(new Request(url + "?hub.mode=subscribe&hub.verify_token=verify-me&hub.challenge=42"))).status, 503, "unconfigured: fail closed");
+});
+
+test("12 delivery failures: a failed status callback is logged with its code and a masked number; delivered is silent", async () => {
+  const failed = JSON.parse(JSON.stringify(fixtures.status));
+  failed.entry[0].changes[0].value.statuses = [
+    { id: "wamid.TEST_OUT_2", status: "failed", timestamp: "1763769901", recipient_id: "84900000001",
+      errors: [{ code: 131026, title: "Message undeliverable", error_data: { details: "Unable to deliver to 84900000001" } }] },
+    { id: "wamid.TEST_OUT_3", status: "delivered", timestamp: "1763769902", recipient_id: "84900000002" },
+  ];
+  let count;
+  const logs = await captureLogs(async () => { count = logDeliveryFailures(failed); });
+  assert.equal(count, 1);
+  assert.match(logs, /whatsapp_delivery_failed/);
+  assert.match(logs, /131026/);
+  assert.match(logs, /Message undeliverable/);
+  assert.doesNotMatch(logs, /84900000001|84900000002|wamid/, "no full number or message id in logs");
+  const raw = bytes(failed);
+  const queue = recorder();
+  const routeLogs = await captureLogs(async () => {
+    assert.equal((await handleNotification({ rawBody: raw, signature: sign(raw), appSecret: SECRET, queue })).status, 200);
+  });
+  assert.match(routeLogs, /whatsapp_delivery_failed/, "the webhook logs it before acknowledging");
+  assert.equal(queue.seen.length, 0, "status callbacks are still not enqueued");
+  assert.equal(await captureLogs(async () => { logDeliveryFailures(fixtures.status); }), "", "delivered status: no log");
+  assert.equal(logDeliveryFailures(null) + logDeliveryFailures({ entry: "x" }), 0, "odd payloads are ignored");
 });
 
 test("11 Lambda adapter (API Gateway HTTP API): GET, POST with base64 body, other methods", async () => {
