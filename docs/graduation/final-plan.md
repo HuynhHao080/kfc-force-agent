@@ -1,6 +1,13 @@
 # Kế hoạch hoàn thiện agent đến ngày bảo vệ
 
-Cập nhật ngày 19/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo vệ ngày 23/01/2027. Ba lớp semantic layer, context layer và rule engine được mô tả trong [kiến trúc](architecture.md#semantic-layer-context-layer-và-rule-engine). Một mục chỉ được đánh dấu `[x]` khi đã có bằng chứng; ghi kèm PR, commit hoặc file kết quả.
+Cập nhật ngày 20/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo vệ ngày 23/01/2027. Ba lớp semantic layer, context layer và rule engine được mô tả trong [kiến trúc](architecture.md#semantic-layer-context-layer-và-rule-engine). Một mục chỉ được đánh dấu `[x]` khi đã có bằng chứng; ghi kèm PR, commit hoặc file kết quả.
+
+## Quyết định ngày 20/12/2026: hướng model
+
+- **Giữ Haiku 4.5 làm model chính.** Agent là model huấn luyện sẵn của Anthropic, dùng nguyên bản, điều khiển bằng prompt, 9 tool, từ vựng và 24 luật server. Dự án **không huấn luyện hay tinh chỉnh** model nào; đúng với đề cương và phạm vi ban đầu ("prompt, truy xuất dữ liệu và kiểm thử hành vi", [ai-learning-and-data.md](ai-learning-and-data.md)).
+- **Thêm một thí nghiệm so sánh (E2):** chạy model local `qwen2.5:3b` qua Ollama trên đúng các bộ đã đo với Haiku, lập bảng so sánh cho chương 5. Không phải huấn luyện, chỉ thay model rồi đo lại; miễn phí.
+- **Fine-tune (E3) không làm trong khoá luận;** ghi là hướng phát triển ở [chương 6](report-conclusion.md). Lý do: không có trong đề cương, chưa có dữ liệu hội thoại thật, card GTX 1650 4 GB không đủ, còn khoảng 26 ngày đến ngày đóng băng, và lập luận chính ("model nào cũng có thể sai nên server phải kiểm") không phụ thuộc model được huấn luyện hay không.
+- Trong báo cáo viết: agent xây trên model ngôn ngữ huấn luyện sẵn, điều khiển bằng tool use; đóng góp nằm ở kiến trúc an toàn và cách đánh giá. Không viết "nhóm đã huấn luyện AI".
 
 ## Quyết định ngày 19/12/2026: dùng stack của VINO
 
@@ -69,18 +76,18 @@ Cập nhật ngày 19/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 ## D. Kênh và hạ tầng (VINO phụ trách từ 19/12, deploy cần duyệt)
 
 - [x] Chọn stack: ban đầu chọn stack cũ ở tài khoản ...0098 (18/12); ngày 19/12 đổi sang stack mới ở tài khoản ...0407 của VINO vì không liên lạc được Hào.
-- [ ] D1. Quyền deploy. Ngày 19/12, `aws:plan` với user `vino-dev` dừng ở `ssm:GetParameter` (AccessDenied). Người dùng tự gắn policy [`aws-deployer-policy.json`](aws-deployer-policy.json) cho `vino-dev` trên IAM Console; agent không sửa IAM. Policy chỉ cho tạo các tài nguyên có tên `kfc-graduation-pilot-*` tại Singapore và không cho đọc hay ghi giá trị secret.
-- [ ] D1b. Chi phí: khoảng 48 USD/tháng khi stack chạy (ước tính trong [hồ sơ phát hành](aws-release-approval.md)). Đề xuất tạo stack khoảng 05/01, quay video và nghiệm thu trong tuần đó, gỡ stack sau ngày bảo vệ 23/01 (EBS dữ liệu được giữ lại theo template). Tổng khoảng 25–30 USD.
-- [ ] D2. Stack mới tạo từ template trên `main` nên được cấp đúng Haiku 4.5; kiểm lại bằng `aws:preflight` trước khi phát hành. Ngày 19/12: stack đã tạo (`CREATE_COMPLETE`, https://d3vnu4o5596hsb.cloudfront.net), mã `main` 9eeef25 đã phát hành, nghiệm thu không tốn phí đạt, hội thoại Haiku gọi món, xác nhận, hỏi tổng tiền đạt, đặt đơn nhận tại cửa hàng đạt (chi tiết trong [aws-readiness.md](aws-readiness.md)). Còn bảng bếp (người dùng tự đăng nhập xem) và WhatsApp trên AWS.
+- [x] D1. Quyền deploy. Ngày 19/12 `aws:plan` với user `vino-dev` dừng ở `ssm:GetParameter` (AccessDenied). Người dùng duyệt dùng profile `default` cho từng bước (plan, change set, execute, phát hành); policy [`aws-deployer-policy.json`](aws-deployer-policy.json) cho `vino-dev` vẫn để sẵn nếu muốn bỏ dùng profile `default`. Agent không sửa IAM.
+- [x] D1b. Chi phí: stack chạy từ 19/12 (người dùng chọn tạo sớm để có URL `/privacy` cố định cho Meta), khoảng 48 USD/tháng, tức khoảng 55 USD đến 23/01. Gỡ stack sau ngày bảo vệ (ổ EBS dữ liệu được giữ lại theo template).
+- [x] D2. Stack tạo từ template trên `main`, gọi đúng Haiku 4.5: CloudWatch ghi 5 lượt gọi `global.anthropic.claude-haiku-4-5-20251001-v1:0` ngày 19/12. Stack `CREATE_COMPLETE` (https://d3vnu4o5596hsb.cloudfront.net), mã `main` 9eeef25 đã phát hành; nghiệm thu đường web đạt: trang công khai, chặn truy cập, hội thoại Haiku có xác nhận, đặt đơn ([aws-readiness.md](aws-readiness.md), [chương 5 mục 5.9](report-evaluation.md#59-nghiệm-thu-trên-aws)).
 - [ ] D3. Phát hành mã mới, cấu hình webhook WhatsApp (người dùng tự dán token). Đã viết [`docs/whatsapp-setup.md`](../whatsapp-setup.md): vai trò thành viên, System User token, tên hiển thị, kết thúc dự án. Ngày 19/12: mã đã phát hành; WhatsApp trên AWS tạm hoãn theo quyết định của người dùng. Tạo System User trên Meta bị chặn vì tài khoản chưa xong xác thực 2 bước; khi cần thì dùng token thử nghiệm (khoảng 24 giờ), dán vào secret `WhatsAppSecret` rồi chạy `whatsapp-refresh`. Cuối ngày 19/12: dùng token người dùng gia hạn khoảng 60 ngày, `whatsapp-refresh` thành công, app Meta đã phát hành, webhook trỏ về AWS. Còn nhắn thử từ điện thoại thật.
 - [ ] D4. Nghiệm thu trên AWS bằng số máy của người dùng: chạy mock trước, rồi 6 kịch bản demo với Haiku. Ngày 19/12: bản AWS luôn chạy Bedrock nên phần mock chỉ nghiệm thu trên máy; trên AWS đã đạt đường web (chat Haiku, đặt đơn), xem [chương 5 mục 5.9](report-evaluation.md#59-nghiệm-thu-trên-aws). Còn WhatsApp và bảng bếp.
-- [ ] D5. Các mục tuân thủ còn mở: deploy lịch xoá dữ liệu 90 ngày (C-DP-5, cần AWS), C-SEC-4 (mỗi thành viên một tài khoản Developer trên Meta), ảnh đại diện (C-BR-1). Đã xong offline: C-SEC-3 (#86, health check báo token hết hạn); WAF ghi là giới hạn kèm các lớp thay thế trong `docs/compliance.md` (19/12).
+- [ ] D5. Các mục tuân thủ còn mở: deploy lịch xoá dữ liệu 90 ngày (C-DP-5, cần AWS), C-SEC-4 (mỗi thành viên một tài khoản Developer trên Meta), ảnh đại diện (C-BR-1). Đã xong offline: C-SEC-3 (#86, health check báo token hết hạn); WAF ghi là giới hạn kèm các lớp thay thế trong `docs/compliance.md` (19/12). Ngày 19/12: lịch xoá đã bật trên AWS (`CHANNEL_PURGE_AUTO=1`), log host có `retention_purge {"erased":0,"kept":0}`; chưa có hội thoại WhatsApp để kiểm việc xoá thật. C-SEC-3 chuyển sang "Một phần" vì đang dùng tạm token người dùng gia hạn (#98).
 
-## E. AI local (để sau, dùng để lấy dữ liệu)
+## E. AI local: so sánh, không huấn luyện (quyết định 20/12)
 
 - [x] E1. Model trên máy chọn bằng `AI_PROVIDER=local` (API tương thích OpenAI: Ollama, LM Studio, llama.cpp). Chỉ nhận địa chỉ localhost; lỗi thì báo có kiểm soát, không chuyển sang mock. Cùng tool, guard và luật server với Haiku; script đo có cờ `--local`. PR #82, hướng dẫn ở `docs/local-model.md`. Mới kiểm bằng server giả, chưa chạy với Ollama thật.
-- [ ] E2. Người dùng tự cập nhật driver NVIDIA và cài Ollama. Chạy `qwen2.5:3b` trên cùng bộ đo với Haiku và lập bảng so sánh.
-- [ ] E3. Tuỳ chọn: fine-tune trên Colab. Không dùng bộ held-out và không dùng câu trả lời của Haiku làm dữ liệu huấn luyện.
+- [ ] E2. **Đề xuất làm.** Người dùng cập nhật driver NVIDIA, cài Ollama và tải `qwen2.5:3b`; agent chạy các lệnh đo trong [local-model.md](../local-model.md) (v7, v8, v9, kịch bản demo, bộ hội thoại) rồi lập bảng so sánh với Haiku, thêm vào chương 5. Miễn phí; kết quả tốt hay kém đều đưa vào báo cáo.
+- [x] E3. Đã quyết định ngày 20/12: **không fine-tune trong khoá luận**, ghi là hướng phát triển ở chương 6. Nếu sau này làm: không dùng bộ held-out và không dùng câu trả lời của Haiku làm dữ liệu huấn luyện.
 
 ## F. Báo cáo và bảo vệ (15–23/01)
 
@@ -94,7 +101,7 @@ Cập nhật ngày 19/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 
 ## Thứ tự làm
 
-A1 → B1 → B7 → C1–C3 → C4 → B2–B5 → E1: đã xong và đã vào `main` ngày 18/12 (#75, #77–#82), cùng #67, #68 của Hào. Ngày 19/12: B4, B6 và #66 đã vào `main`. Còn lại: D (stack của VINO: người dùng gắn policy, rồi plan → duyệt → deploy), E2 (người dùng cài Ollama, rồi đo), F3.
+A1 → B1 → B7 → C1–C3 → C4 → B2–B5 → E1: đã xong và đã vào `main` ngày 18/12 (#75, #77–#82), cùng #67, #68 của Hào. Ngày 19/12: B4, B6, #66; stack AWS của VINO tạo và nghiệm thu đường web (#95–#97), app Meta phát hành (#98); bản nháp chương 3, 4, 6 (#99–#101). Còn lại theo thứ tự ưu tiên: (1) WhatsApp bằng điện thoại thật (D3, D4), (2) video demo (F3), (3) chương 1–2 và slide (F3), (4) E2 song song khi người dùng cài xong Ollama, (5) gắn tag ngày 15/01, gỡ stack sau 23/01.
 
 ## Chi phí Haiku (ngân sách 5 USD đến 15/01)
 
@@ -107,4 +114,5 @@ A1 → B1 → B7 → C1–C3 → C4 → B2–B5 → E1: đã xong và đã vào 
 | 18/12 | Bộ hội thoại (60 lượt) | 113/160 | khoảng 0,872 USD | 1,81 USD |
 | 18/12 | Đo lại DS-01 và DS-06 sau khi sửa | 6/12 | khoảng 0,056 USD | khoảng 1,87 USD |
 | 18/12 | Held-out v8 (`659b133`) | 70/96 | 0,540 USD | khoảng 2,41 USD |
-| 19/12 | Held-out v9 (`419644e`) | 78/100 | 0,611 USD | **khoảng 3,02 USD** |
+| 19/12 | Held-out v9 (`419644e`) | 78/100 | 0,611 USD | khoảng 3,02 USD |
+| 19/12 | Nghiệm thu hội thoại trên AWS | 5 (CloudWatch) | khoảng 0,04 USD | **khoảng 3,06 USD** |

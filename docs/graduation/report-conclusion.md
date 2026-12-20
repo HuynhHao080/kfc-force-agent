@@ -4,7 +4,7 @@ Bản nháp để sinh viên biên tập lại theo lời của mình. Số li�
 
 ## 6.1 Tóm tắt
 
-Đề tài xây dựng một hệ thống đặt món qua chat bằng tiếng Việt, kênh chính là WhatsApp. Khách nhắn tin tự nhiên; một model ngôn ngữ (Claude Haiku 4.5 trên Amazon Bedrock) hiểu yêu cầu, tra thực đơn qua tool và **đề xuất** thay đổi giỏ. Server kiểm đề xuất theo 24 luật có mã và chỉ ghi giỏ khi khách bấm nút xác nhận; đơn chỉ được tạo khi khách bấm "Đặt đơn" ở bản xem lại. Đơn lên bảng bếp và đi theo máy trạng thái có ghi sự kiện. Hệ thống chạy được trên máy (miễn phí, model giả) và trên AWS (một máy EC2 sau CloudFront).
+Đề tài xây dựng một hệ thống đặt món qua chat bằng tiếng Việt, kênh chính là WhatsApp. Khách nhắn tin tự nhiên; một model ngôn ngữ (Claude Haiku 4.5 trên Amazon Bedrock) hiểu yêu cầu, tra thực đơn qua tool và **đề xuất** thay đổi giỏ. Server kiểm đề xuất theo 24 luật có mã và chỉ ghi giỏ khi khách bấm nút xác nhận; đơn chỉ được tạo khi khách bấm "Đặt đơn" ở bản xem lại. Đơn lên bảng bếp và đi theo máy trạng thái có ghi sự kiện. Hệ thống chạy được trên máy (miễn phí, model giả) và trên AWS (một máy EC2 sau CloudFront). Đề tài dùng nguyên bản model huấn luyện sẵn, không huấn luyện hay tinh chỉnh model; phần đề tài xây dựng là mọi thứ quanh model: tool, luật, bước xác nhận, đặt đơn và cách đo.
 
 ## 6.2 Đối chiếu mục tiêu với bằng chứng
 
@@ -51,7 +51,8 @@ Các đóng góp dưới đây là đóng góp **kỹ thuật** có bằng chứ
 
 - **Chạy nhiều tiến trình:** chuyển sang kho dữ liệu có giao dịch có điều kiện (adapter DynamoDB đã có) và hàng đợi ngoài (adapter SQS đã có); kèm nghiệm thu giao dịch tương đương bản hiện tại.
 - **Thử với người dùng thật** theo kịch bản 5 người đã soạn, dùng hội thoại thật (đã che thông tin) làm bộ câu đánh giá độc lập.
-- **So sánh model local** (Ollama) với Haiku trên cùng bộ đo, xem có giảm được chi phí và giữ dữ liệu trên máy không.
+- **So sánh model local** (Ollama) với Haiku trên cùng bộ đo, xem có giảm được chi phí và giữ dữ liệu trên máy không. [CẬP NHẬT: nếu đã chạy E2 thì chuyển kết quả sang chương 5 và bỏ dòng này.]
+- **Tinh chỉnh (fine-tune) một model nhỏ** từ hội thoại thật đã che thông tin, rồi đo trên bộ giữ riêng chưa dùng. Khoá luận chưa làm vì chưa có dữ liệu thật và không nằm trong đề cương; luật server và bước xác nhận vẫn giữ nguyên dù dùng model nào.
 - **Mở rộng từ vựng và luật** từ dữ liệu thật thay vì từ ca lỗi do người viết; đo độ dao động bằng cách chạy mỗi ca nhiều lần.
 - **Vận hành thật:** System User token, nhiều nhân viên có phân quyền, thanh toán, nối POS, WAF.
 

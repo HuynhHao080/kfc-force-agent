@@ -103,6 +103,8 @@ Câu trả lời của Haiku thay đổi giữa các lần chạy. Cột "kỳ v
 
 | Câu hỏi | Trả lời ngắn | Bằng chứng |
 |---|---|---|
+| Agent này do nhóm huấn luyện hay là Haiku? | Là Haiku 4.5 huấn luyện sẵn, dùng nguyên bản; nhóm không huấn luyện model. Nhóm xây phần quanh model: prompt, 9 tool, từ vựng, 24 luật, nút xác nhận, đặt đơn và cách đo. Thiết kế đúng với mọi model, vì model nào cũng có thể sai | Chương 3 mục 3.7, chương 4 mục 4.1 |
+| Sao không tự huấn luyện model? | Không nằm trong đề cương; chưa có hội thoại thật để làm dữ liệu; câu hỏi nghiên cứu là về kiến trúc chứ không về model. Fine-tune là hướng phát triển [CẬP NHẬT: nếu đã có bảng so sánh model local (E2) thì dẫn ra đây] | Chương 6 mục 6.6, `final-plan.md` quyết định 20/12 |
 | AI có tự đặt đơn được không? | Không. Model không có tool ghi giỏ hay tạo đơn; mọi thay đổi chờ khách bấm nút, server kiểm giá và dữ liệu hiện tại | Bảng "model làm gì, server làm gì"; Unauthorized Order 0 trên các bộ held-out |
 | Sao biết model không học thuộc bộ test? | Bộ held-out khoá trước khi chạy và không dùng để sửa code. Lỗi thật tìm thấy được sửa bằng test dùng câu khác, rồi đo lại bằng bộ câu mới | Chương 5, mục 5.3 và 5.8 |
 | Vì sao chậm hơn baseline? | Mỗi lượt cần 2–4 lượt gọi model (tra thực đơn, xem giỏ, đề xuất) và bước kiểm câu trả lời. 3–5 giây vẫn chấp nhận được với đặt món qua chat | Chương 5, mục 5.7 |
