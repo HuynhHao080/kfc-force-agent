@@ -95,6 +95,28 @@ Cập nhật ngày 20/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 - [x] F2. Chương đánh giá dùng kết quả C2 và C4, cùng bảng 7 chỉ số từ B7. Bản nháp: [report-evaluation.md](report-evaluation.md).
 - [ ] F3. Slide, video demo WhatsApp dự phòng. Ngày 15/01 đóng băng mã và gắn tag. Đã có bản chuẩn bị: [dàn ý slide, kịch bản video, checklist tag](defense-demo.md). Còn lại do người phụ trách tự làm: tạo slide, quay video bằng điện thoại thật, gắn tag.
 
+## Việc người dùng cần tự làm (cập nhật 20/12)
+
+Agent không làm được các việc dưới vì cần tài khoản, mật khẩu, điện thoại hoặc quyết định của người dùng.
+
+**Ưu tiên cao (tuần này):**
+- [ ] Lưu webhook trên Meta: dán verify token (secret `WhatsAppVerifySecret`) vào ô Xác minh mã, bấm **Xác minh và lưu**, kiểm `messages` ở trạng thái Đã đăng ký.
+- [ ] Nhắn thử từ số đã đăng ký (kết thúc bằng 676) tới số test +1 555 170 1071, rồi báo agent kiểm trên host. Xong thì agent sửa các chỗ [CẬP NHẬT] ở chương 1, 4, 5, 6.
+- [ ] Đăng nhập `/admin` (mật khẩu trong secret `AdminSecret`), chụp ảnh đơn thử #9645AB12 trên Bảng bếp, rồi huỷ đơn đó.
+- [ ] Review và merge các PR tài liệu đang mở.
+
+**Trước ngày đóng băng 15/01:**
+- [ ] Quay video demo theo [kịch bản](defense-demo.md) (mỗi lần quay dưới 0,3 USD tiền Haiku).
+- [ ] Biên tập 6 chương nháp theo lời của mình; điền trường, khoa, giảng viên, niên khoá, tên đề tài; tự chọn bài báo cho mục 2.10.
+- [ ] Hoàn thiện slide (`bao-ve/slide-bao-ve-nhap.pptx`): tên ở slide 1, sửa ô vàng ở slide 13 và ô 6 ở slide 14 sau khi nghiệm thu WhatsApp.
+- [ ] Chụp các ảnh trong [chương 4 mục 4.11](report-implementation.md#411-ảnh-cần-chụp-từ-bản-chạy-thật).
+- [ ] E2 (khuyên làm): cập nhật driver NVIDIA, cài Ollama, chạy `ollama pull qwen2.5:3b`, rồi báo agent chạy đo.
+- [ ] Meta: đổi ảnh đại diện (C-BR-1, không dùng logo thương hiệu thật); mời từng thành viên vai trò Developer (C-SEC-4); khi xong xác thực 2 bước thì tạo System User token thay token đang dùng (C-SEC-3).
+- [ ] Ngày 15/01: gắn tag `v1.0-defense` theo [checklist](defense-demo.md).
+
+**Sau ngày bảo vệ 23/01:**
+- [ ] Duyệt cho agent gỡ stack AWS (khoảng 1,6 USD/ngày khi còn chạy); thu hồi token Meta.
+
 ## Để sau: thử với 5 người thật
 
 Đã có [phiếu đồng ý](participant-consent.md) và [kịch bản thử](user-trial.md); phiếu còn trống tên đề tài, các mốc ngày và kênh liên hệ. Chỉ làm khi D4 đã xong. Nếu muốn dùng hội thoại thử nghiệm để huấn luyện AI local thì phải ghi mục đích này vào phiếu trước (C-DP-5).
