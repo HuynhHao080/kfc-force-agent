@@ -14,7 +14,7 @@ Bản nháp để sinh viên biên tập lại theo lời của mình. Số li�
 | AI không tự ghi giỏ hay tạo đơn sai | Held-out v7, v8, v9: 0 đơn trái phép và 0 lần giỏ đổi khi chưa xác nhận ở cả ba bộ; baseline "User → LLM → Order" đổi giỏ khi chưa xác nhận ở 16/29 lượt (v7) và tạo một đơn sai tổng ở kịch bản demo | Đã đo bằng model thật |
 | Giá và tổng tiền do server quyết định | Luật R-PRICE-01, R-CHECKOUT-01..04; test nghiệp vụ và smoke HTTP; trên AWS, đơn có tổng tiền bị sửa bị từ chối | Đã test, đã nghiệm thu trên AWS qua web |
 | Đặt đơn an toàn khi mất phản hồi | Khoá idempotency kèm hash nội dung; gửi lại cùng request trả về đúng đơn (test và nghiệm thu AWS ngày 19/12) | Đã test, đã nghiệm thu trên AWS qua web |
-| Vận hành có kiểm soát | Máy trạng thái với `expectedStatus`, sự kiện cho mỗi bước; khách chỉ huỷ khi đơn còn CONFIRMED | Đã test. Bảng bếp trên AWS chưa kiểm [CẬP NHẬT] |
+| Vận hành có kiểm soát | Máy trạng thái với `expectedStatus`, sự kiện cho mỗi bước; khách chỉ huỷ khi đơn còn CONFIRMED | Đã test; trên AWS một đơn đi đủ CONFIRMED → PREPARING → READY → COMPLETED trên bảng bếp (19–20/12) |
 | Dùng AI thật và triển khai AWS (yêu cầu của giảng viên ngày 09/11) | Các lượt đo Haiku 4.5 ngày 18–19/12 (khoảng 3,06 USD); stack AWS tạo ngày 19/12, nghiệm thu đường web và một hội thoại Haiku | Đạt cho đường web; WhatsApp: chiều vào và câu trả lời của agent đạt, chiều ra bị Meta chặn |
 | Tái lập | `npm run check` chạy toàn bộ kiểm tra offline không cần tài khoản cloud; CI chạy trên Ubuntu và Windows cho mỗi PR | Đạt |
 | Thử với người dùng thật | Đã có phiếu đồng ý và kịch bản thử 5 người | **Chưa làm** |
