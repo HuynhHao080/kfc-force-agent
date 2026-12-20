@@ -2,6 +2,12 @@
 
 Cập nhật ngày 20/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo vệ ngày 23/01/2027. Ba lớp semantic layer, context layer và rule engine được mô tả trong [kiến trúc](architecture.md#semantic-layer-context-layer-và-rule-engine). Một mục chỉ được đánh dấu `[x]` khi đã có bằng chứng; ghi kèm PR, commit hoặc file kết quả.
 
+## Quyết định ngày 20/12/2026: kênh demo là web chat
+
+- Ngày 20/12 tin WhatsApp thật tới AWS và agent trả lời đúng, nhưng Meta chặn mọi tin trả lời (lỗi 131031 "Business Account locked"): trang quản lý tài sản doanh nghiệp "Force Agent Demo" bị Meta hạn chế tự động từ 07/12/2026.
+- Kháng nghị đòi tải giấy tờ tuỳ thân lên Meta. Người dùng chọn **không kháng nghị** (sản phẩm học tập, không muốn gửi giấy tờ). Không tạo tài khoản Meta mới để né hạn chế.
+- **Demo khi bảo vệ dùng web chat trên stack AWS** (cùng agent, cùng luật, cùng bước xác nhận). WhatsApp trình bày bằng bằng chứng: tin vào, câu trả lời của agent và lỗi của Meta. Báo cáo và slide ghi WhatsApp chiều ra là giới hạn do Meta.
+
 ## Quyết định ngày 20/12/2026: hướng model
 
 - **Giữ Haiku 4.5 làm model chính.** Agent là model huấn luyện sẵn của Anthropic, dùng nguyên bản, điều khiển bằng prompt, 9 tool, từ vựng và 24 luật server. Dự án **không huấn luyện hay tinh chỉnh** model nào; đúng với đề cương và phạm vi ban đầu ("prompt, truy xuất dữ liệu và kiểm thử hành vi", [ai-learning-and-data.md](ai-learning-and-data.md)).
@@ -19,7 +25,7 @@ Cập nhật ngày 20/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 ## Quyết định ngày 18/12/2026
 
 - **Ưu tiên:** hoàn thiện agent để làm đúng các tác vụ và thao tác trước. Đợt thử với 5 người thật để sau, chỉ làm nếu phần D xong kịp.
-- **Kênh chính khi bảo vệ:** WhatsApp. Web chat giữ lại cho nhân viên và để dự phòng.
+- **Kênh chính khi bảo vệ:** WhatsApp. Web chat giữ lại cho nhân viên và để dự phòng. *(Thay bằng quyết định ngày 20/12: demo bằng web chat.)*
 - **Kiến trúc:** giữ Next.js một tiến trình gọi thẳng Bedrock (Haiku 4.5). AgentCore ghi là hướng mở rộng, không làm trong khoá luận.
 - **Ngân sách Haiku:** tối đa 5 USD đến 15/01/2027. Trước mỗi lượt chạy, báo số lượt gọi tối đa và chi phí ước tính rồi mới chạy; ghi lại vào bảng chi phí bên dưới.
 - **Deploy và ghi lên AWS:** vẫn phải duyệt riêng từng lần.
@@ -101,18 +107,19 @@ Agent không làm được các việc dưới vì cần tài khoản, mật kh�
 
 **Ưu tiên cao (tuần này):**
 - [x] Lưu webhook trên Meta, gắn tài khoản WhatsApp vào app (`subscribed_apps`), nhắn thử từ số …676 (20/12): tin tới AWS và agent trả lời đúng.
-- [ ] **Yêu cầu Meta xem xét lại hạn chế** của trang quản lý tài sản doanh nghiệp "Force Agent Demo" (Trang chủ hỗ trợ doanh nghiệp → Tổng quan về tài khoản → Force Agent Demo → yêu cầu xem xét). Tin trả lời đang bị chặn với lỗi 131031 "Business Account locked"; chỉ quản trị viên làm được. Nên bật xác thực 2 bước trước khi gửi yêu cầu.
-- [ ] Nếu Meta gỡ hạn chế: nhắn thử lại, rồi báo agent sửa các chỗ [CẬP NHẬT] ở chương 1, 4, 5, 6. Nếu đến khoảng 05/01 chưa gỡ: dùng web chat trên AWS làm kênh demo chính và ghi WhatsApp chiều ra là giới hạn do Meta (agent sẽ cập nhật báo cáo và slide).
+- [x] Quyết định 20/12: không kháng nghị hạn chế của Meta; demo bằng web chat. Báo cáo và slide đã cập nhật theo hướng này.
+- [ ] Trên trang Hội thoại của `/admin`, bấm **trả lại cho AI** hội thoại của số …676 (đang ở chế độ nhân viên từ lúc thử).
+- [ ] Chụp ảnh bằng chứng WhatsApp (che số): tab Hội thoại có tin khách và câu trả lời AI; dòng lỗi 131031 ở mục "Kiểm tra webhook thử nghiệm" của trang Thử nghiệm API.
 - [ ] Đăng nhập `/admin` (mật khẩu trong secret `AdminSecret`), chụp ảnh đơn thử #9645AB12 trên Bảng bếp, rồi huỷ đơn đó.
 - [ ] Review và merge các PR tài liệu đang mở.
 
 **Trước ngày đóng băng 15/01:**
-- [ ] Quay video demo theo [kịch bản](defense-demo.md) (mỗi lần quay dưới 0,3 USD tiền Haiku).
+- [ ] Quay video demo **web chat trên AWS** theo [kịch bản](defense-demo.md) (mỗi lần quay dưới 0,3 USD tiền Haiku; trần trên AWS là 40 lượt gọi mỗi ngày, đủ khoảng một lần quay mỗi ngày).
 - [ ] Biên tập 6 chương nháp theo lời của mình; điền trường, khoa, giảng viên, niên khoá, tên đề tài; tự chọn bài báo cho mục 2.10.
 - [ ] Hoàn thiện slide (`bao-ve/slide-bao-ve-nhap.pptx`): tên ở slide 1, sửa ô vàng ở slide 13 và ô 6 ở slide 14 sau khi nghiệm thu WhatsApp.
 - [ ] Chụp các ảnh trong [chương 4 mục 4.11](report-implementation.md#411-ảnh-cần-chụp-từ-bản-chạy-thật).
 - [ ] E2 (khuyên làm): cập nhật driver NVIDIA, cài Ollama, chạy `ollama pull qwen2.5:3b`, rồi báo agent chạy đo.
-- [ ] Meta: đổi ảnh đại diện (C-BR-1, không dùng logo thương hiệu thật); mời từng thành viên vai trò Developer (C-SEC-4); khi xong xác thực 2 bước thì tạo System User token thay token đang dùng (C-SEC-3).
+- [x] ~~Meta: đổi ảnh đại diện, mời thành viên, System User token~~: không cần nữa vì không dùng WhatsApp để demo (quyết định 20/12).
 - [ ] Ngày 15/01: gắn tag `v1.0-defense` theo [checklist](defense-demo.md).
 
 **Sau ngày bảo vệ 23/01:**
