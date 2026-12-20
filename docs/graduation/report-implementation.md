@@ -178,7 +178,7 @@ Template `infra/aws/stack.json` khai báo 24 tài nguyên ở vùng Singapore:
 
 Bản AWS luôn chạy với `AI_PROVIDER=bedrock` và `WHATSAPP_ENV=test`. Truy cập thẳng IP máy chủ bị chặn; chỉ vào được qua CloudFront.
 
-**Trạng thái** (chi tiết ở [AWS readiness](aws-readiness.md) và [chương 5 mục 5.9](report-evaluation.md#59-nghiệm-thu-trên-aws)): stack tạo ngày 19/12/2026, đã nghiệm thu đường web (trang công khai, chặn truy cập, hội thoại Haiku có xác nhận, đặt đơn). WhatsApp đã cấu hình và app Meta đã phát hành. Ngày 20/12 tin WhatsApp thật tới AWS và agent trả lời đúng, nhưng Meta chặn tin trả lời (lỗi 131031) vì trang quản lý tài sản doanh nghiệp bị hạn chế; demo dùng web chat. Bảng bếp trên AWS chưa kiểm. Chi phí chạy stack khoảng 48 USD mỗi tháng; dự kiến gỡ sau ngày bảo vệ.
+**Trạng thái** (chi tiết ở [AWS readiness](aws-readiness.md) và [chương 5 mục 5.9](report-evaluation.md#59-nghiệm-thu-trên-aws)): stack tạo ngày 19/12/2026, đã nghiệm thu đường web (trang công khai, chặn truy cập, hội thoại Haiku có xác nhận, đặt đơn). WhatsApp đã cấu hình và app Meta đã phát hành. Ngày 20/12 tin WhatsApp thật tới AWS và agent trả lời đúng, nhưng Meta chặn tin trả lời (lỗi 131031) vì trang quản lý tài sản doanh nghiệp bị hạn chế; demo dùng web chat. Bảng bếp trên AWS: một đơn thử đi đủ bốn trạng thái (19–20/12). Chi phí chạy stack khoảng 48 USD mỗi tháng; dự kiến gỡ sau ngày bảo vệ.
 
 ## 4.10 Kiểm thử tự động
 
