@@ -94,12 +94,12 @@ Khi viết, nêu rõ đề tài giống và khác các nghiên cứu đó ở đ
 
 ## Tài liệu tham khảo (nguồn kỹ thuật)
 
-Các nguồn 1–4 lấy từ [references.md](references.md). Khi nộp, chuyển sang kiểu trích dẫn của trường và ghi ngày truy cập.
+Các nguồn 1–4 lấy từ [references.md](references.md); nguồn 6–7 đã kiểm tra mở được ngày 20/12/2026. Khi nộp, chuyển sang kiểu trích dẫn của trường và ghi ngày truy cập.
 
 1. Next.js — Route Handlers. https://nextjs.org/docs/app/getting-started/route-handlers
 2. Node.js — crypto (scrypt, HMAC, timingSafeEqual). https://nodejs.org/api/crypto.html
 3. OWASP — Password Storage Cheat Sheet. https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html
 4. AWS — Amazon Bedrock InvokeModel API reference. https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InvokeModel.html
 5. Meta — WhatsApp Cloud API. https://developers.facebook.com/docs/whatsapp/cloud-api
-6. [BỔ SUNG] Anthropic — tài liệu tool use của Claude API.
-7. [BỔ SUNG] AWS — tài liệu CloudFormation change set và Secrets Manager.
+6. Anthropic — Tool use with Claude. https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview ; AWS — Anthropic Claude Messages API trên Amazon Bedrock. https://docs.aws.amazon.com/bedrock/latest/userguide/model-parameters-anthropic-claude-messages.html
+7. AWS — Updating stacks using change sets (CloudFormation). https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/using-cfn-updating-stacks-changesets.html ; AWS — What is AWS Secrets Manager? https://docs.aws.amazon.com/secretsmanager/latest/userguide/intro.html

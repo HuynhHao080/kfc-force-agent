@@ -1,6 +1,6 @@
 # Bản nháp chương 6: Kết luận
 
-Bản nháp để sinh viên biên tập lại theo lời của mình. Số liệu lấy từ [chương 5](report-evaluation.md) và [AWS readiness](aws-readiness.md) ngày 19/12/2026. Chỗ ghi **[CẬP NHẬT]** là phần còn phụ thuộc việc chưa làm (nghiệm thu WhatsApp bằng điện thoại thật, số liệu chốt khi đóng băng mã 15/01): sửa lại hoặc xoá trước khi nộp.
+Bản nháp để sinh viên biên tập lại theo lời của mình. Số liệu lấy từ [chương 5](report-evaluation.md) và [AWS readiness](aws-readiness.md) ngày 19/12/2026. Kết quả nghiệm thu WhatsApp ngày 20/12 đã được đưa vào; trước khi nộp chỉ cần soát lại số liệu khi đóng băng mã 15/01.
 
 ## 6.1 Tóm tắt
 
