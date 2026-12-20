@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "KFC Force Agent",
+  title: "Force Agent Demo",
   description: "AI-Powered Conversational Ordering System",
 };
 

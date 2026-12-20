@@ -97,7 +97,7 @@ async function doctor(base) {
       "customer page",
       "/chat",
       200,
-      async (r) => (await r.text()).includes("KFC Force Agent"),
+      async (r) => (await r.text()).includes("Force Agent Demo"),
     ],
     [
       "staff page",

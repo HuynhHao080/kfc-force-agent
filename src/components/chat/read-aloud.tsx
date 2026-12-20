@@ -32,7 +32,7 @@ export function ReadAloud({ content }: { content: string }) {
     }
     window.speechSynthesis.cancel();
     const next = new SpeechSynthesisUtterance(
-      content.replace(/https:\/\/\S+/g, "liên kết KFC").slice(0, 2000),
+      content.replace(/https:\/\/\S+/g, "liên kết").slice(0, 2000),
     );
     next.lang = "vi-VN";
     next.rate = 1;

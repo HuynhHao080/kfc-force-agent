@@ -63,7 +63,7 @@ function reviewText(draft: CheckoutDraft, quote: ChannelQuote): string {
     `Người nhận: ${draft.customerName} · ${draft.phone}`,
     "Bấm “Đặt đơn” để gửi đơn tới cửa hàng.",
     "Bạn có thể bấm “Sửa thông tin” nếu cần thay đổi.",
-    quote.promotion ? "Nhắn “bỏ mã” nếu không muốn dùng mã giảm giá." : "Có mã giảm giá? Nhắn “mã” kèm mã, ví dụ “mã KFC20”.",
+    quote.promotion ? "Nhắn “bỏ mã” nếu không muốn dùng mã giảm giá." : "Có mã giảm giá? Nhắn “mã” kèm mã, ví dụ “mã GIAM20”.",
   ].join("\n");
 }
 

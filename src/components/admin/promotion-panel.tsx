@@ -232,7 +232,7 @@ function PromotionEditor({
             pattern="(?:[A-Za-z0-9_]|-){3,24}"
             defaultValue={entry?.code}
             readOnly={!!entry}
-            placeholder="KFC20"
+            placeholder="GIAM20"
           />
         </label>
         <label>

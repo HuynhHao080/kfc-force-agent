@@ -383,7 +383,7 @@ export function AdminConsole() {
     <div className="admin-shell">
       <aside className="admin-sidebar">
         <Link href="/chat" className="admin-brand">
-          KFC<span>OPERATIONS</span>
+          FORCE<span>OPERATIONS</span>
         </Link>
         <p className="admin-side-caption">Không gian vận hành</p>
         <nav aria-label="Quản trị">
@@ -443,7 +443,7 @@ export function AdminConsole() {
       <main className="admin-main">
         <header className="admin-header">
           <div>
-            <span className="eyebrow">KFC FORCE AGENT / QUẢN TRỊ</span>
+            <span className="eyebrow">FORCE AGENT DEMO / QUẢN TRỊ</span>
             <h1>
               {tab === "conversations" ? "Khi khách cần người thật." : tab === "feedback" ? "Sau bữa ăn, lắng nghe khách." : tab === "shop" ? "Mở cửa đúng lúc. Nhận đơn đúng điều kiện." : tab === "kitchen" ? "Nhịp bếp. Theo từng đơn." : tab === "orders"
                 ? "Bếp sẵn sàng. Đơn lên thôi."
@@ -1048,7 +1048,7 @@ export function AdminConsole() {
           </>
         )}
         <footer className="admin-footer">
-          KFC Force Agent · Hệ thống quản trị phục vụ khóa luận · Mọi trạng thái
+          Force Agent Demo · Hệ thống quản trị phục vụ khóa luận · Mọi trạng thái
           là nội bộ demo
         </footer>
       </main>
