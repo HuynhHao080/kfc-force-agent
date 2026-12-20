@@ -100,8 +100,9 @@ Cập nhật ngày 20/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 Agent không làm được các việc dưới vì cần tài khoản, mật khẩu, điện thoại hoặc quyết định của người dùng.
 
 **Ưu tiên cao (tuần này):**
-- [ ] Lưu webhook trên Meta: dán verify token (secret `WhatsAppVerifySecret`) vào ô Xác minh mã, bấm **Xác minh và lưu**, kiểm `messages` ở trạng thái Đã đăng ký.
-- [ ] Nhắn thử từ số đã đăng ký (kết thúc bằng 676) tới số test +1 555 170 1071, rồi báo agent kiểm trên host. Xong thì agent sửa các chỗ [CẬP NHẬT] ở chương 1, 4, 5, 6.
+- [x] Lưu webhook trên Meta, gắn tài khoản WhatsApp vào app (`subscribed_apps`), nhắn thử từ số …676 (20/12): tin tới AWS và agent trả lời đúng.
+- [ ] **Yêu cầu Meta xem xét lại hạn chế** của trang quản lý tài sản doanh nghiệp "Force Agent Demo" (Trang chủ hỗ trợ doanh nghiệp → Tổng quan về tài khoản → Force Agent Demo → yêu cầu xem xét). Tin trả lời đang bị chặn với lỗi 131031 "Business Account locked"; chỉ quản trị viên làm được. Nên bật xác thực 2 bước trước khi gửi yêu cầu.
+- [ ] Nếu Meta gỡ hạn chế: nhắn thử lại, rồi báo agent sửa các chỗ [CẬP NHẬT] ở chương 1, 4, 5, 6. Nếu đến khoảng 05/01 chưa gỡ: dùng web chat trên AWS làm kênh demo chính và ghi WhatsApp chiều ra là giới hạn do Meta (agent sẽ cập nhật báo cáo và slide).
 - [ ] Đăng nhập `/admin` (mật khẩu trong secret `AdminSecret`), chụp ảnh đơn thử #9645AB12 trên Bảng bếp, rồi huỷ đơn đó.
 - [ ] Review và merge các PR tài liệu đang mở.
 
