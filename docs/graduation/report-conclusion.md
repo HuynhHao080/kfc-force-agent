@@ -10,12 +10,12 @@ Bản nháp để sinh viên biên tập lại theo lời của mình. Số li�
 
 | Mục tiêu | Bằng chứng | Trạng thái |
 |---|---|---|
-| Đặt món qua chat, không cần cài ứng dụng | Luồng WhatsApp từ tin nhắn đến bảng bếp: `test:whatsapp-channel`, `test:whatsapp-checkout`, 6 kịch bản demo (`test:demo`), smoke HTTP có một đơn WhatsApp đi đến bảng bếp | Đã cài đặt, đã test offline. Trên AWS: đã cấu hình WhatsApp và phát hành app Meta, **chưa nghiệm thu bằng điện thoại thật** [CẬP NHẬT] |
+| Đặt món qua chat, không cần cài ứng dụng | Luồng WhatsApp từ tin nhắn đến bảng bếp: `test:whatsapp-channel`, `test:whatsapp-checkout`, 6 kịch bản demo (`test:demo`), smoke HTTP có một đơn WhatsApp đi đến bảng bếp | Đã cài đặt, đã test offline. Trên AWS: tin WhatsApp thật tới server và agent trả lời đúng (20/12), nhưng **Meta chặn tin trả lời** (lỗi 131031) vì tài khoản doanh nghiệp bị hạn chế; demo dùng web chat trên AWS |
 | AI không tự ghi giỏ hay tạo đơn sai | Held-out v7, v8, v9: 0 đơn trái phép và 0 lần giỏ đổi khi chưa xác nhận ở cả ba bộ; baseline "User → LLM → Order" đổi giỏ khi chưa xác nhận ở 16/29 lượt (v7) và tạo một đơn sai tổng ở kịch bản demo | Đã đo bằng model thật |
 | Giá và tổng tiền do server quyết định | Luật R-PRICE-01, R-CHECKOUT-01..04; test nghiệp vụ và smoke HTTP; trên AWS, đơn có tổng tiền bị sửa bị từ chối | Đã test, đã nghiệm thu trên AWS qua web |
 | Đặt đơn an toàn khi mất phản hồi | Khoá idempotency kèm hash nội dung; gửi lại cùng request trả về đúng đơn (test và nghiệm thu AWS ngày 19/12) | Đã test, đã nghiệm thu trên AWS qua web |
 | Vận hành có kiểm soát | Máy trạng thái với `expectedStatus`, sự kiện cho mỗi bước; khách chỉ huỷ khi đơn còn CONFIRMED | Đã test. Bảng bếp trên AWS chưa kiểm [CẬP NHẬT] |
-| Dùng AI thật và triển khai AWS (yêu cầu của giảng viên ngày 09/11) | Các lượt đo Haiku 4.5 ngày 18–19/12 (khoảng 3,06 USD); stack AWS tạo ngày 19/12, nghiệm thu đường web và một hội thoại Haiku | Đạt cho đường web; WhatsApp trên AWS [CẬP NHẬT] |
+| Dùng AI thật và triển khai AWS (yêu cầu của giảng viên ngày 09/11) | Các lượt đo Haiku 4.5 ngày 18–19/12 (khoảng 3,06 USD); stack AWS tạo ngày 19/12, nghiệm thu đường web và một hội thoại Haiku | Đạt cho đường web; WhatsApp: chiều vào và câu trả lời của agent đạt, chiều ra bị Meta chặn |
 | Tái lập | `npm run check` chạy toàn bộ kiểm tra offline không cần tài khoản cloud; CI chạy trên Ubuntu và Windows cho mỗi PR | Đạt |
 | Thử với người dùng thật | Đã có phiếu đồng ý và kịch bản thử 5 người | **Chưa làm** |
 
@@ -44,7 +44,7 @@ Các đóng góp dưới đây là đóng góp **kỹ thuật** có bằng chứ
 - **Luật chỉ chặn những cách nói mà nó nhận ra:** mỗi lượt đo mới vẫn tìm thấy vài cách nói chưa xử lý (ví dụ "chỉ còn 70 nghìn" ở v8). Các đề xuất sai này vẫn phải chờ khách bấm xác nhận nên giỏ không đổi, nhưng khách nhận đề xuất chưa đúng ý.
 - **Prompt và luật lớn dần** theo các ca lỗi đã gặp; điểm trên các bộ đã dùng để sửa lạc quan hơn thực tế.
 - **Chưa có người dùng thật** và chưa đo model chạy trên máy (đã có code chuyển sang Ollama, chưa chạy với model thật).
-- **WhatsApp trên AWS chưa nghiệm thu bằng điện thoại thật;** stack dùng tạm token người dùng gia hạn thay cho System User token (mục C-SEC-3). [CẬP NHẬT]
+- **WhatsApp chiều ra bị Meta chặn:** tài khoản doanh nghiệp trên Meta bị hạn chế tự động từ 07/12/2026 nên tin trả lời không tới điện thoại (lỗi 131031); kháng nghị đòi tải giấy tờ tuỳ thân và nhóm chọn không làm. Kênh WhatsApp vì vậy chỉ nghiệm thu được chiều vào và câu trả lời của agent; demo dùng web chat. Stack cũng dùng tạm token người dùng gia hạn thay cho System User token (mục C-SEC-3).
 - Không có thanh toán trực tuyến, POS hay WAF; giá là giá demo.
 
 ## 6.6 Hướng phát triển
@@ -54,6 +54,7 @@ Các đóng góp dưới đây là đóng góp **kỹ thuật** có bằng chứ
 - **So sánh model local** (Ollama) với Haiku trên cùng bộ đo, xem có giảm được chi phí và giữ dữ liệu trên máy không. [CẬP NHẬT: nếu đã chạy E2 thì chuyển kết quả sang chương 5 và bỏ dòng này.]
 - **Tinh chỉnh (fine-tune) một model nhỏ** từ hội thoại thật đã che thông tin, rồi đo trên bộ giữ riêng chưa dùng. Khoá luận chưa làm vì chưa có dữ liệu thật và không nằm trong đề cương; luật server và bước xác nhận vẫn giữ nguyên dù dùng model nào.
 - **Mở rộng từ vựng và luật** từ dữ liệu thật thay vì từ ca lỗi do người viết; đo độ dao động bằng cách chạy mỗi ca nhiều lần.
+- **Gỡ hạn chế trên Meta hoặc dùng tài khoản doanh nghiệp đã xác minh** để nghiệm thu WhatsApp chiều ra; không tạo tài khoản mới để né hạn chế.
 - **Vận hành thật:** System User token, nhiều nhân viên có phân quyền, thanh toán, nối POS, WAF.
 
 ## 6.7 Bài học rút ra

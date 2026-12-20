@@ -51,7 +51,7 @@ Hệ thống dùng tên hiển thị "Force Agent Demo" và không đại diện
 
 ## 1.6 Kết quả chính
 
-Trên bộ câu giữ riêng v7, hệ thống đạt 23/24 ca, không có đơn trái phép và không có lần nào giỏ đổi khi khách chưa xác nhận; cách "User → LLM → Order" đổi giỏ khi chưa xác nhận ở 16/29 lượt. Đổi lại, hệ thống chậm hơn khoảng 3 lần (trung vị 3,7 giây so với 1,1 giây). Hệ thống đã chạy trên AWS và qua nghiệm thu đường web ngày 19/12/2026 [CẬP NHẬT: thêm kết quả nghiệm thu WhatsApp bằng điện thoại thật]. Chi tiết ở chương 5 và 6.
+Trên bộ câu giữ riêng v7, hệ thống đạt 23/24 ca, không có đơn trái phép và không có lần nào giỏ đổi khi khách chưa xác nhận; cách "User → LLM → Order" đổi giỏ khi chưa xác nhận ở 16/29 lượt. Đổi lại, hệ thống chậm hơn khoảng 3 lần (trung vị 3,7 giây so với 1,1 giây). Hệ thống đã chạy trên AWS và qua nghiệm thu đường web ngày 19/12/2026. Ngày 20/12, kênh WhatsApp nhận được tin thật và agent trả lời đúng, nhưng Meta chặn tin trả lời (lỗi 131031 "Business Account locked") vì trang quản lý tài sản doanh nghiệp bị hạn chế tự động từ 07/12/2026; nhóm không kháng nghị bằng giấy tờ tuỳ thân và dùng web chat trên AWS làm kênh demo. Chi tiết ở chương 5 và 6.
 
 ## 1.7 Cấu trúc báo cáo
 

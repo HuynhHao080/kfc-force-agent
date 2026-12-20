@@ -4,7 +4,7 @@
 
 ## Tóm tắt gợi ý
 
-Đề tài xây dựng hệ thống đặt món tiếng Việt qua chat, kênh chính là WhatsApp, kèm trang quản trị và bảng bếp. Agent dùng nguyên bản model huấn luyện sẵn (Claude Haiku 4.5 trên Amazon Bedrock), không huấn luyện lại; model chỉ đề xuất thay đổi giỏ qua tool, server kiểm 24 luật và chỉ ghi khi khách bấm xác nhận. Trên bộ câu giữ riêng v7, hệ thống đạt 23/24 ca, không có đơn trái phép hay giỏ đổi khi chưa xác nhận, trong khi cách "User → LLM → Order" đổi giỏ khi chưa xác nhận ở 16/29 lượt; đổi lại hệ thống chậm hơn khoảng 3 lần. Triển khai local phục vụ tái lập; bản trên AWS (một máy EC2 sau CloudFront) đã nghiệm thu đường web ngày 19/12/2026, kênh WhatsApp trên AWS chưa nghiệm thu bằng điện thoại thật.
+Đề tài xây dựng hệ thống đặt món tiếng Việt qua chat, kênh chính là WhatsApp, kèm trang quản trị và bảng bếp. Agent dùng nguyên bản model huấn luyện sẵn (Claude Haiku 4.5 trên Amazon Bedrock), không huấn luyện lại; model chỉ đề xuất thay đổi giỏ qua tool, server kiểm 24 luật và chỉ ghi khi khách bấm xác nhận. Trên bộ câu giữ riêng v7, hệ thống đạt 23/24 ca, không có đơn trái phép hay giỏ đổi khi chưa xác nhận, trong khi cách "User → LLM → Order" đổi giỏ khi chưa xác nhận ở 16/29 lượt; đổi lại hệ thống chậm hơn khoảng 3 lần. Triển khai local phục vụ tái lập; bản trên AWS (một máy EC2 sau CloudFront) đã nghiệm thu đường web ngày 19/12/2026, kênh WhatsApp nhận tin thật và agent trả lời đúng nhưng Meta chặn tin trả lời (lỗi 131031) nên demo dùng web chat.
 
 Cập nhật số liệu từ report ở lần chạy cuối. Phân biệt parser offline, test nghiệp vụ và đánh giá LLM (Haiku 4.5, đo ngày 18/12/2026).
 
@@ -46,7 +46,7 @@ Trình bày dataset 50 câu, cách gán nhãn, supported/challenge, metric, hash
 
 Bản nháp: [chương 6](report-conclusion.md). Đối chiếu mục tiêu với bằng chứng. Các đóng góp có thể chứng minh: end-to-end, xác nhận đúng thay đổi, giá server, checkout, trạng thái có audit và kiểm thử tái lập. Không mô tả chúng như thuật toán mới chưa được nghiên cứu đối sánh.
 
-Giới hạn: một tiến trình; chưa email recovery/payment/POS; bộ câu đánh giá nhỏ, tự viết, mỗi ca chạy một lần; chưa có người dùng thật và chưa nghiệm thu WhatsApp trên AWS.
+Giới hạn: một tiến trình; chưa email recovery/payment/POS; bộ câu đánh giá nhỏ, tự viết, mỗi ca chạy một lần; chưa có người dùng thật; WhatsApp chiều ra bị Meta chặn do tài khoản doanh nghiệp bị hạn chế.
 
 Hướng tiếp: storage đa tiến trình, account lifecycle/OIDC, distributed versioning/idempotency, cập nhật đa thiết bị, dataset độc lập và thử model thật trong ngân sách được duyệt.
 

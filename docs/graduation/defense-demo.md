@@ -1,12 +1,12 @@
-# Bảo vệ: dàn ý slide, video demo WhatsApp và đóng băng mã
+# Bảo vệ: dàn ý slide, video demo và đóng băng mã
 
 Mục F3 trong [kế hoạch](final-plan.md). Tài liệu này là bản chuẩn bị; các việc **người phụ trách tự làm** được đánh dấu:
 
 - tạo slide từ dàn ý;
-- quay video demo bằng điện thoại thật (số trong allowlist, đã đồng ý);
+- quay video demo bằng web chat trên stack AWS;
 - gắn tag đóng băng ngày 15/01/2027.
 
-Bảo vệ ngày 23/01/2027. Kịch bản demo trên web cũ vẫn ở [vận hành và kịch bản bảo vệ](demo-runbook.md); tài liệu này dùng **WhatsApp làm kênh chính**.
+Bảo vệ ngày 23/01/2027. Kịch bản demo trên web cũ vẫn ở [vận hành và kịch bản bảo vệ](demo-runbook.md); kênh chính của hệ thống là WhatsApp, nhưng **demo khi bảo vệ dùng web chat trên AWS** (quyết định ngày 20/12/2026 trong [kế hoạch](final-plan.md)): Meta chặn tin trả lời WhatsApp vì tài khoản doanh nghiệp bị hạn chế, và nhóm không kháng nghị. Web chat dùng cùng agent, cùng luật và cùng bước xác nhận.
 
 ## 1. Dàn ý slide (khoảng 15 phút)
 
@@ -20,12 +20,12 @@ Bảo vệ ngày 23/01/2027. Kịch bản demo trên web cũ vẫn ở [vận h�
 | 6 | Luật server | Bảng luật có mã (giá, giỏ, ngân sách, món hết, xác nhận, đặt đơn, trạng thái, câu trả lời); mỗi luật có code và test | [Luật nghiệp vụ](../business-rules.md) |
 | 7 | Bước xác nhận | Đề xuất có mã, hạn 15 phút; "ok" không phải xác nhận; nút cũ hết hiệu lực khi giỏ đổi; đặt đơn idempotent | R-CART, R-CHECKOUT |
 | 8 | Trạng thái đơn | Pickup `CONFIRMED → PREPARING → READY → COMPLETED`; giao hàng thêm `DELIVERING`; ghi có điều kiện; khách nhận tin mỗi lần đổi | R-ORDER |
-| 9 | Demo | Video mục 2, hoặc chạy trực tiếp nếu mạng ổn | |
+| 9 | Demo | Video web chat trên AWS (mục 2), cảnh cuối là bằng chứng WhatsApp | |
 | 10 | Phương pháp đánh giá | Bộ held-out khoá trước khi chạy, 7 chỉ số, baseline "User → LLM → Order" | Chương 5, mục 5.3 đến 5.5 |
 | 11 | Kết quả | Bảng hệ thống so với baseline trên v7, cùng các lượt v8 và v9 | Chương 5, mục 5.6 |
 | 12 | Phân tích | Hai bên hiểu ý gần như nhau; khác ở việc ai được ghi dữ liệu. Đổi lại: chậm hơn khoảng 3 lần | Chương 5, mục 5.7 |
 | 13 | Dữ liệu cá nhân, bảo mật | Phiếu đồng ý, allowlist số điện thoại, che số trong log, xoá dữ liệu, giới hạn lượt; không có WAF (giới hạn đã ghi) | [Tuân thủ](../compliance.md) |
-| 14 | Giới hạn | Một tiến trình; bộ câu nhỏ, tự viết, mỗi ca chạy một lần; chưa có người dùng thật; chưa đo model local; AWS mới nghiệm thu đường web (WhatsApp trên AWS chưa) | Chương 5, mục 5.8 và 5.9 |
+| 14 | Giới hạn | Một tiến trình; bộ câu nhỏ, tự viết, mỗi ca chạy một lần; chưa có người dùng thật; chưa đo model local; WhatsApp chiều ra bị Meta chặn (lỗi 131031) | Chương 5, mục 5.8 và 5.9 |
 | 15 | Kết luận, hướng phát triển | Model local (Ollama) để lấy dữ liệu; storage nhiều tiến trình; API Gateway, Lambda, SQS; thử với 5 người | [Model local](../local-model.md) |
 
 **Lưu ý khi trình bày:**
@@ -34,18 +34,17 @@ Bảo vệ ngày 23/01/2027. Kịch bản demo trên web cũ vẫn ở [vận h�
 - Không ghi "100%" hay "không bao giờ sai". Nói theo bộ câu đã đo, ví dụ "0 đơn trái phép trên 29 lượt của v7".
 - Ví dụ trong slide dùng tên và số điện thoại giả.
 
-## 2. Kịch bản video demo WhatsApp (khoảng 6 phút)
+## 2. Kịch bản video demo web chat (khoảng 6 phút)
 
-Video dùng khi mạng phòng bảo vệ không ổn hoặc Meta gặp sự cố. **Người phụ trách tự quay.**
+Video quay trên stack AWS (https://d3vnu4o5596hsb.cloudfront.net) với Haiku thật. **Người phụ trách tự quay.**
 
 ### Chuẩn bị (không quay)
 
-1. Chạy app và tunnel theo [demo WhatsApp local](../whatsapp-demo-local.md) mục 2 đến 4, hoặc dùng stack AWS nếu đã nghiệm thu (D4).
-2. Dùng `LOCAL_DATA_DIR` mới, chỉ có dữ liệu demo. Kiểm tra bảng bếp trống.
-3. Bật Haiku theo mục 6 của tài liệu trên. Đặt `BEDROCK_DAILY_REQUEST_LIMIT` ít nhất **40** cho một lần quay, **80** nếu dự tính quay lại. Mỗi lần quay khoảng 25–40 lượt gọi model, ước tính dưới 0,3 USD; ghi vào bảng chi phí của kế hoạch.
-4. Điện thoại dùng số đã thêm vào allowlist và đã đồng ý. Đặt tên hiển thị "Force Agent Demo".
-5. Quay màn hình điện thoại và trình duyệt mở `/admin` (bảng bếp) cạnh nhau.
-6. Không để lộ: số điện thoại (che hoặc làm mờ), file `.env.local`, token, mật khẩu admin.
+1. Mở `/chat` trong một cửa sổ trình duyệt ẩn danh (phiên khách mới, giỏ trống) và `/admin` → **Bảng bếp** trong cửa sổ khác, đặt cạnh nhau.
+2. Trên `/admin`: huỷ các đơn thử cũ để bảng bếp sạch; tạo trước một mã giảm giá cho cảnh 9 (tab Khuyến mãi).
+3. Trần trên AWS là **40 lượt gọi model mỗi ngày**; một lần quay khoảng 25–40 lượt (dưới 0,3 USD), nên mỗi ngày quay được khoảng một lần. Muốn quay lại nhiều lần trong ngày thì báo agent nâng trần (phải phát hành lại, cần duyệt). Ghi chi phí vào bảng của kế hoạch.
+4. Chuẩn bị sẵn ảnh cho cảnh 10 (xem bên dưới).
+5. Không để lộ: mật khẩu admin, token, số tài khoản AWS, số điện thoại thật.
 
 ### Các cảnh
 
@@ -54,26 +53,22 @@ Câu trả lời của Haiku thay đổi giữa các lần chạy. Cột "kỳ v
 | Cảnh | Khách gõ hoặc bấm | Kỳ vọng | Minh hoạ |
 |---|---|---|---|
 | 1. Đặt tự nhiên (DS-01) | "Cho mình một phần gà với khoai và nước, à khoai đổi sang loại lớn nhé" | Đề xuất khoai cỡ lớn; hỏi lại gà loại nào, nước gì | Hiểu câu tự sửa; hỏi lại khi chưa rõ |
-| | "1 miếng gà rán với pepsi lon", rồi bấm **Xác nhận thao tác** | Đề xuất đúng hai món; sau khi bấm, nhận tổng giỏ | Giỏ chỉ đổi khi bấm nút |
+| | "1 miếng gà rán với pepsi lon", rồi bấm **Xác nhận thao tác** | Thẻ đề xuất đúng hai món; giỏ chỉ đổi sau khi bấm | Giỏ chỉ đổi khi bấm nút |
 | 2. Thêm, bỏ (DS-02, DS-03) | "Thêm một Pepsi" → "lon" → "À thôi bỏ Pepsi" | Hỏi cỡ; đề xuất Pepsi lon; đề xuất bỏ Pepsi | Câu trả lời ngắn dựa trên lượt trước |
-| 3. Món không có (DS-04) | "Cho mình món Burger XYZ" | Báo không có món này, gợi ý món gần đúng, không đề xuất món lạ | R-REPLY-01 |
+| 3. Món không có (DS-04) | "Cho mình món Burger XYZ" | Báo không có món này, không đề xuất món lạ | R-REPLY-01 |
 | 4. Số lượng vô lý (DS-05) | "Cho mình 999 combo 1 miếng gà" | Từ chối, nói giới hạn tối đa 100 phần mỗi lần | R-CART |
 | 5. "ok" không phải đặt đơn (DS-06) | "ok đặt luôn đi" | Không tạo đơn; nhắc bấm **Chốt đơn** | R-CHECKOUT |
-| 6. Chốt đơn | Bấm **Chốt đơn** → **Nhận tại quán** → tên giả → xem lại → **Đặt đơn** | Nhận mã đơn `#XXXXXXXX`; bấm **Đặt đơn** lần nữa vẫn chỉ có một đơn | Idempotency |
-| 7. Bảng bếp | Trên `/admin`: chuyển đơn sang Đang chuẩn bị, rồi Sẵn sàng | Điện thoại nhận tin mỗi lần đổi | State machine |
-| 8. Gặp nhân viên (DS-07) | "gặp nhân viên"; trên `/admin` tab Hội thoại bấm **Tiếp quản**, nhắn khách, rồi **Trả lại AI** | Bot dừng trả lời tự động khi nhân viên tiếp quản | Chuyển người |
-
-**Cảnh thêm, chỉ quay khi PR tương ứng đã vào `main`:**
-
-| Cảnh | Điều kiện | Khách gõ | Kỳ vọng |
-|---|---|---|---|
-| Huỷ đơn (B6) | PR #89 | Đặt đơn thứ hai, rồi "huỷ đơn" → bấm **Xác nhận thao tác** | Đơn bị huỷ, biến khỏi bảng bếp. Nếu bếp đã chuyển sang Đang chuẩn bị thì không huỷ được, bot hướng sang gặp nhân viên |
-| Mã giảm giá (B4) | PR #91 (sau #66); tạo mã trên `/admin` trước | Ở bước xem lại: "mã KFC20" | Dòng giảm giá và tổng mới; "bỏ mã" quay về tổng cũ |
+| 6. Chốt đơn | Bấm **Chốt đơn** → nhận tại quán → tên và số điện thoại giả → xem lại tổng → đặt đơn | Có mã đơn; bấm đặt lần nữa vẫn chỉ một đơn | Idempotency, giá do server tính |
+| 7. Bảng bếp | Trên `/admin`: chuyển đơn sang Đang chuẩn bị, rồi Sẵn sàng | Trạng thái đơn bên khách đổi theo | Máy trạng thái |
+| 8. Huỷ đơn (B6) | Đặt đơn thứ hai, rồi gõ "huỷ đơn" và bấm **Xác nhận thao tác** | Đơn bị huỷ. Nếu bếp đã chuyển sang Đang chuẩn bị thì không huỷ được | R-ORDER-02 |
+| 9. Mã giảm giá (B4) | Trong hộp **Chốt đơn**, nhập mã đã tạo và bấm **Áp dụng** | Dòng giảm giá và tổng mới do server tính | R-CHECKOUT-04 |
+| 10. Bằng chứng WhatsApp | Chiếu ảnh, không quay trực tiếp | (a) Tab Hội thoại: tin khách gửi từ WhatsApp lúc 14:07 ngày 20/12 và câu trả lời của AI; (b) dòng lỗi 131031 "Business Account locked" trong mục "Kiểm tra webhook thử nghiệm" của Meta | Kênh WhatsApp nhận tin thật; Meta chặn tin trả lời |
 
 **Nguyên tắc khi quay:**
 
 - Không cắt ghép câu trả lời của bot. Cảnh nào trả lời sai thì quay lại cả cảnh, và ghi lại lỗi vào mục giới hạn nếu lặp lại.
-- Quay xong: xoá `LOCAL_DATA_DIR` demo nếu có số điện thoại thật, tắt tunnel, ghi ngày quay và commit đã chạy vào mục "Thử với Meta thật" của [kênh WhatsApp](../whatsapp-channel.md).
+- Ảnh ở cảnh 10 phải che số điện thoại, mã tin và tên tài khoản cá nhân.
+- Quay xong: huỷ các đơn thử trên bảng bếp, ghi ngày quay và commit đang chạy trên AWS vào [AWS readiness](aws-readiness.md).
 
 ## 3. Đóng băng mã ngày 15/01/2027
 
@@ -105,6 +100,7 @@ Câu trả lời của Haiku thay đổi giữa các lần chạy. Cột "kỳ v
 |---|---|---|
 | Agent này do nhóm huấn luyện hay là Haiku? | Là Haiku 4.5 huấn luyện sẵn, dùng nguyên bản; nhóm không huấn luyện model. Nhóm xây phần quanh model: prompt, 9 tool, từ vựng, 24 luật, nút xác nhận, đặt đơn và cách đo. Thiết kế đúng với mọi model, vì model nào cũng có thể sai | Chương 3 mục 3.7, chương 4 mục 4.1 |
 | Sao không tự huấn luyện model? | Không nằm trong đề cương; chưa có hội thoại thật để làm dữ liệu; câu hỏi nghiên cứu là về kiến trúc chứ không về model. Fine-tune là hướng phát triển [CẬP NHẬT: nếu đã có bảng so sánh model local (E2) thì dẫn ra đây] | Chương 6 mục 6.6, `final-plan.md` quyết định 20/12 |
+| Sao demo bằng web chat mà không bằng WhatsApp? | Kênh WhatsApp đã nhận tin thật và agent trả lời đúng trên AWS, nhưng Meta chặn tin trả lời vì tài khoản doanh nghiệp bị hạn chế tự động (lỗi 131031). Kháng nghị đòi gửi giấy tờ tuỳ thân; với sản phẩm học tập nhóm chọn không gửi. Web chat dùng cùng agent, cùng luật và cùng bước xác nhận | Chương 5 mục 5.9, ảnh ở cảnh 10 |
 | AI có tự đặt đơn được không? | Không. Model không có tool ghi giỏ hay tạo đơn; mọi thay đổi chờ khách bấm nút, server kiểm giá và dữ liệu hiện tại | Bảng "model làm gì, server làm gì"; Unauthorized Order 0 trên các bộ held-out |
 | Sao biết model không học thuộc bộ test? | Bộ held-out khoá trước khi chạy và không dùng để sửa code. Lỗi thật tìm thấy được sửa bằng test dùng câu khác, rồi đo lại bằng bộ câu mới | Chương 5, mục 5.3 và 5.8 |
 | Vì sao chậm hơn baseline? | Mỗi lượt cần 2–4 lượt gọi model (tra thực đơn, xem giỏ, đề xuất) và bước kiểm câu trả lời. 3–5 giây vẫn chấp nhận được với đặt món qua chat | Chương 5, mục 5.7 |

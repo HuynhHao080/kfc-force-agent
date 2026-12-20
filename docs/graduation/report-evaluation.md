@@ -143,7 +143,7 @@ Ngày 19/12/2026 nhóm tạo stack `kfc-graduation-pilot` ở tài khoản AWS c
 
 Theo CloudWatch, hội thoại dùng 5 lượt gọi Haiku, 37.196 token vào và 505 token ra, khoảng 0,04 USD. Ba thời gian trả lời ở trên là một mẫu, không so được với trung vị ở mục 5.6.
 
-WhatsApp bằng điện thoại thật (20/12): tin của khách tới AWS và agent trả lời đúng (đề xuất 1 Burger Tôm 45.000 ₫ sau 2,4 s), nhưng Meta chặn tin trả lời với lỗi 131031 "Business Account locked" vì trang quản lý tài sản doanh nghiệp bị hạn chế; đang chờ Meta xem xét lại [CẬP NHẬT]. Chưa nghiệm thu trên AWS: tin trả lời WhatsApp tới điện thoại, bảng bếp (cần đăng nhập vận hành) và lịch xoá dữ liệu 90 ngày (đã bật nhưng chưa có hội thoại WhatsApp để xoá). Chi tiết lệnh và mã tài nguyên ở [AWS readiness](aws-readiness.md).
+WhatsApp bằng điện thoại thật (20/12): tin của khách tới AWS và agent trả lời đúng (đề xuất 1 Burger Tôm 45.000 ₫ sau 2,4 s), nhưng Meta chặn tin trả lời với lỗi 131031 "Business Account locked" vì trang quản lý tài sản doanh nghiệp bị Meta hạn chế tự động từ 07/12/2026. Kháng nghị đòi tải giấy tờ tuỳ thân lên Meta; nhóm chọn không làm và dùng web chat trên AWS (cùng agent, cùng luật, cùng bước xác nhận) làm kênh demo. Chưa nghiệm thu trên AWS: tin trả lời WhatsApp tới điện thoại, bảng bếp (cần đăng nhập vận hành) và lịch xoá dữ liệu 90 ngày (đã bật nhưng chưa có hội thoại WhatsApp để xoá). Chi tiết lệnh và mã tài nguyên ở [AWS readiness](aws-readiness.md).
 
 ## 5.10 Chi phí đo
 
