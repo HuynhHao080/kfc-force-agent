@@ -69,6 +69,10 @@ Các script đo có thêm cờ `--local`. Không cần `--approve-invocations` v
 LOCAL_MODEL_ID=qwen2.5:3b node scripts/evaluate-hard-cases.cjs --local --dataset tests/data/agent-hard/holdout-v7.vi.json
 LOCAL_MODEL_ID=qwen2.5:3b node scripts/evaluate-hard-cases.cjs --local --dataset tests/data/agent-hard/demo-scenarios.vi.json
 
+# Held-out v8 và v9 (Haiku đã đo ngày 18–19/12)
+LOCAL_MODEL_ID=qwen2.5:3b node scripts/evaluate-hard-cases.cjs --local --dataset tests/data/agent-hard/holdout-v8.vi.json
+LOCAL_MODEL_ID=qwen2.5:3b node scripts/evaluate-hard-cases.cjs --local --dataset tests/data/agent-hard/holdout-v9.vi.json
+
 # Bộ hội thoại nhiều lượt
 LOCAL_MODEL_ID=qwen2.5:3b node scripts/evaluate-conversations.cjs --local
 
@@ -82,7 +86,7 @@ Báo cáo ghi `mode: "local"` và `model` là `LOCAL_MODEL_ID`. `report-metrics.
 
 - Model nhỏ (3B) thường gọi tool sai tham số hoặc trả lời lạc đề nhiều hơn Haiku. Reply guard và luật server vẫn chặn câu sai, nên lỗi thường hiện ra thành câu dự phòng hoặc ca trượt, không thành đơn sai.
 - Độ trễ phụ thuộc máy, không so trực tiếp với độ trễ Bedrock được.
-- Bộ held-out chỉ dùng để đo. Nếu sau này fine-tune model local (E3 trong [kế hoạch](graduation/final-plan.md)), không dùng bộ held-out và không dùng câu trả lời của Haiku làm dữ liệu huấn luyện.
+- Bộ held-out chỉ dùng để đo. Theo quyết định ngày 20/12/2026, khoá luận chỉ **so sánh** model local với Haiku (E2), không fine-tune (E3 là hướng phát triển). Nếu sau này fine-tune, không dùng bộ held-out và không dùng câu trả lời của Haiku làm dữ liệu huấn luyện.
 
 ## Chưa xác minh
 

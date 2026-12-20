@@ -16,6 +16,8 @@ Chương này mô tả hệ thống được cài đặt như thế nào. Thiế
 | Kênh khách | WhatsApp Cloud API của Meta; web chat dùng khi thử và quản trị | |
 | Hạ tầng thử nghiệm | AWS: EC2, EBS, CloudFront, Secrets Manager, S3, SSM, khai báo bằng CloudFormation | Mục 4.9 |
 
+Đề tài **không huấn luyện hay tinh chỉnh** model: Haiku 4.5 là model huấn luyện sẵn của Anthropic, dùng nguyên bản qua Bedrock. Khả năng thao tác với hệ thống đến từ prompt, 9 tool, từ vựng và luật server do đề tài xây dựng (mục 4.4).
+
 Mặc định khi chạy trên máy là `AI_PROVIDER=mock` và `PERSISTENCE_DRIVER=local`: không cần tài khoản AWS và không phát sinh chi phí. Model thật chỉ được gọi trong các lượt đo và nghiệm thu có duyệt ngân sách.
 
 ## 4.2 Cấu trúc mã nguồn
