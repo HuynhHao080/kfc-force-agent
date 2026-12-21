@@ -13,3 +13,13 @@ export function telegramUserId(chatId: string, secret: string | undefined): stri
   if (!isTelegramChatId(chatId)) throw new Error("Telegram chat id không hợp lệ.");
   return "tg_" + createHmac("sha256", secret).update("telegram:" + chatId).digest("hex").slice(0, 32);
 }
+
+/**
+ * Chat id đã che cho trang nhân viên: "ID …" + 4 số cuối, đủ để phân biệt hai khách trùng tên.
+ * Không che theo kiểu số điện thoại (maskPhone: "+84******123") vì chat id không phải số điện thoại.
+ * Id từ 4 số trở xuống thành "ID ***" để không bao giờ hiện nguyên id.
+ */
+export function maskTelegramChatId(chatId: string): string {
+  const digits = chatId.replace(/\D/g, "");
+  return digits.length <= 4 ? "ID ***" : "ID …" + digits.slice(-4);
+}

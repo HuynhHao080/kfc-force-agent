@@ -9,10 +9,10 @@ Kênh chat thứ hai, thêm ngày 21/12/2026. Meta đang chặn tin trả lời 
 | Gửi tin qua Bot API (chữ, nút inline), thử lại có giới hạn, không ghi log token | Đã code, đã test với Bot API giả |
 | Cổng `/api/channels/telegram/webhook`: kiểm header secret, hàng đợi local, chống trùng `update_id` | Đã code, đã test offline |
 | Worker, agent, nút xác nhận, chốt đơn → đơn CONFIRMED trên kitchen board, bấm đúp chỉ tạo một đơn | Đã code, đã test end-to-end local (AI mock, Bot API giả) |
-| Báo trạng thái đơn khi admin chuyển trạng thái | Đã code, đã test offline phần chọn kênh; route admin **chưa có test tự động** |
-| Nhân viên tiếp quản (tab "Hội thoại" có cả khách Telegram) | Service đã test offline; route admin và giao diện **chưa có test tự động** |
-| Poller local (`npm run telegram:poll`), task VS Code "Telegram demo" | Đã code, đã test offline phần chuyển tin theo thứ tự và log lỗi; đã chạy thử với Bot API giả |
-| Thử với bot Telegram thật | **Chưa làm** (mục "Chạy thử với bot thật" bên dưới) |
+| Báo trạng thái đơn khi admin chuyển trạng thái | Đã code, đã test offline phần chọn kênh; route admin **chưa có test tự động**; đã thử tay với bot thật |
+| Nhân viên tiếp quản (tab "Hội thoại" có cả khách Telegram, ghi kênh và chat id đã che) | Service đã test offline; route admin và giao diện **chưa có test tự động**; đã thử tay với bot thật |
+| Poller local (`npm run telegram:poll`), task VS Code "Telegram demo" | Đã code, đã test offline phần chuyển tin theo thứ tự và log lỗi; đã chạy với Bot API giả và bot thật |
+| Thử với bot Telegram thật | Đã chạy ngày 21/12/2026 trên commit `c2f7539`, AI mock, Telegram Web: đặt đơn nhận tại quán, ba tin báo trạng thái (đang chuẩn bị, sẵn sàng, hoàn tất), tiếp quản rồi trả lại AI. Chưa thử: đơn giao hàng, "dừng", "gặp nhân viên", "xóa dữ liệu", Haiku thật |
 | Deploy AWS (Lambda/SQS) | **Không làm**: Telegram chỉ chạy local, một tiến trình |
 
 ## Luồng
@@ -85,7 +85,9 @@ Chỉ `outbound-guard.ts` được import sender Telegram (ESLint, C-WA-9).
    - bot trả lời tin đang chờ ở bước 3: thông báo đầu tiên, rồi câu trả lời của agent. Bấm *Start* là gửi `/start`; agent nhận `/start` như một tin thường (AI mock trả câu chào kèm gợi ý cách nhắn);
    - nhắn `Cho mình 2 combo gà cay` → nhận đề xuất kèm nút → bấm *Xác nhận thao tác* → *Chốt đơn*. AI mock chỉ đề xuất khi tên món rõ: `cho 2 gà rán` chỉ ra danh sách món, vì thực đơn có hai món tên "gà rán";
    - chọn cách nhận, tên người nhận, nhập số điện thoại (trên Telegram bot luôn hỏi), bấm *Đặt đơn* → đơn hiện trên kitchen board của admin;
-   - tab *Hội thoại* của admin có cuộc trò chuyện của bạn, hiện bằng tên Telegram: tiếp quản, nhắn khách, trả lại AI.
+   - tab *Hội thoại* của admin có cuộc trò chuyện của bạn, hiện bằng tên Telegram và dòng `Telegram · ID …` (4 số cuối của chat id): tiếp quản, nhắn khách, trả lại AI.
+
+   Nếu `/admin` tự tải lại liên tục ngay lần mở đầu, hãy mở `/chat` rồi quay lại `/admin`. Lỗi này gặp một lần ngày 21/12, ở chế độ dev (Turbopack báo lệch phiên bản HMR), và không tái hiện được khi chạy lại dev server.
 6. Ghi ngày và commit vào bảng trạng thái ở đầu tài liệu này.
 
 ### Khi bot không trả lời

@@ -8,6 +8,8 @@ const author = (entry: ConversationDetail["messages"][number]) =>
   entry.role === "user" ? "Khách" : entry.sender === "staff" ? "Nhân viên" : "AI";
 /** Tên hiển thị khi khách không có tên hồ sơ, theo kênh của hội thoại. */
 const fallbackName = (item: ConversationSummary) => (item.channel === "telegram" ? "Khách Telegram" : "Khách WhatsApp");
+/** Kênh kèm mã đã che, để nhân viên biết khách nhắn từ đâu kể cả khi khách có tên hồ sơ. */
+const contactLine = (item: ConversationSummary) => (item.channel === "telegram" ? "Telegram" : "WhatsApp") + " · " + item.contact;
 
 /**
  * Hội thoại WhatsApp và Telegram (issue #16, giai đoạn 6): nhân viên xem lịch sử, tiếp quản (AI ngừng trả lời), nhắn khách
@@ -77,7 +79,7 @@ export function ConversationsPanel({ onExpired, onChanged }: { onExpired: () => 
       <div className="conversations-layout">
         <ul className="conversation-list" aria-label="Danh sách hội thoại">{list.map((item) => <li key={item.customerId}>
           <button aria-current={item.customerId === selected ? "true" : undefined} onClick={() => { setSelected(item.customerId); setDetail(null); setDraft(""); setError(""); }}>
-            <strong>{item.profileName ?? fallbackName(item)}</strong><span className="small muted">{item.contact}</span>
+            <strong>{item.profileName ?? fallbackName(item)}</strong><span className="small muted">{contactLine(item)}</span>
             <span className={item.mode === "HUMAN" ? "conversation-mode human" : "conversation-mode"}>{item.mode === "HUMAN" ? "Nhân viên" : "AI"}</span>
             {item.humanRequested && item.mode === "AI" && <span className="conversation-mode requested">Khách gọi nhân viên</span>}
             {item.optedOut && <span className="conversation-mode">Đã dừng nhận tin</span>}
@@ -85,7 +87,7 @@ export function ConversationsPanel({ onExpired, onChanged }: { onExpired: () => 
           </button></li>)}</ul>
         <div className="panel conversation-detail">
           {!selected ? <p className="muted">Chọn một hội thoại để xem.</p> : !current ? <p role="status">Đang tải…</p> : <>
-            <div className="section-heading"><div><strong>{current.profileName ?? fallbackName(current)}</strong> <span className="small muted">{current.contact}</span></div>
+            <div className="section-heading"><div><strong>{current.profileName ?? fallbackName(current)}</strong> <span className="small muted">{contactLine(current)}</span></div>
               {current.mode === "AI"
                 ? <button className="button primary" disabled={busy} onClick={() => void handoff("takeover")}>Tiếp quản</button>
                 : <button className="button secondary" disabled={busy} onClick={() => void handoff("release")}>Trả lại AI</button>}</div>
