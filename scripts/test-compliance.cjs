@@ -317,7 +317,7 @@ test("C-BR-7: ngoài câu miễn trừ, không tin cố định nào chứa \"KF
   for (const [name, text] of Object.entries(notices)) {
     if (typeof text !== "string") continue;
     const lines = text.split("\n").filter((line) => /KFC/.test(line));
-    if (name === "GREETING_NOTICE") assert.deepEqual(lines.map((line) => /KHÔNG phải kênh chính thức của KFC Việt Nam/.test(line)), [true], name);
+    if (name === "GREETING_NOTICE" || name === "TELEGRAM_GREETING_NOTICE") assert.deepEqual(lines.map((line) => /KHÔNG phải kênh chính thức của KFC Việt Nam/.test(line)), [true], name);
     else assert.equal(lines.length, 0, name);
   }
   assert.match(notices.GREETING_NOTICE, /Force Agent Demo/);

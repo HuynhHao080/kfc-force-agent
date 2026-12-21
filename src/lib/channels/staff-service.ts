@@ -18,7 +18,7 @@ export interface ConversationSummary {
   takenOverBy?: string;
   takenOverAt?: string;
   lastInboundAt: string;
-  /** Còn trong 24 giờ kể từ tin gần nhất của khách: WhatsApp chỉ cho nhắn tin thường trong cửa sổ này. */
+  /** Còn trong 24 giờ kể từ tin gần nhất của khách: WhatsApp chỉ cho nhắn tin thường trong cửa sổ này. Kênh khác luôn true. */
   withinWindow: boolean;
   /** Khách đã gõ "gặp nhân viên" và chưa được phục vụ (badge trên dashboard, C-WA-6). */
   humanRequested: boolean;
@@ -58,7 +58,7 @@ export class ChannelStaffService {
       ...(state.takenOverBy ? { takenOverBy: state.takenOverBy } : {}),
       ...(state.takenOverAt ? { takenOverAt: state.takenOverAt } : {}),
       lastInboundAt: state.lastInboundAt,
-      withinWindow: this.now().getTime() - Date.parse(state.lastInboundAt) < CUSTOMER_SERVICE_WINDOW_MS,
+      withinWindow: state.channel !== "whatsapp" || this.now().getTime() - Date.parse(state.lastInboundAt) < CUSTOMER_SERVICE_WINDOW_MS,
       humanRequested: !!state.humanRequestedAt,
       optedOut: !!state.optedOutAt,
       revision: state.revision,
@@ -136,7 +136,7 @@ export class ChannelStaffService {
     const summary = this.summary(state);
     if (!summary.withinWindow)
       throw new DomainError("OUTSIDE_WINDOW", "Đã quá 24 giờ từ tin gần nhất của khách; WhatsApp không cho nhắn tin thường.", 409);
-    if (!outbound) throw new DomainError("CHANNEL_UNAVAILABLE", "Kênh WhatsApp chưa được cấu hình.", 503);
+    if (!outbound) throw new DomainError("CHANNEL_UNAVAILABLE", "Kênh nhắn tin chưa được cấu hình.", 503);
     const sent = await outbound.send(state, { kind: "text", text: message });
     if (sent.blocked === "C-WA-3") throw new DomainError("OPTED_OUT", "Khách đã yêu cầu ngừng nhận tin; chỉ nhắn được khi khách nhắn \"bắt đầu\".", 409);
     if (sent.blocked === "C-DP-4") throw new DomainError("SENSITIVE_REQUEST", "Không được hỏi số thẻ, số tài khoản, CCCD, mật khẩu hay OTP của khách.", 422);

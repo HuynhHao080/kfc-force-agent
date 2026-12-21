@@ -28,6 +28,8 @@ export interface FlowResult {
 }
 
 const text = (value: string): OutboundMessage => ({ kind: "text", text: value });
+/** Tên ứng dụng chat của khách trong câu trả lời (khách cũ không có `channel` là khách WhatsApp). */
+const appName = (state: Pick<ConversationState, "channel">) => (state.channel === "telegram" ? "Telegram" : "WhatsApp");
 const ask = (value: string, extra: { id: string; title: string }[] = []): OutboundMessage =>
   ({ kind: "buttons", text: value, buttons: [...extra, CANCEL_CHECKOUT_BUTTON] });
 
@@ -90,7 +92,8 @@ async function advance(ctx: FlowContext, draft: CheckoutDraft, note?: string): P
       : ask(prefix + "Bạn cho mình xin tên người nhận nhé.")] };
   }
   if (!draft.phone) {
-    const phone = vietnamPhoneFromWaId(ctx.state.externalUserId);
+    // Chỉ số WhatsApp là số điện thoại; chat id Telegram có thể trông giống số Việt Nam nhưng không phải số của khách.
+    const phone = ctx.state.channel === "whatsapp" ? vietnamPhoneFromWaId(ctx.state.externalUserId) : null;
     if (phone) return advance(ctx, { ...draft, phone }, note);
     const next = { ...draft, step: "phone" as const, review: undefined };
     return { patch: { checkout: next }, replies: [ask(prefix + "Bạn nhắn số điện thoại Việt Nam để cửa hàng liên hệ khi cần nhé (ví dụ 0901234567).")] };
@@ -140,7 +143,7 @@ async function pendingCartChange(ctx: FlowContext): Promise<FlowResult | null> {
 
 export async function startCheckout(ctx: FlowContext): Promise<FlowResult> {
   if (!ctx.commerce.orderingEnabled())
-    return { replies: [text("Hiện cửa hàng chưa nhận đặt đơn qua WhatsApp. Bạn có thể tiếp tục hỏi món nhé.")] };
+    return { replies: [text(`Hiện cửa hàng chưa nhận đặt đơn qua ${appName(ctx.state)}. Bạn có thể tiếp tục hỏi món nhé.`)] };
   const pending = await pendingCartChange(ctx);
   if (pending) return pending;
   if (!(await ctx.commerce.cart(ctx.userId))) return { replies: [text("Giỏ hàng đang trống. Bạn chọn món trước rồi chốt đơn nhé.")] };
@@ -249,7 +252,7 @@ export async function placeOrder(ctx: FlowContext, token: string): Promise<FlowR
   if (draft.step !== "review" || draft.review?.token !== token)
     return advance(ctx, draft, "Nút này thuộc bản xem lại cũ, mình gửi lại bước chốt đơn hiện tại:");
   if (!ctx.commerce.orderingEnabled())
-    return { patch: { checkout: null }, replies: [text("Hiện cửa hàng chưa nhận đặt đơn qua WhatsApp.")] };
+    return { patch: { checkout: null }, replies: [text(`Hiện cửa hàng chưa nhận đặt đơn qua ${appName(ctx.state)}.`)] };
   try {
     const order = await ctx.commerce.placeOrder(ctx.userId, {
       cartId: draft.review.cartId, cartSignature: draft.review.cartSignature,

@@ -100,3 +100,45 @@ test("06 sender: retries 5xx, stops on 4xx, never logs the token", async () => {
   assert.doesNotMatch(logs, /SYNTHETIC-TOKEN|123456789|hi"/);
   assert.match(calls[0], /\/bot123:SYNTHETIC-TOKEN-do-not-log\/sendMessage$/);
 });
+
+test("07 guard: no 24h window and no templates on telegram", async () => {
+  const { createOutboundGuard } = require("../src/lib/channels/outbound-guard.ts");
+  const sent = [];
+  const guard = createOutboundGuard({ transport: { send: async (to, m) => { sent.push(m); return { ok: true }; } },
+    now: () => new Date("2026-12-25T00:00:00Z") });
+  const old = { channel: "telegram", customerId: "tg_" + "a".repeat(32), externalUserId: "123456789", lastInboundAt: "2026-12-20T00:00:00Z" };
+  assert.deepEqual(await guard.send(old, { kind: "text", text: "Đơn đã xong" }), { ok: true });
+  assert.equal((await guard.send(old, { kind: "template", name: "x", language: "vi", params: [] })).blocked, "C-WA-5");
+  assert.equal((await guard.send({ ...old, channel: "whatsapp", externalUserId: "84900000001" }, { kind: "text", text: "x" })).blocked, "C-WA-4", "whatsapp unchanged");
+});
+
+test("08 checkout: a telegram chat id that looks like a VN phone is never used as the phone", async () => {
+  const { useProfileName } = require("../src/lib/channels/checkout-flow.ts");
+  const at = "2026-12-25T00:00:00.000Z";
+  const state = {
+    channel: "telegram", customerId: "tg_" + "c".repeat(32), externalUserId: "84912345678", profileName: "Vy", mode: "AI",
+    lastInboundAt: at, createdAt: at, updatedAt: at, revision: "r1",
+    checkout: { step: "name", fulfillment: "pickup", customerName: "Vy", startedAt: at },
+  };
+  const commerce = { quote: async () => { throw new Error("the review step must not be reached without asking for the phone"); } };
+  const result = await useProfileName({ userId: state.customerId, state, commerce, now: () => new Date(at) });
+  assert.equal(result.patch.checkout.step, "phone");
+  assert.equal(result.patch.checkout.phone, undefined);
+  assert.match(result.replies[0].text, /số điện thoại/);
+});
+
+test("09 greeting notice per channel", () => {
+  const n = require("../src/lib/channels/notices.ts");
+  assert.equal(n.greetingNotice("whatsapp"), n.GREETING_NOTICE);
+  assert.match(n.greetingNotice("telegram"), /Telegram/);
+  assert.doesNotMatch(n.greetingNotice("telegram"), /WhatsApp|số điện thoại/);
+});
+
+test("09b ordering switched off: a telegram customer is not told about WhatsApp", async () => {
+  const { startCheckout } = require("../src/lib/channels/checkout-flow.ts");
+  const commerce = { orderingEnabled: () => false, cart: async () => ({ lines: [], subtotal: 1 }) };
+  const state = { channel: "telegram", externalUserId: "123456789", profileName: "Vy" };
+  const [reply] = (await startCheckout({ userId: "tg_" + "d".repeat(32), state, commerce })).replies;
+  assert.match(reply.text, /chưa nhận đặt đơn qua Telegram/);
+  assert.doesNotMatch(reply.text, /WhatsApp/);
+});

@@ -9,7 +9,7 @@ import { BUTTON, parseButton, proposalMessage, withCheckoutButton } from "./mess
 import { gateKeyword, redactTurn } from "./compliance-gate";
 import {
   CHANNEL_CHOICE, CHANNEL_CHOICE_BUTTONS, CHANNEL_CONTINUE, ERASURE_BLOCKED_ACTIVE, ERASURE_CONFIRM, ERASURE_DONE, ERASURE_EXPIRED, ERASURE_KEPT,
-  GREETING_NOTICE, HUMAN_HANDOFF, HUMAN_OFFER, HUMAN_WAITING, OPT_OUT_CONFIRM, RATE_LIMITED_DAY_NOTICE, RATE_LIMITED_NOTICE,
+  greetingNotice, HUMAN_HANDOFF, HUMAN_OFFER, HUMAN_WAITING, OPT_OUT_CONFIRM, RATE_LIMITED_DAY_NOTICE, RATE_LIMITED_NOTICE,
   SENSITIVE_DATA_WARNING,
 } from "./notices";
 import { AGENT_RATE_LIMIT, checkAgentRate, type AgentRateLimit, type RateDecision } from "./rate-limit";
@@ -294,7 +294,7 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
         if (!state.noticeShownAt) {
           await change(() => ({ noticeShownAt: now().toISOString() }));
           await event("NOTICE_SHOWN");
-          notices.unshift({ kind: "text", text: GREETING_NOTICE });
+          notices.unshift({ kind: "text", text: greetingNotice(first.channel) });
         }
 
         // 10. Agent → policy → xác nhận → Outbound Guard.

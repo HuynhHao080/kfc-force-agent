@@ -76,10 +76,12 @@ export function createOutboundGuard(deps: {
   const now = deps.now ?? (() => new Date());
 
   function rule(recipient: Recipient, message: OutboundMessage, options: SendOptions): BlockRule | null {
-    if (message.kind === "template" && !policy.allowTemplates) return "C-WA-5";
+    // Telegram không có template; WhatsApp chỉ khi được bật (C-WA-5).
+    if (message.kind === "template" && (recipient.channel !== "whatsapp" || !policy.allowTemplates)) return "C-WA-5";
     if (!recipient.lastInboundAt) return "C-WA-1";
     if (recipient.optedOutAt && !options.purpose) return "C-WA-3";
-    if (message.kind !== "template" && now().getTime() - Date.parse(recipient.lastInboundAt) >= CUSTOMER_SERVICE_WINDOW_MS) return "C-WA-4";
+    // Cửa sổ 24 giờ là quy tắc riêng của WhatsApp; Telegram không giới hạn thời gian bot trả lời.
+    if (recipient.channel === "whatsapp" && message.kind !== "template" && now().getTime() - Date.parse(recipient.lastInboundAt) >= CUSTOMER_SERVICE_WINDOW_MS) return "C-WA-4";
     if (policy.testRecipients && !policy.testRecipients.has(recipient.externalUserId) && !policy.testRecipients.has(recipient.customerId)) return "C-WA-2";
     if (asksForSensitiveData(message)) return "C-DP-4";
     if (budget && budget.left <= 0) return "C-WA-9";
