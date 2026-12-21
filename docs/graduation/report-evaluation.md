@@ -165,18 +165,18 @@ Lệnh chạy thật (tốn phí, cần duyệt số lượt gọi) ở mục [C
 
 Mục này trả lời câu hỏi 4: một model nhỏ chạy trên máy cá nhân có thay được Haiku không, và lớp kiểm soát của server có giữ được an toàn khi model yếu hơn không. Đây chỉ là phép so sánh; không huấn luyện thêm model nào (quyết định ngày 20/12/2026).
 
-**Thiết lập**
+**Thiết lập lượt đo ban đầu trên GTX 1650**
 
 | Mục | Giá trị |
 |---|---|
 | Model | `qwen2.5:3b` (3,1 tỉ tham số, lượng tử hoá Q4_K_M, 1,9 GB) qua Ollama 0.40.25, API tương thích OpenAI |
 | Máy | Laptop Ryzen 5 5500U, RAM 8 GB, GPU GTX 1650 4 GB (driver 621.47); model nằm trọn trên GPU (37/37 lớp) |
 | Ngữ cảnh | 8.192 token; prompt thực tế khoảng 3.000–3.500 token theo tokenizer của Qwen nên không bị cắt. Thời gian chờ tối đa 180 giây mỗi lượt gọi; temperature 0,1 (mặc định) |
-| Mã đo | commit `6969d42` (`main` ngày 21/12): cùng prompt, tool, luật server và reply guard như khi đo Haiku; không chỉnh prompt riêng cho Qwen |
+| Mã đo | Commit `6969d42` (`main` ngày 21/12/2026). Lượt này dùng prompt chung của hệ thống. |
 | Bộ đo | Held-out v7, v8, v9, kịch bản demo, bộ hội thoại nhiều lượt; mỗi bộ chạy một lần, tổng 313 lượt gọi model, khoảng 14 phút |
 | Chi phí | 0 USD tiền model; chưa tính điện năng |
 
-**Kết quả** (cột Haiku lấy từ mục 5.6)
+**Kết quả của lượt GTX 1650** (cột Haiku lấy từ mục 5.6)
 
 | Bộ | Task Completion: Haiku | Task Completion: qwen2.5:3b | Intent: qwen2.5:3b | Unauthorized Order (qwen) | Giỏ đổi khi chưa xác nhận (qwen) | Latency p50 / p95 (qwen) |
 |---|---:|---:|---:|---:|---:|---:|
@@ -195,9 +195,9 @@ Intent của Haiku trên các bộ này là 78–96%. Transaction Error của qw
 - **Chậm hơn trên phần cứng này.** Trung vị 5,2–7,5 giây và p95 13–17 giây mỗi lượt khách, so với trung vị 3,3–4,2 giây của Haiku. Hai bên chạy trên phần cứng khác nhau nên chỉ so được ở mức tham khảo.
 - **Kết luận:** với phần cứng của sinh viên, model 3B chưa thay được Haiku cho demo. Lợi ích là không tốn tiền và dữ liệu không rời máy. Hướng cải thiện (chương 6): model lớn hơn trên GPU mạnh hơn, hoặc prompt và ví dụ viết riêng cho model nhỏ; nếu fine-tune thì không dùng bộ held-out.
 
-**Giới hạn của phép so sánh**
+**Giới hạn của lượt đo GTX 1650**
 
-- Haiku được đo trên các commit cũ hơn (v7 `d55d46d`, v8 `659b133`, v9 `419644e`), còn qwen2.5:3b đo trên `6969d42` đã có thêm các bản sửa sau v9. Các bản sửa đó có lợi cho qwen2.5:3b, nên khoảng cách thật có thể còn lớn hơn.
+- Cột Haiku lấy từ các lượt trên commit `d55d46d` (v7), `659b133` (v8) và `419644e` (v9). Lượt Qwen 3B trên GTX 1650 dùng `6969d42`, đã gồm các bản sửa sau v9. Vì vậy, chênh lệch điểm còn phụ thuộc vào phiên bản ứng dụng.
 - Prompt được viết và chỉnh cho Haiku; chưa thử chỉnh cho Qwen.
 - Mỗi bộ chạy một lần, chưa đo độ dao động.
 - Hai lượt chạy thử ca DS-01 lúc dò cấu hình không tính vào kết quả: ở mức ngữ cảnh 16.384 token, model tràn 5/37 lớp sang CPU và một lượt gọi hết thời gian chờ 60 giây.
@@ -218,7 +218,7 @@ Thời gian được tính theo lượt tương tác. Phí là tổng phí gọi
 
 Qwen 1.5B phản hồi nhanh nhất trong lượt đo này và có 0 lượt kèm đề xuất để khách xác nhận. Qwen 3B đưa ra đề xuất ở 7 lượt và hoàn thành 8/24 ca, phù hợp để nhóm thử chức năng trên máy. Haiku hoàn thành 19/24 ca, cao nhất trong ba model. Nhóm giữ Claude Haiku 4.5 cho demo bảo vệ.
 
-Hai lượt Ollama ngày 21/12/2026 có mã `64bd3a13` (1.5B) và `205702c7` (3B), chạy trên commit `92f2dd9`. Số liệu Haiku lấy từ [lượt Bedrock ngày 19/12/2026](../agent-hard-case-eval.md#lượt-2026-12-19-held-out-v9), trên commit `419644e`. Haiku chạy trên hạ tầng và phiên bản ứng dụng khác. Mỗi cấu hình trong bảng được đo một lần, nên các số liệu này dùng để tham khảo khi chọn model cho buổi bảo vệ.
+Hai lượt Ollama trên GTX 1050 Ti Max-Q trong bảng ba model diễn ra ngày 21/12/2026, có mã `64bd3a13` (1.5B) và `205702c7` (3B), chạy trên commit `92f2dd9`. Số liệu Haiku lấy từ [lượt Bedrock ngày 19/12/2026](../agent-hard-case-eval.md#lượt-2026-12-19-held-out-v9), trên commit `419644e`. Haiku chạy trên hạ tầng và phiên bản ứng dụng khác. Mỗi cấu hình trong bảng được đo một lần, nên các số liệu này dùng để tham khảo khi chọn model cho buổi bảo vệ.
 
 ## Gợi ý kết luận chương
 
