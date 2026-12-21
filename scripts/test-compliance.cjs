@@ -668,6 +668,35 @@ test("C-DP-5d: lịch xoá trong tiến trình chỉ bật với CHANNEL_PURGE_A
   }
 });
 
+test("C-DP-5e: lượt xoá 90 ngày gồm mọi kênh chat (WhatsApp, Telegram); số đếm cộng dồn", async () => {
+  const { telegramUserId } = require("../src/lib/channels/telegram/identity.ts");
+  const DAY = 24 * HOUR;
+  const now = T0 + 200 * DAY;
+  const repositories = {
+    channelRepository: new MockChannelRepository(), sessionRepository: new MockSessionRepository(),
+    cartRepository: new MockCartRepository(),
+  };
+  repositories.orderRepository = new MockOrderRepository(repositories.cartRepository);
+  const add = async (channel, externalUserId, customerId, daysAgo) => {
+    const at = new Date(now - daysAgo * DAY).toISOString();
+    await repositories.channelRepository.saveConversationState({ channel, customerId, externalUserId, mode: "AI",
+      profileName: "Khách Thử", lastInboundAt: at, createdAt: at, updatedAt: at, revision: "r" }, null);
+    return customerId;
+  };
+  const waOld = await add("whatsapp", "84900000086", channelUserId("84900000086", ID_SECRET), 91);
+  const tgOld = await add("telegram", "123456789", telegramUserId("123456789", ID_SECRET), 91);
+  const tgRecent = await add("telegram", "987654321", telegramUserId("987654321", ID_SECRET), 89);
+  const service = new CustomerErasureService(repositories, () => new Date(now));
+  assert.deepEqual(await service.purgeExpiredChats(90, { dryRun: true }), { erased: 2, kept: 0, dryRun: true });
+  assert.ok(await repositories.channelRepository.getConversationState("telegram", tgOld), "a dry run erases nothing");
+  assert.deepEqual(await service.purgeExpiredChats(), { erased: 2, kept: 0, dryRun: false });
+  assert.equal(await repositories.channelRepository.getConversationState("telegram", tgOld), null, "no state, so no Telegram chat id or name");
+  assert.equal(await repositories.channelRepository.getConversationState("whatsapp", waOld), null);
+  assert.ok(await repositories.channelRepository.getConversationState("telegram", tgRecent), "89 days: kept");
+  const [event] = await repositories.channelRepository.listComplianceEvents("telegram", tgOld, 5);
+  assert.deepEqual([event.channel, event.type, event.detail], ["telegram", "ERASURE_COMPLETED", "retention_90d"]);
+});
+
 // ---- C-SEC-8: giới hạn lượt gọi agent theo khách; C-DP-5: TTL DynamoDB ----
 
 test("C-SEC-8a: quá số lượt trong cửa sổ → báo một lần, không gọi agent; \"gặp nhân viên\" vẫn chạy; hết cửa sổ thì mở lại", async () => {

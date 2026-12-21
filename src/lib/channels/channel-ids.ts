@@ -4,6 +4,9 @@
  */
 export type ChatAppChannel = "whatsapp" | "telegram";
 
+/** Mọi kênh chat, cho việc phải làm trên từng kênh (lịch xoá 90 ngày C-DP-5). */
+export const CHAT_APP_CHANNELS: readonly ChatAppChannel[] = ["whatsapp", "telegram"];
+
 export function isChatAppChannel(value: string | undefined): value is ChatAppChannel {
   return value === "whatsapp" || value === "telegram";
 }
