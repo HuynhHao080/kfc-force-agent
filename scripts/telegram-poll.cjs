@@ -1,16 +1,15 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Local demo: forward Telegram Bot API updates to the local webhook (long polling, no tunnel). */
 // Chạy cùng `npm run dev`: hỏi Telegram có tin mới rồi chuyển vào /api/channels/telegram/webhook.
-// Không ghi log token, URL Bot API, chat id hay nội dung tin: chỉ tên lỗi.
+// Không ghi log token, URL Bot API, chat id hay nội dung tin: chỉ mã HTTP (kèm gợi ý) hoặc tên lỗi.
 const { loadEnvConfig } = require("@next/env");
 loadEnvConfig(process.cwd());
 require("./register-typescript.cjs");
-const { clearWebhook, pollOnce } = require("../src/lib/channels/telegram/poller.ts");
+const { botApiErrorLine, clearWebhook, forwardFailureLog, pollOnce } = require("../src/lib/channels/telegram/poller.ts");
 const { readTelegramConfig } = require("../src/lib/channels/telegram/config.ts");
 
 const DEFAULT_FORWARD_URL = "http://localhost:3000/api/channels/telegram/webhook";
 const RETRY_MS = 2000;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const errorName = (error) => (error instanceof Error ? error.name : "unknown");
 
 process.on("SIGINT", () => {
   console.log("Đã dừng chuyển tin Telegram.");
@@ -27,20 +26,30 @@ async function main() {
   try {
     await clearWebhook({ botToken: config.botToken, apiBase: config.apiBase });
   } catch (error) {
-    console.error("Không xoá được webhook của bot (kiểm tra TELEGRAM_BOT_TOKEN và mạng):", errorName(error));
+    console.error(botApiErrorLine("Không xoá được webhook của bot:", error));
     process.exit(1);
   }
   console.log("telegram_poll_started: đang chờ tin nhắn Telegram (Ctrl+C để dừng).");
+  // Webhook local từ chối hoặc không gọi được: ghi một lần mỗi đợt lỗi, kèm mã HTTP và gợi ý.
+  const forwardLog = forwardFailureLog((line) => console.error(line));
   let offset = 0;
   for (;;) {
     const started = Date.now();
+    let forwardFailed = false;
     try {
-      const next = await pollOnce({ botToken: config.botToken, apiBase: config.apiBase, forwardUrl, webhookSecret: config.webhookSecret, offset });
+      const next = await pollOnce({
+        botToken: config.botToken, apiBase: config.apiBase, forwardUrl, webhookSecret: config.webhookSecret, offset,
+        onForwardFailed: (status) => {
+          forwardFailed = true;
+          forwardLog.failed(status);
+        },
+      });
+      if (!forwardFailed) forwardLog.recovered();
       // Không tiến được mà trả về ngay: webhook local đang lỗi hoặc chưa chạy, chờ rồi thử lại thay vì lặp liên tục.
       if (next === offset && Date.now() - started < 1000) await sleep(RETRY_MS);
       offset = next;
     } catch (error) {
-      console.error("telegram_poll_failed", errorName(error));
+      console.error(botApiErrorLine("telegram_poll_failed", error));
       await sleep(RETRY_MS);
     }
   }

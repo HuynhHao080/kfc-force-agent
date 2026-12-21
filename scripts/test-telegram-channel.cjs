@@ -193,3 +193,49 @@ test("13 poller: forwards in order, keeps the offset of a failed forward", async
   failOn = 0;
   assert.equal(await pollOnce({ ...deps, offset: 2 }), 4);
 });
+
+test("14 poller: reports the webhook status of a failed forward", async () => {
+  const { pollOnce } = require("../src/lib/channels/telegram/poller.ts");
+  let forwardStatus = 401;
+  const fake = async (url) => {
+    if (url.includes("/getUpdates")) return new Response(JSON.stringify({ ok: true, result: [{ update_id: 7 }] }));
+    if (forwardStatus === null) throw new TypeError("fetch failed");
+    return new Response("", { status: forwardStatus });
+  };
+  const failures = [];
+  const deps = { botToken: "t", apiBase: "https://api.telegram.org", forwardUrl: "http://localhost:3000/x", webhookSecret: "s", offset: 7,
+    fetch: fake, onForwardFailed: (status) => failures.push(status) };
+  assert.equal(await pollOnce(deps), 7, "the failed update is fetched again");
+  forwardStatus = null;
+  assert.equal(await pollOnce(deps), 7);
+  forwardStatus = 200;
+  assert.equal(await pollOnce(deps), 8);
+  assert.deepEqual(failures, [401, null], "the webhook's status, or null when it could not be reached");
+});
+
+test("15 poller logs: status and a hint, once per failure streak, never the token", async () => {
+  const { pollOnce, forwardFailureLog, botApiErrorLine } = require("../src/lib/channels/telegram/poller.ts");
+  const lines = [];
+  const report = forwardFailureLog((line) => lines.push(line));
+  report.failed(401);
+  report.failed(401);
+  report.failed(503);
+  report.recovered();
+  report.failed(503);
+  assert.equal(lines.length, 3, "once per streak; a new status or a new streak logs again");
+  assert.match(lines[0], /^telegram_forward_failed \{"status":401\}/);
+  assert.match(lines[0], /chạy lại/, "401: restart the task after editing .env.local");
+  assert.match(lines[1], /CHANNEL_ID_SECRET/, "503: what the dev server is missing");
+
+  // Bot API errors carry the HTTP status (409: a second poller), never the URL, which contains the token.
+  const token = "123456:SECRET-token";
+  const conflict = async () => new Response(JSON.stringify({ ok: false, description: "Conflict: terminated by other getUpdates request" }), { status: 409 });
+  const error = await pollOnce({ botToken: token, apiBase: "https://api.telegram.org", forwardUrl: "http://localhost:3000/x", webhookSecret: "s",
+    offset: 0, fetch: conflict }).then(() => null, (caught) => caught);
+  const line = botApiErrorLine("telegram_poll_failed", error);
+  assert.match(line, /^telegram_poll_failed \{"status":409\}/);
+  assert.match(line, /poller/);
+  const network = botApiErrorLine("telegram_poll_failed", new TypeError(`fetch failed https://api.telegram.org/bot${token}/getUpdates`));
+  assert.match(network, /^telegram_poll_failed TypeError/, "other errors: the name only");
+  for (const text of [...lines, line, network]) assert.ok(!text.includes(token) && !text.includes("api.telegram.org"), text);
+});
