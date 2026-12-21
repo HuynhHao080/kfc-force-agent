@@ -19,8 +19,6 @@ root_files = [
     "README.md", "AGENTS.md", "CLAUDE.md", "package.json", "package-lock.json",
     "next.config.ts", "tsconfig.json", "eslint.config.mjs", "postcss.config.mjs",
     ".gitignore", ".env.example", "Dockerfile", ".dockerignore", "CONTRIBUTING.md",
-    ".agents/skills/kfc-team-development/SKILL.md",
-    ".agents/skills/kfc-team-development/agents/openai.yaml",
 ]
 root_files += [f"infra/aws/{name}" for name in ["bootstrap.sh", "build-template.py", "release.sh", "runtime-config.py", "stack.json", "target.example.json"]]
 entries = {}

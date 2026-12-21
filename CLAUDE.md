@@ -11,7 +11,7 @@ Bổ sung ngắn gọn cho [AGENTS.md](AGENTS.md) (nguồn quy tắc chung) và 
 - Giá, tổng tiền, danh tính, quyền lấy từ server; client DTO không trusted. Snapshot giá/khuyến mãi trong đơn; checkout giữ idempotency; thay đổi giỏ phải xác nhận token/owner/hạn và dữ liệu hiện tại — không bỏ validation/confirmation.
 - State machine: pickup `CONFIRMED → PREPARING → READY → COMPLETED`; delivery dùng `DELIVERING`. Không đổi thứ tự lock; không bỏ `SHOP_ORDER_GATE` nếu chưa phân tích race và có test tái hiện.
 - Local JSON + budget Bedrock là một tiến trình; không tăng replica/worker, không nâng cấu hình DynamoDB khi chưa verify giao dịch tương ứng.
-- Không đổi API/schema/file dùng chung (`package.json`, shared types, `next.config.ts`, AGENTS.md, skill, CI, script test tổng hợp) khi chưa thống nhất với người tích hợp.
+- Không đổi API/schema/file dùng chung (`package.json`, shared types, `next.config.ts`, `AGENTS.md`, `CLAUDE.md`, CI, script test tổng hợp) khi chưa thống nhất với người tích hợp.
 - AWS writes/inference chỉ khi đã duyệt phạm vi và ngân sách — xem `docs/graduation/aws-readiness.md` (hiện chưa có bằng chứng deploy); `npm run aws:preflight` chỉ đọc.
 
 ## Kiểm tra
@@ -34,4 +34,4 @@ Ghi chú bàn giao dưới đây được nạp tự động: quy tắc riêng c
 
 ## Skills
 
-Claude Code tự khám phá skills (user-level tại `~/.claude/skills/` và plugins); dùng skill khi khớp ngữ cảnh, không lặp lại nội dung skill ở đây. Skill dùng chung bắt buộc của nhóm nằm tại `.agents/skills/kfc-team-development/` (xem AGENTS.md).
+Claude Code tự khám phá skills (user-level tại `~/.claude/skills/` và plugins); dùng skill khi khớp ngữ cảnh, không lặp lại nội dung skill ở đây.

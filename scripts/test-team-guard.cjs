@@ -2,7 +2,7 @@
 const assert = require("node:assert/strict");
 const { privatePath, secretInContent } = require("./team-check.cjs");
 const allowed = [".env.example", "src/app/page.tsx", "src/lib/aws/bedrock.ts", "infra/aws/target.example.json",
-  "infra/aws/stack.json", "docs/graduation/aws-readiness.md", ".agents/skills/kfc-team-development/SKILL.md",
+  "infra/aws/stack.json", "docs/graduation/aws-readiness.md", "AGENTS.md",
   ".github/workflows/ci.yml", "package-lock.json"];
 const blocked = [".env", ".env.local", "src/.env.secret", ".env.example.backup", "nested/.env.example",
   ".local/preview/store.json", ".AWS/credentials", "output/verification/check.log", ".next/server/app.js",
