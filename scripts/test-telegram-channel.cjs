@@ -142,3 +142,29 @@ test("09b ordering switched off: a telegram customer is not told about WhatsApp"
   assert.match(reply.text, /chưa nhận đặt đơn qua Telegram/);
   assert.doesNotMatch(reply.text, /WhatsApp/);
 });
+
+test("10 webhook: secret header is required and checked", async () => {
+  const { handleTelegramUpdate } = require("../src/lib/channels/telegram/webhook.ts");
+  const u = require("../tests/data/telegram/updates.json");
+  const q = recorder();
+  const body = bytes(u.text);
+  assert.equal((await handleTelegramUpdate({ rawBody: body, secretHeader: "s3cret", webhookSecret: undefined, queue: q })).status, 503);
+  assert.equal((await handleTelegramUpdate({ rawBody: body, secretHeader: null, webhookSecret: "s3cret", queue: q })).status, 401);
+  assert.equal((await handleTelegramUpdate({ rawBody: body, secretHeader: "wrong", webhookSecret: "s3cret", queue: q })).status, 401);
+  assert.equal(q.seen.length, 0, "nothing enqueued without the right secret");
+  assert.equal((await handleTelegramUpdate({ rawBody: bytes("{"), secretHeader: "s3cret", webhookSecret: "s3cret", queue: q })).status, 400);
+  assert.equal((await handleTelegramUpdate({ rawBody: new Uint8Array(1_000_001), secretHeader: "s3cret", webhookSecret: "s3cret", queue: q })).status, 413);
+  assert.deepEqual(await handleTelegramUpdate({ rawBody: body, secretHeader: "s3cret", webhookSecret: "s3cret", queue: q }), { status: 200, body: "OK" });
+  assert.equal(q.seen[0].externalMessageId, "tg:1001");
+});
+
+test("11 webhook: callback query is acknowledged; queue failure asks for a retry", async () => {
+  const { handleTelegramUpdate } = require("../src/lib/channels/telegram/webhook.ts");
+  const u = require("../tests/data/telegram/updates.json");
+  const acked = [];
+  await handleTelegramUpdate({ rawBody: bytes(u.callback), secretHeader: "s", webhookSecret: "s", queue: recorder(), ackCallback: async (id) => acked.push(id) });
+  assert.deepEqual(acked, ["cbq-1"]);
+  const failing = { enqueue: async () => { throw new Error("x"); } };
+  assert.equal((await handleTelegramUpdate({ rawBody: bytes(u.text), secretHeader: "s", webhookSecret: "s", queue: failing })).status, 500);
+  assert.equal((await handleTelegramUpdate({ rawBody: bytes(u.group_text), secretHeader: "s", webhookSecret: "s", queue: failing })).status, 200, "ignored update never touches the queue");
+});
