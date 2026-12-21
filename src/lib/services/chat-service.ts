@@ -13,7 +13,7 @@ export class ChatService {
     let session = await this.sessionService.getActiveSession(request.userId);
     if (!session) {
       const platform: Session["platform"] =
-        request.platform === "mobile" || request.platform === "whatsapp" ? request.platform : "web";
+        request.platform === "mobile" || request.platform === "whatsapp" || request.platform === "telegram" ? request.platform : "web";
       session = {
         id: `session_${Date.now()}_${request.userId}`,
         userId: request.userId,

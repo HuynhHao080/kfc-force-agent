@@ -80,7 +80,7 @@ export function localWhatsAppRuntime(
       await debouncer.flushAll();
     },
     async notifyOrder(order) {
-      return notifyOrderStatus({ states: (await services()).channelStateService, sender: transport, policy: config.outbound }, order);
+      return notifyOrderStatus({ channel: "whatsapp", states: (await services()).channelStateService, sender: transport, policy: config.outbound }, order);
     },
   };
   return shared.kfcWhatsAppLocalRuntime;

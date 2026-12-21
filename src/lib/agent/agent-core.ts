@@ -54,6 +54,7 @@ import { resolveMenuMention } from "./understanding/menu-resolver";
 import { groundedReply } from "./understanding/grounded-reply";
 import { accentMismatches, conceptNotes, describedMenuItems, nearMenuItems, partySize, rankMenuCandidates, servesGroup } from "./understanding/menu-resolver";
 import { explicitTotalBudget, ToolAgent, unresolvedOutcome } from "./tool-agent/agent";
+import { isChatAppChannel, type ChatAppChannel } from "@/lib/channels/channel-ids";
 import { cancelOrderRequest, ORDER_CANCEL_TOO_LATE, ORDER_CANCELLED_REPLY, planOrderCancel, readPendingOrderCancel } from "./order-cancel";
 import { officialKfcSources } from "@/lib/catalog/official-sources";
 import { partOfNamedItem, resolveBySaidVariant, resolveItemId, similarItems, variantMismatch } from "./tool-agent/item-ids";
@@ -538,7 +539,7 @@ async function runAgentCore(
     // R-ORDER-04: huỷ đơn do server xử lý, model không đề xuất được thao tác này.
     const cancelRequest = !request.selectedProduct && !services.readOnlyAgent ? cancelOrderRequest(request.message) : null;
     if (cancelRequest) return await withUserLock(SHOP_ORDER_GATE, () => proposeOrderCancel(request.userId, sessionId, cancelRequest));
-    if (request.platform === "whatsapp" && !request.selectedProduct && !services.readOnlyAgent) {
+    if (isChatAppChannel(request.platform) && !request.selectedProduct && !services.readOnlyAgent) {
       const swap = /^(?:đổi|doi)\s+([^,;?!\r\n]+?)\s+sang\s+([^,;?!\r\n]+?)\.?$/iu.exec(request.message.trim().normalize("NFC"));
       if (swap) {
         return await withUserLock(SHOP_ORDER_GATE, () => proposeCartReplacement(
@@ -619,7 +620,7 @@ async function runAgentCore(
       return result;
     }
     if (services.toolAgent && !request.selectedProduct)
-      return runToolAgent(services.toolAgent, request.message, conversation, request.userId, sessionId, request.platform === "whatsapp" ? "whatsapp" : "web");
+      return runToolAgent(services.toolAgent, request.message, conversation, request.userId, sessionId, isChatAppChannel(request.platform) ? request.platform : "web");
     // The full catalog (including sold-out items) lets the context say "tạm hết"
     // instead of letting the model guess a substitute; candidates stay orderable only.
     const [menu, catalogItems, categories, basket] = await Promise.all([
@@ -1283,7 +1284,7 @@ async function storePendingProposal(
 
 /** Kiểm mã giảm giá với giỏ hiện tại (không ghi gì) và chỉ nơi nhập mã theo kênh. */
 async function promotionHint(userId: string, code: string, platform: string): Promise<string> {
-  const where = platform === "whatsapp"
+  const where = isChatAppChannel(platform)
     ? `Bạn nhập mã ở bước xem lại đơn: bấm “Chốt đơn”, khi thấy bản xem lại thì nhắn “mã ${code}”.`
     : "Bạn nhập mã ở ô “Mã giảm giá” trên trang thanh toán nhé.";
   const view = await services.cartService.getCartView(userId);
@@ -1421,7 +1422,7 @@ async function runToolAgent(
   conversation: ConversationTurn[],
   userId: string,
   sessionId: string,
-  channel: "web" | "whatsapp" = "web",
+  channel: "web" | ChatAppChannel = "web",
 ): Promise<AgentCoreResult> {
   const [firstRead, categories] = await Promise.all([
     services.menuService.getMenuItems(),

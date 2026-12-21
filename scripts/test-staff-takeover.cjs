@@ -161,3 +161,19 @@ test("05 the list: latest customer message first, numbers masked, no full number
   assert.doesNotMatch(JSON.stringify(list), /849000002\d\d/, "only masked numbers");
   assert.ok(list.every((item, i) => i === 0 || list[i - 1].lastInboundAt >= item.lastInboundAt));
 });
+
+test("06 telegram conversation: listed, taken over, staff message sent outside 24h", async () => {
+  const id = "tg_" + crypto.randomBytes(16).toString("hex");
+  const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+  await services.channelStateService.recordInbound({ channel: "telegram", customerId: id, externalUserId: "123456789", receivedAt: threeDaysAgo, profileName: "Vy" });
+  const listed = (await staff.list(200)).find((item) => item.customerId === id);
+  assert.ok(listed, "the telegram conversation is listed with the WhatsApp ones");
+  assert.equal(listed.channel, "telegram");
+  assert.equal(listed.withinWindow, true, "no 24-hour window on telegram");
+  const taken = await staff.takeOver(id, "admin", listed.revision);
+  assert.equal(taken.mode, "HUMAN");
+  const sent = [];
+  const outbound = createOutboundGuard({ transport: { send: async (to, message) => { sent.push([to, message.text]); return { ok: true }; } } });
+  await staff.send(id, "admin", "Chào bạn, mình là nhân viên", outbound);
+  assert.deepEqual(sent, [["123456789", "Chào bạn, mình là nhân viên"]]);
+});

@@ -1,7 +1,8 @@
 /**
  * Nội dung thông báo cố định của kênh WhatsApp (docs/compliance.md mục 6.6). Chỉ sửa qua PR có người dùng duyệt.
- * Chữ "KFC" chỉ được xuất hiện trong câu miễn trừ của GREETING_NOTICE (C-BR-7).
+ * Chữ "KFC" chỉ được xuất hiện trong câu miễn trừ của GREETING_NOTICE và TELEGRAM_GREETING_NOTICE (C-BR-7).
  */
+import type { ChannelId } from "./types";
 
 /** Gửi một lần cho khách mới, trước phản hồi đầu tiên (C-DP-1, C-BR-3, C-WA-7). */
 export const GREETING_NOTICE = [
@@ -11,6 +12,23 @@ export const GREETING_NOTICE = [
   "• Gõ \"gặp nhân viên\" để nói chuyện với người thật, \"dừng\" để ngừng nhận tin, \"xóa dữ liệu\" để xóa thông tin của bạn.",
   "Vui lòng không gửi số thẻ, số tài khoản, CCCD hay mã OTP.",
 ].join("\n");
+
+/**
+ * Thông báo đầu tiên trên Telegram, cùng mục đích với GREETING_NOTICE. Bot Telegram không biết số điện thoại của khách,
+ * nên câu về dữ liệu nói tới tên Telegram. Cần người dùng duyệt trong PR.
+ */
+export const TELEGRAM_GREETING_NOTICE = [
+  "Xin chào! Mình là Force Agent Demo, trợ lý đặt món thử nghiệm của một dự án khóa luận.",
+  "• Đây KHÔNG phải kênh chính thức của KFC Việt Nam. Thực đơn và giá tham khảo từ website công khai; không thanh toán và không giao hàng thật.",
+  "• Tin nhắn và tên Telegram của bạn đi qua Telegram và máy chủ của nhóm, chỉ dùng để xử lý đơn thử nghiệm và nghiên cứu, lưu tối đa 90 ngày.",
+  "• Gõ \"gặp nhân viên\" để nói chuyện với người thật, \"dừng\" để ngừng nhận tin, \"xóa dữ liệu\" để xóa thông tin của bạn.",
+  "Vui lòng không gửi số thẻ, số tài khoản, CCCD hay mã OTP.",
+].join("\n");
+
+/** Thông báo đầu tiên theo kênh của khách. */
+export function greetingNotice(channel: ChannelId): string {
+  return channel === "telegram" ? TELEGRAM_GREETING_NOTICE : GREETING_NOTICE;
+}
 
 /** Tin cuối cùng sau khi khách gõ "dừng" (C-WA-3). */
 export const OPT_OUT_CONFIRM = "Bạn sẽ không nhận thêm tin nhắn nào. Gõ \"bắt đầu\" nếu muốn dùng lại.";

@@ -4,7 +4,8 @@ import type { ChannelRepository } from "@/lib/db/repositories/interfaces/channel
 import { CUSTOMER_SERVICE_WINDOW_MS, type OutboundGuard } from "./outbound-guard";
 import type { TranscriptEntry, TranscriptPort } from "./transcript";
 import type { ChannelId, ComplianceEvent, ConversationState, HandoffEvent } from "./types";
-import { maskWaId } from "./whatsapp/identity";
+import { maskExternalId } from "@/lib/privacy";
+import { channelOfCustomerId, type ChatAppChannel } from "./channel-ids";
 
 const MAX_EVENTS = 20;
 
@@ -18,7 +19,7 @@ export interface ConversationSummary {
   takenOverBy?: string;
   takenOverAt?: string;
   lastInboundAt: string;
-  /** Còn trong 24 giờ kể từ tin gần nhất của khách: WhatsApp chỉ cho nhắn tin thường trong cửa sổ này. */
+  /** Còn trong 24 giờ kể từ tin gần nhất của khách: WhatsApp chỉ cho nhắn tin thường trong cửa sổ này. Kênh khác luôn true. */
   withinWindow: boolean;
   /** Khách đã gõ "gặp nhân viên" và chưa được phục vụ (badge trên dashboard, C-WA-6). */
   humanRequested: boolean;
@@ -52,13 +53,13 @@ export class ChannelStaffService {
 
   private summary(state: ConversationState): ConversationSummary {
     return {
-      channel: state.channel, customerId: state.customerId, contact: maskWaId(state.externalUserId),
+      channel: state.channel, customerId: state.customerId, contact: maskExternalId(state.externalUserId),
       ...(state.profileName ? { profileName: state.profileName } : {}),
       mode: state.mode,
       ...(state.takenOverBy ? { takenOverBy: state.takenOverBy } : {}),
       ...(state.takenOverAt ? { takenOverAt: state.takenOverAt } : {}),
       lastInboundAt: state.lastInboundAt,
-      withinWindow: this.now().getTime() - Date.parse(state.lastInboundAt) < CUSTOMER_SERVICE_WINDOW_MS,
+      withinWindow: state.channel !== "whatsapp" || this.now().getTime() - Date.parse(state.lastInboundAt) < CUSTOMER_SERVICE_WINDOW_MS,
       humanRequested: !!state.humanRequestedAt,
       optedOut: !!state.optedOutAt,
       revision: state.revision,
@@ -72,7 +73,9 @@ export class ChannelStaffService {
   }
 
   private async current(customerId: string, expectedRevision?: string): Promise<ConversationState> {
-    const state = await this.repository.getConversationState("whatsapp", customerId);
+    // Tiền tố của mã khách cho biết kênh (wa_ → WhatsApp, tg_ → Telegram).
+    const channel = channelOfCustomerId(customerId);
+    const state = channel ? await this.repository.getConversationState(channel, customerId) : null;
     if (!state) throw new DomainError("CONVERSATION_NOT_FOUND", "Không tìm thấy hội thoại.", 404);
     if (expectedRevision !== undefined && state.revision !== expectedRevision)
       throw new DomainError("CHANNEL_STATE_CHANGED", "Hội thoại vừa được cập nhật. Vui lòng tải lại trước khi thao tác.", 409);
@@ -91,8 +94,12 @@ export class ChannelStaffService {
     return next;
   }
 
+  /** Hội thoại WhatsApp và Telegram, tin gần nhất của khách lên đầu. */
   async list(limit = 50): Promise<ConversationSummary[]> {
-    return (await this.repository.listConversationStates("whatsapp", Math.min(Math.max(limit, 1), 200))).map((state) => this.summary(state));
+    const max = Math.min(Math.max(limit, 1), 200);
+    const channels: ChatAppChannel[] = ["whatsapp", "telegram"];
+    const states = (await Promise.all(channels.map((channel) => this.repository.listConversationStates(channel, max)))).flat();
+    return states.sort((a, b) => b.lastInboundAt.localeCompare(a.lastInboundAt)).slice(0, max).map((state) => this.summary(state));
   }
 
   async detail(customerId: string): Promise<ConversationDetail> {
@@ -136,7 +143,7 @@ export class ChannelStaffService {
     const summary = this.summary(state);
     if (!summary.withinWindow)
       throw new DomainError("OUTSIDE_WINDOW", "Đã quá 24 giờ từ tin gần nhất của khách; WhatsApp không cho nhắn tin thường.", 409);
-    if (!outbound) throw new DomainError("CHANNEL_UNAVAILABLE", "Kênh WhatsApp chưa được cấu hình.", 503);
+    if (!outbound) throw new DomainError("CHANNEL_UNAVAILABLE", "Kênh nhắn tin chưa được cấu hình.", 503);
     const sent = await outbound.send(state, { kind: "text", text: message });
     if (sent.blocked === "C-WA-3") throw new DomainError("OPTED_OUT", "Khách đã yêu cầu ngừng nhận tin; chỉ nhắn được khi khách nhắn \"bắt đầu\".", 409);
     if (sent.blocked === "C-DP-4") throw new DomainError("SENSITIVE_REQUEST", "Không được hỏi số thẻ, số tài khoản, CCCD, mật khẩu hay OTP của khách.", 422);
