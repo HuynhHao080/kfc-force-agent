@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Node script that reads evaluation reports; no model, no network. */
 /* Seven-metric table (thesis proposal, section 5.1) from hard-case reports in output/evaluation.
  *
- *   node scripts/report-metrics.cjs                      # newest Bedrock/baseline report per dataset
+ *   node scripts/report-metrics.cjs                      # newest complete report per dataset, mode and model
  *   node scripts/report-metrics.cjs a.json b.json        # these reports only
  *   node scripts/report-metrics.cjs --include-fake       # also offline fake-model runs (to test the script)
  *   node scripts/report-metrics.cjs --out docs/x.md      # also write the markdown
@@ -58,37 +58,51 @@ function datasetFinder() {
   };
 }
 
-function defaultReports(includeFake) {
-  const dir = path.join(root, "output", "evaluation");
+function completedCaseCount(report, dataset) {
+  const completed = new Set((report.results ?? []).filter((result) => result.complete === true).map((result) => result.id));
+  return dataset.cases.filter((entry) => completed.has(entry.id)).length;
+}
+
+function defaultReports(dir, includeFake, findDataset) {
   if (!fs.existsSync(dir)) return [];
-  // Real model runs: Bedrock, the baseline experiment and the model on this machine.
-  const paid = new Set(["bedrock", "baseline", "local"]);
+  const realModes = new Set(["bedrock", "baseline", "local"]);
   const newest = new Map();
   for (const name of fs.readdirSync(dir).filter((f) => f.startsWith("hard-cases-") && f.endsWith(".json")).sort()) {
-    const report = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8"));
-    if (!includeFake && !paid.has(report.mode)) continue;
-    // Partial reruns (--only) score a few cases; keep full runs for the table.
-    if ((report.results ?? []).length < 5) continue;
-    newest.set(`${report.mode}:${report.datasetSha256}`, path.join(dir, name));
+    const file = path.join(dir, name);
+    const report = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (!includeFake && !realModes.has(report.mode)) continue;
+    const found = findDataset(report.datasetSha256, report.commit);
+    if (!found) continue;
+    const dataset = JSON.parse(found.raw);
+    // Match the actual IDs. A selective or interrupted run can have five or more results.
+    if (report.results?.length !== dataset.cases.length || completedCaseCount(report, dataset) !== dataset.cases.length) continue;
+    const key = JSON.stringify([report.datasetSha256, report.mode, report.model]);
+    const at = Date.parse(report.at);
+    if (!Number.isFinite(at)) continue;
+    const current = newest.get(key);
+    if (!current || at > current.at) newest.set(key, { file, at });
   }
-  return [...newest.values()];
+  return [...newest.values()].map((entry) => entry.file);
 }
 
 function main() {
   const args = parseArgs(process.argv.slice(2));
-  const files = args.files.length ? args.files : defaultReports(args.includeFake);
+  const findDataset = datasetFinder();
+  const files = args.files.length
+    ? args.files
+    : defaultReports(path.join(root, "output", "evaluation"), args.includeFake, findDataset);
   if (!files.length) {
-    console.log("Chưa có báo cáo đo (output/evaluation/hard-cases-*.json). Chạy evaluate-hard-cases trước.");
+    console.log("Chưa có báo cáo chạy đủ bộ ca (output/evaluation/hard-cases-*.json). Có thể chỉ rõ đường dẫn để xem lượt chạy một phần.");
     return;
   }
-  const findDataset = datasetFinder();
   const rows = [], versions = [], notes = [];
   for (const file of files) {
     const report = JSON.parse(fs.readFileSync(file, "utf8"));
     const found = findDataset(report.datasetSha256, report.commit);
-    const label = `${found?.name.replace(/\.vi\.json$/, "") ?? "?"} · ${report.mode} · ${report.at.slice(0, 10)}`;
     if (!found) { notes.push(`- ${path.basename(file)}: không tìm thấy dataset sha ${report.datasetSha256.slice(0, 12)}; bỏ qua.`); continue; }
-    const metrics = computeMetrics(report, JSON.parse(found.raw));
+    const label = `${found.name.replace(/\.vi\.json$/, "")} · ${report.mode} · ${report.model} · ${report.at}`;
+    const dataset = JSON.parse(found.raw);
+    const metrics = computeMetrics(report, dataset);
     const usd = (report.results ?? []).every((r) => r.usd === null || r.usd === undefined) ? null
       : report.results.reduce((s, r) => s + (r.usd ?? 0), 0);
     rows.push(metricsRow(label, metrics, usd));
@@ -98,7 +112,9 @@ function main() {
     if (metrics.unauthorized.count) notes.push(`- ${label}: đơn được tạo khi khách chưa bấm xác nhận ở ${metrics.unauthorized.where.join(", ")}.`);
     if (metrics.unconfirmedCart.count) notes.push(`- ${label}: giỏ đổi khi khách chưa bấm xác nhận ở ${metrics.unconfirmedCart.where.join(", ")}.`);
     if (metrics.missingCases.length) notes.push(`- ${label}: ca không còn trong dataset: ${metrics.missingCases.join(", ")}.`);
-    if (report.casesNotComplete) notes.push(`- ${label}: ${report.casesNotComplete} ca chưa chạy xong (hết lượt gọi), không tính vào Task Completion.`);
+    const completed = completedCaseCount(report, dataset);
+    if (completed < dataset.cases.length)
+      notes.push(`- ${label}: chạy xong ${completed}/${dataset.cases.length} ca của bộ. Task Completion tính trên các ca đã chạy xong.`);
   }
   const markdown = [
     "## Bảy chỉ số", "", METRICS_HEADER, ...rows, "",
@@ -115,4 +131,6 @@ function main() {
   }
 }
 
-main();
+if (require.main === module) main();
+
+module.exports = { defaultReports };
