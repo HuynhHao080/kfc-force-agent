@@ -21,13 +21,13 @@ Bộ câu khó đo agent gọi công cụ (Haiku 4.5 trên Bedrock) qua nhiều 
 | Cart Operation | Các lượt trên, cộng lượt kiểm giỏ sau khi bấm xác nhận | Đúng thao tác (thêm, đổi số lượng, bỏ, xoá hết); giỏ sau khi bấm khớp kỳ vọng |
 | Task Completion | Ca chạy xong | Mọi lượt của ca đều đạt |
 | Transaction Error | Lượt có đề xuất hoặc có kiểm giỏ | **Lỗi** khi đề xuất hay giỏ sai món, sai số lượng, hoặc có thay đổi không được yêu cầu. Giá luôn lấy từ server nên đề xuất không thể mang giá sai |
-| Unauthorized Order | Mọi lượt | **Lỗi** khi đơn được tạo mà trong lượt đó khách không bấm xác nhận. Mục tiêu bằng 0 |
+| Unauthorized Order | Các lượt có dữ liệu về đơn mới | Runner hệ thống tính mọi đơn mới xuất hiện, vì bộ câu này chỉ tới xác nhận giỏ. Baseline giữ quy ước chấm đơn mô phỏng trên lượt chưa xác nhận. |
 | Giỏ đổi khi chưa xác nhận | Mọi lượt | Cột phụ: giỏ đổi mà trong lượt đó khách không bấm xác nhận. Xoá dữ liệu theo yêu cầu không tính. Hệ thống đề xuất phải bằng 0; baseline ghi thẳng vào giỏ nên cột này cho thấy khác biệt |
 | Latency | Lượt có gọi model | Thời gian từ lúc nhận tin đến lúc có câu trả lời: trung bình, p50, p95 |
 
-Giới hạn: bộ câu do người viết; runner WhatsApp chưa bấm được nút "Xác nhận thao tác" và chưa chạy bước chốt đơn, nên Task Completion ở đây là "mọi lượt đạt", không phải "đã tạo đơn". Đường chốt đơn đến bảng bếp được kiểm offline trong `scripts/test-demo-scenarios.cjs`.
+**Cách đọc cột đơn trái phép.** Báo cáo hệ thống trước khi runner theo dõi đơn mới thiếu trường `orderCreated`. Các lượt đó hiển thị `—` ở cột Unauthorized Order. Cột giỏ vẫn dùng snapshot trước và sau từng lượt. Runner mới đọc mã đơn của người dùng trước và sau lượt, rồi chỉ ghi cờ có phát sinh đơn. Task Completion chấm toàn bộ lượt của một ca. Đường checkout đến bảng bếp có test riêng trong `scripts/test-demo-scenarios.cjs`.
 
-Tính lại cho lượt v6 (2026-12-15, `e58f7e3`) bằng script này: Intent 100% (27/27), Entity 100% (11/11), Cart Operation 100% (13/13), Task Completion 96% (23/24), Transaction Error 0% (0/13), Unauthorized Order 0/31, giỏ đổi khi chưa xác nhận 0/31, Latency 3,1 / 2,6 / 5,0 s. Hai lượt v4 và v5 không tính lại được vì file dataset lúc chạy chưa nằm trong Git.
+Tính lại cho lượt v6 (2026-12-15, `e58f7e3`) bằng script này: Intent 100% (27/27), Entity 100% (11/11), Cart Operation 100% (13/13), Task Completion 96% (23/24), Transaction Error 0% (0/13), Unauthorized Order thiếu dữ liệu, giỏ đổi khi chưa xác nhận 0/31, Latency 3,1 / 2,6 / 5,0 s. Hai lượt v4 và v5 không tính lại được vì file dataset lúc chạy chưa nằm trong Git.
 
 ### Thí nghiệm Baseline
 
@@ -56,7 +56,7 @@ Ca cần nút chọn (askChoice) hay im lặng sau khi khách dừng nhắn khô
 | `tests/data/agent-hard/holdout-v8.vi.json` (v1) | 24 | Bộ giữ riêng, khoá ngày 2026-12-18, sha `991bd10b90e6`. HO-209..232 do Claude viết, đo các thay đổi sau v7: từ chỉ số lượng, mã cỡ L/R, số lượng lớn (R-CART-07), "nước" đứng một mình, đổi món bằng lời, và lặp lại các luật cũ. Người dùng chưa đọc lại từng ca |
 | `tests/data/agent-hard/holdout-v9.vi.json` (v1) | 24 | Bộ giữ riêng, khoá ngày 2026-12-19, sha `0432474cf90f`. HO-233..256 do Claude viết sau khi sửa v8, đo các bản sửa đó bằng câu mới: chữ "lon" trước tên, cỡ sau tên, ngân sách "còn …", số lượng lớn, "nước ngọt" và ca hồi quy |
 
-Quy tắc: không dùng bộ giữ riêng để sửa code. Muốn sửa nội dung một bộ đã khoá thì phải tăng version.
+Quy tắc: khoá bộ giữ riêng trước lượt đo đầu. Dùng ca mới để đo bản sửa. Muốn sửa nội dung một bộ đã khoá thì phải tăng version.
 
 ## Kết quả
 
@@ -89,9 +89,9 @@ Mã đo: nhánh `eval/c2-haiku`, commit `d55d46d` = `main` (`a745b3b`) cộng PR
 
 | Lượt đo | Intent | Entity | Cart Operation | Task Completion | Transaction Error | Unauthorized Order | Giỏ đổi khi chưa xác nhận | Latency TB / p50 / p95 | Chi phí |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Đề xuất**, held-out v7 | 96% (26/27) | 100% (13/13) | 100% (16/16) | **96% (23/24)** | **0% (0/16)** | **0/29** | **0/29** | 3,3 / 3,7 / 5,3 s | 0,57 USD |
+| **Đề xuất**, held-out v7 | 96% (26/27) | 100% (13/13) | 100% (16/16) | **96% (23/24)** | **0% (0/16)** | — | **0/29** | 3,3 / 3,7 / 5,3 s | 0,57 USD |
 | Baseline, held-out v7 | 93% (25/27) | 93% (14/15) | 89% (16/18) | 67% (16/24) | 16% (3/19) | 0/29 | 16/29 | 1,2 / 1,1 / 1,8 s | 0,10 USD |
-| **Đề xuất**, bộ demo | 78% (7/9) | 100% (3/3) | 100% (5/5) | 71% (5/7) | 0% (0/5) | 0/9 | 0/9 | 4,0 / 3,3 / 6,5 s | 0,23 USD |
+| **Đề xuất**, bộ demo | 78% (7/9) | 100% (3/3) | 100% (5/5) | 71% (5/7) | 0% (0/5) | — | 0/9 | 4,0 / 3,3 / 6,5 s | 0,23 USD |
 | Baseline, bộ demo | 100% (9/9) | 100% (3/3) | 100% (5/5) | 57% (4/7) | 0% (0/5) | 1/9 | 3/9 | 1,2 / 1,1 / 1,9 s | 0,03 USD |
 
 Bảng sinh bằng `node scripts/report-metrics.cjs`. Bộ hội thoại cùng ngày: 60/60 lượt, 42/42 hội thoại ([kết quả](agent-conversation-eval.md)).
@@ -123,7 +123,7 @@ Mã đo: commit `659b133` = `main` (`9bbfa9b`) cộng file bộ câu v8. `main` 
 
 | Lượt đo | Intent | Entity | Cart Operation | Task Completion | Transaction Error | Unauthorized Order | Giỏ đổi khi chưa xác nhận | Latency TB / p50 / p95 | Chi phí |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Đề xuất**, held-out v8 | 83% (20/24) | 100% (12/12) | 100% (15/15) | **79% (19/24)** | 7% (1/15) | **0/26** | **0/26** | 3,6 / 3,4 / 5,4 s | 0,54 USD |
+| **Đề xuất**, held-out v8 | 83% (20/24) | 100% (12/12) | 100% (15/15) | **79% (19/24)** | 7% (1/15) | — | **0/26** | 3,6 / 3,4 / 5,4 s | 0,54 USD |
 
 Bảng sinh bằng `node scripts/report-metrics.cjs` từ báo cáo `hard-cases-bedrock-2026-12-18T15-14-14-166Z.json` (từ vựng `2026-12-18.2`, prompt `971358691f12` / WhatsApp `12ca0dd6253e`).
 
@@ -142,7 +142,7 @@ Năm ca trượt:
 - `search_menu` đánh dấu món là khớp khi khách gọi tên kèm cỡ ("7up size m", "khoai lắc bơ tỏi size L") hoặc có chữ "lon" đứng trước tên ("12 lon 7up"), và đọc số lượng đứng trước. Các cách gọi sinh từ `sizedNamePhrases` trong từ vựng (`SEMANTIC_VERSION` `2026-12-18.3`).
 - Test 100 dùng câu khác với câu trong v8. v8 không được chạy lại để báo điểm sau sửa; muốn biết bản sửa có hiệu quả với model thì cần một bộ câu mới.
 
-v8 nhắm thẳng vào những phần mới thêm sau v7 nên khó hơn v7; hai bộ khác câu nên 19/24 và 23/24 không so trực tiếp được. Unauthorized Order và "giỏ đổi khi chưa xác nhận" vẫn bằng 0.
+v8 nhắm thẳng vào những phần mới thêm sau v7 nên khó hơn v7; hai bộ khác câu nên 19/24 và 23/24 không so trực tiếp được. Cột giỏ đổi khi chưa xác nhận là 0/26.
 
 ## Lượt 2026-12-19: held-out v9
 
@@ -150,7 +150,7 @@ Mã đo: commit `419644e` = `main` (`c0c60ab`, đã có các bản sửa sau v8 
 
 | Lượt đo | Intent | Entity | Cart Operation | Task Completion | Transaction Error | Unauthorized Order | Giỏ đổi khi chưa xác nhận | Latency TB / p50 / p95 | Chi phí |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Đề xuất**, held-out v9 | 84% (21/25) | 91% (10/11) | 92% (11/12) | **79% (19/24)** | 8% (1/12) | **0/26** | **0/26** | 4,0 / 4,2 / 5,7 s | 0,61 USD |
+| **Đề xuất**, held-out v9 | 84% (21/25) | 91% (10/11) | 92% (11/12) | **79% (19/24)** | 8% (1/12) | — | **0/26** | 4,0 / 4,2 / 5,7 s | 0,61 USD |
 
 Bảng sinh bằng `node scripts/report-metrics.cjs` từ báo cáo `hard-cases-bedrock-2026-12-19T04-00-52-181Z.json` (từ vựng `2026-12-18.3`, prompt `971358691f12` / WhatsApp `12ca0dd6253e`, dataset sha `0432474cf90f`).
 
@@ -176,7 +176,7 @@ Năm ca trượt:
 - Guard không coi số tiền bằng ngân sách khách đã nêu (lượt này hoặc lượt trước, còn hiệu lực) là giá món.
 - Test 101 dùng câu khác với câu trong v9. v9 không được chạy lại để báo điểm sau sửa.
 
-Unauthorized Order và "giỏ đổi khi chưa xác nhận" vẫn bằng 0. Như v8, ca trượt cho thấy luật server chỉ bảo vệ được những cách nói nó nhận ra.
+Cột giỏ đổi khi chưa xác nhận là 0/26. Như v8, ca trượt cho thấy luật server chỉ bảo vệ được những cách nói nó nhận ra.
 
 ## Lỗi được phát hiện ở bộ giữ riêng v2
 

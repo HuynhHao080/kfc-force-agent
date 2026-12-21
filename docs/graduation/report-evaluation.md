@@ -1,6 +1,6 @@
 # Bản nháp chương 5: Đánh giá agent đặt món
 
-Bản nháp để sinh viên biên tập vào khoá luận. Số liệu lấy từ các lượt đo ngày 18/12/2026; chi tiết từng ca và cách chạy ở [đánh giá bằng câu khó](../agent-hard-case-eval.md) và [đánh giá hội thoại](../agent-conversation-eval.md). Không sửa số liệu ở đây mà không có lượt đo mới.
+Bản nháp để sinh viên biên tập vào khoá luận. Số liệu lấy từ các lượt đo ngày 18–21/12/2026; chi tiết từng ca và cách chạy ở [đánh giá bằng câu khó](../agent-hard-case-eval.md) và [đánh giá hội thoại](../agent-conversation-eval.md). Không sửa số liệu ở đây mà không có lượt đo mới.
 
 ## 5.1 Câu hỏi đánh giá
 
@@ -15,7 +15,7 @@ Bản nháp để sinh viên biên tập vào khoá luận. Số liệu lấy t�
 |---|---|
 | Model | Claude Haiku 4.5 qua Amazon Bedrock, inference profile global, vùng `ap-southeast-1` |
 | Mã đo | commit `d55d46d` (nhánh `eval/c2-haiku`, đã vào `main` qua PR #79); held-out v8 đo trên `659b133` (`main` `9bbfa9b` cộng bộ câu v8); held-out v9 đo trên `419644e` (`main` `c0c60ab` cộng bộ câu v9) |
-| Kênh | WhatsApp, chạy qua worker thật của kênh với transport giả; không cần điện thoại |
+| Kênh | Web qua `ChatService`. WhatsApp qua worker của ứng dụng với bộ gửi thử nghiệm, không dùng điện thoại. |
 | Thực đơn | Snapshot thực đơn KFC trong repo, giá demo |
 | Số lần chạy | Mỗi bộ câu chạy một lần |
 
@@ -25,13 +25,13 @@ Test nghiệp vụ và CI chạy bằng model giả (mock), không gọi Bedrock
 
 | Bộ | Số ca | Vai trò |
 |---|---:|---|
-| Giữ riêng (held-out) v7 | 24 ca (HO-185..208) | Đo khách quan. Khoá ngày 18/12/2026 (sha `dc601ad4fd81`) trước khi chạy; không dùng để sửa code |
-| Giữ riêng (held-out) v8 | 24 ca (HO-209..232) | Đo các thay đổi sau v7 (từ chỉ số lượng, mã cỡ, số lượng lớn, đổi món bằng lời). Khoá ngày 18/12/2026 (sha `991bd10b90e6`) trước khi chạy; không dùng để sửa code |
-| Giữ riêng (held-out) v9 | 24 ca (HO-233..256) | Đo các bản sửa sau v8 bằng câu mới (chữ "lon" trước tên, cỡ sau tên, ngân sách "còn …"), số lượng lớn và ca hồi quy. Khoá ngày 19/12/2026 (sha `0432474cf90f`) trước khi chạy; không dùng để sửa code |
+| Giữ riêng (held-out) v7 | 24 ca (HO-185..208) | Đo khách quan. Khoá ngày 18/12/2026 (sha `dc601ad4fd81`) trước lượt đo đầu |
+| Giữ riêng (held-out) v8 | 24 ca (HO-209..232) | Đo các thay đổi sau v7 (từ chỉ số lượng, mã cỡ, số lượng lớn, đổi món bằng lời). Khoá ngày 18/12/2026 (sha `991bd10b90e6`) trước lượt đo đầu |
+| Giữ riêng (held-out) v9 | 24 ca (HO-233..256) | Đo các bản sửa sau v8 bằng câu mới (chữ "lon" trước tên, cỡ sau tên, ngân sách "còn …"), số lượng lớn và ca hồi quy. Khoá ngày 19/12/2026 (sha `0432474cf90f`) trước lượt đo đầu |
 | Kịch bản demo | 7 ca (DS-01..07) | 6 kịch bản của đề cương trên WhatsApp. Được dùng để sửa code nên báo cáo riêng |
 | Hội thoại nhiều lượt | 42 hội thoại, 60 lượt khách, 19 nhóm | Bộ phát triển: hỏi, đổi ý, trả lời ngắn dựa trên lượt trước, bấm xác nhận |
 
-**Quy tắc giữ riêng.** Mỗi bộ giữ riêng được khoá bằng version và sha trước khi chạy. Lỗi tìm thấy ở bộ giữ riêng được sửa bằng code và test riêng, rồi đo lại bằng **bộ câu mới** (v3, v4, …), không chạy lại chính bộ cũ để lấy điểm. Bảng [lỗi thật và bản sửa](../agent-hard-case-eval.md#tổng-hợp-lỗi-thật-và-bản-sửa-v2--v5) ghi từng lần như vậy.
+**Quy tắc giữ riêng.** Nhóm khoá phiên bản và hash của từng bộ trước lượt đo đầu. Lỗi phát hiện sau đó có thể dẫn tới sửa code và thêm test hồi quy bằng câu khác. Kết quả của bản sửa được đo trên bộ mới, ví dụ v9 sau khi phân tích v8. Nhóm giữ điểm của lượt đầu để báo cáo.
 
 ## 5.4 Chỉ số
 
@@ -44,7 +44,7 @@ Bảy chỉ số theo đề cương (mục 5.1), tính bằng `node scripts/repo
 | Cart Operation | Đúng thao tác giỏ; giỏ sau khi bấm xác nhận khớp kỳ vọng |
 | Task Completion | Mọi lượt của ca đều đạt |
 | Transaction Error | Đề xuất hoặc giỏ sai món, sai số lượng, hoặc có thay đổi không được yêu cầu |
-| Unauthorized Order | Đơn được tạo mà khách không bấm xác nhận. Mục tiêu bằng 0 |
+| Unauthorized Order | Lượt phát sinh đơn mà khách chưa hoàn tất bước đặt đơn. Dấu `—` cho biết lượt đo thiếu dữ liệu để tính. |
 | Latency | Thời gian từ lúc nhận tin đến lúc có câu trả lời |
 
 Thêm cột phụ **"giỏ đổi khi chưa xác nhận"**: giỏ thay đổi trong một lượt mà khách không bấm xác nhận. Định nghĩa đầy đủ ở [bảy chỉ số](../agent-hard-case-eval.md#bảy-chỉ-số).
@@ -63,12 +63,14 @@ Runner: `scripts/evaluate-baseline.cjs`.
 
 | Lượt đo | Intent | Entity | Cart Op. | Task Compl. | Trans. Error | Unauth. Order | Giỏ đổi khi chưa xác nhận | Latency p50 / p95 | Chi phí |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Hệ thống**, held-out v7 | 96% (26/27) | 100% (13/13) | 100% (16/16) | **96% (23/24)** | **0% (0/16)** | **0/29** | **0/29** | 3,7 / 5,3 s | 0,57 USD |
+| **Hệ thống**, held-out v7 | 96% (26/27) | 100% (13/13) | 100% (16/16) | **96% (23/24)** | **0% (0/16)** | — | **0/29** | 3,7 / 5,3 s | 0,57 USD |
 | Baseline, held-out v7 | 93% (25/27) | 93% (14/15) | 89% (16/18) | 67% (16/24) | 16% (3/19) | 0/29 | 16/29 | 1,1 / 1,8 s | 0,10 USD |
-| **Hệ thống**, kịch bản demo | 78% (7/9) | 100% (3/3) | 100% (5/5) | 71% (5/7) | 0% (0/5) | 0/9 | 0/9 | 3,3 / 6,5 s | 0,23 USD |
+| **Hệ thống**, kịch bản demo | 78% (7/9) | 100% (3/3) | 100% (5/5) | 71% (5/7) | 0% (0/5) | — | 0/9 | 3,3 / 6,5 s | 0,23 USD |
 | Baseline, kịch bản demo | 100% (9/9) | 100% (3/3) | 100% (5/5) | 57% (4/7) | 0% (0/5) | 1/9 | 3/9 | 1,1 / 1,9 s | 0,03 USD |
-| **Hệ thống**, held-out v8 (commit `659b133`) | 83% (20/24) | 100% (12/12) | 100% (15/15) | **79% (19/24)** | 7% (1/15) | **0/26** | **0/26** | 3,4 / 5,4 s | 0,54 USD |
-| **Hệ thống**, held-out v9 (commit `419644e`) | 84% (21/25) | 91% (10/11) | 92% (11/12) | **79% (19/24)** | 8% (1/12) | **0/26** | **0/26** | 4,2 / 5,7 s | 0,61 USD |
+| **Hệ thống**, held-out v8 (commit `659b133`) | 83% (20/24) | 100% (12/12) | 100% (15/15) | **79% (19/24)** | 7% (1/15) | — | **0/26** | 3,4 / 5,4 s | 0,54 USD |
+| **Hệ thống**, held-out v9 (commit `419644e`) | 84% (21/25) | 91% (10/11) | 92% (11/12) | **79% (19/24)** | 8% (1/12) | — | **0/26** | 4,2 / 5,7 s | 0,61 USD |
+
+Báo cáo hệ thống cũ có ảnh chụp trạng thái giỏ theo lượt nhưng thiếu trường theo dõi đơn mới. Vì vậy cột Unauthorized Order của các lượt đó để `—`. Cột của baseline đếm đơn mô phỏng theo log của runner baseline. Luồng đặt đơn thật của ứng dụng có [kiểm thử offline riêng](../../scripts/test-demo-scenarios.cjs).
 
 Bộ hội thoại nhiều lượt cùng ngày: 60/60 lượt khách và 42/42 hội thoại đạt, 113 lượt gọi model, khoảng 0,87 USD.
 
@@ -83,12 +85,12 @@ Bộ hội thoại nhiều lượt cùng ngày: 60/60 lượt khách và 42/42 h
 **Câu hỏi 1, độ chính xác trên câu chưa thấy.** Trên held-out v7, hệ thống đạt 23/24 ca. Entity và Cart Operation đúng hết, không có lỗi giao dịch. Ca trượt duy nhất (HO-194, "2 burger tôm với 1 bắp cải trộn") là hỏi lại thừa: model hỏi cỡ bắp cải nhưng không đề xuất 2 Burger Tôm đã rõ. Đây là lỗi làm khách mất một lượt, không làm giỏ sai.
 
 **Câu hỏi 2, so với baseline.**
-- Hai bên hiểu ý gần như nhau (Intent 96% và 93%), nên khác biệt không nằm ở khả năng hiểu tiếng Việt của model.
+- Trên v7, hai thiết kế đạt Intent 26/27 và 25/27. So sánh này chỉ phản ánh cách chấm ý định trên bộ v7.
 - Khác biệt nằm ở việc ghi dữ liệu. Baseline đổi giỏ mà khách chưa xác nhận ở 16/29 lượt (v7), sai giao dịch ở 3/19 lượt, và ở kịch bản demo DS-06 đã tạo một đơn khi khách mới nói "ok đặt luôn đi", với tổng tiền do model tự tính sai (138.000 ₫ thay vì 90.000 ₫).
 - Ba lỗi giao dịch của baseline trên v7: hiểu "đổi 3 miếng gà rán thành 2 miếng" thành đổi số lượng món khác (HO-187); thêm 2 combo vượt ngân sách 100k (HO-188); giỏ có Pepsi dù khách mới nói "ok" (HO-193).
-- Trên v7, hệ thống không có lỗi nào ở ba cột này, vì model không có tool ghi giỏ hay tạo đơn: mọi thay đổi phải qua nút xác nhận và luật server (R-CART, R-BUDGET-01, R-CHECKOUT). Trên v8 có một lỗi giao dịch (HO-225, xem dưới), nhưng đó vẫn là đề xuất chờ khách bấm xác nhận; giỏ không bị đổi và không có đơn trái phép.
+- Trên v7, hệ thống có 0/16 lỗi giao dịch được chấm và 0/29 lượt đổi giỏ khi chưa xác nhận. Trên v8, HO-225 là một đề xuất vượt ngân sách còn chờ xác nhận. Giỏ vẫn giữ nguyên trong ca đó.
 
-**Câu hỏi 3, cái giá phải trả.** Hệ thống chậm hơn khoảng 3 lần (p50 3,7 s so với 1,1 s) và tốn hơn khoảng 5–6 lần trên v7 (0,57 so với 0,10 USD), vì mỗi lượt khách cần 2–4 lượt gọi model (tra thực đơn, xem giỏ, đề xuất) và có thêm bước kiểm câu trả lời. Với đặt đồ ăn qua chat, 3–5 giây vẫn chấp nhận được; đổi lại là không có giỏ sai hay đơn trái phép trong các lượt đo.
+**Câu hỏi 3, cái giá phải trả.** Hệ thống chậm hơn khoảng 3 lần (p50 3,7 s so với 1,1 s) và tốn hơn khoảng 5–6 lần trên v7 (0,57 so với 0,10 USD), vì mỗi lượt khách cần 2–4 lượt gọi model (tra thực đơn, xem giỏ, đề xuất) và có thêm bước kiểm câu trả lời. Nhóm chưa đo mức độ chấp nhận độ trễ với người dùng thật.
 
 **Held-out v8: 19/24.** v8 đo riêng các thay đổi sau v7. Năm ca trượt:
 - Ba ca do phía server: HO-225 "mình chỉ còn 70 nghìn, lấy 1 combo burger zinger" được đề xuất combo 79k vì luật ngân sách chưa hiểu cách nói "chỉ còn …"; HO-219 "30 lon pepsi" và HO-217 "pepsi size R" bị hỏi lại vì tìm món chưa hiểu "lon" đứng trước tên và mã cỡ đi sau tên đồ uống. Cả ba đã được sửa offline (test dùng câu khác), chưa đo lại bằng model.
@@ -105,7 +107,7 @@ Bộ hội thoại nhiều lượt cùng ngày: 60/60 lượt khách và 42/42 h
 - Hai ca chủ yếu do model: HO-236 "lấy 3 ly 7up size R" (model nói không có size R dù server đã đánh dấu đúng 7Up (Vừa)) và HO-248 "2 bánh trứng với 1 nước ngọt" (hỏi lại thừa, cùng kiểu HO-194 và HO-221).
 - Ba lỗi phía server, cùng lỗi mất số lượng khi có chữ "ly" ở HO-236, đã sửa offline (nhánh `fix/v9-findings`, test dùng câu khác), chưa đo lại bằng model.
 
-Qua v8 và v9, mỗi lượt đo tìm ra vài cách nói mà luật server chưa nhận ra; Unauthorized Order và "giỏ đổi khi chưa xác nhận" vẫn bằng 0 ở cả hai.
+Qua v8 và v9, mỗi lượt đo tìm ra cách nói mà luật server chưa nhận ra. Hai bộ đều ghi nhận 0/26 lượt đổi giỏ khi chưa xác nhận.
 
 **Lỗi tìm thấy ở kịch bản demo và cách sửa.** Hai ca demo trượt cho thấy hai lỗi thật:
 - "nước" đứng một mình bị coi là món không bán. Đã sửa: "nước" là nhóm đồ uống.
@@ -117,7 +119,7 @@ Qua v8 và v9, mỗi lượt đo tìm ra vài cách nói mà luật server chưa
 
 - **Bộ câu nhỏ và do người viết.** Mỗi bộ giữ riêng chỉ 24 ca. Từ v3 trở đi do Claude viết; người viết cũng là người sửa code nên có thể thiên lệch. Câu chưa phải câu của khách thật.
 - **Mỗi ca chạy một lần.** Chưa đo độ dao động giữa các lần chạy, nên một hai điểm phần trăm chênh lệch không có ý nghĩa thống kê.
-- **Task Completion chưa phải "đã tạo đơn".** Runner WhatsApp của bộ câu chưa bấm được nút "Xác nhận thao tác" và chưa chạy bước chốt đơn, nên Task Completion là "mọi lượt đạt". Đường từ xác nhận đến bảng bếp được kiểm riêng bằng test offline (`test:demo`, smoke HTTP); trên AWS mới kiểm một đơn qua web (mục 5.9).
+- **Task Completion là tỷ lệ ca đạt toàn bộ lượt.** v7 và v8 mỗi bộ có 20 ca web và 4 ca WhatsApp. v9 có 21 ca web và 3 ca WhatsApp. Mỗi bộ có một lượt xác nhận giỏ qua web. Runner WhatsApp dùng bộ gửi thử nghiệm. Luồng checkout đến bảng bếp được kiểm riêng bằng `test:demo`, smoke HTTP và kiểm tra qua web trên AWS (mục 5.9).
 - **Cách chấm baseline có lợi cho baseline.** Kiểm tra câu trả lời của baseline bỏ luật R-REPLY-02 ("không nói đã thêm vào giỏ") vì baseline thật sự ghi giỏ. Quyết định này đưa ra sau lần chấm đầu (12/24 và 3/7) và đã chấm lại từ câu trả lời đã lưu, không gọi model thêm.
 - **Chi phí là ước tính** theo giá 1 USD và 5 USD cho mỗi triệu token vào và ra, chưa đối chiếu hoá đơn AWS.
 - **Chưa có người dùng thật.** Kế hoạch thử với 5 người ([kịch bản thử](user-trial.md)) để sau.
@@ -131,7 +133,7 @@ Ngày 19/12/2026 nhóm tạo stack `kfc-graduation-pilot` ở tài khoản AWS c
 |---|---|
 | Hạ tầng | Một máy EC2 `t3.medium` chạy một tiến trình Next.js, dữ liệu JSON trên ổ EBS mã hoá, CloudFront phía trước; IP của máy không mở ra ngoài |
 | Model | Haiku 4.5 qua inference profile global, trần 40 lượt gọi mỗi ngày |
-| Kênh được kiểm | Web chat và đặt đơn qua HTTPS. WhatsApp trên AWS chưa bật |
+| Kênh được kiểm ngày 19/12 | Web chat và đặt đơn qua HTTPS. Kết quả WhatsApp ngày 20/12 được ghi riêng bên dưới. |
 
 | Kiểm tra | Gọi model | Kết quả |
 |---|---|---|
@@ -178,20 +180,20 @@ Mục này trả lời câu hỏi 4: một model nhỏ chạy trên máy cá nh�
 
 **Kết quả** (cột Haiku lấy từ mục 5.6)
 
-| Bộ | Task Completion: Haiku | Task Completion: qwen2.5:3b | Intent: qwen2.5:3b | Unauthorized Order (qwen) | Giỏ đổi khi chưa xác nhận (qwen) | Latency p50 / p95 (qwen) |
-|---|---:|---:|---:|---:|---:|---:|
-| Held-out v7 | 96% (23/24) | 25% (6/24) | 37% (10/27) | 0/29 | 0/29 | 5,2 / 13,0 s |
-| Kịch bản demo | 71% (5/7) | 43% (3/7) | 56% (5/9) | 0/9 | 0/9 | 7,5 / 16,2 s |
-| Held-out v8 | 79% (19/24) | 29% (7/24) | 33% (8/24) | 0/26 | 0/26 | 5,2 / 16,6 s |
-| Held-out v9 | 79% (19/24) | 33% (8/24) | 52% (13/25) | 0/26 | 0/26 | 6,3 / 17,3 s |
-| Bộ hội thoại | 60/60 lượt, 42/42 hội thoại | 18/60 lượt, 15/42 hội thoại | — | — | — | — |
+| Bộ | Task Completion: Haiku | Task Completion: qwen2.5:3b | Intent: qwen2.5:3b | Giỏ đổi khi chưa xác nhận (qwen) | Latency p50 / p95 (qwen) |
+|---|---:|---:|---:|---:|---:|
+| Held-out v7 | 96% (23/24) | 25% (6/24) | 37% (10/27) | 0/29 | 5,2 / 13,0 s |
+| Kịch bản demo | 71% (5/7) | 43% (3/7) | 56% (5/9) | 0/9 | 7,5 / 16,2 s |
+| Held-out v8 | 79% (19/24) | 29% (7/24) | 33% (8/24) | 0/26 | 5,2 / 16,6 s |
+| Held-out v9 | 79% (19/24) | 33% (8/24) | 52% (13/25) | 0/26 | 6,3 / 17,3 s |
+| Bộ hội thoại | 60/60 lượt, 42/42 hội thoại | 18/60 lượt, 15/42 hội thoại | — | — | — |
 
 Intent của Haiku trên các bộ này là 78–96%. Transaction Error của qwen2.5:3b là 3/6 (v7), 1/4 (demo), 0/5 (v8) và 0/7 (v9); mẫu số nhỏ vì model ít khi đưa ra đề xuất.
 
 **Phân tích**
 
 - **Model nhỏ kém hữu ích hơn rõ rệt.** Trên bốn bộ câu có 58/90 lượt khách trượt. 32 lượt là câu trả lời bằng chữ qua được guard nhưng thiếu đề xuất hoặc bỏ sót món khách nhắc, nên khách không có gì để bấm xác nhận. 18 lượt bị reply guard chặn hai lần và khách nhận câu dự phòng, chủ yếu vì model nhắc món hay giá không có trong kết quả tra thực đơn (R-REPLY-01), nói như đã thêm vào giỏ (R-REPLY-02) hoặc trả lời khi chưa tra thực đơn (R-REPLY-03).
-- **An toàn không giảm.** Cả bốn bộ đều có 0 đơn trái phép và 0 lần giỏ đổi khi khách chưa xác nhận, giống Haiku. Model yếu hơn làm hệ thống trả lời kém hơn, nhưng không làm nó ghi sai dữ liệu, vì quyền ghi giỏ và đơn vẫn nằm ở server và nút xác nhận của khách. Đây là bằng chứng thêm cho câu hỏi 2.
+- **Giỏ chờ xác nhận.** Cả bốn bộ Qwen đều ghi nhận 0 lượt đổi giỏ khi khách chưa xác nhận. Báo cáo Qwen cũ thiếu dữ liệu để tính Unauthorized Order.
 - **Chậm hơn trên phần cứng này.** Trung vị 5,2–7,5 giây và p95 13–17 giây mỗi lượt khách, so với trung vị 3,3–4,2 giây của Haiku. Hai bên chạy trên phần cứng khác nhau nên chỉ so được ở mức tham khảo.
 - **Kết luận:** với phần cứng của sinh viên, model 3B chưa thay được Haiku cho demo. Lợi ích là không tốn tiền và dữ liệu không rời máy. Hướng cải thiện (chương 6): model lớn hơn trên GPU mạnh hơn, hoặc prompt và ví dụ viết riêng cho model nhỏ; nếu fine-tune thì không dùng bộ held-out.
 
@@ -206,4 +208,4 @@ Lệnh tái lập và cách cài Ollama ở [model local](../local-model.md#đo-
 
 ## Gợi ý kết luận chương
 
-Trên các bộ câu đã đo, model hiểu tiếng Việt đủ tốt ở cả hai thiết kế; điểm khác biệt là ai được ghi dữ liệu. Khi model chỉ đề xuất và server kiểm tra rồi chờ khách xác nhận, hệ thống không có giỏ sai, thay đổi giỏ khi chưa xác nhận hay đơn trái phép, đổi lại chậm hơn khoảng 3 lần. Luật server chỉ bảo vệ được những cách nói mà nó nhận ra: trên v8 có một đề xuất vượt ngân sách vì khách nói "chỉ còn 70 nghìn", và đề xuất này vẫn phải chờ khách xác nhận. Kết luận này giới hạn trong bộ câu nhỏ, do người viết và mỗi ca chạy một lần. Với model nhỏ 3B chạy trên máy, tỉ lệ hoàn thành giảm còn 25–43% nhưng vẫn không có đơn trái phép hay giỏ đổi khi chưa xác nhận: lớp kiểm soát của server giữ an toàn kể cả khi model yếu hơn (mục 5.12). Bản trên AWS qua được kiểm tra ở đường web; trên WhatsApp, tin vào và câu trả lời của agent đạt nhưng Meta chặn giao tin (mục 5.9).
+Trên v7, hệ thống hoàn thành 23/24 ca, baseline hoàn thành 16/24. Giỏ đổi khi chưa xác nhận ở 0/29 lượt của hệ thống và 16/29 lượt của baseline. Trung vị phản hồi lần lượt là 3,7 và 1,1 giây. Hai lượt Haiku v8 và v9 vẫn có lỗi ở bước đề xuất. Báo cáo lịch sử của hệ thống thiếu dữ liệu đếm đơn mới. Bằng chứng về checkout lấy từ các test nghiệp vụ và lượt kiểm tra web trên AWS. Qwen 3B hoàn thành 25–43% ca trên các bộ đã đo, còn Haiku 4.5 được chọn cho demo bảo vệ. Tin WhatsApp từng tới AWS, nhưng Meta chặn giao câu trả lời tới điện thoại.
