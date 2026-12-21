@@ -2489,3 +2489,22 @@ test("101 held-out v9 findings: a size letter right after the name is a size; th
   const r = await turn(scripted([tool("search_menu", { query: "combo" }), text(reply)]), userId, "có gì ngon không");
   assert.equal(r.reply.normalize("NFC"), reply);
 });
+
+test("telegram gets the chat-app tools and brand rule", () => {
+  const { toolDefinitionsFor } = require("../src/lib/agent/tool-agent/tools.ts");
+  const names = (c) => toolDefinitionsFor(c).map((t) => t.name);
+  assert.deepEqual(names("telegram"), names("whatsapp"));
+  assert.ok(names("telegram").includes("request_staff"));
+  assert.ok(!names("web").includes("request_staff"));
+});
+
+test("C-BR-7 on Telegram: the reply may only say KFC in the disclaimer, as on WhatsApp", async () => {
+  let feedback;
+  const result = await turn(scripted([
+    tool("search_menu", { query: "coca" }),
+    text("KFC không bán Coca, bạn lấy Pepsi nhé?"),
+    (m) => { feedback = m.at(-1).content; return text("Quán không bán Coca, bạn lấy Pepsi nhé?"); },
+  ]), user(), "cho 1 coca", { platform: "telegram" });
+  assert.match(feedback, /không dùng chữ "KFC"/, "brandRestricted is set for telegram");
+  assert.equal(result.reply, "Quán không bán Coca, bạn lấy Pepsi nhé?");
+});
