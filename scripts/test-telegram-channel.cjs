@@ -26,3 +26,24 @@ test("01 channel ids: prefix decides the channel", () => {
   assert.equal(isChatAppChannel("web"), false);
   assert.equal(isChatAppChannel(undefined), false);
 });
+
+test("02 telegram config and identity", () => {
+  const { readTelegramConfig } = require("../src/lib/channels/telegram/config.ts");
+  const { telegramUserId, isTelegramChatId } = require("../src/lib/channels/telegram/identity.ts");
+  const secret = "synthetic-channel-id-secret-32-chars-min";
+  const empty = readTelegramConfig({});
+  assert.equal(empty.apiBase, "https://api.telegram.org");
+  assert.equal(empty.inbound.size, 0, "no allowlist: nobody (fail closed)");
+  assert.equal(empty.outbound.allowTemplates, false);
+  const cfg = readTelegramConfig({ TELEGRAM_ALLOWLIST: " 123456789 , tg_" + "a".repeat(32) });
+  assert.deepEqual([...cfg.inbound], ["123456789", "tg_" + "a".repeat(32)]);
+  assert.equal(readTelegramConfig({ TELEGRAM_INBOUND_OPEN: "1" }).inbound, null);
+  const id = telegramUserId("123456789", secret);
+  assert.match(id, /^tg_[0-9a-f]{32}$/);
+  assert.equal(id, telegramUserId("123456789", secret), "stable");
+  assert.notEqual(id.slice(3), require("../src/lib/channels/whatsapp/identity.ts").channelUserId("123456789", secret).slice(3), "telegram and whatsapp ids never collide");
+  assert.throws(() => telegramUserId("123456789", "short"));
+  assert.throws(() => telegramUserId("-100123", secret), "group chat ids are refused");
+  assert.equal(isTelegramChatId("0"), false);
+  assert.equal(isTelegramChatId("12345678901234567"), false);
+});
