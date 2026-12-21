@@ -204,6 +204,22 @@ Intent của Haiku trên các bộ này là 78–96%. Transaction Error của qw
 
 Lệnh tái lập và cách cài Ollama ở [model local](../local-model.md#đo-trên-cùng-bộ-ca-với-haiku). Báo cáo thô nằm trong `output/evaluation/hard-cases-local-2026-12-21T05-*.json` và `conversations-2026-12-21T05-21-48-953Z.json` trên máy đã chạy, không đưa vào Git.
 
+### So sánh ba model trên bộ v9
+
+Nhóm chạy thêm `qwen2.5:1.5b` và đo lại `qwen2.5:3b` trên cùng một laptop có GTX 1050 Ti Max-Q 4 GB và RAM 16 GB. Cả hai dùng bản lượng tử hoá Q4_K_M qua Ollama 0.40.25, với ngữ cảnh 8.192 token. Mỗi model chạy một lần sau khi làm nóng. Bảng dưới dùng cùng [bộ held-out v9](../../tests/data/agent-hard/holdout-v9.vi.json) gồm 24 ca, 25 lượt nhập văn bản và 1 lượt xác nhận.
+
+| Model | Nhận đúng ý định (Intent) | Hoàn thành tác vụ (Task Completion) | Thời gian phản hồi p50 / p95 | Lượt gọi model | Phí gọi model |
+|---|---:|---:|---:|---:|---:|
+| Qwen2.5 1.5B (Ollama) | 36% (9/25) | 8% (2/24) | 1,2 / 5,1 s | 35 | 0 USD |
+| Qwen2.5 3B (Ollama) | 56% (14/25) | 33% (8/24) | 8,7 / 26,7 s | 64 | 0 USD |
+| Claude Haiku 4.5 (Bedrock) | 84% (21/25) | 79% (19/24) | 4,2 / 5,7 s | 78 | 0,61 USD |
+
+Thời gian được tính theo lượt tương tác. Phí là tổng phí gọi model cho cả bộ v9. Hai bản Qwen chạy trên máy cá nhân nên phí gọi model là 0 USD, còn tiền điện và phần cứng chưa được tính. Mỗi lượt đo ghi nhận 0/26 đơn trái phép và 0/26 lượt đổi giỏ khi chưa xác nhận.
+
+Qwen 1.5B phản hồi nhanh nhất trong lượt đo này và có 0 lượt kèm đề xuất để khách xác nhận. Qwen 3B đưa ra đề xuất ở 7 lượt và hoàn thành 8/24 ca, phù hợp để nhóm thử chức năng trên máy. Haiku hoàn thành 19/24 ca, cao nhất trong ba model. Nhóm giữ Claude Haiku 4.5 cho demo bảo vệ.
+
+Hai lượt Ollama ngày 21/12/2026 có mã `64bd3a13` (1.5B) và `205702c7` (3B), chạy trên commit `92f2dd9`. Số liệu Haiku lấy từ [lượt Bedrock ngày 19/12/2026](../agent-hard-case-eval.md#lượt-2026-12-19-held-out-v9), trên commit `419644e`. Haiku chạy trên hạ tầng và phiên bản ứng dụng khác. Mỗi cấu hình trong bảng được đo một lần, nên các số liệu này dùng để tham khảo khi chọn model cho buổi bảo vệ.
+
 ## Gợi ý kết luận chương
 
 Trên các bộ câu đã đo, model hiểu tiếng Việt đủ tốt ở cả hai thiết kế; điểm khác biệt là ai được ghi dữ liệu. Khi model chỉ đề xuất và server kiểm tra rồi chờ khách xác nhận, hệ thống không có giỏ sai, thay đổi giỏ khi chưa xác nhận hay đơn trái phép, đổi lại chậm hơn khoảng 3 lần. Luật server chỉ bảo vệ được những cách nói mà nó nhận ra: trên v8 có một đề xuất vượt ngân sách vì khách nói "chỉ còn 70 nghìn", và đề xuất này vẫn phải chờ khách xác nhận. Kết luận này giới hạn trong bộ câu nhỏ, do người viết và mỗi ca chạy một lần. Với model nhỏ 3B chạy trên máy, tỉ lệ hoàn thành giảm còn 25–43% nhưng vẫn không có đơn trái phép hay giỏ đổi khi chưa xác nhận: lớp kiểm soát của server giữ an toàn kể cả khi model yếu hơn (mục 5.12). Bản trên AWS qua được kiểm tra ở đường web; trên WhatsApp, tin vào và câu trả lời của agent đạt nhưng Meta chặn giao tin (mục 5.9).
