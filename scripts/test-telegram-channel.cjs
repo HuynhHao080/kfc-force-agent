@@ -168,3 +168,10 @@ test("11 webhook: callback query is acknowledged; queue failure asks for a retry
   assert.equal((await handleTelegramUpdate({ rawBody: bytes(u.text), secretHeader: "s", webhookSecret: "s", queue: failing })).status, 500);
   assert.equal((await handleTelegramUpdate({ rawBody: bytes(u.group_text), secretHeader: "s", webhookSecret: "s", queue: failing })).status, 200, "ignored update never touches the queue");
 });
+
+test("12 order notice goes only to customers of its own channel", async () => {
+  const { notifyOrderStatus } = require("../src/lib/channels/order-notifications.ts");
+  const order = { id: "o1", userId: "wa_" + "a".repeat(32), status: "READY", fulfillment: "pickup" };
+  const deps = { channel: "telegram", states: { get: async () => null, recordEvent: async () => {} }, sender: { send: async () => ({ ok: true }) } };
+  assert.equal(await notifyOrderStatus(deps, order), "other_channel");
+});

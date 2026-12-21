@@ -3,6 +3,7 @@ import { createTurnDebouncer } from "../debounce";
 import { createChannelWorker, type ChannelWorkerDeps } from "../worker";
 import { servicesCommercePort } from "../commerce";
 import { servicesTranscript } from "../transcript";
+import { notifyOrderStatus, type OrderStatusUpdate } from "../order-notifications";
 import { createOutboundGuard, createTelegramTransport, type OutboundGuard } from "../outbound-guard";
 import type { TelegramConfig } from "./config";
 import { telegramUserId } from "./identity";
@@ -11,6 +12,8 @@ export interface LocalTelegramRuntime {
   queue: LocalInboundQueue;
   /** Gửi ngay các cụm tin đang chờ gộp và đợi xử lý xong (test, tắt tiến trình). */
   drain(): Promise<void>;
+  /** Báo khách Telegram khi đơn đổi trạng thái (gọi sau khi admin chuyển trạng thái thành công); khách WhatsApp bị bỏ qua. */
+  notifyOrder(order: OrderStatusUpdate): Promise<string>;
   /** Gửi tin qua Outbound Guard (nhân viên nhắn khách khi tiếp quản). Không có đường gửi nào bỏ qua guard. */
   outbound: OutboundGuard;
   /** Tắt vòng xoay trên nút khách vừa bấm (`answerCallbackQuery`). */
@@ -77,6 +80,9 @@ export function localTelegramRuntime(
     async drain() {
       await queue.idle();
       await debouncer.flushAll();
+    },
+    async notifyOrder(order) {
+      return notifyOrderStatus({ channel: "telegram", states: (await services()).channelStateService, sender: transport, policy: config.outbound }, order);
     },
     ackCallback: (id) => transport.answerCallback(id),
   };

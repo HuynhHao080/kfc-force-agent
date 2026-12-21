@@ -4,6 +4,7 @@ import { orderCode } from "./checkout-flow";
 import { createOutboundGuard, type ChannelTransport } from "./outbound-guard";
 import type { OutboundPolicy } from "./whatsapp/config";
 import { maskExternalId } from "@/lib/privacy";
+import { channelOfCustomerId, type ChatAppChannel } from "./channel-ids";
 
 /** Giữ để tương thích: cửa sổ 24 giờ nay do Outbound Guard kiểm (C-WA-4). */
 export { CUSTOMER_SERVICE_WINDOW_MS } from "./outbound-guard";
@@ -30,20 +31,25 @@ export function orderStatusMessage(order: OrderStatusUpdate): OutboundMessage | 
 }
 
 /**
- * Báo khách WhatsApp khi đơn đổi trạng thái. Chỉ áp dụng cho khách WhatsApp (userId wa_…).
+ * Báo khách kênh chat (WhatsApp: userId wa_…, Telegram: tg_…) khi đơn đổi trạng thái, qua transport của đúng kênh đó.
  * Tin đi qua Outbound Guard: ngoài 24 giờ (C-WA-4), khách đã "dừng" (C-WA-3) hay ngoài allowlist (C-WA-2) đều bị chặn
  * và ghi OUTBOUND_BLOCKED. Không bao giờ làm hỏng việc chuyển trạng thái: lỗi chỉ được ghi log (số đã che).
  */
 export async function notifyOrderStatus(
-  deps: { states: Pick<ChannelStateService, "get" | "recordEvent">; sender: ChannelTransport; policy?: OutboundPolicy; now?: () => Date },
+  deps: {
+    /** Kênh của transport này; khách của kênh khác (hoặc khách web) bị bỏ qua. Mặc định WhatsApp (người gọi cũ). */
+    channel?: ChatAppChannel;
+    states: Pick<ChannelStateService, "get" | "recordEvent">; sender: ChannelTransport; policy?: OutboundPolicy; now?: () => Date;
+  },
   order: OrderStatusUpdate,
-): Promise<"sent" | "not_whatsapp" | "no_message" | "outside_window" | "opted_out" | "blocked" | "failed"> {
-  if (!order.userId.startsWith("wa_")) return "not_whatsapp";
+): Promise<"sent" | "other_channel" | "no_message" | "outside_window" | "opted_out" | "blocked" | "failed"> {
+  const channel = deps.channel ?? "whatsapp";
+  if (channelOfCustomerId(order.userId) !== channel) return "other_channel";
   const message = orderStatusMessage(order);
   if (!message) return "no_message";
   try {
-    const state = await deps.states.get("whatsapp", order.userId);
-    if (!state) return "not_whatsapp";
+    const state = await deps.states.get(channel, order.userId);
+    if (!state) return "other_channel";
     const guard = createOutboundGuard({ transport: deps.sender, policy: deps.policy, events: { record: (event) => deps.states.recordEvent(event) }, now: deps.now });
     const sent = await guard.send(state, message);
     if (sent.ok) return "sent";

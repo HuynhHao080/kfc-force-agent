@@ -344,7 +344,7 @@ test("09 order status messages: sent inside the 24-hour window only, WhatsApp cu
   const deps = { states: services.channelStateService, sender: { send: async (to, m) => { sent.push(m); return { ok: true }; } } };
   const later = { ...deps, now: () => new Date(Date.now() + 25 * 60 * 60 * 1000) };
   assert.equal(await notifyOrderStatus(later, { ...order, status: "READY" }), "outside_window");
-  assert.equal(await notifyOrderStatus(deps, { ...order, userId: "web-user", status: "READY" }), "not_whatsapp");
+  assert.equal(await notifyOrderStatus(deps, { ...order, userId: "web-user", status: "READY" }), "other_channel");
   assert.equal(await notifyOrderStatus(deps, { ...order, status: "CONFIRMED" }), "no_message");
   assert.equal(sent.length, 0);
   const failing = { states: services.channelStateService, sender: { send: async () => { throw new Error("graph down"); } } };

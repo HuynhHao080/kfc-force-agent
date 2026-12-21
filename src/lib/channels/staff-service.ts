@@ -5,6 +5,7 @@ import { CUSTOMER_SERVICE_WINDOW_MS, type OutboundGuard } from "./outbound-guard
 import type { TranscriptEntry, TranscriptPort } from "./transcript";
 import type { ChannelId, ComplianceEvent, ConversationState, HandoffEvent } from "./types";
 import { maskExternalId } from "@/lib/privacy";
+import { channelOfCustomerId, type ChatAppChannel } from "./channel-ids";
 
 const MAX_EVENTS = 20;
 
@@ -72,7 +73,9 @@ export class ChannelStaffService {
   }
 
   private async current(customerId: string, expectedRevision?: string): Promise<ConversationState> {
-    const state = await this.repository.getConversationState("whatsapp", customerId);
+    // Tiền tố của mã khách cho biết kênh (wa_ → WhatsApp, tg_ → Telegram).
+    const channel = channelOfCustomerId(customerId);
+    const state = channel ? await this.repository.getConversationState(channel, customerId) : null;
     if (!state) throw new DomainError("CONVERSATION_NOT_FOUND", "Không tìm thấy hội thoại.", 404);
     if (expectedRevision !== undefined && state.revision !== expectedRevision)
       throw new DomainError("CHANNEL_STATE_CHANGED", "Hội thoại vừa được cập nhật. Vui lòng tải lại trước khi thao tác.", 409);
@@ -91,8 +94,12 @@ export class ChannelStaffService {
     return next;
   }
 
+  /** Hội thoại WhatsApp và Telegram, tin gần nhất của khách lên đầu. */
   async list(limit = 50): Promise<ConversationSummary[]> {
-    return (await this.repository.listConversationStates("whatsapp", Math.min(Math.max(limit, 1), 200))).map((state) => this.summary(state));
+    const max = Math.min(Math.max(limit, 1), 200);
+    const channels: ChatAppChannel[] = ["whatsapp", "telegram"];
+    const states = (await Promise.all(channels.map((channel) => this.repository.listConversationStates(channel, max)))).flat();
+    return states.sort((a, b) => b.lastInboundAt.localeCompare(a.lastInboundAt)).slice(0, max).map((state) => this.summary(state));
   }
 
   async detail(customerId: string): Promise<ConversationDetail> {
