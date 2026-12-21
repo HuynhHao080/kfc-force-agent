@@ -51,6 +51,8 @@
     "test:conversation-eval": "node scripts/test-conversation-eval.cjs",
     "evaluate:conversations": "node scripts/evaluate-conversations.cjs",
     "test:whatsapp-channel": "node scripts/test-whatsapp-channel.cjs",
+    "test:telegram-channel": "node scripts/test-telegram-channel.cjs",
+    "telegram:poll": "node scripts/telegram-poll.cjs",
     "test:channel-queue": "node scripts/test-channel-queue.cjs",
     "test:whatsapp-checkout": "node scripts/test-whatsapp-checkout.cjs",
     "test:staff-takeover": "node scripts/test-staff-takeover.cjs",

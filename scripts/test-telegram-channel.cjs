@@ -175,3 +175,21 @@ test("12 order notice goes only to customers of its own channel", async () => {
   const deps = { channel: "telegram", states: { get: async () => null, recordEvent: async () => {} }, sender: { send: async () => ({ ok: true }) } };
   assert.equal(await notifyOrderStatus(deps, order), "other_channel");
 });
+
+test("13 poller: forwards in order, keeps the offset of a failed forward", async () => {
+  const { pollOnce } = require("../src/lib/channels/telegram/poller.ts");
+  const forwarded = [];
+  let failOn = 2;
+  const fake = async (url, init) => {
+    if (url.includes("/getUpdates")) return new Response(JSON.stringify({ ok: true, result: [{ update_id: 1 }, { update_id: 2 }, { update_id: 3 }] }));
+    const id = JSON.parse(init.body).update_id;
+    assert.equal(init.headers["X-Telegram-Bot-Api-Secret-Token"], "s");
+    forwarded.push(id);
+    return new Response("", { status: id === failOn ? 500 : 200 });
+  };
+  const deps = { botToken: "t", apiBase: "https://api.telegram.org", forwardUrl: "http://localhost:3000/x", webhookSecret: "s", offset: 0, fetch: fake };
+  assert.equal(await pollOnce(deps), 2, "retry update 2 next time");
+  assert.deepEqual(forwarded, [1, 2], "update 3 is not forwarded before 2");
+  failOn = 0;
+  assert.equal(await pollOnce({ ...deps, offset: 2 }), 4);
+});

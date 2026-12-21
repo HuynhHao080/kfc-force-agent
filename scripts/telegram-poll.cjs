@@ -1,0 +1,49 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- Local demo: forward Telegram Bot API updates to the local webhook (long polling, no tunnel). */
+// Chạy cùng `npm run dev`: hỏi Telegram có tin mới rồi chuyển vào /api/channels/telegram/webhook.
+// Không ghi log token, URL Bot API, chat id hay nội dung tin: chỉ tên lỗi.
+const { loadEnvConfig } = require("@next/env");
+loadEnvConfig(process.cwd());
+require("./register-typescript.cjs");
+const { clearWebhook, pollOnce } = require("../src/lib/channels/telegram/poller.ts");
+const { readTelegramConfig } = require("../src/lib/channels/telegram/config.ts");
+
+const DEFAULT_FORWARD_URL = "http://localhost:3000/api/channels/telegram/webhook";
+const RETRY_MS = 2000;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const errorName = (error) => (error instanceof Error ? error.name : "unknown");
+
+process.on("SIGINT", () => {
+  console.log("Đã dừng chuyển tin Telegram.");
+  process.exit(0);
+});
+
+async function main() {
+  const config = readTelegramConfig();
+  if (!config.botToken || !config.webhookSecret) {
+    console.error("Thiếu TELEGRAM_BOT_TOKEN hoặc TELEGRAM_WEBHOOK_SECRET trong .env.local (xem docs/telegram-channel.md).");
+    process.exit(1);
+  }
+  const forwardUrl = process.env.TELEGRAM_FORWARD_URL?.trim() || DEFAULT_FORWARD_URL;
+  try {
+    await clearWebhook({ botToken: config.botToken, apiBase: config.apiBase });
+  } catch (error) {
+    console.error("Không xoá được webhook của bot (kiểm tra TELEGRAM_BOT_TOKEN và mạng):", errorName(error));
+    process.exit(1);
+  }
+  console.log("telegram_poll_started: đang chờ tin nhắn Telegram (Ctrl+C để dừng).");
+  let offset = 0;
+  for (;;) {
+    const started = Date.now();
+    try {
+      const next = await pollOnce({ botToken: config.botToken, apiBase: config.apiBase, forwardUrl, webhookSecret: config.webhookSecret, offset });
+      // Không tiến được mà trả về ngay: webhook local đang lỗi hoặc chưa chạy, chờ rồi thử lại thay vì lặp liên tục.
+      if (next === offset && Date.now() - started < 1000) await sleep(RETRY_MS);
+      offset = next;
+    } catch (error) {
+      console.error("telegram_poll_failed", errorName(error));
+      await sleep(RETRY_MS);
+    }
+  }
+}
+
+main();
