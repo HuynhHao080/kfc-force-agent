@@ -4,6 +4,7 @@ import { ApiError, readJson } from "@/lib/server/api";
 import { services } from "@/lib/agent/agent-core";
 import { orderTransitionSchema } from "@/lib/validation/admin";
 import { withUserLock } from "@/lib/server/user-lock";
+import { channelOfCustomerId } from "@/lib/channels/channel-ids";
 import { readWhatsAppConfig } from "@/lib/channels/whatsapp/config";
 import { localWhatsAppRuntime } from "@/lib/channels/whatsapp/local-runtime";
 import { readTelegramConfig } from "@/lib/channels/telegram/config";
@@ -34,15 +35,21 @@ export async function PATCH(request: Request) {
         input.data.cancellationReason,
       );
     });
-    // Khách đặt qua WhatsApp (còn trong cửa sổ 24 giờ) hoặc Telegram được nhắn trạng thái mới. Chạy nền, không chặn và
-    // không làm hỏng việc chuyển trạng thái; chỉ các kênh đã cấu hình, mỗi kênh bỏ qua khách của kênh khác.
-    if (updated.status !== order.status) {
+    const channel = channelOfCustomerId(updated.userId);
+    if (channel && updated.status !== order.status) {
       const update = {
         id: updated.id, userId: updated.userId, status: updated.status, fulfillment: updated.fulfillment,
         ...(input.data.cancellationReason ? { cancellationReason: input.data.cancellationReason.trim() } : {}),
       };
-      for (const runtime of [localWhatsAppRuntime(readWhatsAppConfig()), localTelegramRuntime(readTelegramConfig())])
-        if (runtime) void runtime.notifyOrder(update).catch(() => undefined);
+      // Xếp lượt gửi theo đơn ngay sau khi lưu trạng thái, dùng khoá riêng với khoá xử lý đơn.
+      void withUserLock(`order-notification:${update.id}`, async () => {
+        const runtime = channel === "whatsapp"
+          ? localWhatsAppRuntime(readWhatsAppConfig())
+          : localTelegramRuntime(readTelegramConfig());
+        await runtime?.notifyOrder(update);
+      }).catch(error => {
+        console.error("channel_order_notice_failed", channel, error instanceof Error ? error.name : "unknown");
+      });
     }
     return NextResponse.json(updated);
   });
