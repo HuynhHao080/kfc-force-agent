@@ -81,10 +81,10 @@ Chỉ `outbound-guard.ts` được import sender Telegram (ESLint, C-WA-9).
 4. Trong VS Code: *Terminal → Run Task → Telegram demo*. Task này chạy `npm run dev` rồi `npm run telegram:poll`. Hoặc mở lại thư mục và cho phép task tự động.
 
    Dev server và poller giữ cấu hình đọc lúc khởi động. **Mỗi lần sửa `.env.local`, dừng cả hai rồi chạy lại task**; nếu không, allowlist mới không có tác dụng và secret hai bên lệch nhau.
-5. Kiểm tra, theo thứ tự:
-   - bot trả lời tin đang chờ ở bước 3: thông báo đầu tiên, rồi câu trả lời của agent. Bấm *Start* là gửi `/start`, và agent nhận `/start` như một tin thường;
-   - nhắn `cho 2 gà rán` → nhận đề xuất kèm nút → bấm *Xác nhận thao tác* → *Chốt đơn*;
-   - nhập số điện thoại và hoàn tất chốt đơn → đơn hiện trên kitchen board của admin;
+5. Kiểm tra, theo thứ tự (với `AI_PROVIDER=mock`, agent trả lời theo luật cố định, không dùng model):
+   - bot trả lời tin đang chờ ở bước 3: thông báo đầu tiên, rồi câu trả lời của agent. Bấm *Start* là gửi `/start`; agent nhận `/start` như một tin thường (AI mock trả câu chào kèm gợi ý cách nhắn);
+   - nhắn `Cho mình 2 combo gà cay` → nhận đề xuất kèm nút → bấm *Xác nhận thao tác* → *Chốt đơn*. AI mock chỉ đề xuất khi tên món rõ: `cho 2 gà rán` chỉ ra danh sách món, vì thực đơn có hai món tên "gà rán";
+   - chọn cách nhận, tên người nhận, nhập số điện thoại (trên Telegram bot luôn hỏi), bấm *Đặt đơn* → đơn hiện trên kitchen board của admin;
    - tab *Hội thoại* của admin có cuộc trò chuyện của bạn, hiện bằng tên Telegram: tiếp quản, nhắn khách, trả lại AI.
 6. Ghi ngày và commit vào bảng trạng thái ở đầu tài liệu này.
 
