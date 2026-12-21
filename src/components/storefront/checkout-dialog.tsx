@@ -57,6 +57,7 @@ export function CheckoutDialog({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const reviewConfirmation = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState<0 | 1 | 2>(0);
   const initialAddress = savedAddresses.find((entry) => entry.isDefault);
   const startsWithDelivery = !!shop && !shop.availability.canPickup && shop.availability.canDelivery;
@@ -79,7 +80,12 @@ export function CheckoutDialog({
   const [applying, setApplying] = useState(false);
   const applyingRef = useRef(false);
   const [promotionError, setPromotionError] = useState("");
+  const clearReviewConfirmation = () => {
+    // This checkbox is uncontrolled so the browser can enforce its required state.
+    if (reviewConfirmation.current) reviewConfirmation.current.checked = false;
+  };
   const applyAddress = (id: string) => {
+    clearReviewConfirmation();
     setSelectedAddress(id);
     const selected = savedAddresses.find((entry) => entry.id === id);
     if (selected) {
@@ -137,7 +143,7 @@ export function CheckoutDialog({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (!canContinue || applyingRef.current) return;
+          if (!canContinue || applyingRef.current || (showReview && !reviewConfirmation.current?.checked)) return;
           if (inConversation && step === 0) {
             setStep(1);
             return;
@@ -203,7 +209,10 @@ export function CheckoutDialog({
               name="customerName"
               disabled={!showDetails}
               value={customerName}
-              onChange={(event) => setCustomerName(event.target.value)}
+              onChange={(event) => {
+                setCustomerName(event.target.value);
+                clearReviewConfirmation();
+              }}
               autoComplete="name"
               required
               minLength={2}
@@ -217,7 +226,10 @@ export function CheckoutDialog({
               name="phone"
               disabled={!showDetails}
               value={phone}
-              onChange={(event) => setPhone(event.target.value)}
+              onChange={(event) => {
+                setPhone(event.target.value);
+                clearReviewConfirmation();
+              }}
               type="tel"
               autoComplete="tel"
               required
@@ -279,7 +291,10 @@ export function CheckoutDialog({
                 <textarea
                   name="address"
                   value={address}
-                  onChange={(event) => setAddress(event.target.value)}
+                  onChange={(event) => {
+                    setAddress(event.target.value);
+                    clearReviewConfirmation();
+                  }}
                   autoComplete="street-address"
                   required
                   minLength={10}
@@ -295,7 +310,10 @@ export function CheckoutDialog({
             <textarea
               name="note"
               value={note}
-              onChange={(event) => setNote(event.target.value)}
+              onChange={(event) => {
+                setNote(event.target.value);
+                clearReviewConfirmation();
+              }}
               maxLength={300}
               placeholder="Bạn muốn dặn thêm điều gì?"
             />
@@ -401,6 +419,7 @@ export function CheckoutDialog({
           <label className="checkbox-label">
             <input
               key={quoteContext + total + fulfillment + (applied?.revision ?? "")}
+              ref={reviewConfirmation}
               type="checkbox"
               required
             />{" "}
