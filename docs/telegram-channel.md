@@ -11,8 +11,8 @@ Kênh chat thứ hai, thêm ngày 21/12/2026. Meta đang chặn tin trả lời 
 | Worker, agent, nút xác nhận, chốt đơn → đơn CONFIRMED trên kitchen board, bấm đúp chỉ tạo một đơn | Đã code, đã test end-to-end local (AI mock, Bot API giả) |
 | Báo trạng thái đơn khi admin chuyển trạng thái | Đã code, đã test offline phần chọn kênh; route admin **chưa có test tự động** |
 | Nhân viên tiếp quản (tab "Hội thoại" có cả khách Telegram) | Service đã test offline; route admin và giao diện **chưa có test tự động** |
-| Poller local (`npm run telegram:poll`), task VS Code "Telegram demo" | Đã code, đã test offline phần chuyển tin theo thứ tự |
-| Thử với bot Telegram thật | **Chưa làm** (bước 4 bên dưới) |
+| Poller local (`npm run telegram:poll`), task VS Code "Telegram demo" | Đã code, đã test offline phần chuyển tin theo thứ tự và log lỗi; đã chạy thử với Bot API giả |
+| Thử với bot Telegram thật | **Chưa làm** (mục "Chạy thử với bot thật" bên dưới) |
 | Deploy AWS (Lambda/SQS) | **Không làm**: Telegram chỉ chạy local, một tiến trình |
 
 ## Luồng
@@ -72,14 +72,29 @@ Chỉ `outbound-guard.ts` được import sender Telegram (ESLint, C-WA-9).
 2. Trong `.env.local`:
    - `TELEGRAM_BOT_TOKEN=<token>`;
    - `TELEGRAM_WEBHOOK_SECRET=<32 ký tự ngẫu nhiên A-Za-z0-9_->`;
-   - `TELEGRAM_ALLOWLIST=<chat id của bạn>`;
-   - `CHANNEL_ID_SECRET` đã có.
+   - `CHANNEL_ID_SECRET` đã có (tối thiểu 32 ký tự);
+   - `TELEGRAM_ALLOWLIST` để trống, điền ở bước 3.
+3. Lấy chat id của bạn **khi poller chưa chạy**. Nếu poller đang chạy, nó đã lấy mất update, và Telegram trả lỗi 409 cho một trong hai bên.
+   - Mở bot, bấm *Start* (hoặc nhắn một tin bất kỳ). Tin này chờ ở Telegram; bot trả lời khi task chạy ở bước 4.
+   - Mở `https://api.telegram.org/bot<token>/getUpdates` trong cửa sổ ẩn danh. URL chứa token: đừng để nó vào lịch sử trình duyệt hay gửi cho ai.
+   - Chép số trong `"chat":{"id":…}` vào `TELEGRAM_ALLOWLIST`.
+4. Trong VS Code: *Terminal → Run Task → Telegram demo*. Task này chạy `npm run dev` rồi `npm run telegram:poll`. Hoặc mở lại thư mục và cho phép task tự động.
 
-   Để lấy chat id: chạy lần đầu với allowlist rỗng. Log `channel_inbound_blocked` cho thấy tin bị chặn đúng như mong đợi. Sau đó lấy chat id ở `https://api.telegram.org/bot<token>/getUpdates` hoặc qua `@userinfobot`.
-3. Trong VS Code: *Terminal → Run Task → Telegram demo*. Task này chạy `npm run dev` rồi `npm run telegram:poll`. Hoặc mở lại thư mục và cho phép task tự động.
-4. Nhắn bot, theo thứ tự:
-   - nhận thông báo đầu tiên;
+   Dev server và poller giữ cấu hình đọc lúc khởi động. **Mỗi lần sửa `.env.local`, dừng cả hai rồi chạy lại task**; nếu không, allowlist mới không có tác dụng và secret hai bên lệch nhau.
+5. Kiểm tra, theo thứ tự:
+   - bot trả lời tin đang chờ ở bước 3: thông báo đầu tiên, rồi câu trả lời của agent. Bấm *Start* là gửi `/start`, và agent nhận `/start` như một tin thường;
    - nhắn `cho 2 gà rán` → nhận đề xuất kèm nút → bấm *Xác nhận thao tác* → *Chốt đơn*;
    - nhập số điện thoại và hoàn tất chốt đơn → đơn hiện trên kitchen board của admin;
-   - tab *Hội thoại* của admin có "Khách Telegram": tiếp quản, nhắn khách, trả lại AI.
-5. Ghi ngày và commit vào bảng trạng thái ở đầu tài liệu này.
+   - tab *Hội thoại* của admin có cuộc trò chuyện của bạn, hiện bằng tên Telegram: tiếp quản, nhắn khách, trả lại AI.
+6. Ghi ngày và commit vào bảng trạng thái ở đầu tài liệu này.
+
+### Khi bot không trả lời
+
+| Log | Nghĩa là | Làm gì |
+|---|---|---|
+| Poller: `telegram_forward_failed {"status":401}` | Secret của poller khác dev server | Dừng cả hai, chạy lại task |
+| Poller: `telegram_forward_failed {"status":503}` | Dev server thiếu `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` hoặc `CHANNEL_ID_SECRET` (32+ ký tự) | Sửa `.env.local`, chạy lại task |
+| Poller: `telegram_forward_failed {"status":null}` | Không gọi được webhook local | Kiểm tra dev server đã chạy, đúng cổng 3000 (hoặc đặt `TELEGRAM_FORWARD_URL`) |
+| Poller: `telegram_poll_failed {"status":409}` | Một poller khác, hoặc tab trình duyệt đang mở `getUpdates`, đang dùng bot | Chỉ chạy một poller, đóng tab đó |
+| Poller dừng ngay: `Không xoá được webhook của bot: {"status":401}` | Token sai hoặc đã bị thu hồi | Lấy lại token ở `@BotFather` |
+| Dev server: `channel_inbound_blocked` | Chat id chưa có trong `TELEGRAM_ALLOWLIST`, hoặc chưa chạy lại task sau khi sửa `.env.local` | Kiểm tra chat id, chạy lại task |
