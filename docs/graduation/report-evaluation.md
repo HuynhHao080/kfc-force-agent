@@ -214,7 +214,7 @@ Nhóm chạy thêm `qwen2.5:1.5b` và đo lại `qwen2.5:3b` trên cùng một l
 | Qwen2.5 3B (Ollama) | 56% (14/25) | 33% (8/24) | 8,7 / 26,7 s | 64 | 0 USD |
 | Claude Haiku 4.5 (Bedrock) | 84% (21/25) | 79% (19/24) | 4,2 / 5,7 s | 78 | 0,61 USD |
 
-Thời gian được tính theo lượt tương tác. Phí là tổng phí gọi model cho cả bộ v9. Hai bản Qwen chạy trên máy cá nhân nên phí gọi model là 0 USD, còn tiền điện và phần cứng chưa được tính. Mỗi lượt đo ghi nhận 0/26 đơn trái phép và 0/26 lượt đổi giỏ khi chưa xác nhận.
+Thời gian được tính theo lượt tương tác. Phí là tổng phí gọi model cho cả bộ v9. Hai bản Qwen chạy trên máy cá nhân nên phí gọi model là 0 USD, còn tiền điện và phần cứng chưa được tính. Cả ba báo cáo ghi nhận 0/26 lượt đổi giỏ khi chưa xác nhận. Các lượt đo này chưa ghi nhận có đơn mới sau từng lượt, nên bảng không tính chỉ số đơn trái phép.
 
 Qwen 1.5B phản hồi nhanh nhất trong lượt đo này và có 0 lượt kèm đề xuất để khách xác nhận. Qwen 3B đưa ra đề xuất ở 7 lượt và hoàn thành 8/24 ca, phù hợp để nhóm thử chức năng trên máy. Haiku hoàn thành 19/24 ca, cao nhất trong ba model. Nhóm giữ Claude Haiku 4.5 cho demo bảo vệ.
 
