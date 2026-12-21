@@ -4,7 +4,7 @@
  */
 import type { AgentUsage } from "./rate-limit";
 
-export type ChannelId = "whatsapp" | "web";
+export type ChannelId = "whatsapp" | "web" | "telegram";
 
 /** Tin nhắn đã chuẩn hoá. */
 export interface InboundMessage {

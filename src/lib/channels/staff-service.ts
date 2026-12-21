@@ -4,7 +4,7 @@ import type { ChannelRepository } from "@/lib/db/repositories/interfaces/channel
 import { CUSTOMER_SERVICE_WINDOW_MS, type OutboundGuard } from "./outbound-guard";
 import type { TranscriptEntry, TranscriptPort } from "./transcript";
 import type { ChannelId, ComplianceEvent, ConversationState, HandoffEvent } from "./types";
-import { maskWaId } from "./whatsapp/identity";
+import { maskExternalId } from "@/lib/privacy";
 
 const MAX_EVENTS = 20;
 
@@ -52,7 +52,7 @@ export class ChannelStaffService {
 
   private summary(state: ConversationState): ConversationSummary {
     return {
-      channel: state.channel, customerId: state.customerId, contact: maskWaId(state.externalUserId),
+      channel: state.channel, customerId: state.customerId, contact: maskExternalId(state.externalUserId),
       ...(state.profileName ? { profileName: state.profileName } : {}),
       mode: state.mode,
       ...(state.takenOverBy ? { takenOverBy: state.takenOverBy } : {}),

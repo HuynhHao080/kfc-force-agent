@@ -3,7 +3,7 @@ import type { OutboundMessage } from "./types";
 import { orderCode } from "./checkout-flow";
 import { createOutboundGuard, type ChannelTransport } from "./outbound-guard";
 import type { OutboundPolicy } from "./whatsapp/config";
-import { maskWaId } from "./whatsapp/identity";
+import { maskExternalId } from "@/lib/privacy";
 
 /** Giữ để tương thích: cửa sổ 24 giờ nay do Outbound Guard kiểm (C-WA-4). */
 export { CUSTOMER_SERVICE_WINDOW_MS } from "./outbound-guard";
@@ -48,7 +48,7 @@ export async function notifyOrderStatus(
     const sent = await guard.send(state, message);
     if (sent.ok) return "sent";
     if (sent.blocked) return sent.blocked === "C-WA-4" ? "outside_window" : sent.blocked === "C-WA-3" ? "opted_out" : "blocked";
-    console.error("channel_order_notice_failed", JSON.stringify({ status: order.status, to: maskWaId(state.externalUserId) }));
+    console.error("channel_order_notice_failed", JSON.stringify({ status: order.status, to: maskExternalId(state.externalUserId) }));
     return "failed";
   } catch (error) {
     console.error("channel_order_notice_failed", error instanceof Error ? error.name : "unknown");
