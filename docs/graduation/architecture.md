@@ -31,7 +31,7 @@ Monolith chia lớp giữ đường đi giao dịch dễ kiểm chứng trong m�
 
 ## Kênh WhatsApp (issue #16)
 
-**Trạng thái pilot.** Stack do Vĩ phụ trách được tạo ngày 19/12/2026. Ngày 20/12, webhook nhận được tin WhatsApp thật và agent tạo câu trả lời. Meta báo lỗi 131031 khi giao tin tới điện thoại. Demo bảo vệ dùng web chat trên AWS. Telegram trên `main` có kiểm thử offline và chạy local. Xem [bằng chứng theo từng đợt](aws-readiness.md) và [phạm vi Telegram](../telegram-channel.md).
+**Trạng thái pilot.** Stack do Vĩ phụ trách được tạo ngày 19/12/2026. Ngày 20/12, webhook nhận được tin WhatsApp thật và agent tạo câu trả lời. Meta báo lỗi 131031 khi giao tin tới điện thoại. Demo bảo vệ dùng web chat trên AWS. Telegram đã thử với bot thật ngày 21/12 trên máy local và dùng AI mock. Xem [bằng chứng theo từng đợt](aws-readiness.md) và [phạm vi Telegram](../telegram-channel.md).
 
 Adapter WhatsApp gọi `ChatService` và dùng chung nghiệp vụ giỏ, xác nhận và đặt đơn với web. WhatsApp có thêm bước xử lý tuân thủ và quy tắc gửi tin. Bản pilot chạy trong một tiến trình Next.js với dữ liệu JSON và ngân sách gọi Bedrock.
 

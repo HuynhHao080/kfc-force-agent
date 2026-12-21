@@ -1,6 +1,6 @@
 # Bản nháp chương 4: Cài đặt
 
-Bản nháp đối chiếu mã nguồn tại `5d66608`, có thêm đường dẫn tới bằng chứng AWS ngày 19–20/12. Mã nguồn, bản phát hành AWS và ảnh buổi bảo vệ được ghi theo từng mốc.
+Bản nháp đối chiếu mã nguồn tại `c1018d9`, có thêm đường dẫn tới bằng chứng AWS ngày 19–20/12 và lần thử bot Telegram ngày 21/12. Mã nguồn, bản phát hành AWS và ảnh buổi bảo vệ được ghi theo từng mốc.
 
 Chương này mô tả hệ thống được cài đặt như thế nào. Thiết kế (use case, sơ đồ, luật) nằm ở chương 3; số liệu đánh giá nằm ở [chương 5](report-evaluation.md).
 
@@ -13,7 +13,7 @@ Chương này mô tả hệ thống được cài đặt như thế nào. Thiế
 | Kiểm tra dữ liệu vào | Zod 4 | Các tuyến ghi dữ liệu dùng schema. Các tool kiểm tham số và thực hiện kiểm tra nghiệp vụ ở server. |
 | Model ngôn ngữ | Claude Haiku 4.5 qua Amazon Bedrock (inference profile global, vùng Singapore) | Chọn bằng `AI_PROVIDER`: `mock` (mặc định, cho test và CI), `bedrock`, `local` (Ollama trên máy) |
 | Lưu trữ | File JSON cục bộ (`PERSISTENCE_DRIVER=local`) | Có thêm adapter DynamoDB nhưng bản chạy chính không dùng (mục 4.8) |
-| Kênh khách | Web dùng cho demo AWS. WhatsApp dùng Meta Cloud API. | Telegram chạy local và đã test offline. |
+| Kênh khách | Web dùng cho demo AWS. WhatsApp dùng Meta Cloud API. | Telegram chạy local. Đã kiểm thử offline và thử với bot thật dùng AI mock ngày 21/12. |
 | Hạ tầng thử nghiệm | AWS: EC2, EBS, CloudFront, Secrets Manager, S3, SSM, khai báo bằng CloudFormation | Mục 4.9 |
 
 Đề tài **không huấn luyện hay tinh chỉnh** model: Haiku 4.5 là model huấn luyện sẵn của Anthropic, dùng nguyên bản qua Bedrock. Khả năng thao tác với hệ thống đến từ prompt, các tool theo kênh, từ vựng và luật server do đề tài xây dựng (mục 4.4).
@@ -41,14 +41,14 @@ Quy ước: chú thích, tài liệu và thông báo cho khách viết tiếng V
 
 - **Danh tính khách.** Lần đầu vào, server cấp cookie phiên khách (`HttpOnly`). Mọi API của khách đọc danh tính từ cookie này, không tin `userId` do client gửi; request đổi dữ liệu phải cùng nguồn (kiểm `Origin`) và nếu có header `X-KFC-Owner` thì phải khớp người đang đăng nhập. Khách có thể đăng ký tài khoản để giữ địa chỉ, món yêu thích và lịch sử đơn.
 - **Thực đơn.** Lấy từ snapshot thực đơn KFC trong repo (`src/lib/catalog/kfc-menu.snapshot.json`, giá demo); bản chạy trên AWS ngày 19/12/2026 trả về 101 món. Món hết hàng được cập nhật ngay cho mọi kênh; agent không được đề xuất món đang hết (luật R-SOLDOUT-01).
-- **Web chat** (`/chat`) dùng chung `ChatService` và nghiệp vụ giỏ, xác nhận, đặt đơn với WhatsApp. Mỗi kênh có cách hiển thị và quy tắc giao tiếp riêng. Web chat là kênh demo trên AWS.
+- **Web chat** (`/chat`), WhatsApp và Telegram dùng chung `ChatService` và nghiệp vụ giỏ, xác nhận, đặt đơn. Mỗi kênh có cách hiển thị và quy tắc giao tiếp riêng. Web chat là kênh demo trên AWS.
 - **Chức năng phụ:** sổ địa chỉ, món yêu thích, đặt lại đơn cũ, mã giảm giá, đánh giá đơn đã xong.
 
 ## 4.4 Agent và tool
 
-Mỗi tin của khách đi vào `agent-core.ts`. Với kênh WhatsApp và web, agent chạy ở chế độ tool (`KFC_AGENT_MODE=tools`): model đọc tin, gọi tool để lấy dữ liệu, rồi trả lời. Model **không** có tool nào ghi giỏ hay tạo đơn.
+Web, WhatsApp và Telegram đều đi qua `agent-core.ts`. Khi đặt `KFC_AGENT_MODE=tools` với provider `bedrock` hoặc `local`, agent có thể gọi tool để lấy dữ liệu hoặc lập đề xuất. Việc ghi giỏ và tạo đơn do server xử lý sau khi khách xác nhận.
 
-`src/lib/agent/tool-agent/tools.ts` khai báo sáu tool chung và ba tool riêng cho WhatsApp hoặc Telegram.
+`toolDefinitionsFor` trong `src/lib/agent/tool-agent/tools.ts` cấp sáu tool chung cho web. WhatsApp và Telegram nhận thêm ba tool xử lý yêu cầu liên quan đến hội thoại, tổng cộng chín tool cho mỗi kênh nhắn tin.
 
 | Tool | Việc |
 |---|---|
@@ -111,7 +111,9 @@ private async checkoutUnlocked(userId: string, input: CreateOrder): Promise<Orde
 - **Chụp giá:** đơn lưu giá từng món, khuyến mãi và phí giao hàng tại thời điểm đặt; đổi thực đơn sau đó không làm đổi đơn cũ.
 - **Máy trạng thái đơn:** nhận tại quán `CONFIRMED → PREPARING → READY → COMPLETED`; giao hàng dùng `DELIVERING` thay cho bước chờ lấy. Khách chỉ tự huỷ được khi đơn còn `CONFIRMED` (R-ORDER-02); nhân viên đổi trạng thái kèm trạng thái mong đợi (`expectedStatus`) để hai người không ghi đè nhau.
 
-## 4.6 Kênh WhatsApp
+## 4.6 Kênh WhatsApp và Telegram
+
+### WhatsApp
 
 Webhook ở `src/app/api/channels/whatsapp/webhook`. Bước đầu tiên là kiểm chữ ký Meta trên đúng byte thô của request, so sánh thời gian hằng:
 
@@ -138,6 +140,12 @@ Sau đó tin đi qua các bước:
 
 Khi Meta báo token hết hạn (lỗi 190), ứng dụng không thử lại vô hạn, ghi log `whatsapp_token_invalid` và `/api/health` báo `whatsappToken: "invalid"`.
 
+### Telegram
+
+Poller local chuyển update của Bot API đến `/api/channels/telegram/webhook`. Tuyến này kiểm header secret và dùng `update_id` để nhận biết update trùng. Chỉ cuộc trò chuyện riêng đi vào worker. Khách được gắn mã `tg_…` từ chat ID và nhập riêng số liên hệ khi chốt đơn. Nhánh gửi tin vẫn qua Outbound Guard và allowlist của Telegram. Giới hạn 24 giờ ở phần trên áp dụng cho WhatsApp.
+
+Ngày 21/12, nhóm thử bot Telegram thật trên máy local với commit `c2f7539` và AI mock. Kết quả ghi nhận một đơn nhận tại quán, ba thông báo trạng thái và thao tác nhân viên tiếp quản rồi trả lại AI. Lượt này chưa thử đơn giao hàng, lệnh dừng hoặc xoá dữ liệu, và Haiku thật trên Telegram. [Kết quả thử bot](../telegram-channel.md)
+
 ## 4.7 Quản trị và vận hành
 
 Trang `/admin` đăng nhập bằng một mật khẩu quản trị (trên AWS sinh ngẫu nhiên, nằm trong Secrets Manager). Các tab: **Đơn hàng**, **Thực đơn**, **Báo cáo**, **Nhật ký**, **Khuyến mãi**, **Bảng bếp**, **Cửa hàng**, **Đánh giá**, **Hội thoại**.
@@ -145,7 +153,7 @@ Trang `/admin` đăng nhập bằng một mật khẩu quản trị (trên AWS s
 - **Bảng bếp** hiện đơn theo trạng thái; nhân viên chuyển bước hoặc huỷ đơn kèm lý do.
 - **Thực đơn:** sửa món, giá, ẩn hoặc đánh dấu hết hàng; mọi thay đổi có phiên bản nội dung để hai người sửa cùng lúc không ghi đè nhau.
 - **Cửa hàng:** bật hoặc tắt nhận đơn, nhận tại quán, giao hàng, thông báo chung; đặt đơn kiểm cài đặt này trong cùng khoá `SHOP_ORDER_GATE`.
-- **Hội thoại:** xem và tiếp quản hội thoại WhatsApp (số đã che).
+- **Hội thoại:** xem và tiếp quản hội thoại WhatsApp và Telegram. Giao diện hiển thị tên kênh cùng số hoặc chat ID đã che.
 
 ## 4.8 Lưu trữ
 
