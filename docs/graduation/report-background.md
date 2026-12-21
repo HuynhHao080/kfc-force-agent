@@ -14,7 +14,7 @@ Model ngôn ngữ lớn (large language model, LLM) là model được huấn lu
 
 Đề tài dùng hai cách đầu, không tinh chỉnh model.
 
-**Tool use** (còn gọi là function calling) cho phép model trả về một yêu cầu gọi công cụ có cấu trúc thay vì chỉ trả về chữ. Ứng dụng khai báo danh sách công cụ, mỗi công cụ có tên, mô tả và schema JSON cho tham số. Khi model quyết định gọi công cụ, ứng dụng kiểm tham số theo schema, tự chạy công cụ, rồi gửi kết quả lại cho model để nó tiếp tục. Vòng lặp "model chọn công cụ → ứng dụng chạy → model đọc kết quả" là cách một **agent** làm việc nhiều bước. Điểm quan trọng: model không tự chạy được gì; nó chỉ chạm tới hệ thống qua những công cụ mà ứng dụng cho phép. [BỔ SUNG: trích tài liệu tool use chính thức của Anthropic.]
+**Tool use** (còn gọi là function calling) cho phép model trả về một yêu cầu gọi công cụ có cấu trúc thay vì chỉ trả về chữ. Ứng dụng khai báo danh sách công cụ, mỗi công cụ có tên, mô tả và schema JSON cho tham số. Khi model quyết định gọi công cụ, ứng dụng kiểm tham số theo schema, tự chạy công cụ, rồi gửi kết quả lại cho model để nó tiếp tục. Vòng lặp "model chọn công cụ → ứng dụng chạy → model đọc kết quả" là cách một **agent** làm việc nhiều bước. Điểm quan trọng: model không tự chạy được gì; nó chỉ chạm tới hệ thống qua những công cụ mà ứng dụng cho phép. Xem tài liệu tool use chính thức của Anthropic (tài liệu tham khảo số 6).
 
 ## 2.2 Rủi ro của agent và cách kiểm soát
 
