@@ -69,3 +69,34 @@ test("04 normalize: groups, channels, edits and junk are ignored", () => {
   for (const key of ["group_text", "edited", "channel_post", "no_from"]) assert.equal(normalizeUpdate(u[key]).message, null, key);
   for (const junk of [null, 42, "x", [], {}, { update_id: "1" }]) assert.deepEqual(normalizeUpdate(junk), { message: null, callbackQueryId: null });
 });
+
+test("05 sender: payloads for text, buttons, list; limits throw", () => {
+  const { toBotApiRequests } = require("../src/lib/channels/telegram/sender.ts");
+  const [t] = toBotApiRequests("123456789", { kind: "text", text: "Xin chào" });
+  assert.deepEqual(t, { method: "sendMessage", body: { chat_id: "123456789", text: "Xin chào", link_preview_options: { is_disabled: true } } });
+  const [b] = toBotApiRequests("123456789", { kind: "buttons", text: "Chọn", buttons: [{ id: "checkout:start", title: "Chốt đơn" }] });
+  assert.deepEqual(b.body.reply_markup, { inline_keyboard: [[{ text: "Chốt đơn", callback_data: "checkout:start" }]] });
+  assert.equal(toBotApiRequests("1", { kind: "text", text: "a".repeat(5000) }).length, 2);
+  // Longest BUTTON id in messages.ts: review-edit:<uuid>:fulfillment (the longest REVIEW_CHOICE).
+  const longest = "review-edit:" + "0".repeat(8) + "-0000-0000-0000-" + "0".repeat(12) + ":fulfillment";
+  assert.ok(Buffer.byteLength(longest) <= 64, "every BUTTON id in messages.ts fits callback_data");
+  assert.throws(() => toBotApiRequests("1", { kind: "buttons", text: "x", buttons: [{ id: "x".repeat(65), title: "A" }] }), RangeError);
+  assert.throws(() => toBotApiRequests("1", { kind: "template", name: "a", language: "vi", params: [] }), RangeError);
+  assert.throws(() => toBotApiRequests("-100", { kind: "text", text: "x" }), RangeError);
+});
+
+test("06 sender: retries 5xx, stops on 4xx, never logs the token", async () => {
+  const { createTelegramSender } = require("../src/lib/channels/telegram/sender.ts");
+  const calls = [];
+  const fake = (statuses) => async (url) => { calls.push(url); const status = statuses.shift();
+    return new Response(JSON.stringify(status === 200 ? { ok: true, result: {} } : { ok: false, error_code: status }), { status }); };
+  const token = "123:SYNTHETIC-TOKEN-do-not-log";
+  const ok = await createTelegramSender({ botToken: token, fetch: fake([500, 200]), sleep: async () => {} }).send("123456789", { kind: "text", text: "hi" });
+  assert.deepEqual([ok.ok, ok.attempts], [true, 2]);
+  const logs = await captureLogs(async () => {
+    const bad = await createTelegramSender({ botToken: token, fetch: fake([403]), sleep: async () => {} }).send("123456789", { kind: "text", text: "hi" });
+    assert.deepEqual([bad.ok, bad.attempts, bad.errorCode], [false, 1, 403]);
+  });
+  assert.doesNotMatch(logs, /SYNTHETIC-TOKEN|123456789|hi"/);
+  assert.match(calls[0], /\/bot123:SYNTHETIC-TOKEN-do-not-log\/sendMessage$/);
+});

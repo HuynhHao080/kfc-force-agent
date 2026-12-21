@@ -3,6 +3,8 @@ import { normalizeVietnamese } from "@/lib/menu-search";
 import type { ComplianceEvent, ConversationState, OutboundMessage } from "./types";
 import type { OutboundPolicy, WhatsAppConfig } from "./whatsapp/config";
 import { createWhatsAppSender } from "./whatsapp/sender";
+import type { TelegramConfig } from "./telegram/config";
+import { createTelegramSender } from "./telegram/sender";
 
 /**
  * Outbound Guard (docs/compliance.md mục 3): điểm duy nhất được gọi transport gửi tin. Worker, báo trạng thái đơn
@@ -107,4 +109,12 @@ export function createOutboundGuard(deps: {
  */
 export function createWhatsAppTransport(config: Pick<WhatsAppConfig, "accessToken" | "phoneNumberId" | "graphVersion">): ChannelTransport {
   return createWhatsAppSender({ accessToken: config.accessToken, phoneNumberId: config.phoneNumberId, graphVersion: config.graphVersion });
+}
+
+/**
+ * Transport Bot API của Telegram, cùng quy tắc: chỉ file này được import sender Telegram (ESLint, C-WA-9).
+ * `answerCallback` chỉ tắt vòng xoay trên nút khách vừa bấm, không gửi nội dung nào nên không cần qua guard.
+ */
+export function createTelegramTransport(config: Pick<TelegramConfig, "botToken" | "apiBase">): ChannelTransport & { answerCallback(id: string): Promise<void> } {
+  return createTelegramSender({ botToken: config.botToken, apiBase: config.apiBase });
 }
