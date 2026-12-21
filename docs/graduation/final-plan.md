@@ -37,10 +37,10 @@ Cập nhật ngày 20/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 |---|---|---|
 | 9 tool, trong đó có `add_to_cart` và `submit_order` | Mọi thay đổi giỏ đi qua `propose_cart_change` và token xác nhận; model không có tool đặt đơn, khách tự bấm "Chốt đơn" | Giữ thiết kế hiện tại vì an toàn hơn; báo cáo mô tả đúng thiết kế thật (F1) |
 | Máy trạng thái 9 bước của hội thoại | Trạng thái đơn `CONFIRMED → PREPARING → READY → COMPLETED` (giao hàng có `DELIVERING`), kèm đề xuất chờ xác nhận | Như trên |
-| Đặt khoảng 20 combo thì xác nhận thêm | Chưa có. Trên 100 phần bị chặn | B3 |
-| `apply_voucher` trong hội thoại | Chỉ nhập được mã ở màn checkout web | B4 |
-| Thí nghiệm Baseline so với hệ thống đề xuất | Chưa có | C4 |
-| Bảng 7 chỉ số | Số liệu nằm rải ở nhiều báo cáo | B7 |
+| Đặt khoảng 20 combo thì xác nhận thêm | Đã có: từ 20 phần, đề xuất có thêm dòng cảnh báo do server viết; trên 100 phần bị chặn | B3 (xong) |
+| `apply_voucher` trong hội thoại | Đã có: khách nhập mã ở bước xem lại đơn trong chat; server kiểm mã và tính tiền, model không áp mã | B4 (xong) |
+| Thí nghiệm Baseline so với hệ thống đề xuất | Đã đo trên v7: hệ thống đề xuất 23/24 ca, baseline 16/24 ca | C4 (xong) |
+| Bảng 7 chỉ số | Đã gom thành một bảng bằng script | B7 (xong) |
 
 ## A. Đưa phần đang làm dở vào main
 
@@ -85,9 +85,9 @@ Cập nhật ngày 20/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 - [x] D1. Quyền deploy. Ngày 19/12 `aws:plan` với user `vino-dev` dừng ở `ssm:GetParameter` (AccessDenied). Người dùng duyệt dùng profile `default` cho từng bước (plan, change set, execute, phát hành); policy [`aws-deployer-policy.json`](aws-deployer-policy.json) cho `vino-dev` vẫn để sẵn nếu muốn bỏ dùng profile `default`. Agent không sửa IAM.
 - [x] D1b. Chi phí: stack chạy từ 19/12 (người dùng chọn tạo sớm để có URL `/privacy` cố định cho Meta), khoảng 48 USD/tháng, tức khoảng 55 USD đến 23/01. Gỡ stack sau ngày bảo vệ (ổ EBS dữ liệu được giữ lại theo template).
 - [x] D2. Stack tạo từ template trên `main`, gọi đúng Haiku 4.5: CloudWatch ghi 5 lượt gọi `global.anthropic.claude-haiku-4-5-20251001-v1:0` ngày 19/12. Stack `CREATE_COMPLETE` (https://d3vnu4o5596hsb.cloudfront.net), mã `main` 9eeef25 đã phát hành; nghiệm thu đường web đạt: trang công khai, chặn truy cập, hội thoại Haiku có xác nhận, đặt đơn ([aws-readiness.md](aws-readiness.md), [chương 5 mục 5.9](report-evaluation.md#59-nghiệm-thu-trên-aws)).
-- [ ] D3. Phát hành mã mới, cấu hình webhook WhatsApp (người dùng tự dán token). Đã viết [`docs/whatsapp-setup.md`](../whatsapp-setup.md): vai trò thành viên, System User token, tên hiển thị, kết thúc dự án. Ngày 19/12: mã đã phát hành; WhatsApp trên AWS tạm hoãn theo quyết định của người dùng. Tạo System User trên Meta bị chặn vì tài khoản chưa xong xác thực 2 bước; khi cần thì dùng token thử nghiệm (khoảng 24 giờ), dán vào secret `WhatsAppSecret` rồi chạy `whatsapp-refresh`. Cuối ngày 19/12: dùng token người dùng gia hạn khoảng 60 ngày, `whatsapp-refresh` thành công, app Meta đã phát hành, webhook trỏ về AWS. Còn nhắn thử từ điện thoại thật.
-- [ ] D4. Nghiệm thu trên AWS bằng số máy của người dùng: chạy mock trước, rồi 6 kịch bản demo với Haiku. Ngày 19/12: bản AWS luôn chạy Bedrock nên phần mock chỉ nghiệm thu trên máy; trên AWS đã đạt đường web (chat Haiku, đặt đơn), xem [chương 5 mục 5.9](report-evaluation.md#59-nghiệm-thu-trên-aws). Còn WhatsApp và bảng bếp.
-- [ ] D5. Các mục tuân thủ còn mở: deploy lịch xoá dữ liệu 90 ngày (C-DP-5, cần AWS), C-SEC-4 (mỗi thành viên một tài khoản Developer trên Meta), ảnh đại diện (C-BR-1). Đã xong offline: C-SEC-3 (#86, health check báo token hết hạn); WAF ghi là giới hạn kèm các lớp thay thế trong `docs/compliance.md` (19/12). Ngày 19/12: lịch xoá đã bật trên AWS (`CHANNEL_PURGE_AUTO=1`), log host có `retention_purge {"erased":0,"kept":0}`; chưa có hội thoại WhatsApp để kiểm việc xoá thật. C-SEC-3 chuyển sang "Một phần" vì đang dùng tạm token người dùng gia hạn (#98).
+- [x] D3. Phát hành mã mới, cấu hình webhook WhatsApp (người dùng tự dán token). Đã viết [`docs/whatsapp-setup.md`](../whatsapp-setup.md): vai trò thành viên, System User token, tên hiển thị, kết thúc dự án. Ngày 19/12: mã đã phát hành; WhatsApp trên AWS tạm hoãn theo quyết định của người dùng. Tạo System User trên Meta bị chặn vì tài khoản chưa xong xác thực 2 bước; khi cần thì dùng token thử nghiệm (khoảng 24 giờ), dán vào secret `WhatsAppSecret` rồi chạy `whatsapp-refresh`. Cuối ngày 19/12: dùng token người dùng gia hạn khoảng 60 ngày, `whatsapp-refresh` thành công, app Meta đã phát hành, webhook trỏ về AWS. Ngày 20/12: nhắn thử từ số …676, tin tới AWS và agent trả lời đúng; Meta chặn giao tin trả lời (lỗi 131031, tài khoản doanh nghiệp bị Meta hạn chế từ 07/12). Người dùng chọn không kháng nghị, kênh demo là web chat. Đóng mục này với giới hạn đó.
+- [x] D4. Nghiệm thu trên AWS bằng số máy của người dùng: chạy mock trước, rồi 6 kịch bản demo với Haiku. Ngày 19/12: bản AWS luôn chạy Bedrock nên phần mock chỉ nghiệm thu trên máy; trên AWS đã đạt đường web (chat Haiku, đặt đơn), xem [chương 5 mục 5.9](report-evaluation.md#59-nghiệm-thu-trên-aws). Ngày 19–20/12: bảng bếp đạt (đơn thử #9645AB12 đi hết `CONFIRMED → PREPARING → READY → COMPLETED` trên `/admin`). WhatsApp: tin vào và câu trả lời của agent đạt, Meta chặn giao tin (xem D3).
+- [x] D5. Các mục tuân thủ: deploy lịch xoá dữ liệu 90 ngày (C-DP-5, cần AWS), C-SEC-4 (mỗi thành viên một tài khoản Developer trên Meta), ảnh đại diện (C-BR-1). Đã xong offline: C-SEC-3 (#86, health check báo token hết hạn); WAF ghi là giới hạn kèm các lớp thay thế trong `docs/compliance.md` (19/12). Ngày 19/12: lịch xoá đã bật trên AWS (`CHANNEL_PURGE_AUTO=1`), log host có `retention_purge {"erased":0,"kept":0}`; chưa có hội thoại WhatsApp để kiểm việc xoá thật. C-SEC-3 chuyển sang "Một phần" vì đang dùng tạm token người dùng gia hạn (#98). Ngày 20/12: đóng mục này. C-SEC-4 và ảnh đại diện trên Meta (C-BR-1) không làm nữa vì không dùng WhatsApp để demo; giao diện web đã đổi sang tên trung tính "Force Agent Demo" (#108).
 
 ## E. AI local: so sánh, không huấn luyện (quyết định 20/12)
 
@@ -99,7 +99,7 @@ Cập nhật ngày 20/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 
 - [x] F1. Viết lại phần kiến trúc theo thiết kế thật (tool, token xác nhận, trạng thái đơn, bảng luật), theo [dàn ý báo cáo](report-outline.md). Bản nháp: mục [Kênh WhatsApp](architecture.md#kênh-whatsapp-issue-16) viết lại theo bản một tiến trình, có sơ đồ một đơn đi qua hệ thống; sinh viên biên tập vào báo cáo.
 - [x] F2. Chương đánh giá dùng kết quả C2 và C4, cùng bảng 7 chỉ số từ B7. Bản nháp: [report-evaluation.md](report-evaluation.md).
-- [ ] F3. Slide, video demo WhatsApp dự phòng. Ngày 15/01 đóng băng mã và gắn tag. Đã có bản chuẩn bị: [dàn ý slide, kịch bản video, checklist tag](defense-demo.md). Còn lại do người phụ trách tự làm: tạo slide, quay video bằng điện thoại thật, gắn tag.
+- [ ] F3. Slide, video demo web chat trên AWS (quyết định 20/12). Ngày 15/01 đóng băng mã và gắn tag. Đã có bản chuẩn bị: [dàn ý slide, kịch bản video, checklist tag](defense-demo.md). Slide nháp 15 trang đã cập nhật cho demo web chat (20/12). Còn lại do người phụ trách tự làm: hoàn thiện slide, quay video web chat, gắn tag.
 
 ## Việc người dùng cần tự làm (cập nhật 20/12)
 
@@ -108,15 +108,15 @@ Agent không làm được các việc dưới vì cần tài khoản, mật kh�
 **Ưu tiên cao (tuần này):**
 - [x] Lưu webhook trên Meta, gắn tài khoản WhatsApp vào app (`subscribed_apps`), nhắn thử từ số …676 (20/12): tin tới AWS và agent trả lời đúng.
 - [x] Quyết định 20/12: không kháng nghị hạn chế của Meta; demo bằng web chat. Báo cáo và slide đã cập nhật theo hướng này.
-- [ ] Trên trang Hội thoại của `/admin`, bấm **trả lại cho AI** hội thoại của số …676 (đang ở chế độ nhân viên từ lúc thử).
+- [x] Trả lại cho AI hội thoại của số …676 trên trang Hội thoại của `/admin` (20/12).
 - [ ] Chụp ảnh bằng chứng WhatsApp (che số): tab Hội thoại có tin khách và câu trả lời AI; dòng lỗi 131031 ở mục "Kiểm tra webhook thử nghiệm" của trang Thử nghiệm API.
-- [ ] Đăng nhập `/admin` (mật khẩu trong secret `AdminSecret`), chụp ảnh đơn thử #9645AB12 trên Bảng bếp, rồi huỷ đơn đó.
+- [x] Bảng bếp trên AWS: đơn thử #9645AB12 không huỷ được vì đã vào bếp từ 19/12 (luật R-ORDER-01), nên cho đi tiếp đến **Hoàn tất** (20/12). Ảnh bảng bếp chụp khi quay video.
 - [ ] Review và merge các PR tài liệu đang mở.
 
 **Trước ngày đóng băng 15/01:**
 - [ ] Quay video demo **web chat trên AWS** theo [kịch bản](defense-demo.md) (mỗi lần quay dưới 0,3 USD tiền Haiku; trần trên AWS là 40 lượt gọi mỗi ngày, đủ khoảng một lần quay mỗi ngày).
 - [ ] Biên tập 6 chương nháp theo lời của mình; điền trường, khoa, giảng viên, niên khoá, tên đề tài; tự chọn bài báo cho mục 2.10.
-- [ ] Hoàn thiện slide (`bao-ve/slide-bao-ve-nhap.pptx`): tên ở slide 1, sửa ô vàng ở slide 13 và ô 6 ở slide 14 sau khi nghiệm thu WhatsApp.
+- [ ] Hoàn thiện slide (`bao-ve/slide-bao-ve-nhap.pptx`): tên ở slide 1, chèn ảnh bằng chứng WhatsApp vào cảnh 10 ở slide 9. Slide 13 và 14 đã cập nhật theo kết quả 20/12.
 - [ ] Chụp các ảnh trong [chương 4 mục 4.11](report-implementation.md#411-ảnh-cần-chụp-từ-bản-chạy-thật).
 - [ ] E2 (khuyên làm): cập nhật driver NVIDIA, cài Ollama, chạy `ollama pull qwen2.5:3b`, rồi báo agent chạy đo.
 - [x] ~~Meta: đổi ảnh đại diện, mời thành viên, System User token~~: không cần nữa vì không dùng WhatsApp để demo (quyết định 20/12).
@@ -127,11 +127,11 @@ Agent không làm được các việc dưới vì cần tài khoản, mật kh�
 
 ## Để sau: thử với 5 người thật
 
-Đã có [phiếu đồng ý](participant-consent.md) và [kịch bản thử](user-trial.md); phiếu còn trống tên đề tài, các mốc ngày và kênh liên hệ. Chỉ làm khi D4 đã xong. Nếu muốn dùng hội thoại thử nghiệm để huấn luyện AI local thì phải ghi mục đích này vào phiếu trước (C-DP-5).
+Đã có [phiếu đồng ý](participant-consent.md) và [kịch bản thử](user-trial.md); phiếu còn trống tên đề tài, các mốc ngày và kênh liên hệ. D4 đã xong ngày 20/12, nhưng Meta đang chặn tin trả lời WhatsApp: nếu làm thì dùng web chat trên AWS và sửa kênh liên hệ trong phiếu đồng ý. Nếu muốn dùng hội thoại thử nghiệm để huấn luyện AI local thì phải ghi mục đích này vào phiếu trước (C-DP-5).
 
 ## Thứ tự làm
 
-A1 → B1 → B7 → C1–C3 → C4 → B2–B5 → E1: đã xong và đã vào `main` ngày 18/12 (#75, #77–#82), cùng #67, #68 của Hào. Ngày 19/12: B4, B6, #66; stack AWS của VINO tạo và nghiệm thu đường web (#95–#97), app Meta phát hành (#98); bản nháp chương 3, 4, 6 (#99–#101). Còn lại theo thứ tự ưu tiên: (1) WhatsApp bằng điện thoại thật (D3, D4), (2) video demo (F3), (3) chương 1–2 và slide (F3), (4) E2 song song khi người dùng cài xong Ollama, (5) gắn tag ngày 15/01, gỡ stack sau 23/01.
+A1 → B1 → B7 → C1–C3 → C4 → B2–B5 → E1: đã xong và đã vào `main` ngày 18/12 (#75, #77–#82), cùng #67, #68 của Hào. Ngày 19/12: B4, B6, #66; stack AWS của VINO tạo và nghiệm thu đường web (#95–#97), app Meta phát hành (#98); bản nháp chương 3, 4, 6 (#99–#101). Ngày 20/12: nghiệm thu WhatsApp (Meta chặn tin trả lời nên demo chuyển sang web chat), chốt hướng model, bản nháp chương 1–2, log lỗi giao tin và giao diện "Force Agent Demo" đã phát hành (#102–#109). Còn lại theo thứ tự ưu tiên: (1) video demo web chat (F3), (2) biên tập báo cáo và chụp ảnh mục 4.11, (3) hoàn thiện slide, (4) E2 khi người dùng cài xong Ollama, (5) gắn tag ngày 15/01, gỡ stack sau 23/01.
 
 ## Chi phí Haiku (ngân sách 5 USD đến 15/01)
 
@@ -145,4 +145,5 @@ A1 → B1 → B7 → C1–C3 → C4 → B2–B5 → E1: đã xong và đã vào 
 | 18/12 | Đo lại DS-01 và DS-06 sau khi sửa | 6/12 | khoảng 0,056 USD | khoảng 1,87 USD |
 | 18/12 | Held-out v8 (`659b133`) | 70/96 | 0,540 USD | khoảng 2,41 USD |
 | 19/12 | Held-out v9 (`419644e`) | 78/100 | 0,611 USD | khoảng 3,02 USD |
-| 19/12 | Nghiệm thu hội thoại trên AWS | 5 (CloudWatch) | khoảng 0,04 USD | **khoảng 3,06 USD** |
+| 19/12 | Nghiệm thu hội thoại trên AWS | 5 (CloudWatch) | khoảng 0,04 USD | khoảng 3,06 USD |
+| 20/12 | Nghiệm thu WhatsApp trên AWS (2 lượt khách) | 6 (CloudWatch) | khoảng 0,05 USD | **khoảng 3,11 USD** |
