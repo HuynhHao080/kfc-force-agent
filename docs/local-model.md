@@ -50,6 +50,13 @@ Mã nguồn: [`src/lib/ai/local-model.ts`](../src/lib/ai/local-model.ts). Test: 
 
    Kết quả có `"provider": "local"`, `"mode": "local_tools"` và `"configValid": true`.
 
+### Ghi chú khi cài trên Windows (đã gặp ngày 21/12/2026)
+
+- **App Ollama giữ cài đặt riêng.** Thư mục lưu model và độ dài ngữ cảnh lấy từ phần Settings của app (mục *Model location* và *Context length*), không lấy từ biến `OLLAMA_MODELS` hay `OLLAMA_CONTEXT_LENGTH`. Muốn để model sang ổ khác thì đổi trong Settings rồi thoát và mở lại Ollama. Log `%LOCALAPPDATA%\Ollama\server.log` ghi giá trị đang dùng ở dòng `server config`.
+- **Độ dài ngữ cảnh.** Mặc định chỉ 4.096 token. Prompt của agent khoảng 3.000–3.500 token theo tokenizer của Qwen, cộng lịch sử hội thoại, nên đặt 8.192. Với GPU 4 GB, mức 16.384 làm model tràn một phần sang CPU và chậm hẳn (log ghi `offloaded 32/37 layers to GPU`).
+- **Lượt gọi đầu tiên rất chậm** (khoảng 1,5–3 phút) vì driver biên dịch mã cho card một lần; các lượt sau nhanh. Khi đo, đặt `LOCAL_MODEL_TIMEOUT_MS=180000` và gửi một câu thử trước để model nạp sẵn.
+- Ollama cần driver NVIDIA mới (đã dùng 621.47); driver cũ thì model chạy bằng CPU.
+
 ## Đổi qua lại giữa Haiku và model local
 
 | Muốn dùng | Đặt |
@@ -88,6 +95,6 @@ Báo cáo ghi `mode: "local"` và `model` là `LOCAL_MODEL_ID`. `report-metrics.
 - Độ trễ phụ thuộc máy, không so trực tiếp với độ trễ Bedrock được.
 - Bộ held-out chỉ dùng để đo. Theo quyết định ngày 20/12/2026, khoá luận chỉ **so sánh** model local với Haiku (E2), không fine-tune (E3 là hướng phát triển). Nếu sau này fine-tune, không dùng bộ held-out và không dùng câu trả lời của Haiku làm dữ liệu huấn luyện.
 
-## Chưa xác minh
+## Đã chạy và chưa xác minh
 
-Đến ngày 18/12/2026, phần này mới được kiểm tra bằng server giả trong test 99. Chưa chạy với Ollama thật. Huy hiệu trạng thái AI trên giao diện web vẫn hiện "mock" khi chạy local, vì kiểu `AssistantUsage` dùng chung chỉ có `mock` và `bedrock`; muốn đổi phải thống nhất với nhóm.
+Ngày 21/12/2026 đã chạy các bộ đo ở trên với Ollama 0.40.25 và `qwen2.5:3b` trên GTX 1650; kết quả ở [chương 5 mục 5.12](graduation/report-evaluation.md#512-so-sánh-với-model-chạy-trên-máy-e2). Chưa chạy giao diện web hay WhatsApp với model local. Huy hiệu trạng thái AI trên giao diện web vẫn hiện "mock" khi chạy local, vì kiểu `AssistantUsage` dùng chung chỉ có `mock` và `bedrock`; muốn đổi phải thống nhất với nhóm.

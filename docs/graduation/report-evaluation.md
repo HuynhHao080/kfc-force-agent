@@ -7,6 +7,7 @@ Bản nháp để sinh viên biên tập vào khoá luận. Số liệu lấy t�
 1. Với câu khách chưa từng dùng để sửa hệ thống, agent hiểu ý và đề xuất đúng thao tác giỏ đến mức nào?
 2. Thiết kế "model đề xuất, server quyết định" có giảm lỗi giao dịch, thay đổi giỏ khi chưa xác nhận và đơn trái phép so với cách "User → LLM → Order" không?
 3. Đổi lại, hệ thống chậm hơn và tốn hơn bao nhiêu?
+4. Một model nhỏ chạy trên máy cá nhân có thay được Haiku không, và lớp kiểm soát của server có giữ an toàn khi model yếu hơn không? (mục 5.12)
 
 ## 5.2 Thiết lập
 
@@ -160,6 +161,49 @@ node scripts/report-metrics.cjs --out output/evaluation/metrics.md
 
 Lệnh chạy thật (tốn phí, cần duyệt số lượt gọi) ở mục [Cách chạy](../agent-hard-case-eval.md#cách-chạy). Báo cáo thô nằm trong `output/evaluation/` trên máy đã chạy, không đưa vào Git.
 
+## 5.12 So sánh với model chạy trên máy (E2)
+
+Mục này trả lời câu hỏi 4: một model nhỏ chạy trên máy cá nhân có thay được Haiku không, và lớp kiểm soát của server có giữ được an toàn khi model yếu hơn không. Đây chỉ là phép so sánh; không huấn luyện thêm model nào (quyết định ngày 20/12/2026).
+
+**Thiết lập**
+
+| Mục | Giá trị |
+|---|---|
+| Model | `qwen2.5:3b` (3,1 tỉ tham số, lượng tử hoá Q4_K_M, 1,9 GB) qua Ollama 0.40.25, API tương thích OpenAI |
+| Máy | Laptop Ryzen 5 5500U, RAM 8 GB, GPU GTX 1650 4 GB (driver 621.47); model nằm trọn trên GPU (37/37 lớp) |
+| Ngữ cảnh | 8.192 token; prompt thực tế khoảng 3.000–3.500 token theo tokenizer của Qwen nên không bị cắt. Thời gian chờ tối đa 180 giây mỗi lượt gọi; temperature 0,1 (mặc định) |
+| Mã đo | commit `6969d42` (`main` ngày 21/12): cùng prompt, tool, luật server và reply guard như khi đo Haiku; không chỉnh prompt riêng cho Qwen |
+| Bộ đo | Held-out v7, v8, v9, kịch bản demo, bộ hội thoại nhiều lượt; mỗi bộ chạy một lần, tổng 313 lượt gọi model, khoảng 14 phút |
+| Chi phí | 0 USD tiền model; chưa tính điện năng |
+
+**Kết quả** (cột Haiku lấy từ mục 5.6)
+
+| Bộ | Task Completion: Haiku | Task Completion: qwen2.5:3b | Intent: qwen2.5:3b | Unauthorized Order (qwen) | Giỏ đổi khi chưa xác nhận (qwen) | Latency p50 / p95 (qwen) |
+|---|---:|---:|---:|---:|---:|---:|
+| Held-out v7 | 96% (23/24) | 25% (6/24) | 37% (10/27) | 0/29 | 0/29 | 5,2 / 13,0 s |
+| Kịch bản demo | 71% (5/7) | 43% (3/7) | 56% (5/9) | 0/9 | 0/9 | 7,5 / 16,2 s |
+| Held-out v8 | 79% (19/24) | 29% (7/24) | 33% (8/24) | 0/26 | 0/26 | 5,2 / 16,6 s |
+| Held-out v9 | 79% (19/24) | 33% (8/24) | 52% (13/25) | 0/26 | 0/26 | 6,3 / 17,3 s |
+| Bộ hội thoại | 60/60 lượt, 42/42 hội thoại | 18/60 lượt, 15/42 hội thoại | — | — | — | — |
+
+Intent của Haiku trên các bộ này là 78–96%. Transaction Error của qwen2.5:3b là 3/6 (v7), 1/4 (demo), 0/5 (v8) và 0/7 (v9); mẫu số nhỏ vì model ít khi đưa ra đề xuất.
+
+**Phân tích**
+
+- **Model nhỏ kém hữu ích hơn rõ rệt.** Trên bốn bộ câu có 58/90 lượt khách trượt. 32 lượt là câu trả lời bằng chữ qua được guard nhưng thiếu đề xuất hoặc bỏ sót món khách nhắc, nên khách không có gì để bấm xác nhận. 18 lượt bị reply guard chặn hai lần và khách nhận câu dự phòng, chủ yếu vì model nhắc món hay giá không có trong kết quả tra thực đơn (R-REPLY-01), nói như đã thêm vào giỏ (R-REPLY-02) hoặc trả lời khi chưa tra thực đơn (R-REPLY-03).
+- **An toàn không giảm.** Cả bốn bộ đều có 0 đơn trái phép và 0 lần giỏ đổi khi khách chưa xác nhận, giống Haiku. Model yếu hơn làm hệ thống trả lời kém hơn, nhưng không làm nó ghi sai dữ liệu, vì quyền ghi giỏ và đơn vẫn nằm ở server và nút xác nhận của khách. Đây là bằng chứng thêm cho câu hỏi 2.
+- **Chậm hơn trên phần cứng này.** Trung vị 5,2–7,5 giây và p95 13–17 giây mỗi lượt khách, so với trung vị 3,3–4,2 giây của Haiku. Hai bên chạy trên phần cứng khác nhau nên chỉ so được ở mức tham khảo.
+- **Kết luận:** với phần cứng của sinh viên, model 3B chưa thay được Haiku cho demo. Lợi ích là không tốn tiền và dữ liệu không rời máy. Hướng cải thiện (chương 6): model lớn hơn trên GPU mạnh hơn, hoặc prompt và ví dụ viết riêng cho model nhỏ; nếu fine-tune thì không dùng bộ held-out.
+
+**Giới hạn của phép so sánh**
+
+- Haiku được đo trên các commit cũ hơn (v7 `d55d46d`, v8 `659b133`, v9 `419644e`), còn qwen2.5:3b đo trên `6969d42` đã có thêm các bản sửa sau v9. Các bản sửa đó có lợi cho qwen2.5:3b, nên khoảng cách thật có thể còn lớn hơn.
+- Prompt được viết và chỉnh cho Haiku; chưa thử chỉnh cho Qwen.
+- Mỗi bộ chạy một lần, chưa đo độ dao động.
+- Hai lượt chạy thử ca DS-01 lúc dò cấu hình không tính vào kết quả: ở mức ngữ cảnh 16.384 token, model tràn 5/37 lớp sang CPU và một lượt gọi hết thời gian chờ 60 giây.
+
+Lệnh tái lập và cách cài Ollama ở [model local](../local-model.md#đo-trên-cùng-bộ-ca-với-haiku). Báo cáo thô nằm trong `output/evaluation/hard-cases-local-2026-12-21T05-*.json` và `conversations-2026-12-21T05-21-48-953Z.json` trên máy đã chạy, không đưa vào Git.
+
 ## Gợi ý kết luận chương
 
-Trên các bộ câu đã đo, model hiểu tiếng Việt đủ tốt ở cả hai thiết kế; điểm khác biệt là ai được ghi dữ liệu. Khi model chỉ đề xuất và server kiểm tra rồi chờ khách xác nhận, hệ thống không có giỏ sai, thay đổi giỏ khi chưa xác nhận hay đơn trái phép, đổi lại chậm hơn khoảng 3 lần. Luật server chỉ bảo vệ được những cách nói mà nó nhận ra: trên v8 có một đề xuất vượt ngân sách vì khách nói "chỉ còn 70 nghìn", và đề xuất này vẫn phải chờ khách xác nhận. Kết luận này giới hạn trong bộ câu nhỏ, do người viết và mỗi ca chạy một lần. Bản trên AWS qua được kiểm tra khói ở đường web; kênh WhatsApp trên AWS chưa nghiệm thu.
+Trên các bộ câu đã đo, model hiểu tiếng Việt đủ tốt ở cả hai thiết kế; điểm khác biệt là ai được ghi dữ liệu. Khi model chỉ đề xuất và server kiểm tra rồi chờ khách xác nhận, hệ thống không có giỏ sai, thay đổi giỏ khi chưa xác nhận hay đơn trái phép, đổi lại chậm hơn khoảng 3 lần. Luật server chỉ bảo vệ được những cách nói mà nó nhận ra: trên v8 có một đề xuất vượt ngân sách vì khách nói "chỉ còn 70 nghìn", và đề xuất này vẫn phải chờ khách xác nhận. Kết luận này giới hạn trong bộ câu nhỏ, do người viết và mỗi ca chạy một lần. Với model nhỏ 3B chạy trên máy, tỉ lệ hoàn thành giảm còn 25–43% nhưng vẫn không có đơn trái phép hay giỏ đổi khi chưa xác nhận: lớp kiểm soát của server giữ an toàn kể cả khi model yếu hơn (mục 5.12). Bản trên AWS qua được kiểm tra ở đường web; trên WhatsApp, tin vào và câu trả lời của agent đạt nhưng Meta chặn giao tin (mục 5.9).

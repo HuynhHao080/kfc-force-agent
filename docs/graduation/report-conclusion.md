@@ -25,6 +25,8 @@ Bản nháp để sinh viên biên tập lại theo lời của mình. Số li�
 2. **So với "User → LLM → Order".** Hai thiết kế hiểu ý gần như nhau (Intent 96% và 93% trên v7). Khác biệt nằm ở việc ai được ghi dữ liệu: khi model chỉ đề xuất và server chờ khách xác nhận, không có giỏ đổi hay đơn tạo khi khách chưa đồng ý; baseline thì có (16/29 lượt và một đơn sai tổng).
 3. **Cái giá phải trả.** Hệ thống chậm hơn khoảng 3 lần (trung vị 3,7 giây so với 1,1 giây) và tốn hơn khoảng 5–6 lần mỗi bộ đo, vì mỗi lượt cần 2–4 lượt gọi model và thêm bước kiểm câu trả lời.
 
+4. **Model nhỏ chạy trên máy.** `qwen2.5:3b` trên GTX 1650 chỉ đạt 25–43% ca (Haiku 71–96% trên cùng bộ), nhưng vẫn 0 đơn trái phép và 0 lần đổi giỏ khi chưa xác nhận: model yếu làm hệ thống kém hữu ích chứ không kém an toàn ([mục 5.12](report-evaluation.md#512-so-sánh-với-model-chạy-trên-máy-e2)).
+
 Kết luận này giới hạn trong các bộ câu nhỏ (24 ca mỗi bộ), do người làm đề tài viết, mỗi ca chạy một lần.
 
 ## 6.4 Đóng góp
@@ -43,7 +45,7 @@ Các đóng góp dưới đây là đóng góp **kỹ thuật** có bằng chứ
 - **Bộ đánh giá nhỏ và do người làm đề tài viết;** mỗi ca chạy một lần nên chưa đo độ dao động giữa các lần chạy. Câu chưa phải câu của khách thật.
 - **Luật chỉ chặn những cách nói mà nó nhận ra:** mỗi lượt đo mới vẫn tìm thấy vài cách nói chưa xử lý (ví dụ "chỉ còn 70 nghìn" ở v8). Các đề xuất sai này vẫn phải chờ khách bấm xác nhận nên giỏ không đổi, nhưng khách nhận đề xuất chưa đúng ý.
 - **Prompt và luật lớn dần** theo các ca lỗi đã gặp; điểm trên các bộ đã dùng để sửa lạc quan hơn thực tế.
-- **Chưa có người dùng thật** và chưa đo model chạy trên máy (đã có code chuyển sang Ollama, chưa chạy với model thật).
+- **Chưa có người dùng thật.** Model chạy trên máy (`qwen2.5:3b`) đã đo ngày 21/12 nhưng chỉ đạt 25–43% ca, chưa thay được Haiku.
 - **WhatsApp chiều ra bị Meta chặn:** tài khoản doanh nghiệp trên Meta bị hạn chế tự động từ 07/12/2026 nên tin trả lời không tới điện thoại (lỗi 131031); kháng nghị đòi tải giấy tờ tuỳ thân và nhóm chọn không làm. Kênh WhatsApp vì vậy chỉ nghiệm thu được chiều vào và câu trả lời của agent; demo dùng web chat. Stack cũng dùng tạm token người dùng gia hạn thay cho System User token (mục C-SEC-3).
 - Không có thanh toán trực tuyến, POS hay WAF; giá là giá demo.
 
@@ -51,7 +53,7 @@ Các đóng góp dưới đây là đóng góp **kỹ thuật** có bằng chứ
 
 - **Chạy nhiều tiến trình:** chuyển sang kho dữ liệu có giao dịch có điều kiện (adapter DynamoDB đã có) và hàng đợi ngoài (adapter SQS đã có); kèm nghiệm thu giao dịch tương đương bản hiện tại.
 - **Thử với người dùng thật** theo kịch bản 5 người đã soạn, dùng hội thoại thật (đã che thông tin) làm bộ câu đánh giá độc lập.
-- **So sánh model local** (Ollama) với Haiku trên cùng bộ đo, xem có giảm được chi phí và giữ dữ liệu trên máy không. [CẬP NHẬT: nếu đã chạy E2 thì chuyển kết quả sang chương 5 và bỏ dòng này.]
+- **Model local tốt hơn:** thử model lớn hơn (khoảng 7B) trên GPU mạnh hơn, hoặc viết prompt và ví dụ riêng cho model nhỏ, để giảm chi phí và giữ dữ liệu trên máy; bản 3B trên GTX 1650 mới đạt 25–43% ca ([mục 5.12](report-evaluation.md#512-so-sánh-với-model-chạy-trên-máy-e2)).
 - **Tinh chỉnh (fine-tune) một model nhỏ** từ hội thoại thật đã che thông tin, rồi đo trên bộ giữ riêng chưa dùng. Khoá luận chưa làm vì chưa có dữ liệu thật và không nằm trong đề cương; luật server và bước xác nhận vẫn giữ nguyên dù dùng model nào.
 - **Mở rộng từ vựng và luật** từ dữ liệu thật thay vì từ ca lỗi do người viết; đo độ dao động bằng cách chạy mỗi ca nhiều lần.
 - **Gỡ hạn chế trên Meta hoặc dùng tài khoản doanh nghiệp đã xác minh** để nghiệm thu WhatsApp chiều ra; không tạo tài khoản mới để né hạn chế.

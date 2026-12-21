@@ -25,7 +25,7 @@ Bảo vệ ngày 23/01/2027. Kịch bản demo trên web cũ vẫn ở [vận h�
 | 11 | Kết quả | Bảng hệ thống so với baseline trên v7, cùng các lượt v8 và v9 | Chương 5, mục 5.6 |
 | 12 | Phân tích | Hai bên hiểu ý gần như nhau; khác ở việc ai được ghi dữ liệu. Đổi lại: chậm hơn khoảng 3 lần | Chương 5, mục 5.7 |
 | 13 | Dữ liệu cá nhân, bảo mật | Phiếu đồng ý, allowlist số điện thoại, che số trong log, xoá dữ liệu, giới hạn lượt; không có WAF (giới hạn đã ghi) | [Tuân thủ](../compliance.md) |
-| 14 | Giới hạn | Một tiến trình; bộ câu nhỏ, tự viết, mỗi ca chạy một lần; chưa có người dùng thật; chưa đo model local; WhatsApp chiều ra bị Meta chặn (lỗi 131031) | Chương 5, mục 5.8 và 5.9 |
+| 14 | Giới hạn | Một tiến trình; bộ câu nhỏ, tự viết, mỗi ca chạy một lần; chưa có người dùng thật; model local 3B chỉ đạt 25–43% ca; WhatsApp chiều ra bị Meta chặn (lỗi 131031) | Chương 5, mục 5.8, 5.9 và 5.12 |
 | 15 | Kết luận, hướng phát triển | Model local (Ollama) để lấy dữ liệu; storage nhiều tiến trình; API Gateway, Lambda, SQS; thử với 5 người | [Model local](../local-model.md) |
 
 **Lưu ý khi trình bày:**
@@ -107,4 +107,4 @@ Câu trả lời của Haiku thay đổi giữa các lần chạy. Cột "kỳ v
 | Chi phí bao nhiêu? | Theo giá 1 và 5 USD mỗi triệu token vào, ra: khoảng 0,5 USD cho 24 ca. Chưa đối chiếu hoá đơn AWS | Chương 5, mục 5.10 |
 | Dữ liệu khách được giữ thế nào? | Chỉ số đã đồng ý trong allowlist; log che số; có lệnh xoá dữ liệu và thời hạn lưu | [Tuân thủ](../compliance.md), [phiếu đồng ý](participant-consent.md) |
 | Sao không dùng AgentCore, Lambda? | Bản hiện tại một tiến trình đủ cho phạm vi pilot và kiểm chứng được giao dịch. Các dịch vụ đó là hướng mở rộng | [Kiến trúc](architecture.md#kênh-whatsapp-issue-16) |
-| Model khác có thay được Haiku không? | Có lựa chọn `AI_PROVIDER=local` (Ollama) dùng cùng tool, luật và bước xác nhận; chưa đo với model thật | [Model local](../local-model.md) |
+| Model khác có thay được Haiku không? | Đã đo `qwen2.5:3b` chạy trên laptop (GTX 1650) qua `AI_PROVIDER=local`, cùng tool, luật và bước xác nhận: đạt 25–43% ca so với 71–96% của Haiku, nhưng vẫn 0 đơn trái phép. Model nhỏ chưa đủ cho demo; thiết kế vẫn an toàn khi model yếu | [Chương 5 mục 5.12](report-evaluation.md#512-so-sánh-với-model-chạy-trên-máy-e2) |

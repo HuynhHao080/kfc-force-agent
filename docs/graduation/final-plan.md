@@ -91,8 +91,8 @@ Cập nhật ngày 20/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 
 ## E. AI local: so sánh, không huấn luyện (quyết định 20/12)
 
-- [x] E1. Model trên máy chọn bằng `AI_PROVIDER=local` (API tương thích OpenAI: Ollama, LM Studio, llama.cpp). Chỉ nhận địa chỉ localhost; lỗi thì báo có kiểm soát, không chuyển sang mock. Cùng tool, guard và luật server với Haiku; script đo có cờ `--local`. PR #82, hướng dẫn ở `docs/local-model.md`. Mới kiểm bằng server giả, chưa chạy với Ollama thật.
-- [ ] E2. **Đề xuất làm.** Người dùng cập nhật driver NVIDIA, cài Ollama và tải `qwen2.5:3b`; agent chạy các lệnh đo trong [local-model.md](../local-model.md) (v7, v8, v9, kịch bản demo, bộ hội thoại) rồi lập bảng so sánh với Haiku, thêm vào chương 5. Miễn phí; kết quả tốt hay kém đều đưa vào báo cáo.
+- [x] E1. Model trên máy chọn bằng `AI_PROVIDER=local` (API tương thích OpenAI: Ollama, LM Studio, llama.cpp). Chỉ nhận địa chỉ localhost; lỗi thì báo có kiểm soát, không chuyển sang mock. Cùng tool, guard và luật server với Haiku; script đo có cờ `--local`. PR #82, hướng dẫn ở `docs/local-model.md`. Mới kiểm bằng server giả lúc làm E1; ngày 21/12 đã chạy với Ollama thật (E2).
+- [x] E2. **Đã làm ngày 21/12.** Người dùng cập nhật driver NVIDIA, cài Ollama và tải `qwen2.5:3b`; agent chạy các lệnh đo trong [local-model.md](../local-model.md) (v7, v8, v9, kịch bản demo, bộ hội thoại) rồi lập bảng so sánh với Haiku, thêm vào chương 5. Miễn phí; kết quả tốt hay kém đều đưa vào báo cáo. Kết quả ngày 21/12 (commit `6969d42`, GTX 1650, ngữ cảnh 8.192 token): v7 6/24, demo 3/7, v8 7/24, v9 8/24, hội thoại 18/60 lượt; 0 đơn trái phép và 0 lần đổi giỏ khi chưa xác nhận ([chương 5 mục 5.12](report-evaluation.md#512-so-sánh-với-model-chạy-trên-máy-e2)).
 - [x] E3. Đã quyết định ngày 20/12: **không fine-tune trong khoá luận**, ghi là hướng phát triển ở chương 6. Nếu sau này làm: không dùng bộ held-out và không dùng câu trả lời của Haiku làm dữ liệu huấn luyện.
 
 ## F. Báo cáo và bảo vệ (15–23/01)
@@ -118,7 +118,7 @@ Agent không làm được các việc dưới vì cần tài khoản, mật kh�
 - [ ] Biên tập 6 chương nháp theo lời của mình; điền trường, khoa, giảng viên, niên khoá, tên đề tài; tự chọn bài báo cho mục 2.10.
 - [ ] Hoàn thiện slide (`bao-ve/slide-bao-ve-nhap.pptx`): tên ở slide 1, chèn ảnh bằng chứng WhatsApp vào cảnh 10 ở slide 9. Slide 13 và 14 đã cập nhật theo kết quả 20/12.
 - [ ] Chụp các ảnh trong [chương 4 mục 4.11](report-implementation.md#411-ảnh-cần-chụp-từ-bản-chạy-thật).
-- [ ] E2 (khuyên làm): cập nhật driver NVIDIA, cài Ollama, chạy `ollama pull qwen2.5:3b`, rồi báo agent chạy đo.
+- [x] E2: driver NVIDIA 621.47, Ollama 0.40.25 và `qwen2.5:3b` (lưu ở `D:\ollama-models`) đã cài ngày 21/12; agent đã chạy đo.
 - [x] ~~Meta: đổi ảnh đại diện, mời thành viên, System User token~~: không cần nữa vì không dùng WhatsApp để demo (quyết định 20/12).
 - [ ] Ngày 15/01: gắn tag `v1.0-defense` theo [checklist](defense-demo.md).
 
@@ -131,7 +131,7 @@ Agent không làm được các việc dưới vì cần tài khoản, mật kh�
 
 ## Thứ tự làm
 
-A1 → B1 → B7 → C1–C3 → C4 → B2–B5 → E1: đã xong và đã vào `main` ngày 18/12 (#75, #77–#82), cùng #67, #68 của Hào. Ngày 19/12: B4, B6, #66; stack AWS của VINO tạo và nghiệm thu đường web (#95–#97), app Meta phát hành (#98); bản nháp chương 3, 4, 6 (#99–#101). Ngày 20/12: nghiệm thu WhatsApp (Meta chặn tin trả lời nên demo chuyển sang web chat), chốt hướng model, bản nháp chương 1–2, log lỗi giao tin và giao diện "Force Agent Demo" đã phát hành (#102–#109). Còn lại theo thứ tự ưu tiên: (1) video demo web chat (F3), (2) biên tập báo cáo và chụp ảnh mục 4.11, (3) hoàn thiện slide, (4) E2 khi người dùng cài xong Ollama, (5) gắn tag ngày 15/01, gỡ stack sau 23/01.
+A1 → B1 → B7 → C1–C3 → C4 → B2–B5 → E1: đã xong và đã vào `main` ngày 18/12 (#75, #77–#82), cùng #67, #68 của Hào. Ngày 19/12: B4, B6, #66; stack AWS của VINO tạo và nghiệm thu đường web (#95–#97), app Meta phát hành (#98); bản nháp chương 3, 4, 6 (#99–#101). Ngày 20/12: nghiệm thu WhatsApp (Meta chặn tin trả lời nên demo chuyển sang web chat), chốt hướng model, bản nháp chương 1–2, log lỗi giao tin và giao diện "Force Agent Demo" đã phát hành (#102–#109). Ngày 21/12: đo E2 bằng model local, kết quả vào chương 5 mục 5.12. Còn lại theo thứ tự ưu tiên: (1) video demo web chat (F3), (2) biên tập báo cáo và chụp ảnh mục 4.11, (3) hoàn thiện slide, (4) gắn tag ngày 15/01, gỡ stack sau 23/01.
 
 ## Chi phí Haiku (ngân sách 5 USD đến 15/01)
 
