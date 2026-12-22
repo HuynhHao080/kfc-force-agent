@@ -1,5 +1,5 @@
-import { maskExternalId } from "@/lib/privacy";
 import { normalizeVietnamese } from "@/lib/menu-search";
+import { maskChannelExternalId } from "./identity-display";
 import type { ComplianceEvent, ConversationState, OutboundMessage } from "./types";
 import type { OutboundPolicy, WhatsAppConfig } from "./whatsapp/config";
 import { createWhatsAppSender } from "./whatsapp/sender";
@@ -92,7 +92,10 @@ export function createOutboundGuard(deps: {
     async send(recipient, message, options = {}) {
       const blocked = rule(recipient, message, options);
       if (blocked) {
-        console.warn("channel_outbound_blocked", JSON.stringify({ rule: blocked, to: maskExternalId(recipient.externalUserId) }));
+        console.warn("channel_outbound_blocked", JSON.stringify({
+          rule: blocked, channel: recipient.channel,
+          to: maskChannelExternalId(recipient.channel, recipient.externalUserId),
+        }));
         await deps.events?.record({ channel: recipient.channel, customerId: recipient.customerId, type: "OUTBOUND_BLOCKED", detail: blocked })
           .catch((error) => console.error("compliance_event_failed", error instanceof Error ? error.name : "unknown"));
         return { ok: false, blocked };

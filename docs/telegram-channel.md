@@ -9,7 +9,7 @@ Kênh chat thứ hai, thêm ngày 21/12/2026. Meta đang chặn tin trả lời 
 | Gửi tin qua Bot API (chữ, nút inline), thử lại có giới hạn, không ghi log token | Đã code, đã test với Bot API giả |
 | Cổng `/api/channels/telegram/webhook`: kiểm header secret, hàng đợi local, chống trùng `update_id` | Đã code, đã test offline |
 | Worker, agent, nút xác nhận, chốt đơn → đơn CONFIRMED trên kitchen board, bấm đúp chỉ tạo một đơn | Đã code, đã test end-to-end local (AI mock, Bot API giả) |
-| Báo trạng thái đơn khi admin chuyển trạng thái | Đã code, đã test offline phần chọn kênh; route admin **chưa có test tự động**; đã thử tay với bot thật |
+| Báo trạng thái đơn khi admin chuyển trạng thái | Đã thử tay với bot thật ngày 21/12. `npm run test:smoke` kiểm tra từ API quản trị đến Bot API giả: gửi đúng thứ tự khi có phản hồi chậm và chỉ gửi một lần khi nhân viên gửi lại yêu cầu chuyển trạng thái. |
 | Nhân viên tiếp quản (tab "Hội thoại" có cả khách Telegram, ghi kênh và chat id đã che) | Service đã test offline; route admin và giao diện **chưa có test tự động**; đã thử tay với bot thật |
 | Poller local (`npm run telegram:poll`), task VS Code "Telegram demo" | Đã code, đã test offline phần chuyển tin theo thứ tự và log lỗi; đã chạy với Bot API giả và bot thật |
 | Thử với bot Telegram thật | Đã chạy ngày 21/12/2026 trên commit `c2f7539`, AI mock, Telegram Web: đặt đơn nhận tại quán, ba tin báo trạng thái (đang chuẩn bị, sẵn sàng, hoàn tất), tiếp quản rồi trả lại AI. Chưa thử: đơn giao hàng, "dừng", "gặp nhân viên", "xóa dữ liệu", Haiku thật |

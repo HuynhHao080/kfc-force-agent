@@ -6,11 +6,13 @@ const { tmpdir } = require("node:os");
 const assert = require("node:assert/strict");
 const { once } = require("node:events");
 const { smokeWhatsAppKitchen, whatsAppSmokeEnv } = require("./smoke-whatsapp-kitchen.cjs");
+const { smokeTelegramOrderNotices, startTelegramSmokeBot } = require("./smoke-telegram-order-notices.cjs");
 const dataDirectory = mkdtempSync(path.join(tmpdir(), "kfc-smoke-"));
 const graphFile = path.join(dataDirectory, "synthetic-graph.ndjson");
 const base = "http://localhost:3197";
 const adminPassword = `Test-${crypto.randomUUID()}`;
 let server;
+let telegramBot;
 let output = "";
 let checks = 0;
 async function check(label, run) {
@@ -33,6 +35,7 @@ async function start() {
         LOCAL_DATA_DIR: dataDirectory,
         ADMIN_PASSWORD: adminPassword,
         ...whatsAppSmokeEnv(graphFile),
+        ...telegramBot?.env,
       },
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
@@ -93,11 +96,18 @@ async function request(cookie, route, method = "GET", body, headers = {}) {
 }
 async function main() {
   try {
+    telegramBot = await startTelegramSmokeBot();
     await start();
     const checkWhatsApp = () => check("WhatsApp item changes and explicit confirmation produce one correct kitchen order", () =>
       smokeWhatsAppKitchen({ base, request, adminPassword, graphFile }));
+    const checkTelegram = () => check("Telegram order notifications follow kitchen transitions despite a slow send", () =>
+      smokeTelegramOrderNotices({ base, request, adminPassword, bot: telegramBot }));
     if (process.argv.includes("--whatsapp-kitchen")) {
       await checkWhatsApp();
+      return;
+    }
+    if (process.argv.includes("--telegram-order-notices")) {
+      await checkTelegram();
       return;
     }
     const alice = await guest();
@@ -3534,11 +3544,16 @@ async function main() {
       assert.equal((await request(owner, "/api/cart")).data.items[0].quantity, 2);
     });
     await checkWhatsApp();
+    await checkTelegram();
     console.log(
       `${checks} HTTP integration checks passed, including local persistence across restart. No AWS calls. Data: ${dataDirectory}`,
     );
   } finally {
-    await stop();
+    try {
+      await stop();
+    } finally {
+      await telegramBot?.close();
+    }
   }
 }
 main().catch((error) => {
