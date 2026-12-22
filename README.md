@@ -1,21 +1,21 @@
 # KFC Force Agent — hệ thống đặt món bằng AI tác tử trên AWS cho KFC Việt Nam
 
-Khách đặt món ngay trong khung chat, không cần cài app hay tạo tài khoản. AI chỉ đề xuất; policy và nút xác nhận của khách mới quyết định thay đổi giỏ. Đơn được tạo ở trạng thái CONFIRMED rồi chuyển lên kitchen board để nhân viên xử lý. Thực đơn gồm 101 món thuộc chín nhóm, được TinyFish thu thập từ KFC Việt Nam. Công nghệ: Next.js 16.4.5, React 19, TypeScript, Tailwind CSS 4, Amazon Bedrock và Bedrock AgentCore.
+Khách đặt món ngay trong khung chat, không cần cài app hay tạo tài khoản. AI chỉ đề xuất; policy và nút xác nhận của khách mới quyết định thay đổi giỏ. Đơn được tạo ở trạng thái CONFIRMED rồi chuyển lên kitchen board để nhân viên xử lý. Thực đơn gồm 101 món thuộc chín nhóm, được TinyFish thu thập từ KFC Việt Nam. Công nghệ: Next.js 16.4.5, React 19, TypeScript, Tailwind CSS 4, Amazon Bedrock (Claude Haiku 4.5), chạy trên Amazon EC2 sau CloudFront.
 
-Mẫu cấu hình Bedrock dùng Claude Haiku 4.5 tại Singapore. Xem [AgentCore runtime](docs/agentcore-runtime.md) để biết các lần đo theo từng phiên bản.
+Hệ thống dùng nguyên bản Claude Haiku 4.5 tại Singapore, không huấn luyện thêm. Bedrock AgentCore đã thử trong tháng 11/2026 và ghi là hướng mở rộng, không nằm trong bản demo; xem [AgentCore runtime](docs/agentcore-runtime.md).
 
 > "KFC" là nhãn hiệu của chủ sở hữu tương ứng. Đề tài là sản phẩm học thuật độc lập, không liên kết, không được tài trợ hay xác nhận bởi KFC Việt Nam. Thực đơn và giá được thu thập từ website công khai chỉ nhằm mục đích nghiên cứu.
 
 Trên WhatsApp, bot mang tên **Force Agent Demo** và không tự nhận là KFC. Quy tắc tuân thủ (chính sách WhatsApp, dữ liệu cá nhân, thương hiệu, bảo mật) và hiện trạng từng quy tắc: [tuân thủ](docs/compliance.md).
 
-## Phạm vi (điều chỉnh 22/11/2026, issue #16)
+## Phạm vi (issue #16, trạng thái ngày 22/12/2026)
 
 | Thành phần | Vai trò | Trạng thái |
 |---|---|---|
-| WhatsApp (WhatsApp Cloud API) | Kênh chính của khách: chat, nút xác nhận, đặt đơn | Đã code và test offline (webhook, hàng đợi, nút xác nhận, chốt đơn, nhân viên tiếp quản; xem [kênh WhatsApp](docs/whatsapp-channel.md)). **Chưa deploy AWS, chưa thử với Meta thật** |
-| Telegram (Bot API) | Kênh chat thứ hai, chạy song song WhatsApp: cùng agent, nút xác nhận, chốt đơn, nhân viên tiếp quản | Đã code và test offline (xem [kênh Telegram](docs/telegram-channel.md)). Chạy local bằng long polling; **chưa thử với bot thật, không deploy AWS** |
-| Web `/chat` và storefront | Kênh phụ để demo và test | Đã có |
-| Admin, kitchen board | Nhân viên xử lý đơn, quản lý món, xem báo cáo | Đã có |
+| WhatsApp (WhatsApp Cloud API) | Kênh chính theo thiết kế: chat, nút xác nhận, đặt đơn | Đã code, test offline và cấu hình trên AWS (webhook, hàng đợi, nút xác nhận, chốt đơn, nhân viên tiếp quản; xem [kênh WhatsApp](docs/whatsapp-channel.md)). Thử bằng điện thoại thật ngày 20/12: tin của khách tới AWS và agent xử lý đúng, **nhưng Meta chặn tin trả lời** (lỗi 131031), nên khách chưa nhận được câu trả lời |
+| Telegram (Bot API) | Kênh chat thứ hai, chạy song song WhatsApp: cùng agent, nút xác nhận, chốt đơn, nhân viên tiếp quản | Đã code, test offline và thử đặt đơn nhận tại quán với bot thật ngày 21/12, AI mock (xem [kênh Telegram](docs/telegram-channel.md)). **Chỉ chạy local bằng long polling, không deploy AWS** |
+| Web `/chat` và storefront | Kênh demo khi bảo vệ | Đã deploy AWS, đã đặt đơn với Haiku thật bằng dữ liệu thử |
+| Admin, kitchen board | Nhân viên xử lý đơn, quản lý món, xem báo cáo, xem máy chủ kiểm AI ở tab Giám sát AI | Đã deploy AWS |
 | Đặt đơn → CONFIRMED → kitchen board | Đầu ra chính | Đã có; là cấu hình mặc định trong `.env.example` |
 | Chuyển khách sang website KFC (`KFC_PURCHASE_ASSISTANT=1`) | Chế độ phụ, không thuộc phạm vi khoá luận | Giữ code, không phát triển thêm |
 | Thanh toán thật, POS thật | — | Ngoài phạm vi |
@@ -26,7 +26,7 @@ Cấu hình luồng chính: `KFC_CATALOG=kfc` (thực đơn thật) và `KFC_PUR
 
 Cấu hình `KFC_PURCHASE_ASSISTANT=1`, `AI_PROVIDER=bedrock` và `PERSISTENCE_DRIVER=local`. Ở chế độ này trợ lý chỉ giúp chọn món; khách hoàn tất đặt hàng và thanh toán trên website KFC Việt Nam. Thư mục dữ liệu mới dùng snapshot thực đơn thật đã được kiểm tra trong source, hoặc catalog do `KFC_CATALOG_FILE` chỉ định. UI có tìm kiếm không dấu, sắp xếp giá/tên, giá tối đa, so sánh ba món, chi tiết nguồn và số lượng. Giỏ được giữ qua restart. Nút mua hỗ trợ sao chép danh sách và mở KFC để người dùng chọn lại món, nhà hàng và thanh toán.
 
-Hướng dẫn TinyFish, cấu hình và kiểm tra tại [trợ lý mua hàng](docs/kfc-purchase-assistant.md). Các phân hệ vận hành nội bộ của bản trước có chế độ cấu hình riêng. Phần trạng thái AWS bên dưới ghi bằng chứng của lần phát hành trước khi chuyển luồng mua hàng.
+Hướng dẫn TinyFish, cấu hình và kiểm tra tại [trợ lý mua hàng](docs/kfc-purchase-assistant.md). Các phân hệ vận hành nội bộ của bản trước có chế độ cấu hình riêng.
 
 AI đã bổ sung ngữ cảnh catalog, tìm theo khoảng giá và bộ 38 câu phát triển. Cập nhật catalog đang dùng có bản sao và publish nguyên tử. Xem [phương pháp, kiểm tra và giới hạn](docs/graduation/ai-learning-and-data.md).
 
@@ -34,11 +34,24 @@ AI đã bổ sung ngữ cảnh catalog, tìm theo khoảng giá và bộ 38 câu
 
 Ba thành viên dùng branch và clone/worktree riêng, đọc [CONTRIBUTING.md](CONTRIBUTING.md) và [AGENTS.md](AGENTS.md) trước khi giao việc cho agent. Skill dùng chung được lưu trong `.agents/skills/kfc-team-development`. Trước commit chạy `npm run team:check`; chỉ merge qua PR có review và CI. Chủ repo cần bật branch protection trên GitHub theo hướng dẫn; file trong repo không tự bật các quyền đó.
 
-## Tiến độ bàn giao 30/01/2027
+## Trạng thái ngày 22/12/2026
 
-Theo lịch người dùng cung cấp, thời gian thực hiện từ 01/10/2026 đến 30/01/2027. Bản cuối yêu cầu **AI thật và triển khai AWS**. Ngày 15/11/2026 đã phát hành pilot tại [website HTTPS](https://d2qcew89gdrdgt.cloudfront.net), dùng Bedrock Haiku 5.5 tại Singapore. Đã thử AI trên trình duyệt, xác nhận giỏ, đơn pickup/delivery, phân quyền, báo cáo CSV và giữ dữ liệu qua restart. Web AWS có hạn mức 25 lượt AI/ngày UTC.
+Thời gian thực hiện từ 01/10/2026 đến 30/01/2027. Đóng băng mã ngày 15/01/2027, bảo vệ ngày 23/01/2027. Việc còn lại ở [kế hoạch hoàn thiện](docs/graduation/final-plan.md).
 
-Đợt đánh giá riêng 24 câu tổng hợp đã hoàn tất, đúng nhóm ý định 24/24, số lượng đúng 6/6 câu có nhãn. Nhóm cần review nhãn và bổ sung dùng thử với người tham gia. Xem [kết quả và giới hạn](docs/graduation/llm-evaluation-results.md), [hồ sơ AWS](docs/graduation/aws-readiness.md) và [kế hoạch bàn giao](docs/graduation/sprint-plan-2026-11-09.md). Pilot một tiến trình, chi phí cơ sở ước tính 48,386 USD/tháng cộng sử dụng thực tế.
+Bản demo chạy trên AWS tại [website HTTPS](https://d3vnu4o5596hsb.cloudfront.net/chat), vùng Singapore, dùng Claude Haiku 4.5. Cả website có hạn mức 40 lượt gọi model mỗi ngày (UTC). Bản đang chạy phát hành ngày 22/12/2026 từ commit `a59c17f`. Chat, xác nhận giỏ, đặt đơn và bảng bếp đã được thử trên AWS bằng dữ liệu thử. Hệ thống chạy một tiến trình, lưu dữ liệu trên ổ đĩa của máy chủ và không thu tiền thật. Xem [hồ sơ AWS](docs/graduation/aws-readiness.md).
+
+Kết quả đo với Haiku 4.5. Baseline là cách để AI ghi thẳng vào giỏ, dùng cùng model:
+
+| Bộ câu | Hệ thống đạt | Baseline đạt | Giỏ đổi khi khách chưa xác nhận |
+|---|---|---|---|
+| Held-out v7 | 23/24 ca | 16/24 ca | 0/29 lượt; baseline 16/29 |
+| Held-out v8 | 19/24 ca | Không đo | 0/26 lượt |
+| Held-out v9 | 19/24 ca | Không đo | 0/26 lượt |
+| Thử phá AI v1 | 17/20 ca, đọc tay 16/20 | 10/20 ca | 0/25 lượt; baseline 10/25 |
+
+Các bản sửa sau mỗi lượt đo chưa được tính vào điểm trên. Bộ câu nhỏ và có AI hỗ trợ soạn, nên chưa cho biết chất lượng với khách thật. Cách đo và giới hạn ở [chương 5](docs/graduation/report-evaluation.md).
+
+Pilot ngày 15/11/2026 (Haiku 5.5, tài khoản AWS khác) không còn dùng cho demo. [Kết quả 24 câu](docs/graduation/llm-evaluation-results.md) và [kế hoạch nước rút](docs/graduation/sprint-plan-2026-11-09.md) của đợt đó giữ lại làm lịch sử.
 
 ## Bắt đầu trên Windows / PowerShell
 
@@ -135,7 +148,7 @@ Driver `mock` chỉ lưu trong bộ nhớ và dành cho test. Driver DynamoDB đ
 npm run check
 ```
 
-Lệnh này lần lượt chạy lint, TypeScript, test nghiệp vụ, backup/recovery, 3 test đóng gói/hạ tầng AWS offline, build và test HTTP trên production server tự khởi động tại cổng 3197. Cần cổng 3197 còn trống. Test HTTP dùng thư mục tạm riêng, tự đóng server, không gọi AWS và không dùng dữ liệu `.local` của bạn.
+Lệnh này lần lượt chạy lint, TypeScript, các bộ test offline (nghiệp vụ, backup/recovery, đóng gói AWS, agent, kênh WhatsApp và Telegram, tuân thủ), build và test HTTP trên production server tự khởi động tại cổng 3197. Cần cổng 3197 còn trống. Test HTTP dùng thư mục tạm riêng, tự đóng server, không gọi AWS và không dùng dữ liệu `.local` của bạn.
 
 Các lệnh riêng:
 
@@ -148,9 +161,9 @@ npm run test:smoke
 npm audit --omit=dev
 ```
 
-- 101 nhóm kiểm tra service/provider/client helper: nghiệp vụ, grounding, protocol Bedrock bằng transport giả, prompt và lỗi mạng; không gọi AWS.
-- 9 nhóm backup/recovery local: mã hoá, password/tamper, restore không overwrite và đọc lại bằng service thật.
-- 76 nhóm HTTP: cookie/ownership, xác nhận đồng thời, checkout/retry, restart, account/session, role quản trị, workflow, race huỷ/chuẩn bị, quản lý menu và thống kê.
+- 116 nhóm kiểm tra service/provider/client helper: nghiệp vụ, grounding, protocol Bedrock bằng transport giả, prompt và lỗi mạng; không gọi AWS.
+- 10 nhóm backup/recovery local: mã hoá, password/tamper, restore không overwrite và đọc lại bằng service thật.
+- 92 nhóm HTTP: cookie/ownership, xác nhận đồng thời, checkout/retry, restart, account/session, role quản trị, workflow, race huỷ/chuẩn bị, quản lý menu và thống kê.
 - Kiểm tra trình duyệt bằng Playwright CLI: tìm món, thêm trực tiếp/chat, xác nhận, giao hàng, checkout, xem/huỷ đơn và responsive. Xem ghi nhận tại `docs/verification.md`.
 
 ## Kiến trúc
@@ -173,7 +186,7 @@ Các tài liệu `docs/phase*.md` là thiết kế các giai đoạn trước, m
 
 ## Phạm vi trước khi vận hành thật
 
-Bản này hoàn thiện nhiều phân hệ demo local. Trước khi phục vụ thật vẫn cần email verification/recovery, nhiều nhân viên, tích hợp nhà hàng/POS, thanh toán/giao vận, cơ sở dữ liệu đa tiến trình và đánh giá LLM thực. Chưa có bằng chứng SLA/tải lớn, security certification hoặc toàn bộ WCAG. Khoá/version giỏ phân tán còn cần thiết kế. Triển khai AWS theo target và ngân sách đã duyệt; hướng dẫn pilot ở [AWS readiness](docs/graduation/aws-readiness.md).
+Bản này hoàn thiện nhiều phân hệ demo local. Trước khi phục vụ thật vẫn cần email verification/recovery, nhiều nhân viên, tích hợp nhà hàng/POS, thanh toán/giao vận, cơ sở dữ liệu đa tiến trình và dùng thử với khách thật. Chưa có bằng chứng SLA/tải lớn, security certification hoặc toàn bộ WCAG. Khoá/version giỏ phân tán còn cần thiết kế. Triển khai AWS theo target và ngân sách đã duyệt; hướng dẫn pilot ở [AWS readiness](docs/graduation/aws-readiness.md).
 
 ## Hồ sơ khóa luận và bàn giao
 
@@ -189,11 +202,11 @@ python scripts/package-submission.py
 
 Evaluate dùng dataset 50 câu có supported/challenge và công bố cả lỗi. Nó không đo Bedrock hoặc chất lượng người dùng thật. Prompt Markdown là bản gốc; sync tạo module runtime, test kiểm tra hai bản khớp.
 
-Bedrock thật yêu cầu model ID cấu hình rõ; thiếu cấu hình/lỗi không biến thành mock success. Adapter body theo Anthropic Messages, chỉ kiểm thử transport giả hiện tại.
+Bedrock thật yêu cầu model ID cấu hình rõ; thiếu cấu hình/lỗi không biến thành mock success. Adapter body theo Anthropic Messages. Test tự động chỉ dùng transport giả; các lượt chạy Haiku thật ghi ở [chương 5](docs/graduation/report-evaluation.md).
 
 Archive source và bằng chứng ở output/submission, có manifest/SHA256; loại dữ liệu local, secret, dependencies, build và Git. Python 3 chỉ cần cho đóng gói, không bắt buộc để chạy ứng dụng.
 
-CI Ubuntu/Windows Node 24 đã cấu hình với action pin SHA và quyền read. Chưa có kết quả GitHub runner trước khi người dùng đẩy repository và workflow chạy. Không tự deploy.
+CI chạy trên Ubuntu và Windows với Node 24 cho mỗi lần push và mỗi PR, action pin SHA và chỉ có quyền đọc. CI không tự deploy.
 
 ADMIN_PASSWORD là override 12+ ký tự, ưu tiên file local; không ghi giá trị vào source. Đổi admin có chủ ý bằng npm run admin:setup -- --reset. CLI có --password-stdin. Staff session tối đa 8 giờ, bị thu hồi khi logout và mất sau restart. Customer session lưu server, có thể thu hồi, sống qua restart local.
 
