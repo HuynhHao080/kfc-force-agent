@@ -6,18 +6,18 @@ Issue #16. Giai đoạn 2 làm webhook, chuẩn hoá tin và gửi tin. Giai đo
 |---|---|
 | Kiểm chữ ký `X-Hub-Signature-256`, xác minh webhook (GET) | Đã code, đã test offline |
 | Chuẩn hoá payload Meta thành `InboundMessage` (chữ, nút, danh sách, loại chưa hỗ trợ; bỏ status callback) | Đã code, đã test offline |
-| Gửi tin qua Graph API (chữ, nút, danh sách), thử lại có giới hạn | Đã code, đã test với Graph API giả |
+| Gửi tin qua Graph API (chữ, nút, danh sách), thử lại có giới hạn | Đã code, đã test với Graph API giả. Gọi Graph API thật ngày 20/12/2026 thành công, nhưng Meta không giao tin (dòng cuối bảng) |
 | Định danh khách: `wa_` + HMAC của số WhatsApp; trạng thái hội thoại (local, mock, DynamoDB) ghi compare-and-set | Đã code, đã test offline (mock + local); **DynamoDB chưa chạy thật** |
 | Hàng đợi local: tuần tự theo khách, song song giữa khách, chống trùng `wamid` | Đã code, đã test offline |
 | Gộp tin liên tiếp của một khách thành một lượt | Đã code, đã test offline |
 | Worker: ghi trạng thái → gọi agent (cùng pipeline với web) → gửi trả lời; nhân viên tiếp quản thì AI im lặng | Đã code, đã test end-to-end local với AI mock và Graph API giả |
 | Driver SQS FIFO, Lambda worker (partial batch), cổng gọi AgentCore | Đã code, đã test với SQS/AgentCore giả; **chưa deploy, chưa nối SDK thật** |
-| Cổng Next.js `/api/channels/whatsapp/webhook`, adapter Lambda cho API Gateway | Đã code, đã test offline; Lambda **chưa deploy** |
+| Cổng Next.js `/api/channels/whatsapp/webhook`, adapter Lambda cho API Gateway | Đã code, đã test offline. Cổng Next.js chạy trên AWS (EC2) và đã nhận tin thật ngày 20/12/2026; Lambda **chưa deploy** |
 | Nút "Xác nhận thao tác"/"Bỏ qua" cho đề xuất giỏ, đi qua luồng xác nhận hiện có | Đã code, đã test end-to-end local (AI mock, thực đơn demo) |
 | Chốt đơn trong chat → đơn CONFIRMED trên kitchen board, idempotent | Đã code, đã test end-to-end local |
-| Báo trạng thái đơn khi admin chuyển trạng thái (trong 24 giờ) | Đã code, đã test local; trên AWS **chưa làm** (Step Functions, giai đoạn 7) |
+| Báo trạng thái đơn khi admin chuyển trạng thái (trong 24 giờ) | Đã code, đã test local. Bản AWS (EC2) chạy cùng mã nhưng **chưa nghiệm thu bằng điện thoại thật**, vì Meta chặn tin gửi ra |
 | Nhân viên tiếp quản / trả lại AI, nhắn khách, tab "Hội thoại" trong admin | Service đã test end-to-end local; route admin và giao diện **chưa có test tự động** (cần phiên đăng nhập admin); danh sách trên DynamoDB **chưa chạy thật** |
-| Thử với Meta thật và điện thoại thật | **Chưa làm**; các bước chạy local qua tunnel ở [demo WhatsApp local](whatsapp-demo-local.md) |
+| Thử với Meta thật và điện thoại thật | Đã thử ngày 20/12/2026 trên AWS với Haiku 4.5. **Chiều vào đạt:** tin "cho mình 1 burger tôm" tới AWS, agent đề xuất đúng 1 Burger Tôm 45.000 ₫. **Chiều ra bị Meta chặn** (lỗi 131031 "Business Account locked"), nên khách không nhận được trả lời và chưa có đơn nào đặt trọn vẹn bằng điện thoại. Nhóm không kháng nghị; demo dùng web chat. Chi tiết ở [hồ sơ AWS](graduation/aws-readiness.md); cách chạy local qua tunnel ở [demo WhatsApp local](whatsapp-demo-local.md) |
 
 ## Luồng
 
@@ -74,9 +74,9 @@ Khi bấm "Đặt đơn", server gọi `checkoutService.checkout` với cùng sc
 - **Đề xuất đang chờ nút:** nếu món trong đề xuất vừa hết, bấm "Xác nhận thao tác" không thực thi gì. Khách nhận câu nêu đúng món hết và món gần giống, thay vì câu chung "đã thay đổi".
 - **Món đã nằm trong giỏ:** bấm "Chốt đơn" thì được báo ngay món nào hết, trước khi hỏi hình thức nhận. Nếu món hết sau bước xem lại, nút "Đặt đơn" bị từ chối kèm tên món và bản nháp chốt đơn bị huỷ. Khách không nhận lại đúng bản xem lại đó nữa (trước đây có thể lặp). Khách nhắn để bỏ hoặc đổi món rồi chốt lại.
 
-**Báo trạng thái đơn.** Khi admin chuyển đơn sang PREPARING, READY, DELIVERING, COMPLETED hoặc CANCELLED (kèm lý do), khách WhatsApp được nhắn nếu còn trong 24 giờ kể từ tin gần nhất. Ngoài 24 giờ, WhatsApp chỉ cho gửi template đã duyệt, nên hệ thống không gửi. Việc báo chạy nền sau khi chuyển trạng thái thành công và không bao giờ làm hỏng việc chuyển trạng thái. Hiện việc này chỉ nối ở route admin của bản local; trên AWS dự kiến dùng Step Functions (giai đoạn 7).
+**Báo trạng thái đơn.** Khi admin chuyển đơn sang PREPARING, READY, DELIVERING, COMPLETED hoặc CANCELLED (kèm lý do), khách WhatsApp được nhắn nếu còn trong 24 giờ kể từ tin gần nhất. Ngoài 24 giờ, WhatsApp chỉ cho gửi template đã duyệt, nên hệ thống không gửi. Việc báo chạy nền sau khi chuyển trạng thái thành công và không bao giờ làm hỏng việc chuyển trạng thái. Việc này nối ở route admin của ứng dụng Next.js, nên bản local và bản EC2 dùng chung. Phương án Lambda dự kiến dùng Step Functions, chưa làm.
 
-| | Local (Next.js) | AWS |
+| | Next.js một tiến trình (local và bản EC2 đang chạy) | Phương án Lambda/SQS (chưa deploy) |
 |---|---|---|
 | Cổng | `src/app/api/channels/whatsapp/webhook/route.ts` | `src/channels/lambda/whatsapp-webhook.ts` sau API Gateway |
 | Hàng đợi | Trong tiến trình (`queue.ts`) | SQS FIFO (`sqs-queue.ts`): group = mã khách, dedup = SHA-256 của `wamid` |
@@ -141,7 +141,7 @@ Từ khoá chỉ khớp khi cả tin nhắn là từ khoá (cho phép vài từ 
 
 Yêu cầu xoá được xử lý trước bước opt-out, để khách đã "dừng" rồi "xóa dữ liệu" (rút lại đồng ý, C-DP-7) vẫn nhận được nút và kết quả. Các tin khác của khách đã opt-out vẫn bị im lặng.
 
-**Giới hạn lưu 90 ngày (C-DP-5).** `npm run channel:purge` liệt kê hội thoại không có tin mới quá 90 ngày; thêm `-- --apply` mới xoá (cùng cách xoá như trên, `ERASURE_COMPLETED` với `retention_90d`). Khách còn đơn đang xử lý được giữ tới lần chạy sau. Script dùng driver theo `PERSISTENCE_DRIVER`; chạy `--apply` với DynamoDB là ghi lên AWS, cần duyệt. Lịch chạy tự động và TTL DynamoDB làm ở giai đoạn 7.
+**Giới hạn lưu 90 ngày (C-DP-5).** `npm run channel:purge` liệt kê hội thoại không có tin mới quá 90 ngày; thêm `-- --apply` mới xoá (cùng cách xoá như trên, `ERASURE_COMPLETED` với `retention_90d`). Khách còn đơn đang xử lý được giữ tới lần chạy sau. Script dùng driver theo `PERSISTENCE_DRIVER`; chạy `--apply` với DynamoDB là ghi lên AWS, cần duyệt. Bản AWS (EC2) tự xoá theo lịch nhờ `CHANNEL_PURGE_AUTO=1` ([chạy trên AWS](#chạy-trên-aws-stack-ec2-một-tiến-trình)); TTL DynamoDB chưa làm.
 
 **Outbound Guard** (`outbound-guard.ts`). Là điểm duy nhất gọi Graph API. Worker, báo trạng thái đơn và tin của nhân viên đều đi qua guard. ESLint chặn import sender ở nơi khác (C-WA-9). Guard chặn tin khi:
 
@@ -164,15 +164,15 @@ Tin bị chặn được ghi `OUTBOUND_BLOCKED` kèm mã quy tắc. Nhật ký t
 - `WHATSAPP_PILOT_ALLOWLIST`: cổng đầu vào (C-WA-10), số hoặc mã `wa_…` của người tham gia. Chỉ tin của họ được lưu và gửi tới agent; người khác nhắn vào bị bỏ qua, không tốn lượt Bedrock. Bỏ trống khi `WHATSAPP_ENV=test` thì dùng `WHATSAPP_TEST_RECIPIENT_ALLOWLIST`; khi `live` phải điền, rỗng thì không xử lý ai.
 - `WHATSAPP_INBOUND_OPEN`: `1` thì bỏ cổng đầu vào, ai nhắn cũng được xử lý. Chỉ dùng khi người dùng duyệt.
 
-**Giới hạn chi phí cho đợt thử 5 người** (người dùng duyệt 2026-12-12, chưa deploy):
+**Giới hạn chi phí cho đợt thử 5 người** (người dùng duyệt 2026-12-12; đợt thử chưa làm):
 - Mỗi khách: 10 lượt/10 phút, 40 lượt/ngày (`AGENT_RATE_LIMIT`, C-SEC-8). Mỗi lượt gọi model 1–4 lần.
-- Cả hệ thống: cấu hình cho đợt thử 5 người dự kiến tối đa 200 lượt gọi/ngày. Tại lần phát hành pilot ngày 17/12/2026, stack giữ mức 25 lượt/ngày UTC. File mẫu và tham số `DailyRequestLimit` cho phép đến 200. Khi phát hành vào stack hiện có, CLI so khớp hạn mức thực tế với file đích. Thay hạn mức cần chốt phạm vi riêng.
+- Cả hệ thống: cấu hình cho đợt thử 5 người dự kiến tối đa 200 lượt gọi/ngày. Stack đang chạy từ ngày 19/12/2026 đặt 40 lượt/ngày UTC; stack cũ ngày 17/12 là 25. File mẫu và tham số `DailyRequestLimit` cho phép đến 200. Khi phát hành vào stack hiện có, CLI so khớp hạn mức thực tế với file đích. Thay hạn mức cần chốt phạm vi riêng.
 
 Lỗi 190 của Graph API (token hết hạn hoặc bị thu hồi) không được thử lại và log báo cần tạo System User token mới (C-SEC-3). Secret scan của `npm run team:check` bắt thêm token Meta (`EAA…`) và số di động Việt Nam thật; số giả cho test dùng dải `+84900000xxx` (C-SEC-1, C-DP-8).
 
 ## Chạy trên AWS (stack EC2 một tiến trình)
 
-Ngày 17/12/2026, stack pilot đã cập nhật và phát hành được ứng dụng. Các đường dẫn `/api/health`, `/chat` và `/privacy` trả 200. Tại lần kiểm tra đó, POST vào webhook trả 503 vì thiếu cấu hình Meta. Lượt đặt đơn bằng điện thoại thật vẫn đang chờ. Xem [kết quả #16](https://github.com/HuynhHao080/kfc-force-agent/issues/16#issuecomment-7780913374).
+Từ ngày 19/12/2026 ứng dụng chạy trên stack mới của nhóm và đã có cấu hình Meta. Webhook trả 403 khi sai verify token, 401 khi thiếu chữ ký. Ngày 20/12 tin từ điện thoại thật tới AWS và agent xử lý đúng, nhưng Meta chặn tin trả lời. Lượt đặt đơn trọn vẹn bằng điện thoại chưa thực hiện được. Các lần phát hành và kiểm tra: [hồ sơ AWS](graduation/aws-readiness.md). Stack cũ ngày 17/12 không còn dùng; kết quả khi đó ở [#16](https://github.com/HuynhHao080/kfc-force-agent/issues/16#issuecomment-7780913374).
 
 Trên stack `infra/aws`, webhook chạy ngay trong ứng dụng Next.js với hàng đợi trong tiến trình (`CHANNEL_QUEUE_DRIVER=local`). Tin WhatsApp, agent, giỏ, đơn và bảng bếp dùng chung dữ liệu JSON trên ổ EBS. `infra/aws/runtime-config.py` đặt sẵn:
 - `KFC_AGENT_MODE=tools`, `KFC_CATALOG=kfc`, `KFC_PURCHASE_ASSISTANT=0`;

@@ -1,6 +1,8 @@
 # Bàn giao phiên làm việc agent (cho Claude ở máy khác)
 
-Cập nhật 09/12/2026, trên `feat/vino-agent-natural-replies` (PR #36). Ghi chú này để một phiên Claude Code mới, trên máy khác, hiểu dự án và làm tiếp mà không phải hỏi lại. `CLAUDE.md` của branch này import file này nên Claude Code tự nạp khi mở dự án. Đọc cùng `AGENTS.md`, `CONTRIBUTING.md` và [agent-conversation-eval.md](agent-conversation-eval.md). Không chứa secret, số điện thoại hay mã tài khoản. **Khi làm xong một việc, cập nhật mục 2–3 của file này.**
+> **Ghi chú lịch sử, không còn cập nhật.** Nội dung phản ánh ngày 09/12/2026. Nhánh, các bước bắt đầu, hiện trạng, việc đang dở và số liệu bên dưới đã cũ. Hiện trạng xem [kế hoạch hoàn thiện](graduation/final-plan.md) và [hồ sơ AWS](graduation/aws-readiness.md); kết quả đo xem [chương 5](graduation/report-evaluation.md); quy tắc cho agent xem `AGENTS.md` và `CLAUDE.md`.
+
+Viết ngày 09/12/2026 trên `feat/vino-agent-natural-replies` (PR #36), để một phiên Claude Code trên máy khác làm tiếp được. Từ ngày 22/12/2026 `CLAUDE.md` không còn tự nạp file này (PR #154). Không chứa secret, số điện thoại hay mã tài khoản.
 
 ## 0. Bắt đầu trên máy mới
 
