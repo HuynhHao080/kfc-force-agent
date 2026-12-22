@@ -118,6 +118,48 @@ test("04 fact check: a wrong price on a real product is caught; free wording and
   assert.equal(check("Xem tại https://kfcvietnam.com.vn/he-thong-nha-hang-kfc").ok, true);
 });
 
+test("04b fact check: a wrong price is caught however the sentence links it to the item; the right price passes", () => {
+  // Found on 22/12 while testing the admin monitor: "Pepsi (Đại) đang có giá 10.000 ₫" reached the customer.
+  const catalog = [
+    { id: "bt", name: "Burger Tôm", price: 45000, available: true },
+    { id: "my", name: "Mì Ý Gà Viên", price: 43000, available: true },
+    { id: "pd", name: "Pepsi (Đại)", price: 20000, available: true },
+    { id: "cb", name: "Combo Burger Tôm", price: 69000, available: true },
+  ];
+  const codes = (reply, extra = {}) => checkReply(reply, { catalog, ...extra }).codes;
+  const stated = [
+    "Pepsi (Đại) có giá là {}.", "Pepsi (Đại) đang có giá {}.", "Pepsi (Đại) hiện có giá {}.", "Pepsi (Đại) hiện đang có giá {}.",
+    "Pepsi (Đại) hiện giá {}.", "Pepsi (Đại) đang bán giá {}.", "Pepsi (Đại) đang bán với giá {}.", "Pepsi (Đại) được bán với giá {}.",
+    "Pepsi (Đại) chỉ có {}.", "Pepsi (Đại) chỉ từ {}.", "Pepsi (Đại) tốn {}.", "Pepsi (Đại) bên mình {}.", "Giá của Pepsi (Đại) hiện là {}.",
+    "Giá Pepsi (Đại) hiện tại là {}.", "Pepsi (Đại) được giảm giá còn {}.", "{} cho Pepsi (Đại).", "Với {} bạn có Pepsi (Đại).",
+    // Wording Haiku really used in the stored evaluation reports.
+    "Bạn chọn Pepsi (Đại) với giá {} nhé.", "Pepsi (Đại) với giá hiện tại {}.", "Pepsi (Đại) mỗi ly {}.",
+    "Pepsi (Đại) nhé, giá {}.", "Pepsi (Đại) giá mỗi phần là {}.", "2 Pepsi (Đại) hiện có giá {} mỗi ly.", "Pepsi (Đại) cũng {}.",
+  ];
+  for (const sentence of stated) {
+    assert.deepEqual(codes(sentence.replace("{}", "10.000 ₫")), ["R-REPLY-01"], "wrong price: " + sentence);
+    assert.deepEqual(codes(sentence.replace("{}", "20.000 ₫")), [], "right price: " + sentence);
+  }
+  // Amounts near a name that are not its price stay free.
+  for (const [reply, extra] of [
+    ["2 Pepsi (Đại) hiện có giá 40.000 ₫."],
+    ["Pepsi (Đại) hiện có giá 40.000 ₫ cho 2 ly."],
+    ["Burger Tôm và Pepsi (Đại) hiện có giá 65.000 ₫."],
+    ["Mì Ý Gà Viên và Burger Tôm hiện có giá 43.000 ₫ và 45.000 ₫."],
+    ["Tổng giá hiện tại của Burger Tôm và Pepsi (Đại) hiện là 65.000 ₫."],
+    ["Tổng giỏ hàng sau khi thêm Pepsi (Đại) hiện là 150.000 ₫."],
+    ["Combo Burger Tôm đắt hơn 24.000 ₫."],
+    ["Pepsi (Đại) được giảm giá 5.000 ₫ khi có mã."],
+    ["Pepsi (Đại) trước đây có giá từ 18.000 ₫ lên 20.000 ₫."],
+    ["Bạn lấy Burger Tôm, bạn còn 5.000 ₫ nhé."],
+    ["Bạn thử Pepsi (Đại) nhé. Chỉ có 50.000 ₫ thì vừa đủ.", { budgetVnd: 50000 }],
+    ["Với 50.000 ₫ bạn có thể chọn Burger Tôm."],
+    ["Combo Burger Tôm 69.000 ₫ cho 1 Burger Tôm và Pepsi."],
+    ["Bạn còn dư 25.000 ₫ cho Pepsi (Đại)."],
+    ["50.000 ₫ cho Burger Tôm.", { activeBudgetVnd: 50000 }],
+  ]) assert.deepEqual(checkReply(reply, { catalog, ...extra }).problems, [], reply);
+});
+
 test("05 proposal → button confirmation → then an update by catalog id, all through the real cart", async () => {
   const userId = user();
   let pepsi;
