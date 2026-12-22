@@ -15,27 +15,47 @@ function lineNamed<T extends CartLineRef>(id: string | undefined, cart: T[]): T 
 
 /**
  * Additions of one item become a single addition (HO-269: 3 lines of 100 passed the limit line by line), unless an
- * operation between them empties or resets that line. An edit of an item that is not in the cart changes nothing.
+ * operation between them empties or resets that line.
+ *
+ * A line that exists only because of an addition in this same proposal has no id before the press, so an edit of it
+ * would be refused while the addition stayed on the button. The edit is applied to that addition instead:
+ * "add 2, set 5" is "add 5", "add 2, remove" is nothing. An edit of an item with no line at all is left as it is.
  */
-export function mergeAdditions(changes: CartChange[], cart: CartLineRef[]): CartChange[] {
-  const merged: CartChange[] = [];
-  const open = new Map<string, number>(); // item id -> its addition in `merged` that a later one may still join
+export function foldChanges(changes: CartChange[], cart: CartLineRef[]): CartChange[] {
+  const folded: (CartChange | null)[] = [];
+  const open = new Map<string, number>(); // item id -> its addition in `folded` that a later operation may still change
+  const inCart = new Set(cart.map((line) => line.id)); // lines of the customer's cart that are still there
   for (const change of changes) {
-    if (change.action === "add" && change.item_id) {
-      const at = open.get(change.item_id);
-      if (at !== undefined) {
-        merged[at] = { ...merged[at], quantity: (merged[at].quantity ?? 1) + (change.quantity ?? 1) };
+    if (change.action === "clear") {
+      open.clear();
+      inCart.clear();
+    } else if (change.action === "add") {
+      const at = change.item_id ? open.get(change.item_id) : undefined;
+      const earlier = at === undefined ? null : folded[at];
+      if (at !== undefined && earlier) {
+        folded[at] = { ...earlier, quantity: (earlier.quantity ?? 1) + (change.quantity ?? 1) };
         continue;
       }
-      open.set(change.item_id, merged.length);
-    } else if (change.action === "clear") open.clear();
-    else {
+      if (change.item_id) open.set(change.item_id, folded.length);
+    } else {
       const line = lineNamed(change.item_id, cart);
-      if (line) open.delete(line.menuItemId);
+      const itemId = line?.menuItemId ?? change.item_id ?? "";
+      if (line && inCart.has(line.id)) {
+        open.delete(itemId);
+        if (change.action === "remove") inCart.delete(line.id);
+      } else {
+        const at = open.get(itemId), earlier = at === undefined ? null : folded[at];
+        // A removal with a quantity, or a new quantity without one, is the policy engine's to refuse.
+        if (at !== undefined && earlier && (change.action === "remove") === (change.quantity === undefined)) {
+          folded[at] = change.action === "remove" ? null : { ...earlier, quantity: change.quantity };
+          if (change.action === "remove") open.delete(itemId);
+          continue;
+        }
+      }
     }
-    merged.push(change);
+    folded.push(change);
   }
-  return merged;
+  return folded.filter((change): change is CartChange => change !== null);
 }
 
 /** `inCart`: portions on the line when the addition runs; `planned`: earlier operations of the proposal changed them. */

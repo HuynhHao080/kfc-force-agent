@@ -58,7 +58,7 @@ import { explicitTotalBudget, ToolAgent, unresolvedOutcome, type ToolAgentTrace 
 import { isChatAppChannel, type ChatAppChannel } from "@/lib/channels/channel-ids";
 import { cancelOrderRequest, ORDER_CANCEL_TOO_LATE, ORDER_CANCELLED_REPLY, planOrderCancel, readPendingOrderCancel } from "./order-cancel";
 import { officialKfcSources } from "@/lib/catalog/official-sources";
-import { mergeAdditions, walkChanges } from "./tool-agent/cart-changes";
+import { foldChanges, walkChanges } from "./tool-agent/cart-changes";
 import { partOfNamedItem, resolveBySaidVariant, resolveItemId, similarItems, variantMismatch } from "./tool-agent/item-ids";
 import type { CartChange, ToolAgentDeps } from "./tool-agent/tools";
 import { alternativesFor, soldOutNotice, unavailableItems } from "@/lib/sold-out";
@@ -1684,18 +1684,15 @@ async function runToolAgent(
     heldBy: () => lastHeld,
     async proposeChanges(requested: CartChange[]) {
       lastHeld = [];
-      // Run 7 (CV-02#3): the model proposed "xoá toàn bộ giỏ" on an empty cart, taking an unconfirmed
-      // proposal for cart content. Clearing an empty cart is dropped and the model is told why.
       await readCatalog();
       const cartLines = (await services.cartService.getCartView(userId))?.items ?? [];
-      const clearOnEmpty = !cartLines.length && requested.some((change) => change.action === "clear");
       // Runs 6–9: an id spelled from the item's name ("mi-y-ga-vien") maps back when it names exactly one
       // catalog item (additions) or one cart line (edits); anything else stays and is reported as a wrong id.
       const catalogNames = catalogItems.map((item) => ({ id: item.id, name: item.name }));
       const cartNames = cartLines.flatMap((line) => [{ id: line.id, name: line.id }, { id: line.menuItemId, name: line.nameSnapshot }]);
       const onSale = catalogItems.filter((item) => item.isActive && item.isAvailable).map((item) => ({ id: item.id, name: item.name }));
       let resolvedIds = 0;
-      const separate = (clearOnEmpty ? requested.filter((change) => change.action !== "clear") : requested).map((change) => {
+      const separate = requested.map((change) => {
         // Run 12 (CV-03#2): "Pepsi Đại/Lon" after "lon nha" names the size of exactly one close item: that item.
         const resolved = change.item_id && (resolveItemId(change.item_id, change.action === "add" ? catalogNames : cartNames)
           ?? (change.action === "add" ? resolveBySaidVariant(change.item_id, message, onSale) : undefined));
@@ -1704,7 +1701,7 @@ async function runToolAgent(
         return { ...change, item_id: resolved };
       });
       // Additions of the same item are one line (HO-269), so every check below sees the real total.
-      const changes = mergeAdditions(separate, cartLines);
+      const changes = foldChanges(separate, cartLines);
       if (resolvedIds && process.env.TOOL_AGENT_DEBUG === "1") console.info("tool_agent_item_id_resolved", resolvedIds);
       // Run 10 (CV-03#2): after a list of Pepsi sizes the customer said "lon nha" and the model copied the id of
       // Pepsi (Vừa). An addition whose size the customer did not name, while they named the size of exactly one
@@ -1755,6 +1752,15 @@ async function runToolAgent(
       let execution = await executeProposedActions(actions, { userId, sessionId, confirmed: false });
       let pending = actions.filter((action) =>
         execution.some((row) => row.actionId === action.id && row.decision === "REQUIRE_CONFIRMATION"));
+      // Run 7 (CV-02#3): the model proposed "xoá toàn bộ giỏ" on an empty cart, taking an unconfirmed proposal for cart
+      // content. Such a clear is dropped and the model is told why, unless an addition that goes ahead comes before it:
+      // "add 2, clear, add 1" leaves 1.
+      const idleClears = new Set(cartLines.length ? [] : pending.filter((action, i) => action.type === "CLEAR_CART"
+        && !pending.slice(0, i).some((earlier) => earlier.type === "ADD_TO_CART")).map((action) => action.id));
+      if (idleClears.size) {
+        pending = pending.filter((action) => !idleClears.has(action.id));
+        execution = execution.filter((row) => !idleClears.has(row.actionId));
+      }
       // R-BUDGET-01: a proposal that raises the cart above the customer's budget is held back; the model gets the totals.
       const budget = budgetVnd === null || !pending.length ? null : budgetIncreaseCheck(budgetVnd, pending, cartLines, catalogItems);
       if (soldOut.length) heldRules.add("R-SOLDOUT-01");
@@ -1775,7 +1781,8 @@ async function runToolAgent(
       const unknownIds = changes.filter((change) => change.action === "add" && change.item_id
         && !catalogItems.some((item) => item.id === change.item_id)).map((change) => change.item_id);
       const blocked = [
-        ...(clearOnEmpty ? ["Giỏ đang trống nên không có gì để xoá: đề xuất khách chưa bấm xác nhận không nằm trong giỏ, và đề xuất mới tự thay đề xuất cũ. Chỉ đề xuất thêm món khách muốn."] : []),
+        ...(!changes.length ? ["Các thao tác trong đề xuất triệt tiêu nhau (thêm rồi bỏ cùng món) nên giỏ không đổi và không có gì để khách xác nhận."] : []),
+        ...(idleClears.size ? ["Giỏ đang trống nên không có gì để xoá: đề xuất khách chưa bấm xác nhận không nằm trong giỏ, và đề xuất mới tự thay đề xuất cũ. Chỉ đề xuất thêm món khách muốn."] : []),
         ...wrongSize.map(({ item, meant }) => `Khách vừa nói cỡ của "${meant.name}" (item_id=${meant.id}), không phải "${item.name}": chưa đề xuất món này; gọi lại propose_cart_change với đúng item_id đó.`),
         ...partOfName.map(({ item, named }) => `Khách không gọi "${item.name}": các chữ đó nằm trong tên "${named.name}" khách đã gọi, không phải món riêng. Chưa đề xuất "${item.name}"; chỉ nói về các món khách gọi.`),
         ...overLimit.map(({ change, inCart, planned }) => cartLimitReason(nameOf(change.item_id), inCart, planned)),

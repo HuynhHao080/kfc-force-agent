@@ -2894,13 +2894,26 @@ test("113 R-CART-04: several operations on one item are merged, checked and carr
     [60, [set(10), add(95)], [/thành 10 phần/], ["10 × Pepsi (Đại)"], /thao tác trước .*10 phần .*tối đa 90 phần nữa/],
     [60, [add(20), add(1, can), add(30)], [/^Thêm 1 × Pepsi \(Lon\)/], ["60 × Pepsi (Đại)", "1 × Pepsi (Lon)"], /Giỏ đã có 60 phần/],
     // An edit of a line that an earlier operation has already emptied can only fail after the press.
-    [4, [remove, add(5), set(3)], [/^Xoá Pepsi/, /^Thêm 5 ×/], ["5 × Pepsi (Đại)"], /đã bị bỏ .*chỉ thêm một lần/],
+    [4, [remove, set(3)], [/^Xoá Pepsi/], [], /đã bị bỏ .*chỉ thêm một lần/],
     [4, [clear, remove, add(2)], [/^Xoá toàn bộ/, /^Thêm 2 ×/], ["2 × Pepsi (Đại)"]],
+    // Empty cart: "clear" has something to clear once an addition before it goes ahead, and only then.
+    [0, [add(2), clear, add(1)], [/^Thêm 2 ×/, /^Xoá toàn bộ/, /^Thêm 1 ×/], ["1 × Pepsi (Đại)"]],
+    [0, [add(2), clear], [/^Thêm 2 ×/, /^Xoá toàn bộ/], []],
+    [0, [clear, add(2), clear, add(1)], [/^Thêm 2 ×/, /^Xoá toàn bộ/, /^Thêm 1 ×/], ["1 × Pepsi (Đại)"], /Giỏ đang trống nên không có gì để xoá/],
+    [0, [add(100), add(50), clear, add(1)], [/^Thêm 1 ×/], ["1 × Pepsi (Đại)"], /tối đa 100 phần một lần/],
+    // An edit of a line this proposal itself adds changes that addition: the line has no id before the press.
+    [0, [add(2), set(5), add(1)], [/^Thêm 6 ×/], ["6 × Pepsi (Đại)"]],
+    [0, [add(2), remove, add(1)], [/^Thêm 1 ×/], ["1 × Pepsi (Đại)"]],
+    [0, [add(2), add(3, can), remove], [/^Thêm 3 × Pepsi \(Lon\)/], ["3 × Pepsi (Lon)"]],
+    [0, [add(100), add(50), set(10)], [/^Thêm 10 ×/], ["10 × Pepsi (Đại)"]],
+    [3, [remove, add(8), remove], [/^Xoá Pepsi/], []],
+    [4, [remove, add(5), set(3)], [/^Xoá Pepsi/, /^Thêm 3 ×/], ["3 × Pepsi (Đại)"]],
+    [4, [clear, add(5), set(3)], [/^Xoá toàn bộ/, /^Thêm 3 ×/], ["3 × Pepsi (Đại)"]],
   ];
   for (const [start, changes, shown, after, told] of cases) {
     const label = `${start}: ${changes.map((c) => c.action + (c.quantity ?? "")).join(", ")}`;
     const userId = user();
-    await press(userId, (await proposePepsi(userId, start)).pendingConfirmation.id);
+    if (start) await press(userId, (await proposePepsi(userId, start)).pendingConfirmation.id);
     let payload;
     const proposed = await turn(scripted([
       tool("propose_cart_change", { changes }),
@@ -2915,6 +2928,15 @@ test("113 R-CART-04: several operations on one item are merged, checked and carr
     assert.ok(confirmed.execution.every((row) => row.executed), `${label}: the press carries out everything the button showed`);
     assert.deepEqual(await cart(userId), after, label);
   }
+  // Operations that cancel out leave nothing to confirm, and the model is told why.
+  let nothing;
+  const cancelled = await turn(scripted([
+    tool("propose_cart_change", { changes: [add(2), remove] }),
+    (messages) => { nothing = lastToolResult(messages); return text("Giỏ của bạn vẫn như cũ. Bạn muốn gọi món gì không?"); },
+  ]), user(), "sửa giỏ giúp mình");
+  assert.equal(cancelled.requiresConfirmation, false);
+  assert.equal(nothing.status, "blocked");
+  assert.match(nothing.blocked.join(" ").normalize("NFC"), /triệt tiêu nhau/);
 });
 
 test("114 R-BUDGET-01: equal contributions, or an unclear repeat, are not one total budget", async () => {
