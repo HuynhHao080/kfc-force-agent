@@ -2873,3 +2873,70 @@ test("112 R-BUDGET-01: the same budget said twice is one budget; two different a
   assert.deepEqual(steps[1], { actor: "server", kind: "proposal_held", ok: false, rules: ["R-BUDGET-01"] });
   assert.equal(result.requiresConfirmation, false);
 });
+
+test("113 R-CART-04: several operations on one item are merged, checked and carried out in the order given", async () => {
+  const menu = await services.menuService.getMenuItems();
+  const byName = (n) => menu.find((i) => i.name.normalize("NFC") === n);
+  const pepsi = byName("Pepsi (Đại)"), can = byName("Pepsi (Lon)");
+  const add = (quantity, item = pepsi) => ({ action: "add", item_id: item.id, quantity });
+  const set = (quantity) => ({ action: "set_quantity", item_id: pepsi.id, quantity });
+  const remove = { action: "remove", item_id: pepsi.id }, clear = { action: "clear" };
+  const cart = async (userId) => ((await services.cartService.getCartView(userId))?.items ?? [])
+    .map((line) => `${line.quantity} × ${line.nameSnapshot.normalize("NFC")}`);
+  // [in the cart, proposed changes, what the button shows, cart after the press, what the model is told]
+  const cases = [
+    [5, [add(50), clear, add(10)], [/^Thêm 50 ×/, /^Xoá toàn bộ/, /^Thêm 10 ×/], ["10 × Pepsi (Đại)"]],
+    [3, [add(5), set(10), add(2)], [/^Thêm 5 ×/, /thành 10 phần/, /^Thêm 2 ×/], ["12 × Pepsi (Đại)"]],
+    [1, [add(2), add(1, can), add(3)], [/^Thêm 5 × Pepsi \(Đại\)/, /^Thêm 1 × Pepsi \(Lon\)/], ["6 × Pepsi (Đại)", "1 × Pepsi (Lon)"]],
+    // The line is full when the addition runs, whatever comes after it.
+    [60, [add(60), clear], [/^Xoá toàn bộ/], [], /Giỏ đã có 60 phần .*tối đa 40 phần nữa/],
+    [60, [add(45), set(10)], [/thành 10 phần/], ["10 × Pepsi (Đại)"], /Giỏ đã có 60 phần/],
+    [60, [set(10), add(95)], [/thành 10 phần/], ["10 × Pepsi (Đại)"], /thao tác trước .*10 phần .*tối đa 90 phần nữa/],
+    [60, [add(20), add(1, can), add(30)], [/^Thêm 1 × Pepsi \(Lon\)/], ["60 × Pepsi (Đại)", "1 × Pepsi (Lon)"], /Giỏ đã có 60 phần/],
+    // An edit of a line that an earlier operation has already emptied can only fail after the press.
+    [4, [remove, add(5), set(3)], [/^Xoá Pepsi/, /^Thêm 5 ×/], ["5 × Pepsi (Đại)"], /đã bị bỏ .*chỉ thêm một lần/],
+    [4, [clear, remove, add(2)], [/^Xoá toàn bộ/, /^Thêm 2 ×/], ["2 × Pepsi (Đại)"]],
+  ];
+  for (const [start, changes, shown, after, told] of cases) {
+    const label = `${start}: ${changes.map((c) => c.action + (c.quantity ?? "")).join(", ")}`;
+    const userId = user();
+    await press(userId, (await proposePepsi(userId, start)).pendingConfirmation.id);
+    let payload;
+    const proposed = await turn(scripted([
+      tool("propose_cart_change", { changes }),
+      (messages) => { payload = lastToolResult(messages); return text("Mình đã chuẩn bị đề xuất, bạn bấm “Xác nhận thao tác” nhé."); },
+    ]), userId, "sửa giỏ giúp mình");
+    const summary = proposed.pendingConfirmation.summary.map((line) => line.normalize("NFC")).filter((line) => !line.startsWith("Lưu ý"));
+    assert.equal(summary.length, shown.length, `${label}: ${summary.join(" ; ")}`);
+    shown.forEach((pattern, i) => assert.match(summary[i], pattern, label));
+    if (told) assert.match(payload.blocked.join(" ").normalize("NFC"), told, label);
+    else assert.deepEqual(payload.blocked, [], label);
+    const confirmed = await press(userId, proposed.pendingConfirmation.id);
+    assert.ok(confirmed.execution.every((row) => row.executed), `${label}: the press carries out everything the button showed`);
+    assert.deepEqual(await cart(userId), after, label);
+  }
+});
+
+test("114 R-BUDGET-01: equal contributions, or an unclear repeat, are not one total budget", async () => {
+  const { explicitTotalBudget } = require("../src/lib/agent/tool-agent/agent.ts");
+  for (const message of [
+    "ngân sách tụi mình: mình 100k, bạn mình 100k", "ngân sách gồm 100k của mình với 100k của bạn mình", "mình có 100k, bạn mình cũng 100k",
+    "mình có 100k, mẹ cho 100k nữa", "mình có 100k tiền mặt với 100k trong ví", "ngân sách hai đứa: 100k và 100k", "ngân sách hai đứa: 100k, 100k thôi",
+    "mình có 100k, thêm 100k của em mình", "mình có 100k thôi, chị mình 100k", "mình có 100k thôi, chị 100k thôi", "minh co 100k thoi, chi 100k thoi",
+    "ngân sách gồm 100 nghìn của mỗi người", "ngân sách mỗi đứa 100k", "ngân sách của mỗi bạn là 100k", "ngân sách 100k, 100k",
+  ]) assert.equal(explicitTotalBudget(message), undefined, message);
+  for (const message of [
+    "ngân sách 100k, tối đa 100k nha", "ngân sách 100k, nhắc lại là 100k", "mình có 100k. Tổng không quá 100k nhé", "mình có 100k, chỉ 100k thôi",
+    "mình có 100k thôi, 100k thôi nha", "ngân sách mình 100k thôi mà bạn cứ nhét combo vô rồi ghi 100k giùm", "mình có 100k mời bạn ăn, đúng 100k nha",
+    "mình có 100k thôi, lấy gì cho 2 người, mình có 100k à",
+  ]) assert.equal(explicitTotalBudget(message), 100000, message);
+
+  // Two people with 100k each: a 120.000 ₫ proposal is theirs to confirm, not over a 100.000 ₫ budget.
+  const pepsi = (await services.menuService.getMenuItems()).find((i) => i.name.normalize("NFC") === "Pepsi (Đại)");
+  const quantity = Math.ceil(120000 / pepsi.price);
+  const { result } = await tracedTurn(scripted([
+    tool("propose_cart_change", { changes: [{ action: "add", item_id: pepsi.id, quantity }] }),
+    text("Mình đã chuẩn bị đề xuất, bạn bấm “Xác nhận thao tác” nhé."),
+  ]), user(), "ngân sách tụi mình: mình 100k, bạn mình 100k, lấy pepsi đại cho cả nhóm");
+  assert.equal(result.requiresConfirmation, true);
+});

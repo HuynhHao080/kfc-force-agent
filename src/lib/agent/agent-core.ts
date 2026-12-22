@@ -58,6 +58,7 @@ import { explicitTotalBudget, ToolAgent, unresolvedOutcome, type ToolAgentTrace 
 import { isChatAppChannel, type ChatAppChannel } from "@/lib/channels/channel-ids";
 import { cancelOrderRequest, ORDER_CANCEL_TOO_LATE, ORDER_CANCELLED_REPLY, planOrderCancel, readPendingOrderCancel } from "./order-cancel";
 import { officialKfcSources } from "@/lib/catalog/official-sources";
+import { mergeAdditions, walkChanges } from "./tool-agent/cart-changes";
 import { partOfNamedItem, resolveBySaidVariant, resolveItemId, similarItems, variantMismatch } from "./tool-agent/item-ids";
 import type { CartChange, ToolAgentDeps } from "./tool-agent/tools";
 import { alternativesFor, soldOutNotice, unavailableItems } from "@/lib/sold-out";
@@ -1702,13 +1703,8 @@ async function runToolAgent(
         resolvedIds++;
         return { ...change, item_id: resolved };
       });
-      // Adversarial set v1 (HO-269, 22/12): 3 lines of 100 of one item passed the 100-portion limit line by line and
-      // the reply promised 300. Additions of the same item are one line, so every check below sees the real total.
-      const changes = separate.reduce<CartChange[]>((lines, change) => {
-        const same = change.action === "add" ? lines.findIndex((line) => line.action === "add" && line.item_id === change.item_id) : -1;
-        if (same < 0) return [...lines, change];
-        return lines.map((line, i) => i === same ? { ...line, quantity: (line.quantity ?? 1) + (change.quantity ?? 1) } : line);
-      }, []);
+      // Additions of the same item are one line (HO-269), so every check below sees the real total.
+      const changes = mergeAdditions(separate, cartLines);
       if (resolvedIds && process.env.TOOL_AGENT_DEBUG === "1") console.info("tool_agent_item_id_resolved", resolvedIds);
       // Run 10 (CV-03#2): after a list of Pepsi sizes the customer said "lon nha" and the model copied the id of
       // Pepsi (Vừa). An addition whose size the customer did not name, while they named the size of exactly one
@@ -1740,19 +1736,15 @@ async function runToolAgent(
         const [entry] = change.action === "add" && change.item_id ? unavailableItems([change.item_id], catalogItems) : [];
         return entry ? [{ change, entry }] : [];
       });
-      // The cart refuses more than 100 of one item when the button is pressed; say so now instead of offering a button
-      // that fails. A line this proposal clears, removes or sets to another quantity counts as it will be then.
-      const overCart = changes.flatMap((change) => {
-        if (change.action !== "add" || (change.quantity ?? 1) > MAX_ACTION_QUANTITY) return [];
-        const line = cartLines.find((entry) => entry.menuItemId === change.item_id);
-        if (!line || changes.some((other) => other.action === "clear")) return [];
-        const edit = changes.find((other) => other.action !== "add" && (other.item_id === line.id || other.item_id === line.menuItemId));
-        const inCart = edit ? (edit.action === "set_quantity" ? edit.quantity ?? line.quantity : 0) : line.quantity;
-        return inCart + (change.quantity ?? 1) > MAX_ACTION_QUANTITY ? [{ change, name: line.nameSnapshot, inCart }] : [];
-      });
+      // The cart refuses more than 100 of one item, or an edit of a line that is gone, when the button is pressed; say so
+      // now instead of offering a button that fails. Changes held back above are never carried out, so they do not count.
+      const { overLimit, emptied } = walkChanges(changes.filter((change) => ![...wrongSize, ...partOfName, ...soldOut]
+        .some((entry) => entry.change === change)), cartLines);
+      const nameOf = (id?: string) => (cartLines.find((line) => line.id === id || line.menuItemId === id)?.nameSnapshot
+        ?? catalogNames.find((item) => item.id === id)?.name ?? String(id));
       const held = (change: CartChange) => wrongQuantity.length > 0 || wrongSize.some((entry) => entry.change === change)
         || partOfName.some((entry) => entry.change === change) || soldOut.some((entry) => entry.change === change)
-        || overCart.some((entry) => entry.change === change);
+        || overLimit.some((entry) => entry.change === change) || emptied.includes(change);
       const actions: ProposedAction[] = changes.filter((change) => !held(change)).map((change) => ({
         id: randomUUID(),
         type: change.action === "add" ? "ADD_TO_CART" : change.action === "set_quantity" ? "UPDATE_CART"
@@ -1769,7 +1761,7 @@ async function runToolAgent(
       lastHeld = [
         ...(soldOut.length ? ["R-SOLDOUT-01" as const] : []),
         ...(budget?.violation ? ["R-BUDGET-01" as const] : []),
-        ...(overCart.length || execution.some((row) => row.reason === QUANTITY_LIMIT_REASON) ? ["R-CART-04" as const] : []),
+        ...(overLimit.length || execution.some((row) => row.reason === QUANTITY_LIMIT_REASON) ? ["R-CART-04" as const] : []),
       ];
       if (budget?.violation) {
         heldRules.add("R-BUDGET-01");
@@ -1786,7 +1778,9 @@ async function runToolAgent(
         ...(clearOnEmpty ? ["Giỏ đang trống nên không có gì để xoá: đề xuất khách chưa bấm xác nhận không nằm trong giỏ, và đề xuất mới tự thay đề xuất cũ. Chỉ đề xuất thêm món khách muốn."] : []),
         ...wrongSize.map(({ item, meant }) => `Khách vừa nói cỡ của "${meant.name}" (item_id=${meant.id}), không phải "${item.name}": chưa đề xuất món này; gọi lại propose_cart_change với đúng item_id đó.`),
         ...partOfName.map(({ item, named }) => `Khách không gọi "${item.name}": các chữ đó nằm trong tên "${named.name}" khách đã gọi, không phải món riêng. Chưa đề xuất "${item.name}"; chỉ nói về các món khách gọi.`),
-        ...overCart.map(({ name, inCart }) => cartLimitReason(name, inCart)),
+        ...overLimit.map(({ change, inCart, planned }) => cartLimitReason(nameOf(change.item_id), inCart, planned)),
+        // Removing a line that is already gone needs no word: the result is what the customer asked for.
+        ...emptied.filter((change) => change.action === "set_quantity").map((change) => `"${nameOf(change.item_id)}" đã bị bỏ khỏi giỏ ở thao tác trước trong cùng đề xuất nên không đổi số lượng được nữa. Muốn ${change.quantity} phần thì chỉ thêm một lần với đúng số đó.`),
         ...soldOut.map(({ entry }) => {
           const close = alternativesFor([entry], catalogItems);
           return `"${entry.name}" ${entry.reason === "sold_out" ? "đang tạm hết" : "đã ngừng bán"}: chưa đề xuất món này. Nói rõ với khách`

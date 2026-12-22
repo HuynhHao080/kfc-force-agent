@@ -34,8 +34,8 @@ export const largeQuantityNote = (quantity: number) =>
 /** Shown when a quantity is above the limit (demo scenario 4: "999 combo"). */
 export const QUANTITY_LIMIT_REASON = `Mỗi món chỉ đặt tối đa ${MAX_ACTION_QUANTITY} phần một lần. Bạn gửi lại số lượng nhỏ hơn giúp mình nhé.`;
 /** Same limit with the cart counted: the cart would refuse the press, so the addition is not proposed. */
-export const cartLimitReason = (name: string, inCart: number) =>
-  `Giỏ đã có ${inCart} phần "${name}", mỗi món tối đa ${MAX_ACTION_QUANTITY} phần: `
+export const cartLimitReason = (name: string, inCart: number, planned = false) =>
+  `${planned ? `Sau các thao tác trước trong đề xuất này, giỏ có ${inCart} phần` : `Giỏ đã có ${inCart} phần`} "${name}", mỗi món tối đa ${MAX_ACTION_QUANTITY} phần: `
   + (inCart < MAX_ACTION_QUANTITY ? `chỉ thêm được tối đa ${MAX_ACTION_QUANTITY - inCart} phần nữa.` : "không thêm được nữa.");
 
 export type CartOperation = CartToolInput["operation"];
