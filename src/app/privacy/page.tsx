@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import { RETENTION_DAYS } from "@/lib/privacy/retention";
 
 /**
- * Chính sách quyền riêng tư công khai (Meta cần URL này để publish app WhatsApp). Nội dung phải khớp với
- * những gì hệ thống thật sự làm: docs/compliance.md mục C-DP, notices.ts, erasure-service.ts, retention.ts.
+ * Chính sách quyền riêng tư công khai (Meta cần URL này để publish app WhatsApp; Telegram yêu cầu bot có chính sách
+ * riêng, C-TG-1). Nội dung phải khớp với những gì hệ thống thật sự làm: docs/compliance.md mục C-DP và 6.1b, notices.ts,
+ * erasure-service.ts, retention.ts. Đổi trang này thì sửa cả docs/graduation/participant-consent.md.
  * "KFC" chỉ xuất hiện trong câu miễn trừ và câu ghi nguồn thực đơn (C-BR).
  */
 export const metadata: Metadata = {
@@ -11,7 +12,7 @@ export const metadata: Metadata = {
   description: "Force Agent Demo thu thập dữ liệu gì, dùng để làm gì, lưu bao lâu và cách bạn xóa dữ liệu của mình.",
 };
 
-const UPDATED = "15/12/2026";
+const UPDATED = "22/12/2026";
 
 export default function PrivacyPage() {
   return (
@@ -25,13 +26,13 @@ export default function PrivacyPage() {
       <section aria-labelledby="about">
         <h2 id="about">Force Agent Demo là gì</h2>
         <p>
-          Force Agent Demo là trợ lý đặt món thử nghiệm qua WhatsApp của một dự án khóa luận tốt nghiệp. Đây không phải
-          kênh chính thức của KFC Việt Nam. Thực đơn và giá chỉ để tham khảo, lấy từ website công khai của KFC Việt Nam.
-          Dịch vụ không thu tiền và không giao hàng thật.
+          Force Agent Demo là trợ lý đặt món thử nghiệm qua WhatsApp, Telegram và website demo của một dự án khóa luận
+          tốt nghiệp. Đây không phải kênh chính thức của KFC Việt Nam. Thực đơn và giá chỉ để tham khảo, lấy từ website
+          công khai của KFC Việt Nam. Dịch vụ không thu tiền và không giao hàng thật.
         </p>
         <p>
-          Chỉ những người từ 18 tuổi trở lên, đã đồng ý tham gia thử nghiệm bằng văn bản, mới nhắn tin được với Force
-          Agent Demo. Tin nhắn từ các số khác không được lưu và không được trả lời.
+          Trên WhatsApp và Telegram, chỉ những người từ 18 tuổi trở lên, đã đồng ý tham gia thử nghiệm bằng văn bản, mới
+          nhắn tin được với Force Agent Demo. Tin nhắn từ người khác không được lưu và không được trả lời.
         </p>
       </section>
 
@@ -43,11 +44,12 @@ export default function PrivacyPage() {
               <tr><th scope="col">Dữ liệu</th><th scope="col">Dùng để</th></tr>
             </thead>
             <tbody>
-              <tr><td>Số WhatsApp và tên hiển thị WhatsApp của bạn</td><td>Trả lời bạn và báo trạng thái đơn thử nghiệm</td></tr>
+              <tr><td>Nếu bạn dùng WhatsApp: số WhatsApp và tên hiển thị WhatsApp</td><td>Trả lời bạn và báo trạng thái đơn thử nghiệm</td></tr>
+              <tr><td>Nếu bạn dùng Telegram: tên hiển thị và mã cuộc trò chuyện Telegram (chat ID). Bot không tự biết số điện thoại của bạn</td><td>Trả lời bạn và báo trạng thái đơn thử nghiệm</td></tr>
               <tr><td>Nội dung tin nhắn và các nút bạn bấm</td><td>Hiểu bạn muốn đặt món gì, đề xuất giỏ hàng để bạn xác nhận</td></tr>
               <tr><td>Giỏ hàng và đơn thử nghiệm: món, số lượng, tổng tiền tham khảo</td><td>Đưa đơn lên bảng bếp của bản demo</td></tr>
               <tr><td>Tên người nhận, số điện thoại, địa chỉ (chỉ khi bạn chọn giao hàng), ghi chú đơn</td><td>Hoàn tất bước chốt đơn thử nghiệm</td></tr>
-              <tr><td>Nhật ký kỹ thuật, trong đó số điện thoại đã được che (ví dụ +84******123)</td><td>Phát hiện lỗi và kiểm tra hệ thống tuân thủ quy định; nhật ký không ghi nội dung tin nhắn</td></tr>
+              <tr><td>Nhật ký kỹ thuật, trong đó số điện thoại (ví dụ +84******123) và mã Telegram đã được che</td><td>Phát hiện lỗi và kiểm tra hệ thống tuân thủ quy định; nhật ký không ghi nội dung tin nhắn</td></tr>
               <tr><td>Trên website demo: một cookie phiên</td><td>Giữ giỏ hàng và cuộc trò chuyện của bạn; không có cookie quảng cáo hay theo dõi</td></tr>
             </tbody>
           </table>
@@ -81,11 +83,21 @@ export default function PrivacyPage() {
             phía Meta.
           </li>
           <li>
-            <strong>Amazon Web Services (AWS)</strong> chạy máy chủ của bản demo tại vùng Singapore; dữ liệu nằm trên ổ
-            đĩa được mã hóa. Dịch vụ Amazon Bedrock chạy mô hình AI Claude (của Anthropic) để đọc tin nhắn đã được che dữ
+            <strong>Telegram</strong> chuyển tin nhắn nếu bạn dùng bot Telegram. Cuộc trò chuyện với bot được lưu trên
+            máy chủ của Telegram, không mã hóa đầu cuối, theo chính sách của Telegram; nhóm không kiểm soát việc lưu trữ
+            phía Telegram.
+          </li>
+          <li>
+            <strong>Amazon Web Services (AWS)</strong> chạy máy chủ cho WhatsApp và website demo tại vùng Singapore; dữ
+            liệu nằm trên ổ đĩa được mã hóa. Dịch vụ Amazon Bedrock chạy mô hình AI Claude (của Anthropic) để đọc tin nhắn đã được che dữ
             liệu nhạy cảm và soạn câu trả lời. Yêu cầu gửi tới mô hình có thể được xử lý ở vùng AWS khác ngoài Singapore.
           </li>
         </ul>
+        <p>
+          Riêng đợt thử qua Telegram, bản demo và dữ liệu của bạn nằm trên máy tính của một thành viên nhóm, không nằm trên
+          máy chủ AWS. Khi mô hình AI Claude được bật, tin nhắn đã che dữ liệu nhạy cảm vẫn được gửi tới Amazon Bedrock như
+          trên.
+        </p>
         <p>
           Mô hình AI chỉ đề xuất; giá và tổng tiền do máy chủ tính, và giỏ hàng chỉ thay đổi khi bạn bấm nút xác nhận.
         </p>
@@ -94,15 +106,19 @@ export default function PrivacyPage() {
       <section aria-labelledby="retention">
         <h2 id="retention">Chúng tôi lưu dữ liệu bao lâu</h2>
         <ul>
-          <li>{`Tin nhắn và ngữ cảnh trò chuyện: tối đa ${RETENTION_DAYS} ngày kể từ tin nhắn cuối cùng của bạn.`}</li>
-          <li>Đơn thử nghiệm: trong thời gian thử nghiệm của dự án, hoặc tới khi bạn yêu cầu xóa.</li>
-          <li>Khi dự án kết thúc, nhóm gỡ số WhatsApp thử nghiệm và xóa dữ liệu của người tham gia trên máy chủ.</li>
+          <li>{`Tin nhắn và ngữ cảnh trò chuyện trên WhatsApp và Telegram: tối đa ${RETENTION_DAYS} ngày kể từ tin nhắn cuối cùng của bạn.`}</li>
+          <li>Trên website demo chưa có lệnh xóa hay lịch xóa tự động: cuộc trò chuyện được giữ tới khi dự án kết thúc.</li>
+          <li>Đơn thử nghiệm: tới khi dự án kết thúc; trên WhatsApp và Telegram, bạn xóa thông tin cá nhân trong đơn sớm hơn bằng lệnh bên dưới.</li>
+          <li>
+            Khi dự án kết thúc, nhóm gỡ số WhatsApp và bot Telegram thử nghiệm, rồi xóa dữ liệu trên máy chủ và trên máy tính
+            đã chạy đợt thử Telegram.
+          </li>
         </ul>
       </section>
 
       <section aria-labelledby="rights">
         <h2 id="rights">Quyền của bạn</h2>
-        <p>Bạn gõ các lệnh sau ngay trong cuộc trò chuyện WhatsApp:</p>
+        <p>Bạn gõ các lệnh sau ngay trong cuộc trò chuyện WhatsApp hoặc Telegram:</p>
         <ul>
           <li>
             <strong>&ldquo;xóa dữ liệu&rdquo;</strong>: sau khi bạn bấm xác nhận, hệ thống xóa lịch sử trò chuyện,
@@ -114,6 +130,10 @@ export default function PrivacyPage() {
           <li><strong>&ldquo;gặp nhân viên&rdquo;</strong>: nói chuyện với người thật trong nhóm.</li>
         </ul>
         <p>
+          Lệnh xóa áp dụng cho dữ liệu nhóm đang giữ, trên đúng kênh bạn gõ lệnh; nếu dùng cả hai kênh, bạn gõ trên từng
+          kênh. Bản lưu trong ứng dụng WhatsApp hoặc Telegram thì bạn tự xóa trong ứng dụng.
+        </p>
+        <p>
           Bạn có thể rút lại sự đồng ý tham gia bất cứ lúc nào: gõ &ldquo;dừng&rdquo; và &ldquo;xóa dữ liệu&rdquo;,
           hoặc báo cho thành viên nhóm đã mời bạn. Bạn cũng có thể hỏi nhóm bạn đang có những dữ liệu gì.
         </p>
@@ -123,9 +143,13 @@ export default function PrivacyPage() {
         <h2 id="security">Bảo vệ dữ liệu</h2>
         <ul>
           <li>Trình duyệt và Meta kết nối tới bản demo qua HTTPS (Amazon CloudFront); máy chủ kiểm chữ ký của mọi tin nhắn Meta gửi tới.</li>
-          <li>Khóa truy cập WhatsApp và mật khẩu quản trị nằm trong AWS Secrets Manager, không nằm trong mã nguồn.</li>
+          <li>Với Telegram, máy tính chạy đợt thử lấy tin nhắn từ Telegram qua HTTPS và chỉ xử lý tin có mã bí mật đi kèm.</li>
+          <li>
+            Khóa truy cập WhatsApp và mật khẩu quản trị trên AWS nằm trong AWS Secrets Manager. Khóa của bot Telegram nằm trong
+            file cấu hình riêng trên máy chạy đợt thử. Không khóa nào nằm trong mã nguồn.
+          </li>
           <li>Chỉ thành viên nhóm có mật khẩu quản trị mới xem được đơn và cuộc trò chuyện.</li>
-          <li>Mỗi số điện thoại bị giới hạn số lượt hỏi mô hình AI trong một khoảng thời gian.</li>
+          <li>Mỗi người dùng WhatsApp hoặc Telegram bị giới hạn số lượt hỏi mô hình AI trong một khoảng thời gian.</li>
         </ul>
       </section>
 
@@ -133,22 +157,25 @@ export default function PrivacyPage() {
         <h2 id="changes">Thay đổi và liên hệ</h2>
         <p>
           Khi chính sách thay đổi, chúng tôi cập nhật trang này và ngày cập nhật ở đầu trang. Nếu có câu hỏi, bạn gõ
-          &ldquo;gặp nhân viên&rdquo; trong WhatsApp hoặc liên hệ thành viên nhóm đã mời bạn tham gia.
+          &ldquo;gặp nhân viên&rdquo; trong WhatsApp hoặc Telegram, hoặc liên hệ thành viên nhóm đã mời bạn tham gia.
         </p>
       </section>
 
       <section aria-labelledby="english" lang="en">
         <h2 id="english">Summary in English</h2>
         <p>
-          Force Agent Demo is a test food-ordering assistant on WhatsApp built for a graduation thesis. It is not an
-          official KFC Vietnam channel; there is no real payment or delivery. Only adults (18+) who gave written consent
-          can use it. We collect your WhatsApp number and display name, your messages (card numbers, bank accounts, ID
-          numbers, passwords and one-time codes are masked before storage) and, for test orders, the recipient name,
-          phone number and, for delivery only, an address. Data is processed by Meta (WhatsApp) and by Amazon Web
-          Services (servers in Singapore; Amazon Bedrock runs the Claude AI model, possibly in other AWS regions). We do
-          not sell data or use it for advertising. {`Chat history is kept for at most ${RETENTION_DAYS} days after your last message,`} and participant data
-          is deleted when the project ends. Send &ldquo;xóa dữ liệu&rdquo; to delete your
-          data, &ldquo;dừng&rdquo; to stop messages, or &ldquo;gặp nhân viên&rdquo; to reach a person.
+          Force Agent Demo is a test food-ordering assistant on WhatsApp, Telegram and a demo website, built for a graduation
+          thesis. It is not an official KFC Vietnam channel; there is no real payment or delivery. On WhatsApp and Telegram,
+          only adults (18+) who gave written consent can use it. We collect your WhatsApp number and display name, or your
+          Telegram display name and chat ID, your messages (card numbers, bank accounts, ID numbers, passwords and one-time
+          codes are masked before storage) and, for test orders, the recipient name, phone number and, for delivery only, an
+          address. Data is processed by Meta (WhatsApp) or Telegram, and by Amazon Web Services (servers in Singapore; Amazon
+          Bedrock runs the Claude AI model, possibly in other AWS regions). During the Telegram trial, the demo and its data
+          are on a team member&apos;s computer instead of the AWS servers. We do not sell data or use it for
+          advertising. {`WhatsApp and Telegram chat history is kept for at most ${RETENTION_DAYS} days after your last message;`} website
+          chats have no automatic deletion yet and are kept until the project ends, when participant data is deleted. On
+          WhatsApp or Telegram, send &ldquo;xóa dữ liệu&rdquo; to delete your data, &ldquo;dừng&rdquo; to stop messages, or
+          &ldquo;gặp nhân viên&rdquo; to reach a person.
         </p>
       </section>
     </main>

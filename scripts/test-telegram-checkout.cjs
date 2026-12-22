@@ -32,7 +32,8 @@ const { localTelegramRuntime } = require("../src/lib/channels/telegram/local-run
 const { readTelegramConfig } = require("../src/lib/channels/telegram/config.ts");
 const { telegramUserId } = require("../src/lib/channels/telegram/identity.ts");
 const { BUTTON } = require("../src/lib/channels/messages.ts");
-const { TELEGRAM_GREETING_NOTICE } = require("../src/lib/channels/notices.ts");
+const notices = require("../src/lib/channels/notices.ts");
+const { TELEGRAM_GREETING_NOTICE } = notices;
 
 let runtime = localTelegramRuntime(readTelegramConfig());
 let updateId = 5000;
@@ -123,6 +124,67 @@ test("same update_id delivered twice is processed once", async () => {
   assert.ok(button(first, "confirm:"), "the first delivery is answered");
   const again = await deliver(update);
   assert.deepEqual(again, [], "a resent update (poller retry) gets no second reply");
+});
+
+// ---- docs/compliance.md 6.1b: the rules shared with WhatsApp, on Telegram, through the real webhook, worker and services ----
+/** Everything the local driver has written to disk (one JSON store), as text. */
+const onDisk = () => fs.readdirSync(process.env.LOCAL_DATA_DIR, { recursive: true, withFileTypes: true })
+  .filter((entry) => entry.isFile())
+  .map((entry) => fs.readFileSync(path.join(entry.parentPath, entry.name), "utf8")).join("\n");
+
+test("C-WA-3 on Telegram: after \"dừng\" one last message, then silence until \"bắt đầu\"", async () => {
+  const chat = 555000441;
+  await deliver(textUpdate(chat, "Thêm 1 Pepsi"));
+  assert.deepEqual((await deliver(textUpdate(chat, "dừng"))).map((body) => body.text), [notices.OPT_OUT_CONFIRM]);
+  assert.deepEqual(await deliver(textUpdate(chat, "Thêm 1 Pepsi")), [], "no reply while opted out");
+  await deliver(textUpdate(chat, "bắt đầu"));
+  assert.ok(button(await deliver(textUpdate(chat, "Thêm 1 Pepsi")), "confirm:"), "the bot answers again");
+});
+
+test("C-WA-6 on Telegram: \"gặp nhân viên\" tells the customer and flags the conversation for staff", async () => {
+  const chat = 555000442;
+  const out = await deliver(textUpdate(chat, "gặp nhân viên"));
+  assert.ok(out.some((body) => body.text === notices.HUMAN_HANDOFF));
+  const waiting = await deliver(textUpdate(chat, "Thêm 1 Pepsi"));
+  assert.equal(button(waiting, "confirm:"), undefined, "the bot does not order while the customer waits for staff");
+  assert.ok((await services.channelStateService.get("telegram", userOf(chat))).humanRequestedAt);
+});
+
+test("C-DP-4 on Telegram: a card number is masked before it is stored, and the customer is warned", async () => {
+  const chat = 555000443;
+  const out = await deliver(textUpdate(chat, "thẻ của mình là 4111 1111 1111 1111 nhé"));
+  assert.ok(out.some((body) => body.text === notices.SENSITIVE_DATA_WARNING));
+  const stored = onDisk();
+  assert.match(stored, /thẻ của mình là \[đã che\]/, "the masked message is in the store");
+  assert.doesNotMatch(stored, /4111[ ]?1111/, "the number itself is not");
+});
+
+test("C-DP-3 on Telegram: \"xóa dữ liệu\" waits for the running order, then removes the chat, the name, the chat id and the contact", async () => {
+  const chat = 7012345678, name = "Khách Thử Xoá", phone = "0900000044", said = "tuần này sinh nhật bé Na";
+  await deliver(textUpdate(chat, said, name));
+  const confirm = button(await deliver(textUpdate(chat, "Thêm 1 Pepsi", name)), "confirm:");
+  await deliver(tap(chat, confirm.callback_data, confirm.text, name));
+  await deliver(tap(chat, BUTTON.checkout, "Chốt đơn", name));
+  await deliver(tap(chat, BUTTON.pickup, "Nhận tại quán", name));
+  await deliver(tap(chat, BUTTON.profileName, "Dùng tên này", name));
+  const order = button(await deliver(textUpdate(chat, phone, name)), "order:");
+  await deliver(tap(chat, order.callback_data, order.text, name));
+  const [placed] = await services.orderService.getUserOrders(userOf(chat));
+  assert.equal(placed.phone, phone);
+  for (const value of [said, name, phone, String(chat)]) assert.ok(onDisk().includes(value), "stored before the deletion: " + value);
+
+  const ask = async () => button(await deliver(textUpdate(chat, "xóa dữ liệu", name)), "erase:");
+  const early = await ask();
+  assert.equal(textOf(await deliver(tap(chat, early.callback_data, early.text, name))), notices.ERASURE_BLOCKED_ACTIVE);
+  for (const [from, to] of [["CONFIRMED", "PREPARING"], ["PREPARING", "READY"], ["READY", "COMPLETED"]])
+    await services.adminService.transition(placed.id, from, to);
+  const final = await ask();
+  assert.equal(textOf(await deliver(tap(chat, final.callback_data, final.text, name))), notices.ERASURE_DONE);
+  assert.equal(await services.channelStateService.get("telegram", userOf(chat)), null);
+  const kept = await services.orderService.getOrderById(placed.id);
+  assert.match(kept.userId, /^erased_/);
+  assert.equal(kept.total, placed.total, "the amounts stay for reporting");
+  for (const value of [said, name, phone, String(chat)]) assert.ok(!onDisk().includes(value), "still stored after the deletion: " + value);
 });
 
 test("not on the allowlist: nothing stored, nothing sent", async () => {

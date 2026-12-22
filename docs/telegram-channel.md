@@ -45,6 +45,7 @@ Telegram ← getUpdates (poller local) → POST /api/channels/telegram/webhook (
 | `TELEGRAM_INBOUND_OPEN` | `1`: bỏ cổng đầu vào, ai nhắn bot cũng được xử lý (cần người dùng duyệt). |
 | `TELEGRAM_FORWARD_URL` | Chỉ poller dùng. Mặc định `http://localhost:3000/api/channels/telegram/webhook`. |
 | `CHANNEL_ID_SECRET` | Dùng chung với WhatsApp, tối thiểu 32 ký tự. Tiền tố nguồn khác nhau nên mã khách hai kênh không trùng. |
+| `CHANNEL_PURGE_AUTO` | `1`: xoá hội thoại quá 90 ngày, lượt đầu 10 phút sau khi dev server chạy rồi mỗi 24 giờ. Mặc định tắt trên máy local; bắt buộc bật khi có người ngoài nhóm thử (C-DP-5). |
 
 ## Khác với WhatsApp
 
@@ -63,6 +64,8 @@ Các quy tắc còn lại giống WhatsApp:
 - "dừng" để ngừng nhận tin (C-WA-3), "gặp nhân viên" (C-WA-6), "xóa dữ liệu" (C-DP-3);
 - che dữ liệu nhạy cảm (C-DP-4), giới hạn 5 tin mỗi lượt (C-WA-9), giới hạn lượt gọi agent (C-SEC-8);
 - luật không dùng chữ "KFC" ngoài câu miễn trừ (C-BR-7).
+
+"dừng", "gặp nhân viên", che số thẻ và "xóa dữ liệu" đã test end-to-end local với Bot API giả (`npm run test:telegram-checkout`), chưa thử với bot thật. Bảng đối chiếu từng quy tắc: [tuân thủ, mục 6.1b](compliance.md).
 
 Chỉ `outbound-guard.ts` được import sender Telegram (ESLint, C-WA-9).
 
@@ -89,6 +92,18 @@ Chỉ `outbound-guard.ts` được import sender Telegram (ESLint, C-WA-9).
 
    Nếu `/admin` tự tải lại liên tục ngay lần mở đầu, hãy mở `/chat` rồi quay lại `/admin`. Lỗi này gặp một lần ngày 21/12, ở chế độ dev (Turbopack báo lệch phiên bản HMR), và không tái hiện được khi chạy lại dev server.
 6. Ghi ngày và commit vào bảng trạng thái ở đầu tài liệu này.
+
+### Trước khi mời người ngoài nhóm
+
+Dữ liệu của người thử nằm trên máy đang chạy bot, nên làm đủ các việc sau rồi mới thêm ai vào `TELEGRAM_ALLOWLIST`:
+
+1. Bật mã hoá ổ đĩa của máy (BitLocker hoặc Device encryption). Telegram yêu cầu dữ liệu người dùng được mã hoá khi lưu (C-TG-2).
+2. Đặt `CHANNEL_PURGE_AUTO=1` trong `.env.local` (C-DP-5), và một `LOCAL_DATA_DIR` riêng cho đợt thử để sau này xoá trọn thư mục đó.
+3. Mở `/privacy` trên bản AWS, xem trang đã có phần Telegram chưa, rồi đặt đường dẫn này làm chính sách quyền riêng tư của bot trong `@BotFather` (C-TG-1).
+4. Thử "dừng", "gặp nhân viên" và "xóa dữ liệu" một lần với bot thật bằng tài khoản của nhóm.
+5. Nhận phiếu đồng ý của người thử trước khi lấy chat id của họ ([phiếu đồng ý](graduation/participant-consent.md)).
+
+Xong đợt thử: dừng poller và dev server, xoá thư mục `LOCAL_DATA_DIR` đó, xoá bot hoặc thu hồi token trong `@BotFather`.
 
 ### Khi bot không trả lời
 
