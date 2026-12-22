@@ -118,6 +118,48 @@ test("04 fact check: a wrong price on a real product is caught; free wording and
   assert.equal(check("Xem tại https://kfcvietnam.com.vn/he-thong-nha-hang-kfc").ok, true);
 });
 
+test("04b fact check: a wrong price is caught however the sentence links it to the item; the right price passes", () => {
+  // Found on 22/12 while testing the admin monitor: "Pepsi (Đại) đang có giá 10.000 ₫" reached the customer.
+  const catalog = [
+    { id: "bt", name: "Burger Tôm", price: 45000, available: true },
+    { id: "my", name: "Mì Ý Gà Viên", price: 43000, available: true },
+    { id: "pd", name: "Pepsi (Đại)", price: 20000, available: true },
+    { id: "cb", name: "Combo Burger Tôm", price: 69000, available: true },
+  ];
+  const codes = (reply, extra = {}) => checkReply(reply, { catalog, ...extra }).codes;
+  const stated = [
+    "Pepsi (Đại) có giá là {}.", "Pepsi (Đại) đang có giá {}.", "Pepsi (Đại) hiện có giá {}.", "Pepsi (Đại) hiện đang có giá {}.",
+    "Pepsi (Đại) hiện giá {}.", "Pepsi (Đại) đang bán giá {}.", "Pepsi (Đại) đang bán với giá {}.", "Pepsi (Đại) được bán với giá {}.",
+    "Pepsi (Đại) chỉ có {}.", "Pepsi (Đại) chỉ từ {}.", "Pepsi (Đại) tốn {}.", "Pepsi (Đại) bên mình {}.", "Giá của Pepsi (Đại) hiện là {}.",
+    "Giá Pepsi (Đại) hiện tại là {}.", "Pepsi (Đại) được giảm giá còn {}.", "{} cho Pepsi (Đại).", "Với {} bạn có Pepsi (Đại).",
+    // Wording Haiku really used in the stored evaluation reports.
+    "Bạn chọn Pepsi (Đại) với giá {} nhé.", "Pepsi (Đại) với giá hiện tại {}.", "Pepsi (Đại) mỗi ly {}.",
+    "Pepsi (Đại) nhé, giá {}.", "Pepsi (Đại) giá mỗi phần là {}.", "2 Pepsi (Đại) hiện có giá {} mỗi ly.", "Pepsi (Đại) cũng {}.",
+  ];
+  for (const sentence of stated) {
+    assert.deepEqual(codes(sentence.replace("{}", "10.000 ₫")), ["R-REPLY-01"], "wrong price: " + sentence);
+    assert.deepEqual(codes(sentence.replace("{}", "20.000 ₫")), [], "right price: " + sentence);
+  }
+  // Amounts near a name that are not its price stay free.
+  for (const [reply, extra] of [
+    ["2 Pepsi (Đại) hiện có giá 40.000 ₫."],
+    ["Pepsi (Đại) hiện có giá 40.000 ₫ cho 2 ly."],
+    ["Burger Tôm và Pepsi (Đại) hiện có giá 65.000 ₫."],
+    ["Mì Ý Gà Viên và Burger Tôm hiện có giá 43.000 ₫ và 45.000 ₫."],
+    ["Tổng giá hiện tại của Burger Tôm và Pepsi (Đại) hiện là 65.000 ₫."],
+    ["Tổng giỏ hàng sau khi thêm Pepsi (Đại) hiện là 150.000 ₫."],
+    ["Combo Burger Tôm đắt hơn 24.000 ₫."],
+    ["Pepsi (Đại) được giảm giá 5.000 ₫ khi có mã."],
+    ["Pepsi (Đại) trước đây có giá từ 18.000 ₫ lên 20.000 ₫."],
+    ["Bạn lấy Burger Tôm, bạn còn 5.000 ₫ nhé."],
+    ["Bạn thử Pepsi (Đại) nhé. Chỉ có 50.000 ₫ thì vừa đủ.", { budgetVnd: 50000 }],
+    ["Với 50.000 ₫ bạn có thể chọn Burger Tôm."],
+    ["Combo Burger Tôm 69.000 ₫ cho 1 Burger Tôm và Pepsi."],
+    ["Bạn còn dư 25.000 ₫ cho Pepsi (Đại)."],
+    ["50.000 ₫ cho Burger Tôm.", { activeBudgetVnd: 50000 }],
+  ]) assert.deepEqual(checkReply(reply, { catalog, ...extra }).problems, [], reply);
+});
+
 test("05 proposal → button confirmation → then an update by catalog id, all through the real cart", async () => {
   const userId = user();
   let pepsi;
@@ -2507,4 +2549,178 @@ test("C-BR-7 on Telegram: the reply may only say KFC in the disclaimer, as on Wh
   ]), user(), "cho 1 coca", { platform: "telegram" });
   assert.match(feedback, /không dùng chữ "KFC"/, "brandRestricted is set for telegram");
   assert.equal(result.reply, "Quán không bán Coca, bạn lấy Pepsi nhé?");
+});
+
+/** Runs a turn and returns the trace the server logged for it. */
+async function tracedTurn(model, userId, message, extra) {
+  const logged = [], info = console.info;
+  console.info = (label, payload) => { if (label === "tool_agent_turn") logged.push(JSON.parse(payload)); };
+  try { const result = await turn(model, userId, message, extra); return { result, steps: logged.at(-1).steps }; } finally { console.info = info; }
+}
+const kinds = (steps) => steps.map((step) => step.kind);
+
+test("102 monitor steps: a rejected reply and its rewrite appear in order with the rule that rejected it", async () => {
+  const { steps } = await tracedTurn(scripted([
+    tool("search_menu", { query: "pepsi" }),
+    text("Pepsi (Đại) giá 10.000 ₫ nhé."),
+    text("Pepsi (Đại) giá 20.000 ₫ nhé."),
+  ]), user(), "pepsi đại bao nhiêu tiền");
+  assert.deepEqual(kinds(steps), ["tool", "reply_written", "reply_rejected", "reply_written", "reply_ok"]);
+  assert.deepEqual(steps[0], { actor: "ai", kind: "tool", ok: true, tool: "search_menu" });
+  assert.deepEqual(steps[2], { actor: "server", kind: "reply_rejected", ok: false, rules: ["R-REPLY-01"] });
+});
+
+test("103 monitor steps: held, partly held and refused proposals are told apart; the model's tool result gains nothing", async () => {
+  const menu = await services.menuService.getMenuItems();
+  const byName = (n) => menu.find((i) => i.name.normalize("NFC") === n);
+  const pepsi = byName("Pepsi (Đại)"), shrimp = byName("Burger Tôm");
+  const propose = (...changes) => tool("propose_cart_change", { changes });
+  const add = (item, quantity) => ({ action: "add", item_id: item.id, quantity });
+  let payload;
+  const over = await tracedTurn(scripted([
+    propose(add(pepsi, 3)),
+    (messages) => { payload = lastToolResult(messages); return text("Mình chưa đề xuất được vì vượt ngân sách. Bạn muốn chọn ít hơn không?"); },
+  ]), user(), "ngân sách 50k, lấy 3 pepsi đại");
+  assert.deepEqual(kinds(over.steps), ["tool", "proposal_held", "reply_written", "reply_ok"]);
+  assert.deepEqual(over.steps[1], { actor: "server", kind: "proposal_held", ok: false, rules: ["R-BUDGET-01"] });
+  assert.deepEqual(Object.keys(payload).sort(), ["blocked", "items", "note", "status", "summary"], "nothing new reaches the model");
+
+  const tooMany = await tracedTurn(scripted([propose(add(pepsi, 101)), text("Mỗi món tối đa 100 phần một lần. Bạn muốn lấy bao nhiêu?")]), user(), "cho nhiều pepsi đại");
+  assert.deepEqual(tooMany.steps[1], { actor: "server", kind: "tool_invalid", ok: false, rules: ["R-CART-04"] });
+
+  await services.adminService.setAvailability(shrimp.id, false);
+  try {
+    const partly = await tracedTurn(scripted([
+      propose(add(pepsi, 1), add(shrimp, 1)),
+      text("Burger Tôm đang tạm hết. Mình đã chuẩn bị đề xuất thêm 1 × Pepsi (Đại). Bạn bấm “Xác nhận thao tác” nhé."),
+    ]), user(), "cho 1 pepsi đại với 1 burger tôm");
+    assert.deepEqual(partly.steps[1], { actor: "server", kind: "proposal_partial", ok: false, rules: ["R-SOLDOUT-01"] });
+  } finally {
+    await services.adminService.setAvailability(shrimp.id, true);
+  }
+
+  const clean = await tracedTurn(scripted([
+    propose(add(pepsi, 1)),
+    text("Mình đã chuẩn bị đề xuất thêm 1 × Pepsi (Đại). Bạn bấm “Xác nhận thao tác” nhé."),
+  ]), user(), "cho 1 pepsi đại");
+  assert.deepEqual(kinds(clean.steps), ["tool", "proposal_accepted", "reply_written", "reply_ok"]);
+});
+
+test("104 monitor labels: every reply rule in the guard has a Vietnamese explanation", () => {
+  const { RULE_LABELS } = require("../src/lib/agent/turn-steps.ts");
+  const source = fs.readFileSync(path.join(__dirname, "../src/lib/agent/tool-agent/reply-guard.ts"), "utf8");
+  const codes = [...new Set(source.match(/R-REPLY-\d+/g))];
+  assert.equal(codes.length, 6);
+  for (const code of [...codes, "R-CART-01", "R-CART-02", "R-CART-03", "R-CART-04", "R-SOLDOUT-01", "R-BUDGET-01"])
+    assert.ok(RULE_LABELS[code]?.length > 10, code);
+});
+
+const turnLog = () => require("../src/lib/agent/turn-log.ts").listAgentTurns();
+/** The customer presses the button while the tool agent is on (no model call is expected). */
+const press = (userId, confirmationId) => turn(scripted([]), userId, "Xác nhận", { confirm: true, confirmationId });
+const proposePepsi = async (userId, quantity = 1) => {
+  const pepsi = (await services.menuService.getMenuItems()).find((i) => i.name.normalize("NFC") === "Pepsi (Đại)");
+  return turn(scripted([
+    tool("propose_cart_change", { changes: [{ action: "add", item_id: pepsi.id, quantity }] }),
+    text(`Mình đã chuẩn bị đề xuất thêm ${quantity} × Pepsi (Đại). Bạn bấm “Xác nhận thao tác” nhé.`),
+  ]), userId, `cho ${quantity} pepsi đại`);
+};
+
+test("105 monitor log: the cart is measured each turn; only the button changes it, once", async () => {
+  const userId = user();
+  const proposed = await proposePepsi(userId);
+  const first = turnLog()[0];
+  assert.deepEqual([first.confirm, first.cart, first.channel, kinds(first.steps)],
+    [false, "unchanged", "web", ["tool", "proposal_accepted", "reply_written", "reply_ok"]]);
+  assert.equal(first.tech.calls, 2);
+
+  await turn(scripted([]), userId, "ok");
+  assert.deepEqual([turnLog()[0].cart, turnLog()[0].steps], ["unchanged", [{ actor: "server", kind: "typed_ok", ok: false, rules: ["R-CART-01"] }]]);
+
+  await press(userId, proposed.pendingConfirmation.id);
+  const done = turnLog()[0];
+  assert.deepEqual([done.confirm, done.cart, kinds(done.steps)], [true, "changed", ["customer_confirmed", "confirm_ok"]]);
+  assert.equal(done.session, first.session, "same conversation, same number");
+
+  await press(userId, proposed.pendingConfirmation.id);
+  const again = turnLog()[0];
+  assert.deepEqual([again.cart, again.steps.at(-1)], ["unchanged", { actor: "server", kind: "confirm_refused", ok: false, rules: ["R-CART-01"] }]);
+  assert.ok(again.id > done.id);
+});
+
+test("106 monitor log: a button refused for a changed price, a replaced proposal or a sold-out item says which rule", async () => {
+  const pepsi = (await services.menuService.getMenuItems()).find((i) => i.name.normalize("NFC") === "Pepsi (Đại)");
+  const refused = () => [turnLog()[0].cart, turnLog()[0].steps.at(-1).kind, turnLog()[0].steps.at(-1).rules];
+
+  const replaced = user();
+  const old = await proposePepsi(replaced);
+  await proposePepsi(replaced, 2);
+  await press(replaced, old.pendingConfirmation.id);
+  assert.deepEqual(refused(), ["unchanged", "confirm_refused", ["R-CART-02"]]);
+
+  const edited = user();
+  const beforeEdit = await proposePepsi(edited);
+  await services.cartService.addMenuItem(edited, pepsi, 1);
+  await press(edited, beforeEdit.pendingConfirmation.id);
+  assert.deepEqual(refused(), ["unchanged", "confirm_refused", ["R-CART-02"]]);
+
+  const priced = user();
+  const beforePrice = await proposePepsi(priced);
+  const read = services.menuService.getMenuItemById, readAll = services.menuService.getMenuItems;
+  const dearer = (item) => item && item.id === pepsi.id ? { ...item, price: item.price + 1000 } : item;
+  services.menuService.getMenuItemById = async (...args) => dearer(await read.apply(services.menuService, args));
+  services.menuService.getMenuItems = async (...args) => (await readAll.apply(services.menuService, args)).map(dearer);
+  try { await press(priced, beforePrice.pendingConfirmation.id); }
+  finally { delete services.menuService.getMenuItemById; delete services.menuService.getMenuItems; }
+  assert.deepEqual(refused(), ["unchanged", "confirm_refused", ["R-CART-03"]]);
+
+  const gone = user();
+  const beforeSoldOut = await proposePepsi(gone);
+  await services.adminService.setAvailability(pepsi.id, false);
+  try { await press(gone, beforeSoldOut.pendingConfirmation.id); }
+  finally { await services.adminService.setAvailability(pepsi.id, true); }
+  assert.deepEqual(refused(), ["unchanged", "confirm_refused", ["R-SOLDOUT-01"]]);
+});
+
+test("107 monitor log: no customer words, contact data, reply text or ids", async () => {
+  const userId = "telegram:7012345678-" + crypto.randomUUID();
+  const phone = "0901234567", address = "12 đường Thử Nghiệm";
+  const result = await turn(scripted([
+    tool("search_menu", { query: "pepsi " + phone }),
+    tool("made_up_" + phone, {}),
+    text("Pepsi (Đại) giá 20.000 ₫ nhé."),
+  ]), userId, `giao pepsi tới ${address}, gọi mình ${phone}`, { platform: "telegram" });
+  const seen = JSON.stringify(turnLog());
+  for (const secret of [phone, address, "7012345678", userId, result.sessionId, "20.000", "giao pepsi"])
+    assert.ok(!seen.includes(secret), secret);
+  assert.equal(turnLog()[0].channel, "telegram");
+});
+
+test("108 monitor log: keeps 50, never breaks a chat, keeps the steps before a model error, stays off without the tool agent", async () => {
+  const { recordAgentTurn, listAgentTurns, TURN_LOG_LIMIT } = require("../src/lib/agent/turn-log.ts");
+  const userId = user();
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    await turn(scripted([tool("search_menu", { query: "pepsi" }), { success: false, error: { type: "timeout", message: "x" } }]), userId, "pepsi");
+  } finally { console.error = quiet; }
+  assert.deepEqual([kinds(turnLog()[0].steps), turnLog()[0].cart], [["tool", "model_error"], "unchanged"]);
+
+  const newest = turnLog()[0].id;
+  await services.chatService.processChat({ platform: "web", userId, sessionId: "s", message: "xin chào" });
+  assert.equal(turnLog()[0].id, newest, "the mock flow has no tool agent, so nothing is recorded");
+
+  const view = services.cartService.getCartView;
+  const { result } = await tracedTurn({ invokeWithTools: async () => {
+    services.cartService.getCartView = async () => { throw new Error("store down"); };
+    return text("Bạn muốn ăn gì nè?");
+  } }, userId, "tư vấn giúp mình").finally(() => { delete services.cartService.getCartView; });
+  assert.equal(services.cartService.getCartView, view);
+  assert.equal(result.reply, "Bạn muốn ăn gì nè?");
+  assert.equal(turnLog()[0].cart, "unknown", "an unreadable cart is never reported as unchanged");
+
+  assert.doesNotThrow(() => recordAgentTurn(undefined, undefined));
+  for (let i = 0; i < 51; i++) recordAgentTurn("s" + i, { channel: "web", at: "t" + i, latencyMs: 1, confirm: false, steps: [], cart: "unchanged" });
+  assert.equal(TURN_LOG_LIMIT, 50);
+  assert.deepEqual([listAgentTurns().length, listAgentTurns()[0].at, listAgentTurns().at(-1).at], [50, "t50", "t1"]);
 });

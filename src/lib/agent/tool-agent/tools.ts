@@ -1,3 +1,4 @@
+import type { MonitorRule } from "../turn-steps";
 import { z } from "zod";
 import type { ToolDefinition } from "@/lib/aws/bedrock";
 import { SIZE_HINT } from "@/lib/semantic/vocabulary";
@@ -205,6 +206,8 @@ export interface ToolAgentDeps {
   searchMenu(input: SearchInput): Promise<SearchResult>;
   viewCart(): Promise<CartResult>;
   proposeChanges(changes: CartChange[]): Promise<ProposalResult>;
+  /** Rules that held back all or part of the latest proposal. For the admin monitor; never sent to the model. */
+  heldBy?(): MonitorRule[];
   officialInfo(topic: OfficialTopic): { topic: OfficialTopic; url: string; note: string };
   /** The customer's own recent orders, with each line checked against the current catalog. */
   recentOrders(): Promise<RecentOrdersResult>;
