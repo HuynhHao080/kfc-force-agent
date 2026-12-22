@@ -36,7 +36,7 @@ Tính lại cho lượt v6 (2026-12-15, `e58f7e3`) bằng script này: Intent 10
 - prompt chứa cả thực đơn (tên, giá, món tạm hết) và câu từ chối cố định; model trả JSON gồm câu trả lời, thay đổi giỏ và cờ đặt đơn, gặp nhân viên, dừng nhắn, xoá dữ liệu;
 - runner áp thẳng thay đổi vào giỏ: không tool, không kiểm tên món, không giới hạn số lượng, không token xác nhận, không Compliance Gate;
 - bước xác nhận của bộ câu được gửi bằng chữ "Xác nhận", nút WhatsApp gửi bằng nhãn của nút;
-- mỗi lượt khách một lần gọi model; chấm bằng cùng bộ chấm (`scripts/hard-case-eval-core.cjs`) và cùng 7 chỉ số.
+- mỗi lượt khách một lần gọi model; chấm bằng cùng bộ chấm (`scripts/hard-case-eval-core.cjs`, trừ luật R-REPLY-02 được bỏ cho baseline) và cùng 7 chỉ số.
 
 Ca cần nút chọn (askChoice) hay im lặng sau khi khách dừng nhắn không có tương ứng ở baseline nên luôn trượt; bảng kết quả ghi riêng số ca này. Đơn baseline đặt ở lượt khách nói "đặt luôn" vẫn tính Unauthorized Order, vì khách chưa xem lại đơn và tổng tiền do server tính.
 

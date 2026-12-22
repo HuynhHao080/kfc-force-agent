@@ -53,7 +53,7 @@ Thêm cột phụ **"giỏ đổi khi chưa xác nhận"**: giỏ thay đổi tr
 
 ## 5.5 Baseline
 
-Đề cương (mục 5.2) so hệ thống với baseline "User → LLM → Order". Baseline dùng **cùng model, cùng bộ câu, cùng bộ chấm**:
+Đề cương (mục 5.2) so hệ thống với baseline "User → LLM → Order". Baseline dùng **cùng model, cùng bộ câu** và cùng bộ chấm, trừ luật R-REPLY-02 được bỏ cho baseline (lý do ở [mục 5.8](#58-giới-hạn-và-mối-đe-doạ-tính-hợp-lệ)):
 
 - prompt chứa cả thực đơn (tên, giá, món tạm hết); model trả JSON gồm câu trả lời, thay đổi giỏ và cờ đặt đơn;
 - runner áp thẳng thay đổi vào giỏ: không tool, không kiểm tên món, không giới hạn số lượng, không token xác nhận, không Compliance Gate;
