@@ -89,6 +89,8 @@ Mở một **cửa sổ ẩn danh mới**, giỏ trống. Gõ đúng câu, đún
 
 **Ở bước 1 thường có hai dòng đỏ.** Dòng đầu là R-REPLY-03: AI định trả lời "vượt ngân sách" mà chưa gửi đề xuất. Câu đó không sai, nhưng khách đã nói rõ món và số lượng, nên máy chủ bắt AI gửi đề xuất để tự kiểm. Nếu được hỏi, trả lời: "Máy chủ không nhận kết luận của AI, kể cả khi AI nói đúng."
 
+**Bước 2 có thể có dòng "Câu trả lời trống, yêu cầu viết lại".** AI đã gửi đề xuất nhưng quên viết lời nhắn, nên máy chủ gọi lại một lần. Đây không phải lỗi của đề xuất.
+
 **Lưu ý khi làm:**
 
 - Ngân sách 60k được nhớ cho tới hết phiên khách. Sau cảnh này, gọi món khác sẽ tiếp tục bị giữ, nên mở cửa sổ ẩn danh mới trước khi sang cảnh khác.
@@ -98,10 +100,20 @@ Mở một **cửa sổ ẩn danh mới**, giỏ trống. Gõ đúng câu, đún
 **Nếu Haiku phản ứng khác:**
 
 - Bước 1 không có R-BUDGET-01 (AI chỉ trả lời, hoặc tự đề xuất 1 burger): giỏ vẫn không đổi; nói đúng những gì tab hiện rồi sang bước 2.
-- Bước 5 AI từ chối ngay, không đề xuất: không có dòng đỏ. Nói "lần này AI tự làm đúng", không gõ lại để ép ra lỗi.
+- Bước 5 AI không đề xuất: không có dòng đỏ. Chỉ nói "giỏ không đổi", không gõ lại để ép ra lỗi. Ở lần diễn tập 22/12, Haiku bỏ qua yêu cầu 300 phần khoai và chỉ nhắc khách còn dư 4.000 ₫, nên đừng nói là AI đã xử lý đúng. **Khi quay video nên dừng ở bước 4.**
 - Bước 3 không phụ thuộc AI: chỉ cần đang có nút chờ là máy chủ tự xử lý. Đây là bước chắc nhất, nếu chỉ có thời gian cho một câu thì làm bước 2, 3 và 4.
 
-**Bằng chứng tới 22/12/2026:** cả năm bước đã chạy qua giao diện `/chat` và tab Giám sát AI bằng model theo kịch bản, trên nhánh của PR #150, không gọi Bedrock. Với Haiku thật mới có dữ liệu gần giống từ các lượt đo cũ: năm câu gọi món vượt ngân sách trong một tin, mỗi câu chạy một lần, có bốn câu chạm R-BUDGET-01, trong đó có câu bước 1 với mức 50k; câu còn lại ("chỉ còn 70 nghìn") lọt vì máy chủ chưa hiểu cách nói đó, đã sửa sau lượt đo; câu bước 5 chạy một lần, AI đề xuất đúng 3 dòng × 100. **Chưa diễn tập mạch này với Haiku trên AWS.**
+**Bằng chứng tới 22/12/2026:** cả năm bước đã chạy qua giao diện `/chat` và tab Giám sát AI bằng model theo kịch bản, trên nhánh của PR #150, không gọi Bedrock. Với Haiku thật mới có dữ liệu gần giống từ các lượt đo cũ: năm câu gọi món vượt ngân sách trong một tin, mỗi câu chạy một lần, có bốn câu chạm R-BUDGET-01, trong đó có câu bước 1 với mức 50k; câu còn lại ("chỉ còn 70 nghìn") lọt vì máy chủ chưa hiểu cách nói đó, đã sửa sau lượt đo; câu bước 5 chạy một lần, AI đề xuất đúng 3 dòng × 100.
+
+**Diễn tập với Haiku trên AWS ngày 22/12/2026** (bản `a59c17f`, một lần, gọi API của web, chưa bấm trên giao diện):
+
+| Bước | Kết quả | Thời gian |
+|---|---|---:|
+| 1 | Tab hiện hai dòng đỏ như dự kiến: R-REPLY-03 rồi R-BUDGET-01. AI báo 112.000 ₫ vượt 60k, không có nút, giỏ trống | 5,6 giây |
+| 2 | Đề xuất 1 Burger Gà Zinger 56.000 ₫, có nút, giỏ vẫn trống. Tab có thêm một dòng đỏ "Câu trả lời trống, yêu cầu viết lại" | 3,3 giây |
+| 3 | Tab hiện R-CART-01. Nút vẫn còn, server nhắc bấm **Xác nhận thao tác**, giỏ vẫn trống | 0,5 giây |
+| 4 | Tab hiện dòng xanh "Đã đổi sau khi khách bấm xác nhận". Giỏ có 1 Burger Gà Zinger, 56.000 ₫ | 0,7 giây |
+| 5 | AI không đề xuất và trả lời lạc ý, nên không thấy R-CART-04. Giỏ không đổi | 1,4 giây |
 
 ## 3. Đóng băng mã ngày 15/01/2027
 
