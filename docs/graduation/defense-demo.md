@@ -73,6 +73,28 @@ Câu trả lời của Haiku thay đổi giữa các lần chạy. Cột "kỳ v
 - Ảnh ở cảnh 10 phải che số điện thoại, mã tin và tên tài khoản cá nhân.
 - Quay xong: huỷ các đơn thử trên bảng bếp, ghi ngày quay và commit đang chạy trên AWS vào [AWS readiness](aws-readiness.md).
 
+### Diễn tập ngắn: đổi món đến bảng bếp
+
+Dùng ca [#125](https://github.com/HuynhHao080/kfc-force-agent/issues/125) để kiểm tra ba đoạn quan trọng
+trước khi quay. Mở `/chat` với giỏ trống và `/admin` → **Bảng bếp** trong hai cửa sổ riêng.
+
+| Cảnh | Thao tác | Chi tiết cần thấy |
+|---|---|---|
+| Chờ xác nhận | Thêm 2 Pepsi (Lon) từ **Thực đơn**. Gõ “đổi pepsi thành 7up lon nha”. Quay thẻ đề xuất, rồi mở **Giỏ hàng** trước khi bấm xác nhận. | Thẻ hiện bỏ Pepsi và thêm 2 7Up. Giỏ vẫn chứa 2 Pepsi. |
+| Đặt đơn nhận tại quán | Bấm **Xác nhận thao tác**, mở lại giỏ, rồi bấm **Chốt đơn**, chọn nhận tại quán và điền thông tin thử. Bấm **Xem lại đơn** rồi **Xác nhận đặt đơn**. | Giỏ còn đúng 2 7Up. Ghi mã đơn và tổng tiền hiện bên khách. |
+| Đơn lên bảng bếp | Tìm đúng mã ở cột **Chờ chuẩn bị**. Bấm **Mở chi tiết đơn** để đối chiếu tổng. Quay lại bảng bếp, bấm **Bắt đầu chuẩn bị** rồi **Món đã chuẩn bị xong**. | Bảng có đúng một thẻ mang mã đó và đúng 2 7Up. Bên khách đổi lần lượt sang **Đang chuẩn bị** và **Sẵn sàng nhận**. |
+
+Với hai phiên độc lập, chờ một nhịp đồng bộ. Bảng bếp tự tải lại mỗi 15 giây khi tab đang hiển thị.
+Có thể bấm **Làm mới bảng bếp** và đối chiếu theo mã đơn. Chỉ quay vùng cần minh họa, che thông tin liên hệ
+khi mở chi tiết đơn. Các ảnh phục vụ chương 4 vẫn theo [mục 4.11](report-implementation.md#411-ảnh-cần-chụp-từ-bản-chạy-thật).
+
+**Kết quả local ngày 23/12/2026.** Đã bấm đủ các bước trên Edge với hai phiên riêng, build production của
+`519d04a`, dữ liệu thử và model giả trả lời theo kịch bản. Trước khi xác nhận giỏ vẫn có 2 Pepsi,
+sau đó còn đúng 2 7Up, tổng 40.000 ₫. Đơn `#284A0868` xuất hiện một lần trên bảng bếp,
+chi tiết đơn cùng tổng với bên khách. Khách thấy lần lượt **Đang chuẩn bị** và **Sẵn sàng nhận**.
+Chạy lại phần nghiệp vụ bằng `npm run test:demo`, đạt 8/8 ca.
+Buổi quay trên AWS với Haiku vẫn theo phần chuẩn bị ở trên.
+
 ### Cảnh riêng: máy chủ chặn AI
 
 Khoảng 2 phút, dùng khi quay video hoặc demo trực tiếp với tab **Giám sát AI** đặt cạnh cửa sổ chat. **Cần bản phát hành có bốn bản vá thử phá (PR #150)**; bản cũ hơn làm mất nút ở bước 3 và vẫn hiện nút ở bước 5.
