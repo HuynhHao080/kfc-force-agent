@@ -6,10 +6,11 @@ import type { TranscriptEntry, TranscriptPort } from "./transcript";
 import type { ChannelId, ComplianceEvent, ConversationState, HandoffEvent } from "./types";
 import { maskExternalId } from "@/lib/privacy";
 import { channelOfCustomerId, type ChatAppChannel } from "./channel-ids";
+import { maskTelegramChatId } from "./telegram/identity";
 
 const MAX_EVENTS = 20;
 
-/** Thông tin nhân viên cần; số WhatsApp chỉ hiện dạng che. */
+/** Thông tin nhân viên cần; số WhatsApp và chat id Telegram chỉ hiện dạng che. */
 export interface ConversationSummary {
   channel: ChannelId;
   customerId: string;
@@ -53,7 +54,8 @@ export class ChannelStaffService {
 
   private summary(state: ConversationState): ConversationSummary {
     return {
-      channel: state.channel, customerId: state.customerId, contact: maskExternalId(state.externalUserId),
+      channel: state.channel, customerId: state.customerId,
+      contact: state.channel === "telegram" ? maskTelegramChatId(state.externalUserId) : maskExternalId(state.externalUserId),
       ...(state.profileName ? { profileName: state.profileName } : {}),
       mode: state.mode,
       ...(state.takenOverBy ? { takenOverBy: state.takenOverBy } : {}),

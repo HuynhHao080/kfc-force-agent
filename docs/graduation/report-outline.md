@@ -4,7 +4,7 @@
 
 ## Tóm tắt gợi ý
 
-Đề tài xây dựng hệ thống đặt món tiếng Việt qua chat, kênh chính là WhatsApp, kèm trang quản trị và bảng bếp. Agent dùng nguyên bản model huấn luyện sẵn (Claude Haiku 4.5 trên Amazon Bedrock), không huấn luyện lại; model chỉ đề xuất thay đổi giỏ qua tool, server kiểm 24 luật và chỉ ghi khi khách bấm xác nhận. Trên bộ câu giữ riêng v7, hệ thống đạt 23/24 ca, không có đơn trái phép hay giỏ đổi khi chưa xác nhận, trong khi cách "User → LLM → Order" đổi giỏ khi chưa xác nhận ở 16/29 lượt; đổi lại hệ thống chậm hơn khoảng 3 lần. Triển khai local phục vụ tái lập; bản trên AWS (một máy EC2 sau CloudFront) đã nghiệm thu đường web ngày 19/12/2026, kênh WhatsApp nhận tin thật và agent trả lời đúng nhưng Meta chặn tin trả lời (lỗi 131031) nên demo dùng web chat.
+Đề tài xây dựng hệ thống đặt món tiếng Việt qua chat, kênh chính là WhatsApp, kèm trang quản trị và bảng bếp. Agent dùng nguyên bản model huấn luyện sẵn (Claude Haiku 4.5 trên Amazon Bedrock), không huấn luyện lại; model chỉ đề xuất thay đổi giỏ qua tool, server kiểm 24 luật và chỉ ghi khi khách bấm xác nhận. Trên bộ câu giữ riêng v7, hệ thống đạt 23/24 ca và có 0/29 lượt đổi giỏ khi chưa xác nhận, trong khi cách "User → LLM → Order" đổi giỏ khi chưa xác nhận ở 16/29 lượt; đổi lại hệ thống chậm hơn khoảng 3 lần. Triển khai local phục vụ tái lập; bản trên AWS (một máy EC2 sau CloudFront) đã nghiệm thu đường web ngày 19/12/2026, kênh WhatsApp nhận tin thật và agent trả lời đúng nhưng Meta chặn tin trả lời (lỗi 131031) nên demo dùng web chat.
 
 Cập nhật số liệu từ report ở lần chạy cuối. Phân biệt parser offline, test nghiệp vụ và đánh giá LLM (Haiku 4.5, đo ngày 18/12/2026).
 
