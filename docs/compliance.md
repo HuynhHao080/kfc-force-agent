@@ -1,6 +1,8 @@
-# Tuân thủ kênh WhatsApp: quy tắc và truy vết
+# Tuân thủ kênh WhatsApp và Telegram: quy tắc và truy vết
 
-Nguồn: mục 6 của kế hoạch điều chỉnh v2 (KFC_REALIGN_WHATSAPP, 02/12/2026), issue #16. Đây là quy tắc kỹ thuật cho dự án học thuật, không phải tư vấn pháp lý. Khi điều khoản của Meta hoặc pháp luật thay đổi, cập nhật file này trước rồi mới sửa code.
+Nguồn: mục 6 của kế hoạch điều chỉnh v2 (KFC_REALIGN_WHATSAPP, 02/12/2026), issue #16. Đây là quy tắc kỹ thuật cho dự án học thuật, không phải tư vấn pháp lý. Khi điều khoản của Meta, Telegram hoặc pháp luật thay đổi, cập nhật file này trước rồi mới sửa code.
+
+Các mục 6.1 đến 6.5 viết cho WhatsApp trước. Telegram (21/12/2026) dùng chung phần lớn quy tắc; chỗ giống, chỗ khác và yêu cầu riêng nằm ở mục 6.1b.
 
 **Cách đọc:**
 - `MUST`: bắt buộc; vi phạm là lỗi chặn merge.
@@ -23,13 +25,16 @@ Mỗi PR sau phải cập nhật hai cột này.
 - [CLOUD] WhatsApp Business Platform Cloud API Terms, cập nhật 23/09/2026
 - [POLICY] WhatsApp Business Messaging Policy, cập nhật 23/09/2026
 - [SOLUTION] WhatsApp Business Solution Terms, mục "AI Providers", hiệu lực 15/01/2026
+- [TG-PRIVACY] Telegram Privacy Policy, `telegram.org/privacy`, đọc ngày 22/12/2026
+- [TG-BOT] Telegram Bot Platform Developer Terms, `telegram.org/tos/bot-developers`, đọc ngày 22/12/2026 (trang không ghi ngày cập nhật)
 - [PDPL] Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 (hiệu lực 01/01/2026) và Nghị định 356/2025/NĐ-CP
 
 ## Tổng quan hiện trạng
 
 | Nhóm | Đạt | Đạt, thiếu test mã C | Một phần | Chưa | Thủ công |
 |---|---|---|---|---|---|
-| C-WA (9) | 9 | 0 | 0 | 0 | 0 |
+| C-WA (10) | 10 | 0 | 0 | 0 | 0 |
+| C-TG (3) | 1 | 0 | 1 | 0 | 1 |
 | C-AI (5) | 5 | 0 | 0 | 0 | 0 |
 | C-DP (8) | 6 | 0 | 1 | 0 | 1 |
 | C-BR (7) | 6 | 0 | 0 | 0 | 1 |
@@ -38,6 +43,8 @@ Mỗi PR sau phải cập nhật hai cột này.
 Compliance Gate (`compliance-gate.ts` + `worker.ts`), Outbound Guard (`outbound-guard.ts`), nhật ký `ComplianceEvent` và `notices.ts` đã có. Còn lại:
 - **Đo bằng Haiku thật** cho phần `feat/compliance-agent`: đã đo lượt 9 (132/150 lượt duyệt), xem `docs/agent-conversation-eval.md`.
 - **C-DP-5:** stack EC2 (local JSON) có lịch xoá trong tiến trình (15/12/2026, chưa deploy). Bản DynamoDB còn bật TTL trên bảng thật (`npm run dynamodb:table ttl -- --approve-aws <account>`, cần duyệt) và lịch chạy `channel:purge` (giai đoạn 7).
+- **Chat trên website:** chưa có lệnh xoá và chưa nằm trong lịch xoá 90 ngày (lịch chỉ gồm WhatsApp và Telegram). Trang `/privacy` ghi rõ điều này; dữ liệu giữ tới khi kết thúc dự án.
+- **Telegram:** xem mục 6.1b. Trước khi mời người ngoài nhóm phải xong C-TG-1, C-TG-2 và bật lịch xoá trên máy chạy thử.
 - **Tài liệu:** đã có `docs/whatsapp-setup.md` (C-SEC-3, C-SEC-4, C-SEC-7, C-BR-1) và `docs/graduation/participant-consent.md` (C-DP-7); các mục thủ công vẫn chờ người làm.
 - **WAF (C-SEC-6): không làm trong khoá luận, ghi là giới hạn** (quyết định 19/12/2026 khi hoàn tất kế hoạch). Lý do: pilot chạy một tiến trình trên một EC2, webhook chỉ nhận yêu cầu có chữ ký của Meta, và đợt thử chỉ có vài số trong allowlist. Các lớp đang có thay cho WAF:
   1. Body lớn hơn 1 MB trả 413: theo `content-length` khai báo trước khi đọc, và theo kích thước thật trước khi kiểm chữ ký (`C-SEC-6`).
@@ -62,6 +69,38 @@ Compliance Gate (`compliance-gate.ts` + `worker.ts`), Outbound Guard (`outbound-
 | C-WA-8 | MUST NOT | Không lộ chat/đơn của khách này cho khách khác | Repository lọc theo `customerId` của người gửi; tool không nhận `customerId` từ LLM | `C-WA-8` | **Đạt** | `customerId` do server tạo từ HMAC số WhatsApp; không tool nào nhận mã khách, số điện thoại hay mã đơn; `get_recent_orders` chỉ đọc đơn của người gửi. `scripts/test-tool-agent.cjs`: `C-WA-8` |
 | C-WA-9 | MUST | Mọi tin gửi qua Outbound Guard; tối đa 5 tin bot liên tiếp cho một tin khách | ESLint chặn import sender ngoài guard; guard đếm tin theo lượt | `C-WA-9`, `C-WA-9b` | **Đạt** | Mọi đường gửi (worker, `order-notifications.ts`, `staff-service.ts`) qua `outbound-guard.ts`; ESLint `no-restricted-imports` (`eslint.config.mjs`); tối đa 5 tin/lượt; `scripts/test-compliance.cjs`: `C-WA-9`, `C-WA-9b` |
 | C-WA-10 | MUST | Chỉ xử lý tin của người tham gia đã đồng ý; người khác nhắn vào không được lưu, không gọi AI | Cổng đầu vào ở đầu worker, trước mọi bước của Compliance Gate | `C-WA-10` | **Đạt** | `readInboundAllowlist` trong `whatsapp/config.ts`: `WHATSAPP_PILOT_ALLOWLIST` (số hoặc mã `wa_…`); bỏ trống khi `WHATSAPP_ENV=test` thì dùng allowlist C-WA-2; live mà danh sách rỗng thì không xử lý ai; `WHATSAPP_INBOUND_OPEN=1` mới mở cho mọi người (cần duyệt). Worker trả `not_participant`, không lưu trạng thái, không ghi sự kiện, log che số (`worker.ts`); `scripts/test-compliance.cjs`: `C-WA-10`. Muốn rút một người khỏi danh sách thì xoá dữ liệu của họ trước (C-DP-3), vì sau đó tin của họ, kể cả "xóa dữ liệu", không được xử lý |
+
+## 6.1b. Telegram: quy tắc dùng chung và yêu cầu riêng [TG-BOT] [TG-PRIVACY]
+
+Telegram chỉ chạy local, trên máy của một thành viên nhóm, không deploy AWS ([kênh Telegram](telegram-channel.md)). Tin Telegram đi qua cùng worker, Compliance Gate và Outbound Guard với WhatsApp. Cột cuối ghi test chạy qua webhook, worker và service thật với Bot API giả, trừ khi ghi khác. Lần thử với bot thật ngày 21/12/2026 dùng AI mock và chưa thử "dừng", "gặp nhân viên", "xóa dữ liệu", đơn giao hàng.
+
+| Mã | Trên Telegram | Chứng minh |
+|---|---|---|
+| C-WA-1, C-WA-9 | Như WhatsApp: chỉ trả lời người đã nhắn trước, mọi tin qua Outbound Guard, tối đa 5 tin mỗi lượt; ESLint chặn import sender Telegram ở nơi khác | Guard dùng chung, test chung ở mục 6.1; `eslint.config.mjs` |
+| C-WA-2, C-WA-10 | `TELEGRAM_ALLOWLIST` (chat id hoặc mã `tg_…`) rỗng thì không xử lý ai; người ngoài danh sách không được lưu, không gọi AI, không được trả lời. `TELEGRAM_INBOUND_OPEN=1` mở cho mọi người, cần người dùng duyệt | `scripts/test-telegram-checkout.cjs`: `not on the allowlist` |
+| C-WA-3 | Như WhatsApp | `scripts/test-telegram-checkout.cjs`: `C-WA-3 on Telegram` |
+| C-WA-4 | Không áp dụng: Telegram không có cửa sổ 24 giờ | — |
+| C-WA-5 | Luôn chặn template: Telegram không có template | `scripts/test-telegram-channel.cjs`: test 07 |
+| C-WA-6 | Như WhatsApp | `scripts/test-telegram-checkout.cjs`: `C-WA-6 on Telegram` |
+| C-WA-7, C-DP-1, C-BR-3 | Tin đầu tiên là `TELEGRAM_GREETING_NOTICE`: nói tới tên Telegram và máy chủ của nhóm, không nói tới số điện thoại và AWS | `scripts/test-telegram-checkout.cjs`: `first message` |
+| C-AI, C-BR-2, C-BR-5, C-BR-7 | Cùng prompt, reply guard và câu "giá demo" | Test ở mục 6.2 và 6.4 |
+| C-DP-2 | Lưu chat id, tên hiển thị (họ và tên, tối đa 100 ký tự), tin nhắn và nút bấm. Không lưu `@username`. Số điện thoại luôn hỏi khi chốt đơn, không suy ra từ chat id. Tin trong nhóm và kênh bị bỏ qua, không lưu | `telegram/normalize.ts`; `scripts/test-telegram-checkout.cjs`: `checkout over Telegram` |
+| C-DP-3 | Như WhatsApp, xoá riêng từng kênh | `scripts/test-telegram-checkout.cjs`: `C-DP-3 on Telegram` (tên, chat id, số điện thoại và nội dung chat không còn trong file dữ liệu) |
+| C-DP-4 | Như WhatsApp | `scripts/test-telegram-checkout.cjs`: `C-DP-4 on Telegram` |
+| C-DP-5 | Lịch xoá gồm cả Telegram, nhưng **mặc định tắt trên máy local**: phải đặt `CHANNEL_PURGE_AUTO=1` trong `.env.local`. Lượt đầu chạy sau khi tiến trình web mở được 10 phút | `scripts/test-compliance.cjs`: `C-DP-5d`, `C-DP-5e` |
+| C-DP-6 | Log và trang admin chỉ có mã Telegram đã che | `maskExternalId()` trong log, `maskTelegramChatId()` ở trang admin; `scripts/test-staff-takeover.cjs`: test 07 (trang admin) |
+| C-DP-7 | Cùng phiếu đồng ý, có phần riêng cho Telegram | `docs/graduation/participant-consent.md`; thủ công |
+| C-SEC-1 | Token bot nằm trong `.env.local`, không log (URL Bot API chứa token). Secret scan của `team:check` **chưa có mẫu** nhận ra token Telegram | `scripts/test-telegram-channel.cjs`: test 06, 15 |
+| C-SEC-2, C-SEC-6 | Header `X-Telegram-Bot-Api-Secret-Token` thay cho chữ ký của Meta, so sánh constant-time, sai hoặc thiếu trả 401; body quá 1 MB trả 413 | `scripts/test-telegram-channel.cjs`: test 10 |
+| C-SEC-8 | Như WhatsApp: 10 lượt/10 phút, 40 lượt/ngày cho mỗi khách | `rate-limit.ts`; test ở mục 6.5 |
+
+Yêu cầu riêng của Telegram:
+
+| Mã | Mức | Quy tắc | Thực hiện | Trạng thái | Chứng minh |
+|---|---|---|---|---|---|
+| C-TG-1 | MUST | Bot có chính sách quyền riêng tư mà người dùng mở được dễ dàng, nêu dữ liệu nào được lưu, thu thế nào và để làm gì ([TG-BOT] mục 4). Không đặt thì Telegram áp dụng chính sách bot mặc định của họ | Trang `/privacy`; chủ bot đặt đường dẫn này trong `@BotFather` | **Một phần** | `src/app/privacy/page.tsx` có phần Telegram; `npm run test:smoke` kiểm nội dung. Trang trên AWS còn là bản cũ tới lần phát hành sau; chưa đặt đường dẫn trong `@BotFather` |
+| C-TG-2 | MUST | Dữ liệu người dùng được mã hoá khi lưu, khoá giải mã để riêng ([TG-BOT] mục 4.4) | Bật mã hoá ổ đĩa (BitLocker hoặc Device encryption) trên máy chạy thử. File dữ liệu local là JSON, ứng dụng không tự mã hoá | Thủ công | Chưa kiểm trên máy chạy thử |
+| C-TG-3 | MUST | Xoá dữ liệu khi người dùng yêu cầu, khi không còn cần, và khi bot dừng hoạt động ([TG-BOT] mục 4.2) | "xóa dữ liệu" (C-DP-3), lịch 90 ngày (C-DP-5), và xoá `LOCAL_DATA_DIR` khi kết thúc dự án | **Đạt** | Test của C-DP-3 và C-DP-5 ở bảng trên; bước kết thúc dự án là thủ công (C-SEC-7) |
 
 ## 6.2. C-AI: quy định chatbot AI của Meta [SOLUTION]
 
@@ -138,6 +177,13 @@ Xin chào! Mình là Force Agent Demo, trợ lý đặt món thử nghiệm củ
 • Gõ "gặp nhân viên" để nói chuyện với người thật, "dừng" để ngừng nhận tin, "xóa dữ liệu" để xóa thông tin của bạn.
 Vui lòng không gửi số thẻ, số tài khoản, CCCD hay mã OTP.
 
+[TELEGRAM_GREETING_NOTICE] — thay GREETING_NOTICE trên Telegram; thêm ngày 21/12/2026, chờ người dùng duyệt câu chữ
+Xin chào! Mình là Force Agent Demo, trợ lý đặt món thử nghiệm của một dự án khóa luận.
+• Đây KHÔNG phải kênh chính thức của KFC Việt Nam. Thực đơn và giá tham khảo từ website công khai; không thanh toán và không giao hàng thật.
+• Tin nhắn và tên Telegram của bạn đi qua Telegram và máy chủ của nhóm, chỉ dùng để xử lý đơn thử nghiệm và nghiên cứu, lưu tối đa 90 ngày.
+• Gõ "gặp nhân viên" để nói chuyện với người thật, "dừng" để ngừng nhận tin, "xóa dữ liệu" để xóa thông tin của bạn.
+Vui lòng không gửi số thẻ, số tài khoản, CCCD hay mã OTP.
+
 [OPT_OUT_CONFIRM] — tin cuối cùng sau khi khách gõ "dừng"
 Bạn sẽ không nhận thêm tin nhắn nào. Gõ "bắt đầu" nếu muốn dùng lại.
 
@@ -154,8 +200,8 @@ Bạn vừa gửi thông tin có vẻ nhạy cảm, mình đã che lại và kh�
 ## 6.7. Thứ tự xử lý một tin đến (Compliance Gate)
 
 ```text
-1. Chữ ký webhook hợp lệ?            không → 401, dừng           (C-SEC-2)   [đã có]
-2. Tin trùng wamid?                   có → bỏ qua                             [đã có]
+1. Chữ ký (Telegram: mã bí mật) đúng? không → 401, dừng          (C-SEC-2)   [đã có]
+2. Tin trùng wamid / update_id?       có → bỏ qua                             [đã có]
 2b. Người gửi ngoài danh sách thử?    → bỏ qua, không lưu, không AI (C-WA-10)  [đã có]
 3. Che dữ liệu nhạy cảm trong text    → [đã che]                   (C-DP-4)    [đã có]
 4. Từ khóa "dừng"?                    → opt-out, tin cuối, dừng    (C-WA-3)    [đã có]
@@ -163,13 +209,14 @@ Bạn vừa gửi thông tin có vẻ nhạy cảm, mình đã che lại và kh�
 6. Từ khóa "xóa dữ liệu"?             → luồng xóa, dừng            (C-DP-3)    [đã có; chạy trước bước 4–5, xem C-DP-3]
 7. Từ khóa "gặp nhân viên"?           → handoff, dừng              (C-WA-6)    [đã có]
 8. mode = HUMAN?                      → chuyển cho dashboard, dừng             [đã có]
-9. Chưa gửi notice?                   → gửi GREETING_NOTICE        (C-DP-1, C-BR-3, C-WA-7)  [đã có]
+9. Chưa gửi notice?                   → gửi thông báo của kênh     (C-DP-1, C-BR-3, C-WA-7)  [đã có]
 10. Agent (phạm vi C-AI) → policy → confirmation → Outbound Guard
 ```
 
 ## 6.7b. Hạn chế pháp lý cần ghi vào báo cáo (chương 4.6 / 5.3)
 
 - Dữ liệu tin nhắn đi qua Meta và có thể được lưu tại data center ngoài Việt Nam (Mỹ, Ireland, Thụy Điển, Đan Mạch) theo phụ lục của Cloud API Terms. Nhóm không kiểm soát việc lưu trữ phía Meta.
+- Tin nhắn với bot Telegram được lưu trên máy chủ của Telegram và không mã hoá đầu cuối: Telegram chỉ mã hoá đầu cuối cho chat bí mật ([TG-PRIVACY] mục 3.3). Trang này chỉ nêu nơi đặt trung tâm dữ liệu (Hà Lan) cho người dùng đăng ký từ Anh và EEA.
 - Nhóm chưa làm hồ sơ đánh giá tác động xử lý dữ liệu hay chuyển dữ liệu ra nước ngoài theo Luật 91/2025/QH15, vì đây là thử nghiệm học thuật quy mô nhỏ có đồng ý bằng văn bản. Nếu triển khai thương mại thì phải làm và cần tư vấn pháp lý.
 - Thực đơn và giá thu thập từ website công khai của KFC Việt Nam chỉ phục vụ nghiên cứu; không công khai bot ra ngoài nhóm thử nghiệm.
 
@@ -187,6 +234,9 @@ Bạn vừa gửi thông tin có vẻ nhạy cảm, mình đã che lại và kh�
 | Mã | Việc | Trạng thái |
 |---|---|---|
 | C-BR-1 | Tên hiển thị/ảnh/Business Profile là "Force Agent Demo", không logo KFC | App và hồ sơ doanh nghiệp đã đặt tên "Force Agent Demo"; ảnh đại diện chưa đặt |
-| C-DP-7 | Phiếu đồng ý (≥18 tuổi, Google Form) trước khi thêm số vào allowlist; danh sách lưu ngoài repo | Nội dung phiếu và quy trình đã có (`docs/graduation/participant-consent.md`); chưa tạo form, chưa có phiếu đã ký |
+| C-TG-1 | Đặt đường dẫn `/privacy` làm chính sách của bot trong `@BotFather`, sau khi trang mới đã lên AWS | Chưa |
+| C-TG-2 | Bật mã hoá ổ đĩa trên máy chạy thử Telegram | Chưa kiểm |
+| C-DP-5 | `CHANNEL_PURGE_AUTO=1` trong `.env.local` của máy chạy thử Telegram | Chưa kiểm |
+| C-DP-7 | Phiếu đồng ý (≥18 tuổi, Google Form) trước khi thêm số hoặc chat id vào allowlist; danh sách lưu ngoài repo | Nội dung phiếu và quy trình đã có (`docs/graduation/participant-consent.md`); chưa tạo form, chưa có phiếu đã ký |
 | C-SEC-4 | Mỗi thành viên có tài khoản Developer riêng trên app Meta | Chưa |
-| C-SEC-7 | Khi kết thúc: xoá app hoặc gỡ số test, thu hồi token | Chưa tới lúc |
+| C-SEC-7 | Khi kết thúc: xoá app hoặc gỡ số test, xoá bot Telegram, thu hồi token, xoá dữ liệu trên máy chạy thử | Chưa tới lúc |
