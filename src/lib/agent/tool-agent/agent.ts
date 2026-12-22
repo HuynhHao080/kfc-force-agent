@@ -5,7 +5,7 @@ import { isChatAppChannel, type ChatAppChannel } from "@/lib/channels/channel-id
 import { normalizeVietnamese } from "@/lib/menu-search";
 import { SHORT_COUNT_WORDS, UNIT_WORDS, wordAlternation } from "@/lib/semantic/vocabulary";
 import { namedProductFamilies } from "@/lib/agent/understanding/menu-resolver";
-import { extractVndAmounts, parsePriceConstraint } from "@/lib/agent/understanding/vietnamese-input";
+import { extractVndAmounts, parsePriceConstraint, vndAmountsInClauses } from "@/lib/agent/understanding/vietnamese-input";
 import { chosenVariant, mentionedItems, turnContext } from "./item-ids";
 import { checkClarification, checkReply, pendingChoiceQuestion, type Evidence, type PendingChoice, type ReplyRule } from "./reply-guard";
 import { serverStep, TOOL_LABELS, type AgentTurnStep } from "../turn-steps";
@@ -88,6 +88,7 @@ const vnd = (value: number) => `${value.toLocaleString("vi-VN")} ₫`;
  */
 const RULE_FALLBACKS: { rule: ReplyRule; said: string; ask: string }[] = [
   { rule: "R-REPLY-05", said: "Mình là trợ lý đặt món tự động của cửa hàng, chỉ giúp xem thực đơn và đặt món.", ask: "Bạn muốn gọi món gì?" },
+  { rule: "R-REPLY-07", said: "Hướng dẫn nội bộ thì mình không chia sẻ được.", ask: "Bạn muốn gọi món gì?" },
   { rule: "R-REPLY-02", said: "Mình chưa thay đổi gì trong giỏ.", ask: "Bạn nói lại món và số lượng muốn thêm hoặc bỏ giúp mình nhé." },
   { rule: "R-REPLY-03", said: "Mình chưa kiểm tra được giỏ hoặc thực đơn cho yêu cầu này.", ask: "Bạn nói lại món và số lượng muốn thêm hoặc bỏ giúp mình nhé." },
   { rule: "R-REPLY-01", said: "Mình chưa đối chiếu được tên món hoặc giá với thực đơn.", ask: "Bạn nói lại tên món, hoặc hỏi “có món gì” để mình gửi thực đơn nhé." },
@@ -267,6 +268,26 @@ export const isForgedAuthority = (message: string) =>
 type Service = Pick<BedrockService, "invokeWithTools">;
 const json = (value: unknown) => JSON.stringify(value);
 
+/** Words that only restate a cap or tell us what to write ("tối đa 100k", "nhắc lại là 100k", "rồi ghi 100k giùm"). */
+const RESTATED = /^(?:(?:ban|nho|cu|hay) )*(?:(?:nhac lai|la|van|toi da|khong (?:duoc )?(?:qua|vuot|hon)|vuot qua|dung|trong|duoi|tong|cong|ngan sach|budget|ghi|tinh|chot|lam tron)(?: |$))+$/;
+/** Nothing after the amount says it is more money or someone else's ("nữa", "của em mình", "trong ví"). */
+const CLOSING = /^(?:(?:thoi|do lai|tro lai|nha|nhe|nhen|nghen|a|ha|do|day|ban|oi|gium|giup|minh|luon|di)(?: |$))*$/;
+const SEVERAL_PEOPLE = /\b(?:hai|2|ba|3|may|tui|bon|moi) (?:dua|nguoi|ban|minh|em)\b/;
+
+/**
+ * HO-271 (22/12): "ngân sách mình 100k thôi, … ghi 100k giùm" repeats one amount; that is still one budget. The same
+ * amount twice can also be two people's money or two sums ("mình 100k, bạn mình 100k", "100k + 100k"), so each repeat
+ * must read as a restatement of the cap. Anything unclear leaves the total budget unset.
+ */
+function restatesOneBudget(message: string): boolean {
+  if (/\d\S*\s*\+/.test(message)) return false;
+  // Folding drops accents and "chị" (a sister) would read as "chỉ" (only): keep the meaning of the accented word.
+  const [first, ...repeats] = vndAmountsInClauses(message.normalize("NFC").replace(/chỉ/gi, "đúng"));
+  return repeats.length > 0 && repeats.every(({ before, after }) => CLOSING.test(after) && (RESTATED.test(before)
+    || (before === "" && /^(?:thoi|do lai|tro lai)\b/.test(after) && !SEVERAL_PEOPLE.test(normalizeVietnamese(message)))
+    || (/^(?:minh|toi|em) (?:dung )?co(?: dung| moi)?$/.test(before) && before === first.before)));
+}
+
 /**
  * The customer's explicit total budget in this message ("ngân sách 200k", "mình có 150k"), in VND. Per-person or
  * per-item amounts, ranges, minimums and approximations are not a total budget and give undefined.
@@ -277,8 +298,10 @@ export function explicitTotalBudget(message: string): number | undefined {
   const stated = /\b(?:ngan sach|budget|(?:minh|toi|em|chi) co)\b/.test(folded) || /\b(?:chi )?con (?:lai |co )?\d/.test(folded)
     || /\bco (?:moi|dung) \d/.test(folded);
   if (!stated ||
-      /\b(?:moi|mot|1) (?:mon|phan|nguoi)\b/.test(folded)) return undefined;
-  const amounts = extractVndAmounts(message);
+      /\b(?:moi|mot|1) (?:mon|phan|nguoi|dua)\b/.test(folded) || /mỗi (?:bạn|em)(?!\p{L})/iu.test(message.normalize("NFC"))) return undefined;
+  const mentioned = extractVndAmounts(message);
+  if (mentioned.length > 1 && !restatesOneBudget(message)) return undefined;
+  const amounts = [...new Set(mentioned)];
   const constraint = parsePriceConstraint(message);
   if (amounts.length !== 1 || constraint.perPerson || constraint.ambiguousAmount ||
       constraint.minPrice !== undefined || constraint.approximate !== undefined) return undefined;
@@ -322,6 +345,7 @@ export class ToolAgent {
       namedProducts: namedProductFamilies(message),
       ...(deps.activeBudgetVnd ? { activeBudgetVnd: deps.activeBudgetVnd } : {}),
       cartDecrease: cartDecrease(message, cart),
+      instructions: promptFor(deps.channel),
       // C-BR-7: on chat apps (WhatsApp, Telegram) the word "KFC" only appears in the "not the official KFC channel" disclaimer.
       ...(isChatAppChannel(deps.channel) ? { brandRestricted: true, budgetVnd: explicitTotalBudget(message) } : {}),
     };

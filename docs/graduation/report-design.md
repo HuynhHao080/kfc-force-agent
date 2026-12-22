@@ -148,7 +148,7 @@ Agent được tổ chức theo ba lớp (chi tiết ở [kiến trúc](architec
 | Đặt đơn | Không làm được | Chỉ khi khách bấm Đặt đơn ở bản xem lại |
 | Câu trả lời | Viết câu trả lời | Reply guard kiểm trước khi gửi |
 
-**Bảng 24 luật** (chi tiết ở [business-rules.md](../business-rules.md)), mỗi luật có mã, đoạn code và test tương ứng:
+**Bảng 25 luật** (chi tiết ở [business-rules.md](../business-rules.md)), mỗi luật có mã, đoạn code và test tương ứng:
 
 | Nhóm | Số luật | Ý chính |
 |---|---|---|
@@ -159,7 +159,7 @@ Agent được tổ chức theo ba lớp (chi tiết ở [kiến trúc](architec
 | R-CHECKOUT | 4 | Đặt lại cùng khoá trả cùng đơn; chụp giá; giỏ đổi sau bước xem lại thì phải xem lại; mã giảm giá do server kiểm |
 | R-ORDER | 2 | Thứ tự trạng thái; khách chỉ huỷ khi còn CONFIRMED |
 | R-GATE | 1 | Thứ tự khoá cố định; không gọi model khi đang giữ khoá cửa hàng |
-| R-REPLY | 6 | Câu trả lời khớp dữ liệu tool; không nói đã thêm khi chưa xác nhận; tra trước khi khẳng định; đủ ý; đúng danh tính; đúng hình thức |
+| R-REPLY | 7 | Câu trả lời khớp dữ liệu tool; không nói đã thêm khi chưa xác nhận; tra trước khi khẳng định; đủ ý; đúng danh tính; đúng hình thức; không kể lại hướng dẫn nội bộ |
 | R-SCOPE | 1 | Chỉ phục vụ đặt món |
 
 ## 3.8 Đề xuất và xác nhận

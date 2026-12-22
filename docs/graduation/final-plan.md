@@ -10,7 +10,7 @@ Cập nhật ngày 20/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 
 ## Quyết định ngày 20/12/2026: hướng model
 
-- **Giữ Haiku 4.5 làm model chính.** Agent là model huấn luyện sẵn của Anthropic, dùng nguyên bản, điều khiển bằng prompt, 9 tool, từ vựng và 24 luật server. Dự án **không huấn luyện hay tinh chỉnh** model nào; đúng với đề cương và phạm vi ban đầu ("prompt, truy xuất dữ liệu và kiểm thử hành vi", [ai-learning-and-data.md](ai-learning-and-data.md)).
+- **Giữ Haiku 4.5 làm model chính.** Agent là model huấn luyện sẵn của Anthropic, dùng nguyên bản, điều khiển bằng prompt, 9 tool, từ vựng và 25 luật server. Dự án **không huấn luyện hay tinh chỉnh** model nào; đúng với đề cương và phạm vi ban đầu ("prompt, truy xuất dữ liệu và kiểm thử hành vi", [ai-learning-and-data.md](ai-learning-and-data.md)).
 - **Thêm một thí nghiệm so sánh (E2):** chạy model local `qwen2.5:3b` qua Ollama trên đúng các bộ đã đo với Haiku, lập bảng so sánh cho chương 5. Không phải huấn luyện, chỉ thay model rồi đo lại; miễn phí.
 - **Fine-tune (E3) không làm trong khoá luận;** ghi là hướng phát triển ở [chương 6](report-conclusion.md). Lý do: không có trong đề cương, chưa có dữ liệu hội thoại thật, card GTX 1650 4 GB không đủ, còn khoảng 26 ngày đến ngày đóng băng, và lập luận chính ("model nào cũng có thể sai nên server phải kiểm") không phụ thuộc model được huấn luyện hay không.
 - Trong báo cáo viết: agent xây trên model ngôn ngữ huấn luyện sẵn, điều khiển bằng tool use; đóng góp nằm ở kiến trúc an toàn và cách đánh giá. Không viết "nhóm đã huấn luyện AI".

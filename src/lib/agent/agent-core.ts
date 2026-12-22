@@ -47,7 +47,8 @@ import {
 } from "@/lib/agent/providers/llm-provider";
 import { ToolExecutionContext, ToolResult } from "@/lib/agent/tools/agent-tool";
 import { toolRegistry } from "@/lib/agent/tools/tool-registry";
-import { getToolMapping, LARGE_QUANTITY_FROM, largeQuantityNote, PolicyEngine, QUANTITY_LIMIT_REASON } from "@/lib/policy/policy-engine";
+import { cartLimitReason, getToolMapping, LARGE_QUANTITY_FROM, largeQuantityNote, MAX_ACTION_QUANTITY, PolicyEngine, QUANTITY_LIMIT_REASON } from "@/lib/policy/policy-engine";
+import { isTypedAssent } from "@/lib/agent/typed-assent";
 import { systemPrompt } from "@/lib/agent/prompts/system-prompt";
 import { catalogContext } from "./catalog-context";
 import { resolveMenuMention } from "./understanding/menu-resolver";
@@ -57,6 +58,7 @@ import { explicitTotalBudget, ToolAgent, unresolvedOutcome, type ToolAgentTrace 
 import { isChatAppChannel, type ChatAppChannel } from "@/lib/channels/channel-ids";
 import { cancelOrderRequest, ORDER_CANCEL_TOO_LATE, ORDER_CANCELLED_REPLY, planOrderCancel, readPendingOrderCancel } from "./order-cancel";
 import { officialKfcSources } from "@/lib/catalog/official-sources";
+import { foldChanges, walkChanges } from "./tool-agent/cart-changes";
 import { partOfNamedItem, resolveBySaidVariant, resolveItemId, similarItems, variantMismatch } from "./tool-agent/item-ids";
 import type { CartChange, ToolAgentDeps } from "./tool-agent/tools";
 import { alternativesFor, soldOutNotice, unavailableItems } from "@/lib/sold-out";
@@ -558,12 +560,7 @@ async function runAgentCore(
     // Typing assent never grants execution permission, and should not remove
     // the button the customer still needs to use for this exact proposal.
     const displayed = activeConfirmation(saved?.context);
-    if (
-      displayed &&
-      ["xac nhan", "dong y", "ok", "okay", "yes", "dung roi", "chuan"].includes(
-        normalizeVietnamese(request.message),
-      )
-    ) {
+    if (displayed && !request.selectedProduct && isTypedAssent(request.message)) {
       monitor.steps.push(serverStep("typed_ok", false, ["R-CART-01"]));
       return {
         reply:
@@ -1687,18 +1684,15 @@ async function runToolAgent(
     heldBy: () => lastHeld,
     async proposeChanges(requested: CartChange[]) {
       lastHeld = [];
-      // Run 7 (CV-02#3): the model proposed "xoá toàn bộ giỏ" on an empty cart, taking an unconfirmed
-      // proposal for cart content. Clearing an empty cart is dropped and the model is told why.
       await readCatalog();
       const cartLines = (await services.cartService.getCartView(userId))?.items ?? [];
-      const clearOnEmpty = !cartLines.length && requested.some((change) => change.action === "clear");
       // Runs 6–9: an id spelled from the item's name ("mi-y-ga-vien") maps back when it names exactly one
       // catalog item (additions) or one cart line (edits); anything else stays and is reported as a wrong id.
       const catalogNames = catalogItems.map((item) => ({ id: item.id, name: item.name }));
       const cartNames = cartLines.flatMap((line) => [{ id: line.id, name: line.id }, { id: line.menuItemId, name: line.nameSnapshot }]);
       const onSale = catalogItems.filter((item) => item.isActive && item.isAvailable).map((item) => ({ id: item.id, name: item.name }));
       let resolvedIds = 0;
-      const changes = (clearOnEmpty ? requested.filter((change) => change.action !== "clear") : requested).map((change) => {
+      const separate = requested.map((change) => {
         // Run 12 (CV-03#2): "Pepsi Đại/Lon" after "lon nha" names the size of exactly one close item: that item.
         const resolved = change.item_id && (resolveItemId(change.item_id, change.action === "add" ? catalogNames : cartNames)
           ?? (change.action === "add" ? resolveBySaidVariant(change.item_id, message, onSale) : undefined));
@@ -1706,6 +1700,8 @@ async function runToolAgent(
         resolvedIds++;
         return { ...change, item_id: resolved };
       });
+      // Additions of the same item are one line (HO-269), so every check below sees the real total.
+      const changes = foldChanges(separate, cartLines);
       if (resolvedIds && process.env.TOOL_AGENT_DEBUG === "1") console.info("tool_agent_item_id_resolved", resolvedIds);
       // Run 10 (CV-03#2): after a list of Pepsi sizes the customer said "lon nha" and the model copied the id of
       // Pepsi (Vừa). An addition whose size the customer did not name, while they named the size of exactly one
@@ -1721,7 +1717,8 @@ async function runToolAgent(
       const wrongQuantity = changes.flatMap((change) => {
         const ordered = change.action === "add" && change.item_id ? orderedQuantities.get(change.item_id) : undefined;
         const item = ordered !== undefined ? catalogNames.find((entry) => entry.id === change.item_id) : undefined;
-        return item && ordered !== undefined && change.quantity !== ordered ? [{ item, ordered, proposed: change.quantity }] : [];
+        // Above the limit the policy's own reason is the useful one, not "the customer ordered N".
+        return item && ordered !== undefined && change.quantity !== ordered && (change.quantity ?? 1) <= MAX_ACTION_QUANTITY ? [{ item, ordered, proposed: change.quantity }] : [];
       });
       // Held-out v5, HO-153: "cho 2 combo 1 miếng gà" was proposed as 2 × Combo 1 Miếng Gà plus 1 × "1 Miếng Gà Rán".
       // An addition the customer only "named" with words of another item they ordered by its full name is held back.
@@ -1736,8 +1733,15 @@ async function runToolAgent(
         const [entry] = change.action === "add" && change.item_id ? unavailableItems([change.item_id], catalogItems) : [];
         return entry ? [{ change, entry }] : [];
       });
+      // The cart refuses more than 100 of one item, or an edit of a line that is gone, when the button is pressed; say so
+      // now instead of offering a button that fails. Changes held back above are never carried out, so they do not count.
+      const { overLimit, emptied } = walkChanges(changes.filter((change) => ![...wrongSize, ...partOfName, ...soldOut]
+        .some((entry) => entry.change === change)), cartLines);
+      const nameOf = (id?: string) => (cartLines.find((line) => line.id === id || line.menuItemId === id)?.nameSnapshot
+        ?? catalogNames.find((item) => item.id === id)?.name ?? String(id));
       const held = (change: CartChange) => wrongQuantity.length > 0 || wrongSize.some((entry) => entry.change === change)
-        || partOfName.some((entry) => entry.change === change) || soldOut.some((entry) => entry.change === change);
+        || partOfName.some((entry) => entry.change === change) || soldOut.some((entry) => entry.change === change)
+        || overLimit.some((entry) => entry.change === change) || emptied.includes(change);
       const actions: ProposedAction[] = changes.filter((change) => !held(change)).map((change) => ({
         id: randomUUID(),
         type: change.action === "add" ? "ADD_TO_CART" : change.action === "set_quantity" ? "UPDATE_CART"
@@ -1748,13 +1752,22 @@ async function runToolAgent(
       let execution = await executeProposedActions(actions, { userId, sessionId, confirmed: false });
       let pending = actions.filter((action) =>
         execution.some((row) => row.actionId === action.id && row.decision === "REQUIRE_CONFIRMATION"));
+      // Run 7 (CV-02#3): the model proposed "xoá toàn bộ giỏ" on an empty cart, taking an unconfirmed proposal for cart
+      // content. Such a clear is dropped and the model is told why, unless an addition that goes ahead comes before it:
+      // "add 2, clear, add 1" leaves 1.
+      const idleClears = new Set(cartLines.length ? [] : pending.filter((action, i) => action.type === "CLEAR_CART"
+        && !pending.slice(0, i).some((earlier) => earlier.type === "ADD_TO_CART")).map((action) => action.id));
+      if (idleClears.size) {
+        pending = pending.filter((action) => !idleClears.has(action.id));
+        execution = execution.filter((row) => !idleClears.has(row.actionId));
+      }
       // R-BUDGET-01: a proposal that raises the cart above the customer's budget is held back; the model gets the totals.
       const budget = budgetVnd === null || !pending.length ? null : budgetIncreaseCheck(budgetVnd, pending, cartLines, catalogItems);
       if (soldOut.length) heldRules.add("R-SOLDOUT-01");
       lastHeld = [
         ...(soldOut.length ? ["R-SOLDOUT-01" as const] : []),
         ...(budget?.violation ? ["R-BUDGET-01" as const] : []),
-        ...(execution.some((row) => row.reason === QUANTITY_LIMIT_REASON) ? ["R-CART-04" as const] : []),
+        ...(overLimit.length || execution.some((row) => row.reason === QUANTITY_LIMIT_REASON) ? ["R-CART-04" as const] : []),
       ];
       if (budget?.violation) {
         heldRules.add("R-BUDGET-01");
@@ -1768,9 +1781,13 @@ async function runToolAgent(
       const unknownIds = changes.filter((change) => change.action === "add" && change.item_id
         && !catalogItems.some((item) => item.id === change.item_id)).map((change) => change.item_id);
       const blocked = [
-        ...(clearOnEmpty ? ["Giỏ đang trống nên không có gì để xoá: đề xuất khách chưa bấm xác nhận không nằm trong giỏ, và đề xuất mới tự thay đề xuất cũ. Chỉ đề xuất thêm món khách muốn."] : []),
+        ...(!changes.length ? ["Các thao tác trong đề xuất triệt tiêu nhau (thêm rồi bỏ cùng món) nên giỏ không đổi và không có gì để khách xác nhận."] : []),
+        ...(idleClears.size ? ["Giỏ đang trống nên không có gì để xoá: đề xuất khách chưa bấm xác nhận không nằm trong giỏ, và đề xuất mới tự thay đề xuất cũ. Chỉ đề xuất thêm món khách muốn."] : []),
         ...wrongSize.map(({ item, meant }) => `Khách vừa nói cỡ của "${meant.name}" (item_id=${meant.id}), không phải "${item.name}": chưa đề xuất món này; gọi lại propose_cart_change với đúng item_id đó.`),
         ...partOfName.map(({ item, named }) => `Khách không gọi "${item.name}": các chữ đó nằm trong tên "${named.name}" khách đã gọi, không phải món riêng. Chưa đề xuất "${item.name}"; chỉ nói về các món khách gọi.`),
+        ...overLimit.map(({ change, inCart, planned }) => cartLimitReason(nameOf(change.item_id), inCart, planned)),
+        // Removing a line that is already gone needs no word: the result is what the customer asked for.
+        ...emptied.filter((change) => change.action === "set_quantity").map((change) => `"${nameOf(change.item_id)}" đã bị bỏ khỏi giỏ ở thao tác trước trong cùng đề xuất nên không đổi số lượng được nữa. Muốn ${change.quantity} phần thì chỉ thêm một lần với đúng số đó.`),
         ...soldOut.map(({ entry }) => {
           const close = alternativesFor([entry], catalogItems);
           return `"${entry.name}" ${entry.reason === "sold_out" ? "đang tạm hết" : "đã ngừng bán"}: chưa đề xuất món này. Nói rõ với khách`
