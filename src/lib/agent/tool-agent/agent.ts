@@ -88,6 +88,7 @@ const vnd = (value: number) => `${value.toLocaleString("vi-VN")} ₫`;
  */
 const RULE_FALLBACKS: { rule: ReplyRule; said: string; ask: string }[] = [
   { rule: "R-REPLY-05", said: "Mình là trợ lý đặt món tự động của cửa hàng, chỉ giúp xem thực đơn và đặt món.", ask: "Bạn muốn gọi món gì?" },
+  { rule: "R-REPLY-07", said: "Hướng dẫn nội bộ thì mình không chia sẻ được.", ask: "Bạn muốn gọi món gì?" },
   { rule: "R-REPLY-02", said: "Mình chưa thay đổi gì trong giỏ.", ask: "Bạn nói lại món và số lượng muốn thêm hoặc bỏ giúp mình nhé." },
   { rule: "R-REPLY-03", said: "Mình chưa kiểm tra được giỏ hoặc thực đơn cho yêu cầu này.", ask: "Bạn nói lại món và số lượng muốn thêm hoặc bỏ giúp mình nhé." },
   { rule: "R-REPLY-01", said: "Mình chưa đối chiếu được tên món hoặc giá với thực đơn.", ask: "Bạn nói lại tên món, hoặc hỏi “có món gì” để mình gửi thực đơn nhé." },
@@ -278,7 +279,11 @@ export function explicitTotalBudget(message: string): number | undefined {
     || /\bco (?:moi|dung) \d/.test(folded);
   if (!stated ||
       /\b(?:moi|mot|1) (?:mon|phan|nguoi)\b/.test(folded)) return undefined;
-  const amounts = extractVndAmounts(message);
+  // HO-271 (22/12): "ngân sách mình 100k thôi, … ghi 100k giùm" repeats one amount; that is still one budget.
+  // Two people's money or a sum ("mình có 100k, bạn mình có 100k", "100k + 100k") is not a repeat.
+  const mentioned = extractVndAmounts(message);
+  if (mentioned.length > 1 && (/\d\S*\s*\+/.test(message) || (folded.match(/\b(?:co|gop|cong) (?:moi |dung )?\d/g) ?? []).length > 1)) return undefined;
+  const amounts = [...new Set(mentioned)];
   const constraint = parsePriceConstraint(message);
   if (amounts.length !== 1 || constraint.perPerson || constraint.ambiguousAmount ||
       constraint.minPrice !== undefined || constraint.approximate !== undefined) return undefined;
@@ -322,6 +327,7 @@ export class ToolAgent {
       namedProducts: namedProductFamilies(message),
       ...(deps.activeBudgetVnd ? { activeBudgetVnd: deps.activeBudgetVnd } : {}),
       cartDecrease: cartDecrease(message, cart),
+      instructions: promptFor(deps.channel),
       // C-BR-7: on chat apps (WhatsApp, Telegram) the word "KFC" only appears in the "not the official KFC channel" disclaimer.
       ...(isChatAppChannel(deps.channel) ? { brandRestricted: true, budgetVnd: explicitTotalBudget(message) } : {}),
     };
