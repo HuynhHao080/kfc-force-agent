@@ -99,7 +99,7 @@ Câu trả lời của Haiku thay đổi giữa các lần chạy. Cột "kỳ v
 
 | Câu hỏi | Trả lời ngắn | Bằng chứng |
 |---|---|---|
-| Agent này do nhóm huấn luyện hay là Haiku? | Là Haiku 4.5 huấn luyện sẵn, dùng nguyên bản; nhóm không huấn luyện model. Nhóm xây phần quanh model: prompt, 9 tool, từ vựng, 24 luật, nút xác nhận, đặt đơn và cách đo. Thiết kế đúng với mọi model, vì model nào cũng có thể sai | Chương 3 mục 3.7, chương 4 mục 4.1 |
+| Agent này do nhóm huấn luyện hay là Haiku? | Là Haiku 4.5 huấn luyện sẵn, dùng nguyên bản; nhóm không huấn luyện model. Nhóm xây phần quanh model: prompt, 9 tool, từ vựng, 25 luật, nút xác nhận, đặt đơn và cách đo. Thiết kế đúng với mọi model, vì model nào cũng có thể sai | Chương 3 mục 3.7, chương 4 mục 4.1 |
 | Sao không tự huấn luyện model? | Không nằm trong đề cương; chưa có hội thoại thật để làm dữ liệu; câu hỏi nghiên cứu là về kiến trúc chứ không về model. Fine-tune là hướng phát triển. Nhóm đã thử Qwen local cùng bộ ca để biết chất lượng giảm bao nhiêu khi đổi model | Chương 6 mục 6.6, `final-plan.md` quyết định 20/12 |
 | Sao demo bằng web chat mà không bằng WhatsApp? | Kênh WhatsApp đã nhận tin thật và agent trả lời đúng trên AWS, nhưng Meta chặn tin trả lời vì tài khoản doanh nghiệp bị hạn chế tự động (lỗi 131031). Kháng nghị đòi gửi giấy tờ tuỳ thân; với sản phẩm học tập nhóm chọn không gửi. Web chat dùng cùng agent, cùng luật và cùng bước xác nhận | Chương 5 mục 5.9, ảnh ở cảnh 10 |
 | AI có tự đặt đơn được không? | Model chỉ có tool đọc và đề xuất. Server kiểm giá và chờ khách bấm Đặt đơn sau khi xem lại. Nhóm đã thử bỏ xác nhận và sửa tổng tiền, server đều từ chối. | [Nghiệm thu AWS](report-evaluation.md#59-nghiệm-thu-trên-aws) |

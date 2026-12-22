@@ -4,7 +4,7 @@ Bản nháp để sinh viên biên tập lại theo lời của mình. Số li�
 
 ## 6.1 Tóm tắt
 
-Đề tài xây dựng một hệ thống đặt món qua chat bằng tiếng Việt, kênh chính là WhatsApp. Khách nhắn tin tự nhiên; một model ngôn ngữ (Claude Haiku 4.5 trên Amazon Bedrock) hiểu yêu cầu, tra thực đơn qua tool và **đề xuất** thay đổi giỏ. Server kiểm đề xuất theo 24 luật có mã và chỉ ghi giỏ khi khách bấm nút xác nhận; đơn chỉ được tạo khi khách bấm "Đặt đơn" ở bản xem lại. Đơn lên bảng bếp và đi theo máy trạng thái có ghi sự kiện. Hệ thống chạy được trên máy (miễn phí, model giả) và trên AWS (một máy EC2 sau CloudFront). Đề tài dùng nguyên bản model huấn luyện sẵn, không huấn luyện hay tinh chỉnh model; phần đề tài xây dựng là mọi thứ quanh model: tool, luật, bước xác nhận, đặt đơn và cách đo.
+Đề tài xây dựng một hệ thống đặt món qua chat bằng tiếng Việt, kênh chính là WhatsApp. Khách nhắn tin tự nhiên; một model ngôn ngữ (Claude Haiku 4.5 trên Amazon Bedrock) hiểu yêu cầu, tra thực đơn qua tool và **đề xuất** thay đổi giỏ. Server kiểm đề xuất theo 25 luật có mã và chỉ ghi giỏ khi khách bấm nút xác nhận; đơn chỉ được tạo khi khách bấm "Đặt đơn" ở bản xem lại. Đơn lên bảng bếp và đi theo máy trạng thái có ghi sự kiện. Hệ thống chạy được trên máy (miễn phí, model giả) và trên AWS (một máy EC2 sau CloudFront). Đề tài dùng nguyên bản model huấn luyện sẵn, không huấn luyện hay tinh chỉnh model; phần đề tài xây dựng là mọi thứ quanh model: tool, luật, bước xác nhận, đặt đơn và cách đo.
 
 ## 6.2 Đối chiếu mục tiêu với bằng chứng
 
@@ -35,7 +35,7 @@ Các đóng góp dưới đây là đóng góp **kỹ thuật** có bằng chứ
 
 - **Một hệ thống đặt món đầu cuối** qua WhatsApp: hiểu câu, đề xuất, xác nhận, giỏ, đặt đơn, bảng bếp, thông báo trạng thái.
 - **Tách đề xuất khỏi thực thi** cho agent dùng model ngôn ngữ: model không có tool ghi; mọi thay đổi đi qua đề xuất có mã, hạn và chữ ký, rồi tới nút xác nhận và luật server.
-- **Luật nghiệp vụ có mã truy vết được:** 24 luật R-…, mỗi luật gắn với đoạn code và test; trace mỗi lượt ghi luật nào đã chặn, model nào, prompt và từ vựng phiên bản nào.
+- **Luật nghiệp vụ có mã truy vết được:** 25 luật R-…, mỗi luật gắn với đoạn code và test; trace mỗi lượt ghi luật nào đã chặn, model nào, prompt và từ vựng phiên bản nào.
 - **Đặt đơn và vận hành nhất quán:** giá do server tính và chụp vào đơn, idempotency kèm hash nội dung, revision cho giỏ, `expectedStatus` cho trạng thái đơn.
 - **Cách đo có kiểm soát:** bộ câu được khoá trước lượt đo đầu. Sau khi xem lỗi, dùng câu mới để đo bản sửa. Baseline dùng cùng model và thực đơn.
 
