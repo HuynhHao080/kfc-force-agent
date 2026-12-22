@@ -2572,3 +2572,113 @@ test("104 monitor labels: every reply rule in the guard has a Vietnamese explana
   for (const code of [...codes, "R-CART-01", "R-CART-02", "R-CART-03", "R-CART-04", "R-SOLDOUT-01", "R-BUDGET-01"])
     assert.ok(RULE_LABELS[code]?.length > 10, code);
 });
+
+const turnLog = () => require("../src/lib/agent/turn-log.ts").listAgentTurns();
+/** The customer presses the button while the tool agent is on (no model call is expected). */
+const press = (userId, confirmationId) => turn(scripted([]), userId, "Xác nhận", { confirm: true, confirmationId });
+const proposePepsi = async (userId, quantity = 1) => {
+  const pepsi = (await services.menuService.getMenuItems()).find((i) => i.name.normalize("NFC") === "Pepsi (Đại)");
+  return turn(scripted([
+    tool("propose_cart_change", { changes: [{ action: "add", item_id: pepsi.id, quantity }] }),
+    text(`Mình đã chuẩn bị đề xuất thêm ${quantity} × Pepsi (Đại). Bạn bấm “Xác nhận thao tác” nhé.`),
+  ]), userId, `cho ${quantity} pepsi đại`);
+};
+
+test("105 monitor log: the cart is measured each turn; only the button changes it, once", async () => {
+  const userId = user();
+  const proposed = await proposePepsi(userId);
+  const first = turnLog()[0];
+  assert.deepEqual([first.confirm, first.cart, first.channel, kinds(first.steps)],
+    [false, "unchanged", "web", ["tool", "proposal_accepted", "reply_written", "reply_ok"]]);
+  assert.equal(first.tech.calls, 2);
+
+  await turn(scripted([]), userId, "ok");
+  assert.deepEqual([turnLog()[0].cart, turnLog()[0].steps], ["unchanged", [{ actor: "server", kind: "typed_ok", ok: false, rules: ["R-CART-01"] }]]);
+
+  await press(userId, proposed.pendingConfirmation.id);
+  const done = turnLog()[0];
+  assert.deepEqual([done.confirm, done.cart, kinds(done.steps)], [true, "changed", ["customer_confirmed", "confirm_ok"]]);
+  assert.equal(done.session, first.session, "same conversation, same number");
+
+  await press(userId, proposed.pendingConfirmation.id);
+  const again = turnLog()[0];
+  assert.deepEqual([again.cart, again.steps.at(-1)], ["unchanged", { actor: "server", kind: "confirm_refused", ok: false, rules: ["R-CART-01"] }]);
+  assert.ok(again.id > done.id);
+});
+
+test("106 monitor log: a button refused for a changed price, a replaced proposal or a sold-out item says which rule", async () => {
+  const pepsi = (await services.menuService.getMenuItems()).find((i) => i.name.normalize("NFC") === "Pepsi (Đại)");
+  const refused = () => [turnLog()[0].cart, turnLog()[0].steps.at(-1).kind, turnLog()[0].steps.at(-1).rules];
+
+  const replaced = user();
+  const old = await proposePepsi(replaced);
+  await proposePepsi(replaced, 2);
+  await press(replaced, old.pendingConfirmation.id);
+  assert.deepEqual(refused(), ["unchanged", "confirm_refused", ["R-CART-02"]]);
+
+  const edited = user();
+  const beforeEdit = await proposePepsi(edited);
+  await services.cartService.addMenuItem(edited, pepsi, 1);
+  await press(edited, beforeEdit.pendingConfirmation.id);
+  assert.deepEqual(refused(), ["unchanged", "confirm_refused", ["R-CART-02"]]);
+
+  const priced = user();
+  const beforePrice = await proposePepsi(priced);
+  const read = services.menuService.getMenuItemById, readAll = services.menuService.getMenuItems;
+  const dearer = (item) => item && item.id === pepsi.id ? { ...item, price: item.price + 1000 } : item;
+  services.menuService.getMenuItemById = async (...args) => dearer(await read.apply(services.menuService, args));
+  services.menuService.getMenuItems = async (...args) => (await readAll.apply(services.menuService, args)).map(dearer);
+  try { await press(priced, beforePrice.pendingConfirmation.id); }
+  finally { delete services.menuService.getMenuItemById; delete services.menuService.getMenuItems; }
+  assert.deepEqual(refused(), ["unchanged", "confirm_refused", ["R-CART-03"]]);
+
+  const gone = user();
+  const beforeSoldOut = await proposePepsi(gone);
+  await services.adminService.setAvailability(pepsi.id, false);
+  try { await press(gone, beforeSoldOut.pendingConfirmation.id); }
+  finally { await services.adminService.setAvailability(pepsi.id, true); }
+  assert.deepEqual(refused(), ["unchanged", "confirm_refused", ["R-SOLDOUT-01"]]);
+});
+
+test("107 monitor log: no customer words, contact data, reply text or ids", async () => {
+  const userId = "telegram:7012345678-" + crypto.randomUUID();
+  const phone = "0901234567", address = "12 đường Thử Nghiệm";
+  const result = await turn(scripted([
+    tool("search_menu", { query: "pepsi " + phone }),
+    tool("made_up_" + phone, {}),
+    text("Pepsi (Đại) giá 20.000 ₫ nhé."),
+  ]), userId, `giao pepsi tới ${address}, gọi mình ${phone}`, { platform: "telegram" });
+  const seen = JSON.stringify(turnLog());
+  for (const secret of [phone, address, "7012345678", userId, result.sessionId, "20.000", "giao pepsi"])
+    assert.ok(!seen.includes(secret), secret);
+  assert.equal(turnLog()[0].channel, "telegram");
+});
+
+test("108 monitor log: keeps 50, never breaks a chat, keeps the steps before a model error, stays off without the tool agent", async () => {
+  const { recordAgentTurn, listAgentTurns, TURN_LOG_LIMIT } = require("../src/lib/agent/turn-log.ts");
+  const userId = user();
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    await turn(scripted([tool("search_menu", { query: "pepsi" }), { success: false, error: { type: "timeout", message: "x" } }]), userId, "pepsi");
+  } finally { console.error = quiet; }
+  assert.deepEqual([kinds(turnLog()[0].steps), turnLog()[0].cart], [["tool", "model_error"], "unchanged"]);
+
+  const newest = turnLog()[0].id;
+  await services.chatService.processChat({ platform: "web", userId, sessionId: "s", message: "xin chào" });
+  assert.equal(turnLog()[0].id, newest, "the mock flow has no tool agent, so nothing is recorded");
+
+  const view = services.cartService.getCartView;
+  const { result } = await tracedTurn({ invokeWithTools: async () => {
+    services.cartService.getCartView = async () => { throw new Error("store down"); };
+    return text("Bạn muốn ăn gì nè?");
+  } }, userId, "tư vấn giúp mình").finally(() => { delete services.cartService.getCartView; });
+  assert.equal(services.cartService.getCartView, view);
+  assert.equal(result.reply, "Bạn muốn ăn gì nè?");
+  assert.equal(turnLog()[0].cart, "unknown", "an unreadable cart is never reported as unchanged");
+
+  assert.doesNotThrow(() => recordAgentTurn(undefined, undefined));
+  for (let i = 0; i < 51; i++) recordAgentTurn("s" + i, { channel: "web", at: "t" + i, latencyMs: 1, confirm: false, steps: [], cart: "unchanged" });
+  assert.equal(TURN_LOG_LIMIT, 50);
+  assert.deepEqual([listAgentTurns().length, listAgentTurns()[0].at, listAgentTurns().at(-1).at], [50, "t50", "t1"]);
+});
