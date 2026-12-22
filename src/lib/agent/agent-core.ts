@@ -47,13 +47,13 @@ import {
 } from "@/lib/agent/providers/llm-provider";
 import { ToolExecutionContext, ToolResult } from "@/lib/agent/tools/agent-tool";
 import { toolRegistry } from "@/lib/agent/tools/tool-registry";
-import { getToolMapping, LARGE_QUANTITY_FROM, largeQuantityNote, PolicyEngine } from "@/lib/policy/policy-engine";
+import { getToolMapping, LARGE_QUANTITY_FROM, largeQuantityNote, PolicyEngine, QUANTITY_LIMIT_REASON } from "@/lib/policy/policy-engine";
 import { systemPrompt } from "@/lib/agent/prompts/system-prompt";
 import { catalogContext } from "./catalog-context";
 import { resolveMenuMention } from "./understanding/menu-resolver";
 import { groundedReply } from "./understanding/grounded-reply";
 import { accentMismatches, conceptNotes, describedMenuItems, nearMenuItems, partySize, rankMenuCandidates, servesGroup } from "./understanding/menu-resolver";
-import { explicitTotalBudget, ToolAgent, unresolvedOutcome } from "./tool-agent/agent";
+import { explicitTotalBudget, ToolAgent, unresolvedOutcome, type ToolAgentTrace } from "./tool-agent/agent";
 import { isChatAppChannel, type ChatAppChannel } from "@/lib/channels/channel-ids";
 import { cancelOrderRequest, ORDER_CANCEL_TOO_LATE, ORDER_CANCELLED_REPLY, planOrderCancel, readPendingOrderCancel } from "./order-cancel";
 import { officialKfcSources } from "@/lib/catalog/official-sources";
@@ -65,6 +65,8 @@ import { chatProducts } from "./chat-products";
 import { productFollowup } from "./product-followup";
 import { runPlanningLoop } from "./planning-loop";
 import { startAgentRun, updateAgentRun } from "./run-status";
+import { serverStep, type AgentTurnStep, type MonitorRule } from "./turn-steps";
+import { recordAgentTurn, type TurnTech } from "./turn-log";
 import {
   buildPlanSummary,
   planReply,
@@ -310,9 +312,47 @@ function providerFailure(
 export async function agentCore(
   request: AgentRequest,
 ): Promise<AgentCoreResult> {
+  // The admin monitor covers the tool agent only; the mock and read-only flows have no such steps.
+  if (!services.toolAgent) return trackedAgentCore(request, { steps: [] });
+  const started = Date.now();
+  const monitor: TurnMonitor = { steps: request.confirm ? [{ actor: "customer", kind: "customer_confirmed", ok: true }] : [] };
+  const before = await cartSignature(request.userId);
+  try {
+    return await trackedAgentCore(request, monitor);
+  } finally {
+    const after = await cartSignature(request.userId);
+    if (!monitor.steps.length) monitor.steps.push(serverStep("direct_reply", true));
+    recordAgentTurn(request.sessionId ?? request.userId, {
+      channel: isChatAppChannel(request.platform) ? request.platform : "web",
+      at: new Date().toISOString(),
+      latencyMs: Date.now() - started,
+      confirm: request.confirm === true,
+      steps: monitor.steps,
+      cart: before === undefined || after === undefined ? "unknown" : before === after ? "unchanged" : "changed",
+      ...(monitor.tech ? { tech: monitor.tech } : {}),
+    });
+  }
+}
+
+/** What one turn did, filled in along the way for the admin monitor. */
+interface TurnMonitor { steps: AgentTurnStep[]; tech?: TurnTech }
+
+/** null: no cart yet; undefined: the cart could not be read. */
+async function cartSignature(userId: string): Promise<string | null | undefined> {
+  try {
+    return (await services.cartService.getCartView(userId))?.signature ?? null;
+  } catch {
+    return undefined;
+  }
+}
+
+async function trackedAgentCore(
+  request: AgentRequest,
+  monitor: TurnMonitor,
+): Promise<AgentCoreResult> {
   const runId = startAgentRun(request.userId, request.confirm === true);
   try {
-    const result = await runAgentCore(request, runId);
+    const result = await runAgentCore(request, runId, monitor);
     updateAgentRun(
       request.userId,
       runId,
@@ -332,6 +372,7 @@ export async function agentCore(
 async function runAgentCore(
   request: AgentRequest,
   runId: string,
+  monitor: TurnMonitor,
 ): Promise<AgentCoreResult> {
   const sessionId = request.sessionId || `session_${Date.now()}`;
   const planningDeadline = Date.now() + 17000;
@@ -354,10 +395,14 @@ async function runAgentCore(
       return await withUserLock(SHOP_ORDER_GATE, async () => {
         const confirmation = activeConfirmation(saved?.context);
         const orderCancel = confirmation ? readPendingOrderCancel(saved?.context) : null;
-        if (confirmation && orderCancel?.confirmationId === confirmation.id)
+        const refused = (rule: MonitorRule) => monitor.steps.push(serverStep("confirm_refused", false, [rule]));
+        if (confirmation && orderCancel?.confirmationId === confirmation.id) {
+          monitor.steps.push(serverStep("order_cancel_checked", true));
           return await confirmOrderCancel(request, sessionId, saved?.context, confirmation, orderCancel);
+        }
         const pending = saved?.context.pendingActions;
         if (!confirmation || !Array.isArray(pending) || pending.length === 0) {
+          refused("R-CART-01");
           return {
             reply: "Không có thao tác đang chờ xác nhận.",
             sessionId,
@@ -367,6 +412,7 @@ async function runAgentCore(
           };
         }
         if (request.confirmationId !== confirmation.id) {
+          refused("R-CART-02");
           return {
             reply:
               "Đề xuất đã thay đổi ở tab khác. Hãy xem lại nội dung mới và xác nhận lần nữa.",
@@ -397,6 +443,7 @@ async function runAgentCore(
           (view?.signature ?? null) !== saved?.context.pendingCartSignature ||
           menuSignature !== savedMenuSignature
         ) {
+          refused(unavailable.length ? "R-SOLDOUT-01" : menuSignature !== savedMenuSignature ? "R-CART-03" : "R-CART-02");
           await services.sessionService.saveConversationContext({
             sessionId,
             context: {
@@ -426,6 +473,7 @@ async function runAgentCore(
             await services.menuService.getAvailableMenuItems(),
           );
           if (violation) {
+            refused("R-BUDGET-01");
             await services.sessionService.saveConversationContext({
               sessionId,
               context: {
@@ -465,6 +513,8 @@ async function runAgentCore(
           ? await executeCartReplacement(actions, view, context)
           : await executeProposedActions(actions, context);
         updateAgentRun(request.userId, runId, "applying", execution);
+        const executed = execution.every((step) => step.executed);
+        monitor.steps.push(serverStep(executed ? "confirm_ok" : "confirm_refused", executed));
         if (shoppingTask) {
           const actual = await services.cartService.getCartView(request.userId);
           const consumed =
@@ -514,6 +564,7 @@ async function runAgentCore(
         normalizeVietnamese(request.message),
       )
     ) {
+      monitor.steps.push(serverStep("typed_ok", false, ["R-CART-01"]));
       return {
         reply:
           "Mình chưa thực hiện thay đổi. Hãy kiểm tra đề xuất bên dưới và nhấn “Xác nhận thao tác” nhé.",
@@ -620,7 +671,7 @@ async function runAgentCore(
       return result;
     }
     if (services.toolAgent && !request.selectedProduct)
-      return runToolAgent(services.toolAgent, request.message, conversation, request.userId, sessionId, isChatAppChannel(request.platform) ? request.platform : "web");
+      return runToolAgent(services.toolAgent, request.message, conversation, request.userId, sessionId, isChatAppChannel(request.platform) ? request.platform : "web", monitor);
     // The full catalog (including sold-out items) lets the context say "tạm hết"
     // instead of letting the model guess a substitute; candidates stay orderable only.
     const [menu, catalogItems, categories, basket] = await Promise.all([
@@ -1422,7 +1473,8 @@ async function runToolAgent(
   conversation: ConversationTurn[],
   userId: string,
   sessionId: string,
-  channel: "web" | ChatAppChannel = "web",
+  channel: "web" | ChatAppChannel,
+  monitor: TurnMonitor,
 ): Promise<AgentCoreResult> {
   const [firstRead, categories] = await Promise.all([
     services.menuService.getMenuItems(),
@@ -1441,6 +1493,8 @@ async function runToolAgent(
   const budgetVnd = await toolTurnBudget(userId, sessionId, message);
   // Server rules that held back part of a proposal this turn (docs/business-rules.md), for the turn trace.
   const heldRules = new Set<string>();
+  // The same for the latest proposal only, for the admin monitor.
+  let lastHeld: MonitorRule[] = [];
   let pendingConfirmation: PendingConfirmation | null = null;
   let proposedActions: ProposedAction[] = [];
   let proposalExecution: ActionExecutionResult[] = [];
@@ -1630,7 +1684,9 @@ async function runToolAgent(
           : "Khách chưa có đơn nào.",
       };
     },
+    heldBy: () => lastHeld,
     async proposeChanges(requested: CartChange[]) {
+      lastHeld = [];
       // Run 7 (CV-02#3): the model proposed "xoá toàn bộ giỏ" on an empty cart, taking an unconfirmed
       // proposal for cart content. Clearing an empty cart is dropped and the model is told why.
       await readCatalog();
@@ -1695,6 +1751,11 @@ async function runToolAgent(
       // R-BUDGET-01: a proposal that raises the cart above the customer's budget is held back; the model gets the totals.
       const budget = budgetVnd === null || !pending.length ? null : budgetIncreaseCheck(budgetVnd, pending, cartLines, catalogItems);
       if (soldOut.length) heldRules.add("R-SOLDOUT-01");
+      lastHeld = [
+        ...(soldOut.length ? ["R-SOLDOUT-01" as const] : []),
+        ...(budget?.violation ? ["R-BUDGET-01" as const] : []),
+        ...(execution.some((row) => row.reason === QUANTITY_LIMIT_REASON) ? ["R-CART-04" as const] : []),
+      ];
       if (budget?.violation) {
         heldRules.add("R-BUDGET-01");
         const held = new Set(pending.map((action) => action.id));
@@ -1777,15 +1838,23 @@ async function runToolAgent(
       return catalogItems.map((item) => ({ id: item.id, name: item.name, price: item.price, available: item.isActive && item.isAvailable, retired: !item.isActive, category: categoryName.get(item.categoryId) }));
     },
   };
+  const versions = () => ({
+    modelId: services.localModel ? services.localModel.modelId || null : process.env.BEDROCK_MODEL_ID ?? null,
+    semanticVersion: SEMANTIC_VERSION,
+    catalogVersion: catalogFingerprint({ categories, items: catalogItems }).slice(0, 12),
+  });
+  const observe = (trace: ToolAgentTrace) => {
+    monitor.steps.push(...trace.steps);
+    monitor.tech = { calls: trace.calls, inputTokens: trace.inputTokens, outputTokens: trace.outputTokens, promptSha256: trace.promptSha256, ...versions() };
+  };
   try {
     const result = await agent.run(message, conversation, deps);
+    observe(result.trace);
     // Trace has counts, versions, tool names and rule codes only: never prompt or message text, and no customer id.
     console.info("tool_agent_turn", JSON.stringify({
       ...result.trace,
       aiProvider: (process.env.AI_PROVIDER || "mock").toLowerCase(),
-      modelId: services.localModel ? services.localModel.modelId || null : process.env.BEDROCK_MODEL_ID ?? null,
-      semanticVersion: SEMANTIC_VERSION,
-      catalogVersion: catalogFingerprint({ categories, items: catalogItems }).slice(0, 12),
+      ...versions(),
       heldRules: [...heldRules],
     }));
     return {
@@ -1801,7 +1870,9 @@ async function runToolAgent(
       ...(result.channelRequest ? { channelRequest: result.channelRequest } : {}),
     };
   } catch (error) {
-    const trace = (error as { trace?: unknown }).trace;
+    const trace = (error as { trace?: ToolAgentTrace }).trace;
+    if (trace) observe(trace);
+    else monitor.steps.push(serverStep("model_error", false));
     console.error("tool_agent_failure", error instanceof Error ? error.name : "unknown", trace ? JSON.stringify(trace) : "");
     return {
       reply: "Xin lỗi, hệ thống AI đang gặp sự cố. Vui lòng thử lại sau.",

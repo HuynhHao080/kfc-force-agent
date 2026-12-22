@@ -1709,6 +1709,9 @@ dialog::backdrop {
   position: sticky;
   top: 0;
   height: 100dvh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #6b5f57 transparent;
 }
 .admin-brand {
   font-size: 42px;
@@ -3623,6 +3626,24 @@ dialog::backdrop {
     animation: none;
   }
 }
+
+/* Giám sát AI */
+.monitor-panel { margin-top: 25px; min-width: 0; }
+.monitor-panel > .small { margin: 16px 0; line-height: 1.8; }
+.monitor-list, .monitor-steps { list-style: none; margin: 0; padding: 0; display: grid; }
+.monitor-list { gap: 14px; }
+.monitor-turn { min-width: 0; overflow-wrap: anywhere; }
+.monitor-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; margin-bottom: 10px; font-size: 16px; }
+.monitor-stopped { margin-left: auto; padding: 3px 10px; border-radius: 999px; background: #fde7ea; color: var(--red-dark); font-size: 13px; font-weight: 700; }
+.monitor-steps { gap: 2px; font-size: 15px; line-height: 1.5; }
+.monitor-steps li { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 12px; padding: 5px 8px; border-radius: 6px; }
+.monitor-steps li.stopped { background: #fde7ea; color: var(--red-dark); }
+.monitor-steps li.cart-changed { background: #e5f3e8; color: #14532d; }
+.monitor-actor { color: var(--muted); }
+.monitor-steps li.stopped .monitor-actor, .monitor-steps li.cart-changed .monitor-actor { color: inherit; }
+.monitor-rule { display: block; font-weight: 650; }
+.monitor-rule code { font-size: 12px; font-weight: 400; }
+.monitor-turn details { margin-top: 10px; }
 
 /* Hội thoại WhatsApp: nhân viên tiếp quản (#16, giai đoạn 6) */
 .conversations-panel { margin-top: 25px; min-width: 0; }

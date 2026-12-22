@@ -44,6 +44,7 @@ Video quay trên stack AWS (https://d3vnu4o5596hsb.cloudfront.net) với Haiku t
 2. Trên `/admin`: huỷ các đơn thử cũ để bảng bếp sạch; tạo trước một mã giảm giá cho cảnh 9 (tab Khuyến mãi).
 3. Trần trên AWS là **40 lượt gọi model mỗi ngày**; một lần quay khoảng 25–40 lượt (dưới 0,3 USD), nên mỗi ngày quay được khoảng một lần. Muốn quay lại nhiều lần trong ngày thì báo agent nâng trần (phải phát hành lại, cần duyệt). Ghi chi phí vào bảng của kế hoạch.
 4. Chuẩn bị sẵn ảnh cho cảnh 10 (xem bên dưới).
+   Từ bản phát hành có tab **Giám sát AI**: mở thêm `/admin` → **Giám sát AI** cạnh cửa sổ chat ở các cảnh 1 đến 6 để người xem thấy AI đề xuất, máy chủ kiểm tra và giỏ chỉ đổi khi khách bấm. Tab trống sau mỗi lần khởi động lại và khi chạy AI giả lập. Diễn tập trước câu "ngân sách 50k, lấy 3 pepsi đại" để có lượt chạm R-BUDGET-01; AI cũng có thể tự từ chối trước khi đề xuất, khi đó không có bước bị chặn.
 5. Không để lộ: mật khẩu admin, token, số tài khoản AWS, số điện thoại thật.
 
 ### Các cảnh
