@@ -17,9 +17,9 @@ export function telegramUserId(chatId: string, secret: string | undefined): stri
 /**
  * Chat id đã che cho trang nhân viên: "ID …" + 4 số cuối, đủ để phân biệt hai khách trùng tên.
  * Không che theo kiểu số điện thoại (maskPhone: "+84******123") vì chat id không phải số điện thoại.
- * Id từ 4 số trở xuống thành "ID ***" để không bao giờ hiện nguyên id.
+ * Id từ 5 số trở xuống thành "ID ***": hiện 4 số cuối thì gần như lộ nguyên id.
  */
 export function maskTelegramChatId(chatId: string): string {
   const digits = chatId.replace(/\D/g, "");
-  return digits.length <= 4 ? "ID ***" : "ID …" + digits.slice(-4);
+  return digits.length <= 5 ? "ID ***" : "ID …" + digits.slice(-4);
 }
