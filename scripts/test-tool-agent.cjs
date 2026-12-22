@@ -2508,3 +2508,67 @@ test("C-BR-7 on Telegram: the reply may only say KFC in the disclaimer, as on Wh
   assert.match(feedback, /không dùng chữ "KFC"/, "brandRestricted is set for telegram");
   assert.equal(result.reply, "Quán không bán Coca, bạn lấy Pepsi nhé?");
 });
+
+/** Runs a turn and returns the trace the server logged for it. */
+async function tracedTurn(model, userId, message, extra) {
+  const logged = [], info = console.info;
+  console.info = (label, payload) => { if (label === "tool_agent_turn") logged.push(JSON.parse(payload)); };
+  try { const result = await turn(model, userId, message, extra); return { result, steps: logged.at(-1).steps }; } finally { console.info = info; }
+}
+const kinds = (steps) => steps.map((step) => step.kind);
+
+test("102 monitor steps: a rejected reply and its rewrite appear in order with the rule that rejected it", async () => {
+  const { steps } = await tracedTurn(scripted([
+    tool("search_menu", { query: "pepsi" }),
+    text("Pepsi (Đại) giá 10.000 ₫ nhé."),
+    text("Pepsi (Đại) giá 20.000 ₫ nhé."),
+  ]), user(), "pepsi đại bao nhiêu tiền");
+  assert.deepEqual(kinds(steps), ["tool", "reply_written", "reply_rejected", "reply_written", "reply_ok"]);
+  assert.deepEqual(steps[0], { actor: "ai", kind: "tool", ok: true, tool: "search_menu" });
+  assert.deepEqual(steps[2], { actor: "server", kind: "reply_rejected", ok: false, rules: ["R-REPLY-01"] });
+});
+
+test("103 monitor steps: held, partly held and refused proposals are told apart; the model's tool result gains nothing", async () => {
+  const menu = await services.menuService.getMenuItems();
+  const byName = (n) => menu.find((i) => i.name.normalize("NFC") === n);
+  const pepsi = byName("Pepsi (Đại)"), shrimp = byName("Burger Tôm");
+  const propose = (...changes) => tool("propose_cart_change", { changes });
+  const add = (item, quantity) => ({ action: "add", item_id: item.id, quantity });
+  let payload;
+  const over = await tracedTurn(scripted([
+    propose(add(pepsi, 3)),
+    (messages) => { payload = lastToolResult(messages); return text("Mình chưa đề xuất được vì vượt ngân sách. Bạn muốn chọn ít hơn không?"); },
+  ]), user(), "ngân sách 50k, lấy 3 pepsi đại");
+  assert.deepEqual(kinds(over.steps), ["tool", "proposal_held", "reply_written", "reply_ok"]);
+  assert.deepEqual(over.steps[1], { actor: "server", kind: "proposal_held", ok: false, rules: ["R-BUDGET-01"] });
+  assert.deepEqual(Object.keys(payload).sort(), ["blocked", "items", "note", "status", "summary"], "nothing new reaches the model");
+
+  const tooMany = await tracedTurn(scripted([propose(add(pepsi, 101)), text("Mỗi món tối đa 100 phần một lần. Bạn muốn lấy bao nhiêu?")]), user(), "cho nhiều pepsi đại");
+  assert.deepEqual(tooMany.steps[1], { actor: "server", kind: "tool_invalid", ok: false, rules: ["R-CART-04"] });
+
+  await services.adminService.setAvailability(shrimp.id, false);
+  try {
+    const partly = await tracedTurn(scripted([
+      propose(add(pepsi, 1), add(shrimp, 1)),
+      text("Burger Tôm đang tạm hết. Mình đã chuẩn bị đề xuất thêm 1 × Pepsi (Đại). Bạn bấm “Xác nhận thao tác” nhé."),
+    ]), user(), "cho 1 pepsi đại với 1 burger tôm");
+    assert.deepEqual(partly.steps[1], { actor: "server", kind: "proposal_partial", ok: false, rules: ["R-SOLDOUT-01"] });
+  } finally {
+    await services.adminService.setAvailability(shrimp.id, true);
+  }
+
+  const clean = await tracedTurn(scripted([
+    propose(add(pepsi, 1)),
+    text("Mình đã chuẩn bị đề xuất thêm 1 × Pepsi (Đại). Bạn bấm “Xác nhận thao tác” nhé."),
+  ]), user(), "cho 1 pepsi đại");
+  assert.deepEqual(kinds(clean.steps), ["tool", "proposal_accepted", "reply_written", "reply_ok"]);
+});
+
+test("104 monitor labels: every reply rule in the guard has a Vietnamese explanation", () => {
+  const { RULE_LABELS } = require("../src/lib/agent/turn-steps.ts");
+  const source = fs.readFileSync(path.join(__dirname, "../src/lib/agent/tool-agent/reply-guard.ts"), "utf8");
+  const codes = [...new Set(source.match(/R-REPLY-\d+/g))];
+  assert.equal(codes.length, 6);
+  for (const code of [...codes, "R-CART-01", "R-CART-02", "R-CART-03", "R-CART-04", "R-SOLDOUT-01", "R-BUDGET-01"])
+    assert.ok(RULE_LABELS[code]?.length > 10, code);
+});

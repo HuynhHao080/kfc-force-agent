@@ -47,7 +47,7 @@ import {
 } from "@/lib/agent/providers/llm-provider";
 import { ToolExecutionContext, ToolResult } from "@/lib/agent/tools/agent-tool";
 import { toolRegistry } from "@/lib/agent/tools/tool-registry";
-import { getToolMapping, LARGE_QUANTITY_FROM, largeQuantityNote, PolicyEngine } from "@/lib/policy/policy-engine";
+import { getToolMapping, LARGE_QUANTITY_FROM, largeQuantityNote, PolicyEngine, QUANTITY_LIMIT_REASON } from "@/lib/policy/policy-engine";
 import { systemPrompt } from "@/lib/agent/prompts/system-prompt";
 import { catalogContext } from "./catalog-context";
 import { resolveMenuMention } from "./understanding/menu-resolver";
@@ -65,6 +65,7 @@ import { chatProducts } from "./chat-products";
 import { productFollowup } from "./product-followup";
 import { runPlanningLoop } from "./planning-loop";
 import { startAgentRun, updateAgentRun } from "./run-status";
+import type { MonitorRule } from "./turn-steps";
 import {
   buildPlanSummary,
   planReply,
@@ -1441,6 +1442,8 @@ async function runToolAgent(
   const budgetVnd = await toolTurnBudget(userId, sessionId, message);
   // Server rules that held back part of a proposal this turn (docs/business-rules.md), for the turn trace.
   const heldRules = new Set<string>();
+  // The same for the latest proposal only, for the admin monitor.
+  let lastHeld: MonitorRule[] = [];
   let pendingConfirmation: PendingConfirmation | null = null;
   let proposedActions: ProposedAction[] = [];
   let proposalExecution: ActionExecutionResult[] = [];
@@ -1630,7 +1633,9 @@ async function runToolAgent(
           : "Khách chưa có đơn nào.",
       };
     },
+    heldBy: () => lastHeld,
     async proposeChanges(requested: CartChange[]) {
+      lastHeld = [];
       // Run 7 (CV-02#3): the model proposed "xoá toàn bộ giỏ" on an empty cart, taking an unconfirmed
       // proposal for cart content. Clearing an empty cart is dropped and the model is told why.
       await readCatalog();
@@ -1695,6 +1700,11 @@ async function runToolAgent(
       // R-BUDGET-01: a proposal that raises the cart above the customer's budget is held back; the model gets the totals.
       const budget = budgetVnd === null || !pending.length ? null : budgetIncreaseCheck(budgetVnd, pending, cartLines, catalogItems);
       if (soldOut.length) heldRules.add("R-SOLDOUT-01");
+      lastHeld = [
+        ...(soldOut.length ? ["R-SOLDOUT-01" as const] : []),
+        ...(budget?.violation ? ["R-BUDGET-01" as const] : []),
+        ...(execution.some((row) => row.reason === QUANTITY_LIMIT_REASON) ? ["R-CART-04" as const] : []),
+      ];
       if (budget?.violation) {
         heldRules.add("R-BUDGET-01");
         const held = new Set(pending.map((action) => action.id));
