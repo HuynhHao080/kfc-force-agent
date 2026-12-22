@@ -42,7 +42,7 @@ Kênh WhatsApp bổ sung các yêu cầu tuân thủ ghi trong [bảng tuân th�
 
 **Yêu cầu phi chức năng và giới hạn.**
 
-- An toàn giao dịch quan trọng hơn tốc độ: chấp nhận agent trả lời chậm hơn (trung vị khoảng 3,7 giây so với 1,1 giây của baseline, xem chương 5) để không có giỏ sai hay đơn trái phép.
+- Xác nhận giao dịch làm tăng độ trễ. Trên v7, trung vị phản hồi là 3,7 giây ở hệ thống đề xuất và 1,1 giây ở baseline. Hệ thống ghi nhận 0/29 lượt đổi giỏ khi chưa xác nhận. Bước đặt đơn được kiểm thử riêng ở chương 5.
 - Tái lập: test và CI chạy bằng model giả, không cần tài khoản cloud.
 - Chưa có số đo chứng minh tải lớn, độ sẵn sàng hay khả năng phục vụ khách thật; hệ thống chạy một tiến trình.
 
