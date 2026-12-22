@@ -16,6 +16,7 @@ import { CatalogAuditPanel } from "./catalog-audit-panel";
 import { PromotionPanel } from "./promotion-panel";
 import { SalesReportPanel } from "./sales-report-panel";
 import { FeedbackPanel } from "./feedback-panel";
+import { AgentMonitorPanel } from "./agent-monitor-panel";
 import { ConversationsPanel } from "./conversations-panel";
 import { ShopSettingsPanel } from "./shop-settings-panel";
 import { KitchenBoardPanel } from "./kitchen-board-panel";
@@ -47,7 +48,7 @@ export function AdminConsole() {
   const [dashboard, setDashboard] = useState(emptyDashboard);
   const [menu, setMenu] = useState<AdminCatalog>({ items: [], categories: [] });
   const [tab, setTab] = useState<
-    "orders" | "menu" | "reports" | "audit" | "promotions" | "kitchen" | "shop" | "feedback" | "conversations"
+    "orders" | "menu" | "reports" | "audit" | "promotions" | "kitchen" | "shop" | "feedback" | "conversations" | "monitor"
   >("orders");
   const [audit, setAudit] = useState<CatalogAuditEntry[]>([]);
   const [selected, setSelectedState] = useState<OrderDetail | null>(null);
@@ -429,6 +430,9 @@ export function AdminConsole() {
           <button aria-current={tab === "conversations" ? "page" : undefined} onClick={() => setTab("conversations")}>
             09 <span>Hội thoại</span>
           </button>
+          <button aria-current={tab === "monitor" ? "page" : undefined} onClick={() => setTab("monitor")}>
+            10 <span>Giám sát AI</span>
+          </button>
         </nav>
         <div className="admin-side-bottom">
           <span>GRADUATION PROJECT</span>
@@ -445,7 +449,7 @@ export function AdminConsole() {
           <div>
             <span className="eyebrow">FORCE AGENT DEMO / QUẢN TRỊ</span>
             <h1>
-              {tab === "conversations" ? "Khi khách cần người thật." : tab === "feedback" ? "Sau bữa ăn, lắng nghe khách." : tab === "shop" ? "Mở cửa đúng lúc. Nhận đơn đúng điều kiện." : tab === "kitchen" ? "Nhịp bếp. Theo từng đơn." : tab === "orders"
+              {tab === "monitor" ? "AI đề xuất. Máy chủ quyết định." : tab === "conversations" ? "Khi khách cần người thật." : tab === "feedback" ? "Sau bữa ăn, lắng nghe khách." : tab === "shop" ? "Mở cửa đúng lúc. Nhận đơn đúng điều kiện." : tab === "kitchen" ? "Nhịp bếp. Theo từng đơn." : tab === "orders"
                 ? "Bếp sẵn sàng. Đơn lên thôi."
                 : tab === "menu"
                   ? "Thực đơn, theo cách của bạn."
@@ -546,8 +550,7 @@ export function AdminConsole() {
           <>
             <div className="admin-session-bar">
               <p>
-                Phạm vi thống kê: tối đa {dashboard.stats.sampleLimit} đơn gần
-                nhất.
+                {tab !== "monitor" && `Phạm vi thống kê: tối đa ${dashboard.stats.sampleLimit} đơn gần nhất.`}
               </p>
               <div>
                 <button
@@ -660,7 +663,7 @@ export function AdminConsole() {
                 </p>
               </section>
             )}
-            <section className="admin-stats" aria-label="Tổng quan đơn hàng">
+            {tab !== "monitor" && <section className="admin-stats" aria-label="Tổng quan đơn hàng">
               {[
                 ["Đơn ghi nhận", stats.totalOrders, "Tất cả trạng thái"],
                 ["Đang xử lý", stats.activeOrders, "Chưa hoàn tất / huỷ"],
@@ -677,7 +680,7 @@ export function AdminConsole() {
                   <small>{hint}</small>
                 </article>
               ))}
-            </section>
+            </section>}
             {tab === "orders" && (
               <section className="admin-orders">
                 <div className="admin-order-list">
@@ -1032,6 +1035,7 @@ export function AdminConsole() {
             )}
             {tab === "feedback" && <FeedbackPanel onExpired={clearStaffView} onChanged={announce} />}
             {tab === "conversations" && <ConversationsPanel onExpired={clearStaffView} onChanged={setNotice} />}
+            {tab === "monitor" && <AgentMonitorPanel onExpired={clearStaffView} />}
             {tab === "shop" && <ShopSettingsPanel onExpired={clearStaffView} onChanged={announce} />}
             {tab === "kitchen" && <KitchenBoardPanel onExpired={clearStaffView} locked={busy}
               onMenuChanged={() => { announce(); void refresh().catch(() => undefined); }}

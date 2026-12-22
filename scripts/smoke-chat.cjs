@@ -3146,6 +3146,15 @@ async function main() {
       }
       assert.equal((await fetch(base + "/api/admin/kitchen", { method: "POST", headers: { Cookie: kitchenStaff } })).status, 405);
     });
+    await check("AI monitor is staff-only, read-only, no-store and says when the tool agent is off", async () => {
+      assert.equal((await request("", "/api/admin/agent-turns")).status, 401);
+      assert.equal((await request(cancellationOwner, "/api/admin/agent-turns")).status, 401);
+      const response = await fetch(base + "/api/admin/agent-turns", { headers: { Cookie: kitchenStaff } });
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get("cache-control"), /private, no-store/);
+      assert.deepEqual(await response.json(), { active: false, turns: [] });
+      assert.equal((await fetch(base + "/api/admin/agent-turns", { method: "POST", headers: { Cookie: kitchenStaff } })).status, 405);
+    });
     await check("kitchen lanes follow pickup and delivery workflows, filter consistently and survive restart", async () => {
       const owner = await guest(), available = (await request(owner, "/api/menu")).data.items[0], placed = [];
       const initial = (await request(kitchenStaff, "/api/admin/kitchen")).data;
