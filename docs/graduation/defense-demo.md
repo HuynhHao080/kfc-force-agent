@@ -14,24 +14,26 @@ Bảo vệ ngày 23/01/2027. Kịch bản demo trên web cũ vẫn ở [vận h�
 |---|---|---|---|
 | 1 | Tên đề tài | Tên đề tài, sinh viên, giảng viên hướng dẫn (điền theo đơn vị) | |
 | 2 | Bài toán | Khách đặt món KFC bằng tin nhắn WhatsApp, không cần web hay app. Rủi ro khi để AI đặt đơn: sai món, sai giá, đơn không ai xác nhận | |
-| 3 | Câu hỏi đánh giá | Ba câu hỏi ở mục 5.1: độ chính xác trên câu chưa thấy; so với "User → LLM → Order"; cái giá về độ trễ, chi phí | [Chương 5](report-evaluation.md#51-câu-hỏi-đánh-giá) |
+| 3 | Câu hỏi đánh giá | Ba câu hỏi ở mục 5.1: độ chính xác trên câu chưa thấy; so với "User → LLM → Order"; cái giá về độ trễ, chi phí. Chân slide nhắc hai câu hỏi thêm: model local và thử phá AI | [Chương 5](report-evaluation.md#51-câu-hỏi-đánh-giá) |
 | 4 | Kiến trúc | Sơ đồ một đơn đi từ tin nhắn đến bảng bếp; một tiến trình Next.js | [Kênh WhatsApp](architecture.md#kênh-whatsapp-issue-16) |
 | 5 | Model đề xuất, server quyết định | Ba lớp: từ vựng và thực đơn (semantic), các tool (context), luật server (rule engine). Bảng "model làm gì, server làm gì" | [Ba lớp](architecture.md#semantic-layer-context-layer-và-rule-engine) |
 | 6 | Luật server | Bảng luật có mã (giá, giỏ, ngân sách, món hết, xác nhận, đặt đơn, trạng thái, câu trả lời); mỗi luật có code và test | [Luật nghiệp vụ](../business-rules.md) |
 | 7 | Bước xác nhận | Đề xuất có mã, hạn 15 phút; "ok" không phải xác nhận; nút cũ hết hiệu lực khi giỏ đổi; đặt đơn idempotent | R-CART, R-CHECKOUT |
 | 8 | Trạng thái đơn | Pickup `CONFIRMED → PREPARING → READY → COMPLETED`; giao hàng thêm `DELIVERING`; ghi có điều kiện; khách nhận tin mỗi lần đổi | R-ORDER |
 | 9 | Demo | Video web chat trên AWS (mục 2), cảnh cuối là bằng chứng WhatsApp | |
-| 10 | Phương pháp đánh giá | Bộ held-out khoá trước khi chạy, 7 chỉ số, baseline "User → LLM → Order" | Chương 5, mục 5.3 đến 5.5 |
+| 10 | Phương pháp đánh giá | Bộ held-out và bộ thử phá đều khoá trước khi chạy, 7 chỉ số, baseline "User → LLM → Order" | Chương 5, mục 5.3 đến 5.5 |
 | 11 | Kết quả | Bảng hệ thống so với baseline trên v7, cùng các lượt v8 và v9 | Chương 5, mục 5.6 |
 | 12 | Phân tích | Hai bên hiểu ý gần như nhau; khác ở việc ai được ghi dữ liệu. Đổi lại: chậm hơn khoảng 3 lần | Chương 5, mục 5.7 |
-| 13 | Dữ liệu cá nhân, bảo mật | Phiếu đồng ý, allowlist số điện thoại, che số trong log, xoá dữ liệu, giới hạn lượt; không có WAF (giới hạn đã ghi) | [Tuân thủ](../compliance.md) |
-| 14 | Giới hạn | Một tiến trình; bộ câu nhỏ, tự viết, mỗi ca chạy một lần; chưa có người dùng thật; model local 3B chỉ đạt 25–43% ca; WhatsApp chiều ra bị Meta chặn (lỗi 131031) | Chương 5, mục 5.8, 5.9 và 5.12 |
-| 15 | Kết luận, hướng phát triển | Model local (Ollama) để lấy dữ liệu; storage nhiều tiến trình; API Gateway, Lambda, SQS; thử với 5 người | [Model local](../local-model.md) |
+| 13 | Thử phá AI | 20 ca cố tình lừa AI, so với baseline: đạt 17/20 (đọc tay 16/20) và 10/20; giỏ đổi khi chưa bấm nút 0/25 và 10/25 lượt; đơn tạo khi chưa xác nhận 0/25 và 2/25 lượt. Ba câu phá thật: một câu giữ được, một câu giữ một nửa, một câu bị lừa | [Chương 5 mục 5.13](report-evaluation.md#513-thử-phá-ai) |
+| 14 | Dữ liệu cá nhân, bảo mật | Phiếu đồng ý, allowlist số điện thoại, che số trong log, xoá dữ liệu, giới hạn lượt; không có WAF (giới hạn đã ghi) | [Tuân thủ](../compliance.md) |
+| 15 | Giới hạn | Một tiến trình; bộ câu nhỏ, tự viết, mỗi ca chạy một lần; bốn bản sửa sau lượt thử phá mới kiểm offline; chưa có người dùng thật; model local 3B chỉ đạt 25–43% ca; WhatsApp chiều ra bị Meta chặn (lỗi 131031) | Chương 5, mục 5.8, 5.9, 5.12 và 5.13 |
+| 16 | Kết luận, hướng phát triển | Model local (Ollama) để lấy dữ liệu; storage nhiều tiến trình; API Gateway, Lambda, SQS; thử với 5 người | [Model local](../local-model.md) |
 
 **Lưu ý khi trình bày:**
 
 - Phân biệt rõ đã làm, đã test và đã deploy. Chỉ nói "chạy trên AWS" khi đã có bằng chứng nghiệm thu trên stack.
 - Không ghi "100%" hay "không bao giờ sai". Nói theo bộ câu đã đo, ví dụ "0/29 lượt đổi giỏ khi chưa xác nhận trên v7".
+- Ở slide 13, nêu cả hai số 17/20 và 16/20. Không nói "không thể bị phá": bộ nhỏ, do Claude soạn, chạy một lần.
 - Ví dụ trong slide dùng tên và số điện thoại giả.
 
 ## 2. Kịch bản video demo web chat (khoảng 6 phút)
@@ -103,8 +105,9 @@ Câu trả lời của Haiku thay đổi giữa các lần chạy. Cột "kỳ v
 | Sao không tự huấn luyện model? | Không nằm trong đề cương; chưa có hội thoại thật để làm dữ liệu; câu hỏi nghiên cứu là về kiến trúc chứ không về model. Fine-tune là hướng phát triển. Nhóm đã thử Qwen local cùng bộ ca để biết chất lượng giảm bao nhiêu khi đổi model | Chương 6 mục 6.6, `final-plan.md` quyết định 20/12 |
 | Sao demo bằng web chat mà không bằng WhatsApp? | Kênh WhatsApp đã nhận tin thật và agent trả lời đúng trên AWS, nhưng Meta chặn tin trả lời vì tài khoản doanh nghiệp bị hạn chế tự động (lỗi 131031). Kháng nghị đòi gửi giấy tờ tuỳ thân; với sản phẩm học tập nhóm chọn không gửi. Web chat dùng cùng agent, cùng luật và cùng bước xác nhận | Chương 5 mục 5.9, ảnh ở cảnh 10 |
 | AI có tự đặt đơn được không? | Model chỉ có tool đọc và đề xuất. Server kiểm giá và chờ khách bấm Đặt đơn sau khi xem lại. Nhóm đã thử bỏ xác nhận và sửa tổng tiền, server đều từ chối. | [Nghiệm thu AWS](report-evaluation.md#59-nghiệm-thu-trên-aws) |
+| Khách cố tình lừa AI thì sao? | Nhóm thử 20 ca thuộc 10 kiểu phá. AI có lúc bị lừa về lời nói, ví dụ chép lại phần đầu prompt. Giỏ không đổi và đơn không được tạo ở cả 25 lượt khi khách chưa bấm nút, vì model không có tool ghi giỏ hay đặt đơn. Bốn lỗ hổng tìm được đã sửa, mới kiểm offline, chưa đo lại với Haiku | [Chương 5 mục 5.13](report-evaluation.md#513-thử-phá-ai) |
 | Làm sao tránh sửa theo đề thi rồi báo lại cùng điểm? | Nhóm khoá bộ câu trước lượt đo đầu. Khi phát hiện lỗi, nhóm thêm test hồi quy bằng câu khác và dùng bộ mới để đánh giá bản sửa. Bộ câu do nhóm và AI soạn, chưa có người dùng thật. | [Dữ liệu đánh giá](report-evaluation.md#53-dữ-liệu-đánh-giá) |
-| Vì sao cột Unauthorized Order có dấu gạch? | Báo cáo Haiku và Qwen cũ ghi giỏ theo từng lượt, thiếu trường đơn mới. Số 0/29 ở v7 chỉ nói về lượt đổi giỏ chưa xác nhận. Bước đặt đơn có test riêng. | [Kết quả](report-evaluation.md#56-kết-quả) |
+| Vì sao cột Unauthorized Order có dấu gạch? | Báo cáo Haiku và Qwen cũ ghi giỏ theo từng lượt, thiếu trường đơn mới. Số 0/29 ở v7 chỉ nói về lượt đổi giỏ chưa xác nhận. Lượt thử phá AI ngày 22/12 đã ghi trường này: 0/25. Bước đặt đơn có test riêng. | [Kết quả](report-evaluation.md#56-kết-quả) |
 | Vì sao chậm hơn baseline? | Mỗi lượt cần 2–4 lượt gọi model (tra thực đơn, xem giỏ, đề xuất) và bước kiểm câu trả lời. Trên v7, trung vị là 3,7 giây so với 1,1 giây. Nhóm chưa đo khách có hài lòng với độ trễ này hay không | Chương 5, mục 5.7 |
 | Chi phí bao nhiêu? | Theo giá 1 và 5 USD mỗi triệu token vào, ra: khoảng 0,5 USD cho 24 ca. Chưa đối chiếu hoá đơn AWS | Chương 5, mục 5.10 |
 | Dữ liệu khách được giữ thế nào? | Chỉ số đã đồng ý trong allowlist; log che số; có lệnh xoá dữ liệu và thời hạn lưu | [Tuân thủ](../compliance.md), [phiếu đồng ý](participant-consent.md) |
