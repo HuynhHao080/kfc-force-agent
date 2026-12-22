@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-require-imports -- B1 (docs/graduation/final-plan.md): the six demo scenarios of the thesis proposal, end to end on WhatsApp, the main channel. Tool-agent path with a scripted model, real KFC catalog, signed webhook, fake Graph API, no network. The scripted model stands in for Haiku: these tests check what the server does with each step; understanding is measured with Haiku on tests/data/agent-hard/demo-scenarios.vi.json. */
+/* eslint-disable @typescript-eslint/no-require-imports -- Defense scenarios using a scripted model, the bundled catalog, and local data. WhatsApp calls the signed webhook with a fake Graph API. Web exercises the chat, checkout and kitchen services. */
 require("./offline-network-guard.cjs");
 const os = require("node:os"), fs = require("node:fs"), path = require("node:path");
 Object.assign(process.env, {
@@ -29,6 +29,7 @@ const { channelUserId } = require("../src/lib/channels/whatsapp/identity.ts");
 const { BUTTON } = require("../src/lib/channels/messages.ts");
 const { QUANTITY_LIMIT_REASON } = require("../src/lib/policy/policy-engine.ts");
 const { validateHardDataset } = require("./hard-case-eval-core.cjs");
+const { createOrderSchema } = require("../src/lib/validation/order.ts");
 
 const runtime = localWhatsAppRuntime(readWhatsAppConfig());
 let seq = 0;
@@ -143,6 +144,67 @@ test("Demo 1 + 5: natural ordering with a change mid-sentence, then review, expl
   assert.equal(orders[0].status, "CONFIRMED");
   assert.equal(orders[0].total, total, "the order total is the server price, not anything the model said");
   assert.ok((await services.adminService.kitchen()).cards.some((card) => card.id === orders[0].id), "the order reaches the kitchen board");
+});
+
+test("Web defense: replace two sodas, reject the old cart, and place one kitchen order", async () => {
+  const userId = "defense-web-" + crypto.randomUUID();
+  const chat = { platform: "web", userId, sessionId: userId };
+  const menu = await services.menuService.getMenuItems();
+  const pepsi = itemNamed({ items: menu }, "Pepsi (Lon)");
+  const sevenUp = itemNamed({ items: menu }, "7Up (Lon)");
+  assert.equal(pepsi.price, sevenUp.price, "the swap must keep the same total to exercise the cart signature");
+  await services.cartService.addMenuItem(userId, pepsi, 2);
+  const original = await services.cartService.getCartView(userId);
+
+  script([
+    tools(["view_cart", {}], ["search_menu", { query: "7up lon" }]),
+    (messages) => {
+      const [cart, search] = toolResults(messages);
+      assert.deepEqual(cart.lines.map(({ item_id, quantity }) => [item_id, quantity]), [[pepsi.id, 2]]);
+      const replacement = itemNamed(search, "7Up (Lon)");
+      return tool("propose_cart_change", {
+        changes: [{ action: "remove", item_id: pepsi.id }, { action: "add", item_id: replacement.id, quantity: 2 }],
+      });
+    },
+    text("Mình đã chuẩn bị đề xuất. Bạn kiểm tra rồi bấm “Xác nhận thao tác” nhé."),
+  ]);
+
+  const proposed = await services.chatService.processChat({ ...chat, message: "đổi pepsi thành 7up lon nha" });
+  assert.equal(proposed.requiresConfirmation, true);
+  assert.ok(proposed.pendingConfirmation?.id);
+  assert.equal((await services.cartService.getCartView(userId)).signature, original.signature);
+  assert.deepEqual(await services.orderService.getUserOrders(userId), []);
+
+  noModel();
+  await services.chatService.processChat({
+    ...chat, message: "Xác nhận", confirm: true, confirmationId: proposed.pendingConfirmation.id,
+  });
+  const current = await services.cartService.getCartView(userId);
+  assert.deepEqual(current.items.map(({ menuItemId, quantity }) => [menuItemId, quantity]), [[sevenUp.id, 2]]);
+  assert.equal(current.cart.total, original.cart.total);
+  assert.notEqual(current.signature, original.signature);
+
+  const purchase = createOrderSchema.parse({
+    cartId: current.cart.id, cartSignature: current.signature, customerName: "Khách thử web", phone: "0900000001",
+    fulfillment: "pickup", idempotencyKey: crypto.randomUUID(), expectedTotal: current.cart.total, confirm: true,
+  });
+  await assert.rejects(
+    services.checkoutService.checkout(userId, { ...purchase, cartSignature: original.signature }),
+    { code: "CART_CHANGED" },
+  );
+  assert.deepEqual(await services.orderService.getUserOrders(userId), []);
+
+  const order = await services.checkoutService.checkout(userId, purchase);
+  const retried = await services.checkoutService.checkout(userId, purchase);
+  assert.equal(retried.id, order.id);
+  assert.equal(order.total, 2 * sevenUp.price);
+  const orders = await services.orderService.getUserOrders(userId);
+  assert.deepEqual(orders.map(({ id }) => id), [order.id]);
+
+  const cards = (await services.adminService.kitchen("pickup")).cards.filter(({ id }) => id === order.id);
+  assert.deepEqual(cards.map(({ status, items }) => ({ status, items })), [{
+    status: "CONFIRMED", items: [{ menuItemId: sevenUp.id, name: sevenUp.name, quantity: 2 }],
+  }]);
 });
 
 test("Demo 2: add a Pepsi (the size is asked), then 'à thôi bỏ Pepsi' removes exactly that line", async () => {
