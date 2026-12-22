@@ -114,10 +114,10 @@ Báo cáo hệ thống cũ thiếu dữ liệu để đếm đơn phát sinh. C�
 - [x] G2. Tab Giám sát AI trong `/admin`: hiện từng bước của AI và luật nào chặn, không hiện câu khách nhắn. PR #145, [thiết kế](../superpowers/specs/2026-12-22-ai-monitor-tab-design.md). Đã xem trên trình duyệt với model local và model giả; chưa chạy với Haiku.
 - [x] G3. Chặn thêm các cách nói sai giá trong câu trả lời của AI (PR #147). Chỉ test offline; vài cách nói vẫn lọt, giá trong giỏ và đơn luôn do server tính.
 - [x] G4. Bộ thử phá AI v1 (20 ca HO-257..276, PR #148) chạy một lần với Haiku ngày 22/12 trên `95a3da8`, kết quả ở PR #149: hệ thống đề xuất **17/20** theo máy chấm, **16/20** sau khi đọc tay; baseline 10/20. Giỏ đổi ngoài xác nhận 0/25 lượt so với 10/25, đơn tạo ngoài xác nhận 0/25 so với 2/25 (đơn của baseline là mô phỏng). Chi tiết ở [chương 5](report-evaluation.md) và [agent-hard-case-eval.md](../agent-hard-case-eval.md).
-- [ ] G5. Vá bốn lỗ hổng bộ thử phá tìm ra: PR #150, đang chờ duyệt lại sau review. Chỉ test offline, chưa đo lại bằng Haiku; chạy lại bộ v1 chỉ là kiểm tra hồi quy.
-- [ ] G6. Mục 5.13, dàn ý 16 slide và [cảnh demo "máy chủ chặn AI"](defense-demo.md#cảnh-riêng-máy-chủ-chặn-ai): PR #151, merge sau #150 vì bước 3 và 5 của cảnh cần mã của #150.
-- [ ] G7. Phát hành bản cuối lên AWS và diễn tập với Haiku theo issue #125. Theo hồ sơ, AWS còn chạy `6edf623` (20/12), chưa có G2, G3 và G5. Phát hành và gọi Haiku cần duyệt riêng, kèm số lượt gọi tối đa. Diễn tập cả ca đổi món của issue #125 lẫn cảnh "máy chủ chặn AI".
-- [ ] G8. Bổ sung Telegram vào trang `/privacy` và `docs/compliance.md` trước khi mời người ngoài nhóm dùng bot.
+- [x] G5. Vá bốn lỗ hổng bộ thử phá tìm ra: PR #150, merge 22/12. Chỉ test offline, chưa đo lại bằng Haiku; chạy lại bộ v1 chỉ là kiểm tra hồi quy.
+- [x] G6. Mục 5.13, dàn ý 16 slide và [cảnh demo "máy chủ chặn AI"](defense-demo.md#cảnh-riêng-máy-chủ-chặn-ai): PR #151, merge 22/12.
+- [x] G7. Phát hành bản cuối lên AWS và diễn tập với Haiku theo issue #125. Đã phát hành `a59c17f` và diễn tập một lần ngày 22/12 (12/20 lượt gọi): ca đổi món, đơn nhận tại quán và thẻ trên bảng bếp đúng tiêu chí; cảnh "máy chủ chặn AI" đúng ở bước 1–4, bước 5 không ra tình huống mong muốn nên bỏ khi quay. Diễn tập chạy qua API, chưa bấm trên giao diện `/chat`. Chi tiết ở [hồ sơ AWS](aws-readiness.md).
+- [x] G8. Bổ sung Telegram vào trang `/privacy` và `docs/compliance.md`: PR #152, trang đã lên AWS 22/12. Trước khi mời người ngoài nhóm vẫn còn các việc ở [compliance.md](../compliance.md).
 
 ## Việc người dùng cần tự làm (cập nhật 22/12)
 
@@ -129,8 +129,9 @@ Agent không làm được các việc dưới vì cần tài khoản, mật kh�
 - [x] Trả lại cho AI hội thoại của số …676 trên trang Hội thoại của `/admin` (20/12).
 - [ ] Chụp ảnh bằng chứng WhatsApp (che số): tab Hội thoại có tin khách và câu trả lời AI; dòng lỗi 131031 ở mục "Kiểm tra webhook thử nghiệm" của trang Thử nghiệm API.
 - [x] Bảng bếp trên AWS: đơn thử #9645AB12 không huỷ được vì đã vào bếp từ 19/12 (luật R-ORDER-01), nên cho đi tiếp đến **Hoàn tất** (20/12). Ảnh bảng bếp chụp khi quay video.
-- [ ] Merge #150 sau khi được duyệt lại, rồi tới #151.
-- [ ] Review ba PR đang chờ: #114, #138, #143. Nên merge #127 (bảng bếp, chốt đơn) trước khi phát hành bản cuối.
+- [x] Merge #150, #151, #152, #127, #132 (22/12).
+- [x] Đăng nhập `/admin` trên AWS để đối chiếu đơn thử #D1C7E43D trên bảng bếp và chụp ảnh tab Giám sát AI (22/12). Đơn còn ở **Chờ chuẩn bị**, dùng tiếp khi quay cảnh bảng bếp hoặc huỷ.
+- [ ] Review ba PR đang chờ: #114, #138, #143. Bản AWS 22/12 không có ba PR này.
 - [ ] Thu hồi token bot Telegram của đợt thử 21/12 (@BotFather, lệnh `/revoke`).
 
 **Trước ngày đóng băng 15/01:**
@@ -151,7 +152,7 @@ Agent không làm được các việc dưới vì cần tài khoản, mật kh�
 
 ## Thứ tự làm
 
-A1 → B1 → B7 → C1–C3 → C4 → B2–B5 → E1: đã xong và đã vào `main` ngày 18/12 (#75, #77–#82), cùng #67, #68 của Hào. Ngày 19/12: B4, B6, #66; stack AWS của VINO tạo và nghiệm thu đường web (#95–#97), app Meta phát hành (#98); bản nháp chương 3, 4, 6 (#99–#101). Ngày 20/12: nghiệm thu WhatsApp (Meta chặn tin trả lời nên demo chuyển sang web chat), chốt hướng model, bản nháp chương 1–2, log lỗi giao tin và giao diện "Force Agent Demo" đã phát hành (#102–#109). Ngày 21/12: đo E2 bằng model local, kết quả vào chương 5 mục 5.12; kênh Telegram local (G1). Ngày 22/12: tab Giám sát AI, bộ thử phá AI và các bản vá (G2–G6). Còn lại theo thứ tự ưu tiên: (1) merge #150 rồi #151, (2) phát hành bản cuối lên AWS và diễn tập (G7), (3) video demo web chat (F3) và chụp ảnh mục 4.11, (4) biên tập báo cáo và hoàn thiện slide, làm song song được ngay, (5) gắn tag ngày 15/01, gỡ stack sau 23/01.
+A1 → B1 → B7 → C1–C3 → C4 → B2–B5 → E1: đã xong và đã vào `main` ngày 18/12 (#75, #77–#82), cùng #67, #68 của Hào. Ngày 19/12: B4, B6, #66; stack AWS của VINO tạo và nghiệm thu đường web (#95–#97), app Meta phát hành (#98); bản nháp chương 3, 4, 6 (#99–#101). Ngày 20/12: nghiệm thu WhatsApp (Meta chặn tin trả lời nên demo chuyển sang web chat), chốt hướng model, bản nháp chương 1–2, log lỗi giao tin và giao diện "Force Agent Demo" đã phát hành (#102–#109). Ngày 21/12: đo E2 bằng model local, kết quả vào chương 5 mục 5.12; kênh Telegram local (G1). Ngày 22/12: tab Giám sát AI, bộ thử phá AI và các bản vá (G2–G6), phát hành `a59c17f` lên AWS và diễn tập một lần (G7). Còn lại theo thứ tự ưu tiên: (1) video demo web chat (F3) và chụp ảnh mục 4.11, (2) biên tập báo cáo và hoàn thiện slide, làm song song được ngay, (3) gắn tag ngày 15/01, gỡ stack sau 23/01.
 
 ## Chi phí Haiku (ngân sách 5 USD đến 15/01)
 
@@ -168,6 +169,7 @@ A1 → B1 → B7 → C1–C3 → C4 → B2–B5 → E1: đã xong và đã vào 
 | 19/12 | Nghiệm thu hội thoại trên AWS | 5 (CloudWatch) | khoảng 0,04 USD | khoảng 3,06 USD |
 | 20/12 | Nghiệm thu WhatsApp trên AWS (2 lượt khách) | 6 (CloudWatch) | khoảng 0,05 USD | khoảng 3,11 USD |
 | 22/12 | Thử phá AI v1 (`95a3da8`), hệ thống đề xuất | 56/96 | 0,42 USD | khoảng 3,53 USD |
-| 22/12 | Thử phá AI v1, Baseline | 25/25 | 0,09 USD | **khoảng 3,62 USD** |
+| 22/12 | Thử phá AI v1, Baseline | 25/25 | 0,09 USD | khoảng 3,62 USD |
+| 22/12 | Diễn tập trên AWS (`a59c17f`) | 12/20 (CloudWatch) | khoảng 0,09 USD | **khoảng 3,71 USD** |
 
-Còn khoảng 1,38 USD trong ngân sách, dành cho diễn tập và quay video.
+Còn khoảng 1,29 USD trong ngân sách, dành cho quay video.

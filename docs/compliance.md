@@ -234,7 +234,7 @@ Bạn vừa gửi thông tin có vẻ nhạy cảm, mình đã che lại và kh�
 | Mã | Việc | Trạng thái |
 |---|---|---|
 | C-BR-1 | Tên hiển thị/ảnh/Business Profile là "Force Agent Demo", không logo KFC | App và hồ sơ doanh nghiệp đã đặt tên "Force Agent Demo"; ảnh đại diện chưa đặt |
-| C-TG-1 | Đặt đường dẫn `/privacy` làm chính sách của bot trong `@BotFather`, sau khi trang mới đã lên AWS | Chưa |
+| C-TG-1 | Đặt đường dẫn `/privacy` làm chính sách của bot trong `@BotFather`. Trang mới đã lên AWS ngày 22/12/2026 | Chưa |
 | C-TG-2 | Bật mã hoá ổ đĩa trên máy chạy thử Telegram | Chưa kiểm |
 | C-DP-5 | `CHANNEL_PURGE_AUTO=1` trong `.env.local` của máy chạy thử Telegram | Chưa kiểm |
 | C-DP-7 | Phiếu đồng ý (≥18 tuổi, Google Form) trước khi thêm số hoặc chat id vào allowlist; danh sách lưu ngoài repo | Nội dung phiếu và quy trình đã có (`docs/graduation/participant-consent.md`); chưa tạo form, chưa có phiếu đã ký |
