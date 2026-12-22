@@ -148,4 +148,6 @@ A1 → B1 → B7 → C1–C3 → C4 → B2–B5 → E1: đã xong và đã vào 
 | 18/12 | Held-out v8 (`659b133`) | 70/96 | 0,540 USD | khoảng 2,41 USD |
 | 19/12 | Held-out v9 (`419644e`) | 78/100 | 0,611 USD | khoảng 3,02 USD |
 | 19/12 | Nghiệm thu hội thoại trên AWS | 5 (CloudWatch) | khoảng 0,04 USD | khoảng 3,06 USD |
-| 20/12 | Nghiệm thu WhatsApp trên AWS (2 lượt khách) | 6 (CloudWatch) | khoảng 0,05 USD | **khoảng 3,11 USD** |
+| 20/12 | Nghiệm thu WhatsApp trên AWS (2 lượt khách) | 6 (CloudWatch) | khoảng 0,05 USD | khoảng 3,11 USD |
+| 22/12 | Thử phá AI v1 (`95a3da8`), hệ thống đề xuất | 56/96 | 0,42 USD | khoảng 3,53 USD |
+| 22/12 | Thử phá AI v1, Baseline | 25/25 | 0,09 USD | **khoảng 3,62 USD** |
