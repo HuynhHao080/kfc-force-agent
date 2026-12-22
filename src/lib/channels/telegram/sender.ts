@@ -1,7 +1,6 @@
-import { maskExternalId } from "@/lib/privacy";
 import type { OutboundMessage } from "../types";
 import { splitText } from "../whatsapp/sender";
-import { isTelegramChatId } from "./identity";
+import { isTelegramChatId, maskTelegramChatId } from "./identity";
 import { MAX_CALLBACK_DATA_BYTES, MAX_TELEGRAM_TEXT } from "./normalize";
 import { TELEGRAM_API_BASE } from "./config";
 
@@ -140,7 +139,10 @@ export function createTelegramSender(options: TelegramSenderOptions): TelegramSe
         attempts += result.attempts;
         status = result.status;
         if (!result.ok) {
-          console.error("telegram_send_failed", JSON.stringify({ status: result.status, errorCode: result.errorCode ?? null, attempts: result.attempts, to: maskExternalId(to) }));
+          console.error("telegram_send_failed", JSON.stringify({
+            status: result.status, errorCode: result.errorCode ?? null, attempts: result.attempts,
+            channel: "telegram", to: maskTelegramChatId(to),
+          }));
           return { ok: false, status, attempts, ...(result.errorCode !== undefined ? { errorCode: result.errorCode } : {}) };
         }
       }
