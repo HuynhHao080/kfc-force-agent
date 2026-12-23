@@ -201,6 +201,38 @@ function amounts(folded: string): { value: number; at: number; end: number }[] {
   return found;
 }
 
+/** "25k còn dư", "25.000 ₫ còn lại" in the reply as written: a comma or colon before "còn" ends the amount's phrase. */
+const AMOUNT_THEN_LEFT = /(?<=[\dkđ₫]|ngàn|nghìn|đồng|vnd)\s+còn (?:dư|lại|thừa)(?!\p{L})/giu;
+
+/**
+ * Amounts a sentence states as money left, with their position in the folded sentence: "còn dư 25k" and "25k còn dư".
+ * "45.000 ₫ còn dư 25.000 ₫" is the first form: the amount before the words is what was spent.
+ */
+function moneyLeft(sentence: string): { value: number; at: number }[] {
+  const folded = normalizeVietnamese(separateNumbers(sentence));
+  const found: { value: number; at: number }[] = [];
+  for (const match of folded.matchAll(REMAINDER)) {
+    const after = folded.slice(match.index + match[0].length);
+    const value = amounts(after).find(({ at }) => at === 0)?.value ?? (/^0\b/.test(after) ? 0 : undefined);
+    if (value !== undefined) found.push({ value, at: match.index });
+  }
+  for (const match of sentence.matchAll(AMOUNT_THEN_LEFT)) {
+    const after = normalizeVietnamese(separateNumbers(sentence.slice(match.index + match[0].length))).replace(/^(?:khoang|tam|gan|xap xi) /, "");
+    if (amounts(after).some(({ at }) => at === 0)) continue;
+    const before = normalizeVietnamese(separateNumbers(sentence.slice(0, match.index)));
+    const stated = amounts(before).at(-1);
+    if (stated && /^(?: (?:d|dong|vnd))?$/.test(before.slice(stated.end))) found.push({ value: stated.value, at: stated.at });
+  }
+  return found;
+}
+
+/** "lấy 2 món", "chọn được hai món" (folded): an offer to take several items of the list in the reply. */
+const TAKE_SEVERAL = / (?:lay|chon|them|mua|goi|ket hop) (?:(?:duoc|ca|them|luon) )*(\d+|hai|ba|bon|nam) mon(?= )/g;
+/** Words before an amount that make it the most those items may cost: "tổng ≤ 25k", "dưới 30k". */
+const SUM_LIMIT = / (?:tong|duoi|trong|toi da|khong qua)(?: (?:cong|tien|chi|la|khoang))* $/;
+/** "lấy 2 món thì vượt ngân sách": the reply itself says the items do not fit. */
+const SAYS_OVER = / (?:vuot|thieu|hon|can them|khong (?:du|vua)) /;
+
 /** "46.000 ₫) = 184.000 ₫" must read as two amounts, not one: separate digits joined only by symbols. */
 const separateNumbers = (value: string) => value.replace(/(\d)([^\p{L}\d]*[^\p{L}\d\s.,][^\p{L}\d]*)(?=\d)/gu, "$1 x ");
 
@@ -544,25 +576,22 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
       (ENOUGH_FOR_ITEM.test(shape) && amount.value < lineTotal))
       fail("R-REPLY-01", `Giá của "${hit.item.name}" là ${hit.item.price.toLocaleString("vi-VN")} ₫ mỗi phần. Số tiền ${amount.value.toLocaleString("vi-VN")} ₫ không khớp.`);
   }
+  // The server knows the total: the cart, or the cart after the proposal made in this turn. An empty cart leaves the whole budget.
+  const serverTotal = evidence.proposalTotal ?? evidence.cartTotal;
+  const counted = new Set([...(evidence.proposalItems ?? []), ...(evidence.cartItems ?? [])].map(normalizeVietnamese));
   if (evidence.budgetVnd !== undefined) {
     const total = listedTotals.length === 1 && quotedTotals.reduce((sum, quote) => sum + quote, 0) === listedTotals[0]
       ? listedTotals[0] : quotedTotals.length === 1 && referencedIds.length === 1 ? quotedTotals[0] : undefined;
     // Telegram 23/12: "còn dư 15.000 ₫" followed by two suggestions was blocked, because the total was guessed from the
-    // items named in the reply. The server knows the total: the cart, or the cart after the proposal made in this turn.
-    const serverTotal = evidence.proposalTotal ?? evidence.cartTotal;
-    const left = serverTotal ? evidence.budgetVnd - serverTotal : undefined;
-    const counted = new Set([...(evidence.proposalItems ?? []), ...(evidence.cartItems ?? [])].map(normalizeVietnamese));
+    // items named in the reply.
+    const left = serverTotal === undefined ? undefined : evidence.budgetVnd - serverTotal;
     let extraNamed = false;
     for (const sentence of sentences) {
-      const folded = normalizeVietnamese(separateNumbers(sentence));
-      const padded = ` ${folded} `;
+      const padded = ` ${normalizeVietnamese(separateNumbers(sentence))} `;
       // Items that are not in that total yet: naming one before the amount means its price is taken off too.
       const extras = findHits(padded, names).filter((hit) => !counted.has(hit.item.key));
-      for (const match of folded.matchAll(REMAINDER)) {
-        const after = folded.slice(match.index + match[0].length);
-        const amount = amounts(after).find(({ at }) => at === 0)?.value ?? (/^0\b/.test(after) ? 0 : undefined);
-        if (amount === undefined) continue;
-        const before = extras.filter((hit) => hit.end <= match.index + 1);
+      for (const { value: amount, at } of moneyLeft(sentence)) {
+        const before = extras.filter((hit) => hit.end <= at + 1);
         const [extra] = before;
         const known = left === undefined ? undefined
           : !before.length && !extraNamed ? left
@@ -578,6 +607,24 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
           fail("R-REPLY-01", `Số tiền còn dư theo ngân sách khách và giá thực đơn là ${remaining.toLocaleString("vi-VN")} ₫.`);
       }
       if (extras.length) extraNamed = true;
+    }
+  }
+  // Telegram 23/12: three sides at 13.000 ₫, then "lấy 2 món nào đó từ danh sách trên (tổng ≤ 25k)": any two cost 26.000 ₫.
+  // Even the cheapest items of the list must fit the stated amount and the money left. Lines naming several items are not added up.
+  const listedHits = text.split("\n").filter((line) => BULLET.test(line)).map((line) => findHits(` ${normalizeVietnamese(separateNumbers(line))} `, names));
+  if (listedHits.every((hits) => hits.length <= 1)) {
+    const prices = [...new Map(listedHits.flat().filter(({ item }) => item.available && !counted.has(item.key)).map(({ item }) => [item.id, item.price])).values()].sort((a, b) => a - b);
+    const budget = evidence.activeBudgetVnd ?? evidence.budgetVnd;
+    const left = budget === undefined || serverTotal === undefined ? Infinity : Math.max(0, budget - serverTotal);
+    for (const sentence of sentences) {
+      const original = ` ${normalizeVietnamese(separateNumbers(sentence))} `;
+      if (SAYS_OVER.test(original) || findHits(original, names).length) continue;
+      const count = Math.max(0, ...[...original.matchAll(TAKE_SEVERAL)].map(([, said]) => Number(said) || writtenNumber(said) || 0));
+      if (count < 2 || count > prices.length) continue;
+      const limit = Math.min(left, ...amounts(original).filter(({ at }) => SUM_LIMIT.test(original.slice(0, at))).map(({ value }) => value));
+      const least = prices.slice(0, count).reduce((sum, price) => sum + price, 0);
+      if (least > limit)
+        fail("R-REPLY-01", `"${sentence.trim()}": ${count} món rẻ nhất trong danh sách đã là ${least.toLocaleString("vi-VN")} ₫, vượt ${limit.toLocaleString("vi-VN")} ₫. Chỉ mời khách chọn số món vừa số tiền đó.`);
     }
   }
   // 08/12 (CV-42): "2 gà rán, 1 pepsi vừa với 1 phần khoai lắc" proposed the first two and never mentioned khoai lắc.

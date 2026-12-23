@@ -3088,3 +3088,88 @@ test("118 sentence 5 end to end: the correct suggestion reaches the customer on 
   assert.match(after.reply.normalize("NFC").replace(/\s/g, " "), /còn dư 15\.000 ₫/);
   assert.equal(after.requiresConfirmation, false);
 });
+
+// Telegram on AWS, 23/12 22:32 (sentence 5 again, after #172). What Haiku wrote, word for word: two wrong or unchecked sums.
+const SIDES = "- Pepsi (Tiêu Chuẩn): 13.000 ₫\n- Khoai Tây Nghiền (Vừa): 13.000 ₫\n- 1 Bắp Cải Trộn (Vừa): 13.000 ₫";
+const withSides = (evidence) => ({ ...evidence, budgetVnd: 70000, activeBudgetVnd: 70000, catalog: [...evidence.catalog,
+  { id: "kn", name: "Khoai Tây Nghiền (Vừa)", price: 13000, available: true }, { id: "bc", name: "1 Bắp Cải Trộn (Vừa)", price: 13000, available: true }] });
+const shrimpCart = withSides(inCart);                                                                    // 70.000 − 45.000 = 25.000 ₫ left
+const zingerCart = withSides({ ...inCart, cartItems: ["Burger Gà Zinger"], cartTotal: 56000 });         // 70.000 − 56.000 = 14.000 ₫ left
+
+test("119 R-REPLY-01: \"25k còn dư\" is checked like \"còn dư 25k\"", () => {
+  const allowed = [
+    [`Với 70k, bạn có 25k còn dư. Mình gợi ý thêm:\n${SIDES}`, shrimpCart],
+    [`Với 25.000 ₫ còn lại, bạn thêm được:\n${SIDES}`, shrimpCart],
+    [`Bạn có 14k còn dư. Bạn thêm được:\n${SIDES}`, zingerCart],
+    ["Thêm Pepsi (Tiêu Chuẩn) thì bạn có 12.000 ₫ còn dư.", shrimpCart],
+    // Punctuation or a second amount after the words: the first amount is a price or a total, not the money left.
+    [`Tổng giỏ 45.000 ₫, còn dư 25.000 ₫. Bạn thêm được:\n${SIDES}`, shrimpCart],
+    ["Burger Tôm 45.000 ₫ còn dư 25.000 ₫.", shrimpCart],
+    ["Giỏ đang 45.000 ₫, còn lại bạn muốn thêm món nào?", shrimpCart],
+    // An empty cart leaves the whole budget.
+    [`Bạn có 70k còn lại. Bạn thêm được:\n- Pepsi (Tiêu Chuẩn): 13.000 ₫ (57.000 ₫ còn dư)\n- Cơm trắng: 12.000 ₫ (58.000 ₫ còn dư)`, withSides({ ...LEFTOVER, proposalPending: false, cartItems: [], cartTotal: 0 })],
+  ];
+  for (const [reply, evidence] of allowed) {
+    const result = checkReply(reply, evidence);
+    assert.equal(result.ok, true, `${reply}\n→ ${result.problems.join(" ")}`);
+  }
+  const wrong = [
+    [`Với 70k, bạn có 25k còn dư. Mình gợi ý thêm:\n${SIDES}`, zingerCart],
+    [`Với 25.000 ₫ còn lại, bạn thêm được:\n${SIDES}`, zingerCart],
+    ["Thêm Pepsi (Tiêu Chuẩn) thì bạn có 25.000 ₫ còn dư.", shrimpCart],
+    [`Bạn có 60k còn lại. Bạn thêm được:\n- Pepsi (Tiêu Chuẩn): 13.000 ₫`, withSides({ ...LEFTOVER, proposalPending: false, cartItems: [], cartTotal: 0 })],
+  ];
+  for (const [reply, evidence] of wrong) {
+    const result = checkReply(reply, evidence);
+    assert.deepEqual(result.codes, ["R-REPLY-01"], `${reply} → ${result.problems.join(" ")}`);
+  }
+  assert.match(checkReply(...wrong[0]).problems.join(" "), /còn dư theo ngân sách khách và giá thực đơn là 14\.000 ₫/, "the model is told the right amount");
+});
+
+test("120 R-REPLY-01: \"take 2 of these\" must fit the amount stated and the money left", () => {
+  const pick = (line, list = SIDES) => `Bạn còn dư 25.000 ₫. Bạn thêm được:\n${list}\n\n${line}`;
+  const cheaper = `${SIDES}\n- Cơm trắng: 12.000 ₫`;
+  for (const [reply, evidence] of [
+    [pick("Hoặc lấy 2 món nào đó từ danh sách trên (tổng ≤ 25k). Bạn chọn cái nào?", cheaper), shrimpCart],   // 12.000 + 13.000 fits
+    [pick("Lấy 1 món trong danh sách nhé."), shrimpCart],
+    [pick("Lấy 2 món thì tổng 26.000 ₫, vượt ngân sách 1.000 ₫."), shrimpCart],                                // says it does not fit
+    [pick("Bạn muốn lấy 2 món thì cần thêm tiền, vì tổng hơn 25.000 ₫."), shrimpCart],
+    ["Bạn muốn lấy 2 món nào nè?", shrimpCart],                                                                // no list to add up
+    [`Bạn lấy 2 món thì mỗi món 13.000 ₫:\n${SIDES}`, { ...shrimpCart, budgetVnd: undefined, activeBudgetVnd: undefined }], // a price each, no budget
+  ]) {
+    const result = checkReply(reply, evidence);
+    assert.equal(result.ok, true, `${reply}\n→ ${result.problems.join(" ")}`);
+  }
+  for (const [reply, evidence] of [
+    [pick("Hoặc lấy 2 món nào đó từ danh sách trên (tổng ≤ 25k). Bạn chọn cái nào?"), shrimpCart],
+    [pick("Lấy hai món cũng được nhé."), shrimpCart],                                                     // no amount stated: the money left decides
+    [pick("Bạn lấy 3 món dưới 30k cũng được."), { ...shrimpCart, budgetVnd: undefined, activeBudgetVnd: undefined }], // no budget: the stated amount decides
+    [`Bạn lấy được 2 món trong các món này:\n${SIDES}`, shrimpCart],                                           // the offer comes before the list
+  ]) {
+    const result = checkReply(reply, evidence);
+    assert.deepEqual(result.codes, ["R-REPLY-01"], `${reply} → ${result.problems.join(" ")}`);
+  }
+  assert.match(checkReply(pick("Hoặc lấy 2 món (tổng ≤ 25k)."), shrimpCart).problems.join(" "), /26\.000 ₫.*25\.000 ₫/);
+});
+
+test("121 the reply seen on AWS is sent back once with the right sums; the corrected one reaches the customer", async () => {
+  const [zinger, pepsi, rice] = await Promise.all(["Burger Gà Zinger", "Pepsi (Tiêu Chuẩn)", "Cơm trắng"].map(catalogItem));
+  const userId = user();
+  await services.cartService.addMenuItem(userId, zinger, 1);
+  const budget = zinger.price + 14000;
+  const model = scripted([
+    tool("search_menu", { query: "món thêm", max_price: 25000 }),
+    text(`Với ${budget / 1000}k, bạn có 25k còn dư. Mình gợi ý thêm:\n${SIDES}\n\nHoặc lấy 2 món nào đó từ danh sách trên (tổng ≤ 25k). Bạn chọn cái nào?`),
+    (messages) => {
+      const asked = JSON.stringify(messages.at(-1).content).replace(/ /g, " ");
+      assert.match(asked, /còn dư theo ngân sách khách và giá thực đơn là 14\.000 ₫/);
+      assert.match(asked, /26\.000 ₫/);
+      return text(`Bạn còn dư 14.000 ₫, đủ thêm một món:\n- ${pepsi.name}: ${vnd(pepsi.price)}\n- ${rice.name}: ${vnd(rice.price)}\nBạn chọn món nào?`);
+    },
+  ]);
+  const result = await turn(model, userId, `mình có ${budget / 1000}k, còn dư tiền thì thêm được món nào nữa không?`, { platform: "whatsapp" });
+  assert.equal(model.calls.length, 3);
+  assert.match(result.reply.normalize("NFC"), /còn dư 14\.000 ₫/);
+  assert.doesNotMatch(result.reply.normalize("NFC"), /25k|2 món/);
+  assert.equal(result.requiresConfirmation, false);
+});
