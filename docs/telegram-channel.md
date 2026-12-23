@@ -55,6 +55,7 @@ Khách nhắn như nói chuyện (AI xử lý) hoặc chỉ bấm nút; hai các
 
 - **Chọn món bằng nút cũng chỉ là đề xuất.** Cùng luật với đề xuất của AI: món còn bán, tối đa 100 phần mỗi món, ngân sách khách đã nêu. Đề xuất mới thay đề xuất đang chờ.
 - **Tin được bấm đổi nội dung tại chỗ,** nên không còn nút cũ để bấm nhầm. Riêng *Đặt đơn* giữ bản xem lại làm biên nhận, chỉ gỡ nút. Telegram không cho sửa tin thì bot gửi tin mới.
+- **Hỏi mã giảm giá** ("xem mã", "có mã giảm giá không"): server liệt kê mã đang chạy và cách nhập, không gọi AI. Hỏi giữa lúc chốt đơn thì bot trả lời rồi hỏi lại đúng bước đang dở.
 - **Bấm đúp** cùng một nút trên cùng một tin trong 10 giây chỉ tính một lần.
 - **Thông tin nhận hàng** chỉ được giữ cho lần sau khi khách bấm *Lưu cho lần sau*; khách xoá được ở bước chốt đơn hoặc bằng "xóa dữ liệu".
 

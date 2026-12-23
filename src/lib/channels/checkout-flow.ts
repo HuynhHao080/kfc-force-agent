@@ -7,7 +7,8 @@ import type { CheckoutDraft, ConversationState, OutboundMessage } from "./types"
 import { vietnamPhoneFromWaId } from "./whatsapp/identity";
 import type { ReviewChoice, SavedContactChoice } from "./messages";
 import { normalizeVietnamese } from "@/lib/menu-search";
-import { promotionCodeMention, removePromotionMention } from "@/lib/promotions/promotion-mention";
+import { asksAboutPromotions, promotionCodeMention, removePromotionMention } from "@/lib/promotions/promotion-mention";
+import { promotionListText } from "@/lib/promotions/promotion-list";
 
 /** Bản nháp chốt đơn bỏ dở quá lâu thì hết hạn; tin chữ sau đó lại đi tới agent. */
 export const CHECKOUT_TTL_MS = 30 * 60 * 1000;
@@ -76,7 +77,7 @@ function reviewText(draft: CheckoutDraft, quote: ChannelQuote): string {
     `Người nhận: ${draft.customerName} · ${draft.phone}`,
     "Bấm “Đặt đơn” để gửi đơn tới cửa hàng.",
     "Bạn có thể bấm “Sửa thông tin” nếu cần thay đổi.",
-    quote.promotion ? "Nhắn “bỏ mã” nếu không muốn dùng mã giảm giá." : "Có mã giảm giá? Nhắn “mã” kèm mã, ví dụ “mã GIAM20”.",
+    quote.promotion ? "Nhắn “bỏ mã” nếu không muốn dùng mã giảm giá." : "Có mã giảm giá? Nhắn “mã” kèm mã của bạn, hoặc “xem mã” để xem mã đang chạy.",
   ].join("\n");
 }
 
@@ -279,6 +280,9 @@ export async function checkoutText(ctx: FlowContext, value: string): Promise<Flo
   // "mã KFC20" khi đang được hỏi tên/số điện thoại/địa chỉ là mã giảm giá, không phải câu trả lời cho bước đó.
   const earlyCode = draft.step !== "review" ? promotionCodeMention(value) : null;
   if (earlyCode) return advance(ctx, { ...draft, promotionCode: earlyCode }, `Mình ghi nhận mã ${earlyCode}, sẽ kiểm ở bước xem lại đơn.`);
+  // Hỏi có mã nào: trả lời rồi hỏi lại đúng bước đang dở, không lưu câu hỏi thành tên hay địa chỉ.
+  if (ctx.commerce.runningPromotions && asksAboutPromotions(value))
+    return advance(ctx, draft, promotionListText(await ctx.commerce.runningPromotions(), "checkout"));
   if (draft.step === "name") {
     const name = validName(value);
     return name ? advance(ctx, { ...draft, customerName: name }) : advance(ctx, draft, "Tên cần từ 2 đến 100 ký tự và có chữ cái.");

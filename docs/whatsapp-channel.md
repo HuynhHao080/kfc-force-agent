@@ -57,6 +57,8 @@ Gõ chữ "xác nhận" hay "ok" **không thực thi**: tin chữ không bao gi�
 
 Ở bản xem lại, khách nhắn **"mã" kèm mã giảm giá** (ví dụ "mã KFC20") để áp mã: server kiểm mã, gửi lại bản xem lại có dòng giảm giá và tổng mới; mã không dùng được thì nói lý do. Nhắn "bỏ mã" để bỏ. Khi bấm "Đặt đơn", checkout kiểm lại mã lần nữa.
 
+Khách hỏi có mã nào ("xem mã", "có mã giảm giá không") ở bất kỳ lúc nào thì server liệt kê mã đang chạy, điều kiện và cách nhập, không gọi AI. Vì vậy mọi mã đang bật đều hiện với khách; mã không muốn công khai thì tắt trong admin.
+
 Ở bản xem lại, bấm **Sửa thông tin** để đổi tên, số liên hệ, cách nhận hoặc địa chỉ giao. Khách nhập riêng mục cần sửa và xem lại tổng tiền theo cách nhận mới. Bước sửa giữ giỏ hàng, các mục còn lại và thời hạn của bản nháp. Sau khi chọn một mục để sửa, nút "Đặt đơn" của bản xem lại cũ không dùng được nữa.
 
 Khi bấm "Đặt đơn", server gọi `checkoutService.checkout` với cùng schema như `POST /api/orders`, dùng khoá đó làm idempotency key, nên đơn lên kitchen board ở trạng thái CONFIRMED.
@@ -219,7 +221,7 @@ Với bản phát hành cũ, người phụ trách chạy lại `bash /opt/kfc/r
 - Nút có tiêu đề tối đa 20 ký tự; nhãn "Xác nhận thao tác" có 17 ký tự nên vừa.
 - Ở bước nhập tên, số điện thoại hoặc địa chỉ, tin chữ được hiểu là dữ liệu của bước đó. Khách muốn sửa giỏ giữa chừng thì bấm "Huỷ chốt đơn" trước. Trước khi đặt, khách luôn thấy bản xem lại.
 - Prompt của agent vẫn ghi "Thanh toán, giao hàng: hướng dẫn khách dùng giao diện"; trên WhatsApp, giao diện đó là nút "Chốt đơn". Chưa đổi prompt vì đổi prompt cần đo lại bằng Bedrock thật (tốn phí).
-- Chưa hỗ trợ mã giảm giá và ghi chú đơn trong chat.
+- Chưa hỗ trợ ghi chú đơn trong chat.
 
 ## Kiểm tra
 

@@ -327,6 +327,9 @@ function PromotionEditor({
           />
           Cho phép áp dụng
         </label>
+        <p className="small muted">
+          Mã đang chạy được nêu cho khách khi khách hỏi có mã giảm giá nào.
+        </p>
       </fieldset>
       <div className="address-book-actions">
         <button type="submit" className="button primary" disabled={busy}>
