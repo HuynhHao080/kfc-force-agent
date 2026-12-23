@@ -140,8 +140,16 @@ Thiếu một trong hai trường thì Telegram tắt; web chat và WhatsApp v�
 ### Phát hành và nạp lại cấu hình
 
 - Bản đầu tiên có Telegram phải là một lần phát hành đầy đủ (`release`), vì nginx cũng đổi: webhook Telegram nhận tới 256 KB, các đường khác giữ 32 KB.
-- Sau đó, đổi token hay danh sách người thử thì dùng [nạp lại cấu hình](whatsapp-channel.md#nạp-lại-cấu-hình-whatsapp) (`whatsapp-refresh`), không build lại. Cả hai đều ghi trên AWS nên cần duyệt.
-- Khi ứng dụng mới báo khoẻ, host tự chạy `infra/aws/telegram-webhook.py`: đăng ký webhook, đăng ký danh sách lệnh, rồi in kết quả. Mã bí mật của webhook được tính từ `SessionSecret`, không phải điền.
+- Sau đó, đổi token hay danh sách người thử thì chỉ làm mới Telegram, không build lại:
+
+  ```powershell
+  node scripts/aws-deploy.cjs telegram-refresh-plan --config .local/aws-target.json --sha256 <SHA256> --version-id <VERSION_ID>
+  node scripts/aws-deploy.cjs telegram-refresh --config .local/aws-target.json --sha256 <SHA256> --version-id <VERSION_ID>
+  ```
+
+  Lệnh này giữ nguyên giá trị WhatsApp đang chạy. Ngược lại, `whatsapp-refresh` giữ nguyên giá trị Telegram đang chạy và không gọi tới bot.
+- `release` và `telegram-refresh` ghi trên AWS **và đổi webhook, danh sách lệnh của bot**, nên cần duyệt; lệnh plan của chúng ghi rõ điều này.
+- Host kiểm file nginx mới và build xong rồi mới dừng ứng dụng đang chạy. Khi ứng dụng mới báo khoẻ, host tự chạy `infra/aws/telegram-webhook.py`: đăng ký webhook, đăng ký danh sách lệnh, rồi in kết quả. Mã bí mật của webhook được tính từ `SessionSecret`, không phải điền.
 
 Đọc kết quả trong đầu ra của lệnh SSM:
 
@@ -149,8 +157,9 @@ Thiếu một trong hai trường thì Telegram tắt; web chat và WhatsApp v�
 |---|---|
 | `Telegram: configured` | Hai trường đúng định dạng |
 | `Telegram: off until the WhatsApp secret has …` | Còn thiếu trường được nêu tên |
+| `Telegram: unchanged` | Lượt này chỉ làm mới WhatsApp |
 | `Telegram: webhook set, N update(s) waiting` | Telegram đã nhận địa chỉ; N tin đang chờ giao |
-| `Telegram: HTTP 401`, rồi `webhook NOT set` | Token sai hoặc đã bị thu hồi. Sửa secret rồi nạp lại cấu hình; web chat không bị ảnh hưởng |
+| `Telegram: HTTP 401`, rồi `webhook NOT set` | Token sai hoặc đã bị thu hồi. Sửa secret rồi chạy `telegram-refresh`; web chat không bị ảnh hưởng |
 | `Telegram: last delivery error: …` | Lỗi giao tin gần nhất Telegram ghi lại, có thể cũ hơn lần phát hành này |
 
 Trong lúc thay container, tin khách gửi được Telegram giữ lại và giao sau. Bot trên AWS dùng chung hạn mức lượt AI mỗi ngày với web chat; hết lượt thì khách vẫn đặt được bằng nút.

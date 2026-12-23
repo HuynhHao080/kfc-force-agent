@@ -1,6 +1,6 @@
 # Thiết kế: chạy bot Telegram trên AWS
 
-Ngày 23/12/2026. Trạng thái: chờ người dùng duyệt. Chưa có code, chưa thay đổi gì trên AWS.
+Ngày 23/12/2026. Trạng thái: người dùng đã duyệt, đã code và test offline (PR #163), chưa phát hành.
 
 Đây là PR 2 của hướng đã chọn trong [thiết kế đặt món trong Telegram](2026-12-23-telegram-ordering-design.md). PR 1 (#162) phải vào `main` trước.
 
@@ -21,6 +21,8 @@ Bot đang chỉ trả lời khi máy của người phụ trách bật và chạ
 - Ngày 21/5/2025 Cục Viễn thông ra công văn 2312/CVT-CS yêu cầu nhà mạng ngăn chặn Telegram ([VnExpress](https://e.vnexpress.net/news/tech/tech-news/vietnam-orders-telecom-operators-to-block-telegram-4889832.html), [Dân trí](https://dantri.com.vn/cong-nghe/chan-ung-dung-telegram-tai-viet-nam-do-vi-pham-tren-khong-gian-mang-20250523132114927.htm)).
 - OONI đo thấy Telegram bị chặn trên FPT, VNPT, Viettel từ 25/5/2025 và hết chặn từ 10/7/2025 ([OONI](https://explorer.ooni.org/findings/382823169800)).
 - Chưa tìm thấy thông báo chính thức nào rút yêu cầu này. Ngày 23/12/2026, từ mạng của người phụ trách, `api.telegram.org`, `web.telegram.org` và `t.me` đều mở được.
+
+**Quyết định của người dùng (23/12):** Telegram hiện dùng bình thường ở Việt Nam, nên dùng làm kênh demo chính; bỏ bước hỏi trước ở mục 1 dưới đây. Các mục còn lại giữ nguyên.
 
 Máy chủ ở Singapore không bị ảnh hưởng; người dùng ở Việt Nam thì có thể, nếu việc chặn quay lại. Vì vậy:
 
@@ -67,7 +69,7 @@ Lý do: Telegram không cho một bot vừa dùng webhook vừa hỏi tin. Scrip
 
 ### Đăng ký webhook
 
-File mới `infra/aws/telegram-webhook.py`, chạy trên máy chủ ở cuối mỗi lần phát hành hoặc nạp lại cấu hình, sau khi ứng dụng báo khoẻ:
+File mới `infra/aws/telegram-webhook.py`, chạy trên máy chủ ở cuối mỗi lần phát hành đầy đủ hoặc làm mới Telegram, sau khi ứng dụng báo khoẻ. Làm mới WhatsApp là lệnh khác, không gọi tới bot và giữ nguyên giá trị Telegram đang chạy (sửa theo review PR #163):
 
 1. Đọc token và mã bí mật từ `/etc/kfc/runtime.env` (chỉ root đọc được). Không nhận token qua tham số dòng lệnh.
 2. Gọi `setWebhook` với URL lấy từ Outputs của stack, `allowed_updates` là `message` và `callback_query`, `max_connections` = 1.
@@ -83,7 +85,7 @@ Script chỉ in mã HTTP và trạng thái; không in token, URL Bot API hay cha
 | Chỗ | Sửa | Vì sao |
 |---|---|---|
 | nginx (`runtime-config.py`) | Riêng đường dẫn webhook Telegram nhận tới 256 KB; các đường khác giữ 32 KB | Một tin 4.096 ký tự tiếng Việt kèm tin được trích có thể tới 49 KB. Bị từ chối thì Telegram gửi lại nhiều lần và các tin sau phải chờ |
-| `aws-deploy.cjs`, `release.sh` | Truyền URL công khai; bước nạp lại cấu hình kiểm thêm file mới | Máy chủ không biết tên miền CloudFront |
+| `aws-deploy.cjs`, `release.sh` | Truyền URL công khai; thêm lệnh `telegram-refresh` riêng; kiểm file nginx trước khi dừng ứng dụng đang chạy | Máy chủ không biết tên miền CloudFront; làm mới kênh nào chỉ đổi kênh đó; file nginx sai thì bản đang chạy không bị đụng tới |
 | `worker.ts` | Trên Telegram, câu báo lỗi của AI kèm nút *Xem thực đơn*, *Giỏ hàng* | Hết 40 lượt AI trong ngày thì khách vẫn đặt được bằng nút |
 | `build-aws-release.py` | Thêm file mới vào gói | Gói chỉ chứa file trong danh sách |
 

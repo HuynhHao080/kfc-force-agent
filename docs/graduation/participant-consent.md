@@ -40,7 +40,7 @@ Không đưa phiếu đã điền, họ tên, số điện thoại hay sổ ngư
 Với Telegram, người ngoài nhóm chỉ dùng bot trên AWS. Bot thử trên máy chỉ dành cho thành viên nhóm, và ở đây dùng để lấy chat id:
 
 1. Nhờ người tham gia mở **bot thử trên máy** và bấm *Start* **sau khi** đã gửi phiếu. Lấy chat id của họ như bước 3 của mục *Chạy thử với bot thật* trong [kênh Telegram](../telegram-channel.md), đối chiếu tên hiển thị với phiếu. Chat id của một người giống nhau ở mọi bot.
-2. Thêm chat id vào `telegramAllowlist` của `WhatsAppSecret`, rồi [nạp lại cấu hình](../telegram-channel.md#chạy-trên-aws). Đây là thao tác ghi trên AWS nên cần duyệt. Không gửi chat id qua chat.
+2. Thêm chat id vào `telegramAllowlist` của `WhatsAppSecret`, rồi [làm mới Telegram](../telegram-channel.md#chạy-trên-aws) (`telegram-refresh`). Đây là thao tác ghi trên AWS nên cần duyệt. Không gửi chat id qua chat.
 3. Ghi ngày thêm vào sổ, rồi gửi người tham gia đường dẫn của bot trên AWS.
 
 ### Khi người tham gia rút lại đồng ý
@@ -48,7 +48,7 @@ Với Telegram, người ngoài nhóm chỉ dùng bot trên AWS. Bot thử trên
 Làm theo đúng thứ tự. Gỡ số hoặc chat id khỏi allowlist trước thì hệ thống bỏ qua mọi tin của họ, kể cả "xóa dữ liệu" (C-WA-10).
 
 1. Người tham gia gõ "xóa dữ liệu" trong kênh đã dùng (WhatsApp hoặc Telegram; dùng cả hai thì gõ ở cả hai) và bấm **Xóa dữ liệu**. Nếu họ còn đơn chưa xong, hoàn tất hoặc huỷ đơn đó trên bảng bếp rồi nhờ họ gõ lại.
-2. Gỡ số khỏi `testRecipientAllowlist` và tạo lại container; với Telegram, gỡ chat id khỏi `telegramAllowlist` rồi nạp lại cấu hình.
+2. Gỡ số khỏi `testRecipientAllowlist` và tạo lại container; với Telegram, gỡ chat id khỏi `telegramAllowlist` rồi làm mới Telegram.
 3. Xoá câu trả lời form, câu trả lời khảo sát và phiếu ghi quan sát của mã đó; ghi ngày xoá vào sổ.
 4. Không dùng đoạn trích hay ảnh chụp của người đó. Nếu số liệu tổng hợp chưa chốt thì loại người đó khỏi số liệu.
 

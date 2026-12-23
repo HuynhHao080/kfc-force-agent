@@ -5,7 +5,7 @@ Cập nhật ngày 23/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 ## Quyết định ngày 23/12/2026: hoàn thiện Telegram
 
 - Meta vẫn chặn tin trả lời trên WhatsApp, nên người dùng chọn làm Telegram thành kênh đặt món trọn vẹn trong chat: [đặt món bằng câu nói hoặc nút](../superpowers/specs/2026-12-23-telegram-ordering-design.md) (PR #162), rồi [chạy bot trên AWS](../superpowers/specs/2026-12-23-telegram-aws-design.md). WhatsApp giữ nguyên code, token và cấu hình.
-- **Web chat trên AWS vẫn là kênh dự phòng.** Nhà mạng Việt Nam từng chặn Telegram năm 2025. Người dùng cần hỏi giảng viên hướng dẫn trước khi đổi kênh demo chính trong slide và báo cáo.
+- **Telegram là kênh demo chính, web chat trên AWS là kênh dự phòng.** Nhà mạng Việt Nam từng chặn Telegram năm 2025; người dùng xác nhận ngày 23/12 là hiện dùng bình thường. Vẫn thử lại bằng Wi-Fi của trường và 4G trước ngày bảo vệ.
 - Mốc dừng 10/01/2027: bot trên AWS chưa nghiệm thu xong thì demo bằng web chat, Telegram trình bày bằng video.
 
 ## Quyết định ngày 22/12/2026: làm rõ phần máy chủ kiểm AI
@@ -142,7 +142,6 @@ Agent không làm được các việc dưới vì cần tài khoản, mật kh�
 - [x] Đăng nhập `/admin` trên AWS để đối chiếu đơn thử #D1C7E43D trên bảng bếp và chụp ảnh tab Giám sát AI (22/12). Đơn còn ở **Chờ chuẩn bị**, dùng tiếp khi quay cảnh bảng bếp hoặc huỷ.
 - [ ] Review ba PR đang chờ: #114, #138, #143. Bản AWS 22/12 không có ba PR này.
 - [ ] Thu hồi token bot Telegram của đợt thử 21/12 (@BotFather, lệnh `/revoke`).
-- [ ] Hỏi giảng viên hướng dẫn xem có được dùng Telegram làm kênh demo chính không.
 - [ ] Tạo bot mới cho AWS và điền `telegramBotToken`, `telegramAllowlist` vào `WhatsAppSecret` ([hướng dẫn](../telegram-channel.md#chạy-trên-aws)).
 
 **Trước ngày đóng băng 15/01:**
