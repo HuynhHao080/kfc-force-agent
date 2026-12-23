@@ -552,6 +552,9 @@ async function main() {
         assert.ok(response.headers.get("cache-control").includes("no-store"));
         const html = await response.text();
         assert.ok(html.includes("Phiếu đơn hàng"));
+        const receiptText = html.replaceAll("<!-- -->", "");
+        assert.ok(receiptText.includes("#" + order.id.slice(-8).toUpperCase()));
+        assert.ok(html.includes(order.id));
         assert.ok(html.includes(order.items[0].nameSnapshot));
         assert.ok(html.includes("Không phải hoá đơn VAT"));
         assert.ok(html.includes("Demo &lt;img"));
