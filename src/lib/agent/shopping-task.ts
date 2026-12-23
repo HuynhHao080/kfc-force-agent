@@ -222,6 +222,11 @@ function onCartLines(actions: ProposedAction[], cart: CartItem[]): ProposedActio
   });
 }
 
+/** Cart total once the customer confirms these changes; undefined when it cannot be computed. */
+export function totalAfterChanges(actions: ProposedAction[], cart: CartItem[], menu: MenuItem[]): number | undefined {
+  return projectedCartTotal(onCartLines(actions, cart), cart, menu) ?? undefined;
+}
+
 /**
  * R-BUDGET-01 (docs/business-rules.md): a proposal may not raise the cart total above the customer's explicit budget.
  * A change that does not raise the total (removing a line, lowering a count) is always allowed, even when the cart is

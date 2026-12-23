@@ -81,6 +81,7 @@ import {
   shoppingTaskContext,
   taskBudgetViolation,
   budgetIncreaseCheck,
+  totalAfterChanges,
   projectedCartTotal,
 } from "./shopping-task";
 import { withUserLock } from "@/lib/server/user-lock";
@@ -1865,6 +1866,7 @@ async function runToolAgent(
         status: pending.length ? "awaiting_customer_confirmation" : "blocked",
         summary: pendingConfirmation?.summary ?? [],
         items,
+        total: pending.length ? totalAfterChanges(pending, cartLines, catalogItems) : undefined,
         blocked,
         // Storing an empty proposal cleared any earlier one: the customer has nothing to confirm now.
         // 08/12 (CV-42, twice, and the browser test): right after this result Haiku wrote "đã thêm …", so the result
