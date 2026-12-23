@@ -42,7 +42,9 @@ docker() {
         printf '%s\n' "$IMAGE"
       fi ;;
     exec) [[ "$MODE" != failed_health && "$MODE" != full_failed_health ]] ;;
-    run) test "$MODE" != failed_run ;;
+    run)
+      if [[ "$*" == *'nginx -t' ]]; then test "$MODE" != full_bad_proxy
+      else test "$MODE" != failed_run; fi ;;
     rename) [[ "$MODE" != failed_rename || "$2" != kfc-app ]] ;;
   esac
 }
@@ -95,7 +97,7 @@ with tempfile.TemporaryDirectory(prefix='kfc-shell-release-') as tmp:
         print('PASS', mode)
 
     next_sha = 'c' * 64
-    for mode in ('full_ready', 'full_failed_webhook', 'full_failed_health', 'failed_marker'):
+    for mode in ('full_ready', 'full_failed_webhook', 'full_bad_proxy', 'full_failed_health', 'failed_marker'):
         trace.write_text('')
         marker.write_text(SHA + '\n')
         result = subprocess.run([str(bash), executable.as_posix(), '--release-sha', next_sha],
@@ -109,6 +111,11 @@ with tempfile.TemporaryDirectory(prefix='kfc-shell-release-') as tmp:
             assert calls.index('docker run -d --name kfc-proxy') < calls.index('telegram-webhook.py'), calls
             assert ('Telegram: webhook NOT set' in result.stdout) == (mode == 'full_failed_webhook'), result.stdout
             assert marker.read_text() == next_sha + '\n'
+            assert calls.index('nginx -t') < calls.index('docker rm -f kfc-proxy'), calls
+        elif mode == 'full_bad_proxy':
+            # The new app already runs; the old proxy stays in front of it and the operator sees a failed release.
+            assert result.returncode != 0 and 'Proxy configuration is invalid' in result.stdout, (result.stdout, result.stderr)
+            assert 'docker rm -f kfc-proxy' not in calls, calls
         else:
             assert result.returncode != 0, (result.stdout, result.stderr, calls)
             assert marker.read_text() == SHA + '\n'

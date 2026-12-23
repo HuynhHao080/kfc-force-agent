@@ -96,6 +96,9 @@ if [ "$refresh" = true ]; then
   exit 0
 fi
 docker pull nginx:stable-alpine
+# Check the new file before the running proxy is removed.
+docker run --rm --network none --mount type=bind,source=/etc/kfc/nginx.conf,target=/etc/nginx/nginx.conf,readonly \
+  nginx:stable-alpine nginx -t || { echo 'Proxy configuration is invalid. The previous proxy keeps running.'; exit 1; }
 docker rm -f kfc-proxy 2>/dev/null || true
 docker run -d --name kfc-proxy --restart unless-stopped --network host \
   --log-opt max-size=10m --log-opt max-file=3 \
