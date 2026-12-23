@@ -37,7 +37,8 @@ import {
   ProposedActionSchema,
 } from "@/lib/types/agent";
 import { MockLLMProvider } from "@/lib/agent/providers/mock-llm-provider";
-import { promotionCodeMention } from "@/lib/promotions/promotion-mention";
+import { asksAboutPromotions, promotionCodeMention } from "@/lib/promotions/promotion-mention";
+import { promotionListText } from "@/lib/promotions/promotion-list";
 import { DomainError } from "@/lib/domain-error";
 import { BedrockLLMProvider } from "@/lib/agent/providers/bedrock-llm-provider";
 import {
@@ -599,6 +600,11 @@ async function runAgentCore(
     const mentionedCode = !request.selectedProduct ? promotionCodeMention(request.message) : null;
     if (mentionedCode)
       return { reply: await promotionHint(request.userId, mentionedCode, request.platform), sessionId, actions: [], requiresConfirmation: false, execution: [] };
+    // Hỏi có mã nào: server liệt kê mã đang chạy, không gọi model. Model không có công cụ tra mã nên chỉ trả lời chung chung.
+    if (!request.selectedProduct && !services.readOnlyAgent && asksAboutPromotions(request.message)) {
+      const reply = promotionListText(await services.promotionService.running(), isChatAppChannel(request.platform) ? "chat" : "web");
+      return { reply, sessionId, actions: [], requiresConfirmation: false, execution: [] };
+    }
     if (resetTask) {
       await services.sessionService.saveConversationContext({
         sessionId,

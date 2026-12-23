@@ -503,3 +503,35 @@ test("19 when the AI cannot answer, the customer still orders with buttons", asy
     services.chatService.processChat = answer;
   }
 });
+
+test("20 asking for discount codes: listed at any point, while the order in progress stays where it was", async () => {
+  const at = (hours) => new Date(Date.now() + hours * 3600000).toISOString();
+  await services.promotionService.save({ code: "BOT5K", title: "Đặt qua chat", discountType: "fixed", value: 5000, minimumSubtotal: 0, maxDiscount: 0, isActive: true, startsAt: at(-1), endsAt: at(24) });
+  const vy = customer(700000021);
+  await vy.say("/start");
+  await vy.say("mình muốn xem mã giảm giá");
+  assert.match(vy.last().text, /- BOT5K \(Đặt qua chat\): giảm 5\.000/);
+  assert.match(vy.last().text, /bấm “Chốt đơn”, rồi nhắn “mã” kèm mã, ví dụ “mã BOT5K”/);
+
+  await addPepsi(vy);
+  await vy.tap("Chốt đơn");
+  await vy.tap("Giao hàng");
+  await vy.say("có mã giảm giá không");
+  assert.match(vy.last().text, /BOT5K[^]*Tên người nhận: Vy/, "answered, and the name is still asked");
+  await vy.tap("Dùng tên này");
+  await vy.say("voucher nào dùng được vậy");
+  assert.match(texts(vy), /ngay tại đây, ví dụ “mã BOT5K”\.\nBạn nhắn số điện thoại/);
+  await vy.say("0900000155");
+  await vy.say("cho mình xem các mã giảm giá đang có nhé");
+  assert.match(vy.last().text, /BOT5K[^]*địa chỉ giao hàng/, "a question is never stored as the address");
+  await vy.say("34 Trần Văn Thử, phường Demo, quận 3");
+  assert.doesNotMatch(vy.last().text, /GIAM20/);
+  await vy.say("vậy mình có thể sử dụng mã giảm giá nào");
+  assert.match(vy.last().text, /BOT5K[^]*Bạn kiểm tra lại đơn nhé/);
+  await vy.say("mã BOT5K");
+  await vy.tap("Đặt đơn");
+  const [order] = await vy.orders();
+  assert.equal(order.discount, 5000);
+  assert.equal(order.promotion.code, "BOT5K");
+  assert.deepEqual([order.customerName, order.phone, order.shippingAddress.address], ["Vy", "0900000155", "34 Trần Văn Thử, phường Demo, quận 3"]);
+});

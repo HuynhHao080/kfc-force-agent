@@ -1,5 +1,6 @@
 import type { PendingConfirmation } from "@/lib/agent/confirmation";
 import type { OrderStatus } from "@/lib/types/order";
+import type { Promotion } from "@/lib/types/promotion";
 import { DomainError } from "@/lib/domain-error";
 import { channelOfCustomerId } from "./channel-ids";
 
@@ -48,6 +49,8 @@ export interface ChannelCommercePort {
   cart(userId: string): Promise<{ lines: ChannelCartLine[]; subtotal: number } | null>;
   /** Lời báo cho khách khi giỏ có món vừa hết hoặc đã ngừng bán (theo menu lúc này); undefined khi không có. */
   soldOut?(userId: string): Promise<string | undefined>;
+  /** Mã giảm giá đang chạy, để trả lời khi khách hỏi giữa lúc chốt đơn. Chỉ đọc. */
+  runningPromotions?(): Promise<Promotion[]>;
   pendingConfirmation(userId: string): Promise<PendingConfirmation | null>;
   /** Như DELETE /api/chat: chỉ bỏ đúng đề xuất khách đang thấy. */
   skipProposal(userId: string, confirmationId: string): Promise<"skipped" | "changed" | "none">;
@@ -146,6 +149,9 @@ export function servicesCommercePort(): ChannelCommercePort & { browse: ChannelB
     async soldOut(userId) {
       const view = await (await load()).cartService.getCartView(userId);
       return view?.items.length ? soldOutIn(view) : undefined;
+    },
+    async runningPromotions() {
+      return (await load()).promotionService.running();
     },
     pendingConfirmation: pendingOf,
     async skipProposal(userId, confirmationId) {

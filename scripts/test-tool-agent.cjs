@@ -2962,3 +2962,17 @@ test("114 R-BUDGET-01: equal contributions, or an unclear repeat, are not one to
   ]), user(), "ngân sách tụi mình: mình 100k, bạn mình 100k, lấy pepsi đại cho cả nhóm");
   assert.equal(result.requiresConfirmation, true);
 });
+
+test("115 R-CHECKOUT-04: which discount codes run is answered by the server; a message that also orders still goes to the model", async () => {
+  const day = 86400000, now = Date.now();
+  await services.promotionService.save({ code: "HOI10", title: "Thử hỏi mã", discountType: "percent", value: 10, minimumSubtotal: 0, maxDiscount: 0, isActive: true,
+    startsAt: new Date(now - day).toISOString(), endsAt: new Date(now + day).toISOString() });
+  // scripted([]) fails the turn if the model is called at all.
+  const listed = await turn(scripted([]), user(), "mình muốn xem mã giảm giá");
+  assert.match(listed.reply.normalize("NFC"), /- HOI10 \(Thử hỏi mã\): giảm 10%, tới /);
+  assert.deepEqual(turnLog()[0].steps, [{ actor: "server", kind: "direct_reply", ok: true }]);
+  assert.equal(turnLog()[0].cart, "unchanged");
+  let asked = 0;
+  await turn(scripted([() => { asked++; return text("Bạn muốn lấy pepsi cỡ nào nè?"); }]), user(), "cho mình pepsi, có mã giảm giá không");
+  assert.equal(asked, 1);
+});

@@ -701,7 +701,9 @@ test("16 promotion codes (B4): checked by the server at the review, shown in the
   const hint = flat(await say(waId, "mình có mã KFC20 được không"));
   assert.match(hint, new RegExp(`Mã KFC20 \\(Giảm 20%\\) dùng được với giỏ hiện tại, giảm ${vnd(Math.floor(item.price * 0.2))}`));
   assert.match(hint, /bước xem lại đơn/);
-  assert.match(flat(await say(waId, "mã NOPE99")), /Mã NOPE99 chưa dùng được: Mã giảm giá không có sẵn/);
+  const unknown = flat(await say(waId, "mã NOPE99"));
+  assert.match(unknown, /Mã NOPE99 chưa dùng được: Mã giảm giá không có sẵn/);
+  assert.doesNotMatch(unknown, /Đã áp mã/, "a refused code is never announced as applied");
 
   await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
   await say(waId, { id: BUTTON.pickup, title: "Nhận tại quán" });
@@ -711,6 +713,7 @@ test("16 promotion codes (B4): checked by the server at the review, shown in the
 
   const tooSmall = await say(waId, "mã MIN200K");
   assert.match(flat(tooSmall), /Mã MIN200K chưa dùng được: Giỏ chưa đạt giá trị tối thiểu 200\.000đ\./);
+  assert.doesNotMatch(flat(tooSmall), /Đã áp mã/);
   assert.match(flat(tooSmall), new RegExp(`Tổng: ${vnd(item.price)}`), "a refused code leaves the total unchanged");
 
   const applied = await say(waId, "KFC20");
@@ -754,4 +757,58 @@ test("16 promotion codes (B4): checked by the server at the review, shown in the
   assert.match(flat(removed), /Đã bỏ mã giảm giá\./);
   assert.match(flat(removed), new RegExp(`Tổng: ${vnd(item.price)}`));
   assert.doesNotMatch(flat(removed), /Mã KFC20 \(/);
+});
+test("16b asking which codes there are: the server lists the running ones and says where to type them; an order in the same message still goes to the AI", async () => {
+  const { asksAboutPromotions } = require("../src/lib/promotions/promotion-mention.ts");
+  for (const question of ["mình muốn xem mã giảm giá", "vậy mình có thể sử dụng mã giảm giá nào", "Có mã giảm giá không?", "có voucher không shop", "xem mã",
+    "co ma giam gia khong", "shop còn mã nào dùng được không ạ", "mã giảm giá", "đơn này áp được mã khuyến mãi nào", "sao mã giảm giá không dùng được vậy"])
+    assert.equal(asksAboutPromotions(question), true, question);
+  for (const other of ["cho mình 2 pepsi, có mã giảm giá không", "mã KFC20", "mình có mã KFC20 được không", "bỏ mã giảm giá", "xem mã đơn", "mà không có gì", "có combo nào giảm giá không",
+    "Trần Văn Mã", "gặp nhân viên", "xóa dữ liệu", "có mã QR không"])
+    assert.equal(asksAboutPromotions(other), false, other);
+
+  const flat = (out) => textOf(out).replace(/\s/g, " ");
+  const at = (hours) => new Date(Date.now() + hours * 3600000).toISOString();
+  const code = (fields) => ({ title: "Thử", discountType: "fixed", value: 5000, minimumSubtotal: 0, maxDiscount: 0, isActive: true, startsAt: at(-1), endsAt: at(24), ...fields });
+  for (const entry of await services.promotionService.list()) await services.promotionService.save(code({ code: entry.code, isActive: false }), entry.revision);
+  const waId = "84900000118";
+  await cartWithPepsi(waId);
+  assert.match(flat(await say(waId, "mình muốn xem mã giảm giá")), /Hiện chưa có mã giảm giá nào đang chạy/);
+
+  await services.promotionService.save(code({ code: "TRUA20", title: "Bữa trưa", discountType: "percent", value: 20, maxDiscount: 30000, minimumSubtotal: 100000, endsAt: "2099-12-31T16:59:00.000Z" }));
+  await services.promotionService.save(code({ code: "BOT5K", title: "Đặt qua chat" }));
+  await services.promotionService.save(code({ code: "HETHAN", startsAt: at(-3), endsAt: at(-1) }));
+  await services.promotionService.save(code({ code: "SAPTOI", startsAt: at(1) }));
+  const listed = flat(await say(waId, "mình muốn xem mã giảm giá"));
+  assert.match(listed, /- TRUA20 \(Bữa trưa\): giảm 20%, tối đa 30\.000 ₫, đơn từ 100\.000 ₫, tới 23:59 31\/12\/2099/);
+  assert.match(listed, /- BOT5K \(Đặt qua chat\): giảm 5\.000 ₫, tới \d\d:\d\d /);
+  assert.doesNotMatch(listed, /HETHAN|SAPTOI|KFC20|MIN200K/, "only codes that work now");
+  assert.match(listed, /bấm “Chốt đơn”, rồi nhắn “mã” kèm mã, ví dụ “mã BOT5K”/);
+
+  // At the name step the question is answered, never stored as the recipient's name.
+  await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
+  await say(waId, { id: BUTTON.pickup, title: "Nhận tại quán" });
+  const asked = await say(waId, "có mã giảm giá không");
+  assert.match(flat(asked), /- BOT5K .*Muốn dùng, bạn nhắn “mã” kèm mã ngay tại đây, ví dụ “mã BOT5K”\. Tên người nhận: Khách Test/);
+  const review = await say(waId, { id: BUTTON.profileName, title: "Dùng tên này" });
+  assert.match(flat(review), /Người nhận: Khách Test/);
+  assert.match(flat(review), /Có mã giảm giá\? Nhắn “mã” kèm mã của bạn, hoặc “xem mã” để xem mã đang chạy\./);
+  assert.doesNotMatch(flat(review), /GIAM20/, "no code that may not exist");
+
+  // At the review the same order button stays valid after the answer.
+  const again = await say(waId, "vậy mình có thể sử dụng mã giảm giá nào");
+  assert.match(flat(again), /- TRUA20 .*- BOT5K |- BOT5K .*- TRUA20 /);
+  assert.equal(button(again, "order:").id, button(review, "order:").id);
+  assert.match(flat(await say(waId, "mã BOT5K")), /Đã áp mã BOT5K/);
+
+  // On the website the code box is on the checkout page.
+  const web = await services.chatService.processChat({ platform: "web", userId: "web-codes", sessionId: "web-codes", message: "có mã giảm giá nào không" });
+  assert.match(web.reply, /BOT5K/);
+  assert.match(web.reply, /ô “Mã giảm giá” trên trang thanh toán/);
+  assert.equal(web.requiresConfirmation, false);
+
+  for (let i = 1; i <= 5; i++) await services.promotionService.save(code({ code: "THEM0" + i }));
+  const many = flat(await say(waId, "xem mã"));
+  assert.equal((many.match(/- [A-Z0-9]+ \(/g) ?? []).length, 5);
+  assert.match(many, /và 2 mã khác/);
 });
