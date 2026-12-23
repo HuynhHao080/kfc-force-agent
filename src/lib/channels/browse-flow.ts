@@ -39,6 +39,13 @@ const HELP_TEXT = [
   "• Gõ “gặp nhân viên” để nói chuyện với người thật, “dừng” để ngừng nhận tin, “xóa dữ liệu” để xóa thông tin của bạn.",
 ].join("\n");
 
+/** AI không trả lời được (lỗi, hoặc hết lượt trong ngày): các nút không cần AI vẫn đặt được món. */
+export const AGENT_ERROR_WITH_BUTTONS: OutboundMessage = {
+  kind: "buttons",
+  text: "Xin lỗi, mình chưa trả lời được câu này. Bạn vẫn chọn món và chốt đơn được bằng nút bên dưới, hoặc nhắn lại sau ít phút.",
+  buttons: [MENU, CART],
+};
+
 async function home(ctx: BrowseContext, text: string): Promise<OutboundMessage[]> {
   const [last] = await ctx.commerce.browse.orders(ctx.userId, 1);
   const again = last && fitsButtonId(BUTTON.reorder(last.id)) ? [{ id: BUTTON.reorder(last.id), title: "Đặt lại đơn gần nhất" }] : [];

@@ -49,7 +49,7 @@ const FORWARD_HINTS: Record<string, string> = {
 };
 const BOT_API_HINTS: Record<number, string> = {
   401: "TELEGRAM_BOT_TOKEN sai hoặc đã bị thu hồi",
-  409: "bot đang được một poller khác dùng, hoặc trình duyệt đang mở getUpdates: chỉ chạy một poller",
+  409: "bot đang được một poller khác dùng, bot vừa được đặt webhook, hoặc trình duyệt đang mở getUpdates: chỉ chạy một poller",
 };
 
 /** Ghi lỗi chuyển tin một lần cho mỗi đợt lỗi; đổi mã lỗi thì ghi lại; `recovered()` khi chuyển được để bắt đầu đợt mới. */
@@ -126,7 +126,13 @@ export async function registerCommands(deps: { botToken: string; apiBase: string
   await callBotApi(deps.fetch ?? fetch, botUrl(deps.apiBase, deps.botToken, "setMyCommands"), { commands: BOT_COMMANDS }, 15_000);
 }
 
-/** `getUpdates` không chạy khi bot đang đặt webhook: xoá webhook một lần trước khi poll (giữ update đang chờ). */
+/** Bot có đang đặt webhook không (ví dụ bot chạy trên AWS). Địa chỉ webhook không được trả ra hay ghi log. */
+export async function hasWebhook(deps: { botToken: string; apiBase: string; fetch?: typeof fetch }): Promise<boolean> {
+  const info = (await callBotApi(deps.fetch ?? fetch, botUrl(deps.apiBase, deps.botToken, "getWebhookInfo"), {}, 15_000)) as { url?: unknown } | null;
+  return typeof info?.url === "string" && info.url !== "";
+}
+
+/** `getUpdates` không chạy khi bot đang đặt webhook. Chỉ gọi khi người chạy yêu cầu (`--take-over`): bot kia sẽ im lặng. */
 export async function clearWebhook(deps: { botToken: string; apiBase: string; fetch?: typeof fetch }): Promise<void> {
   await callBotApi(deps.fetch ?? fetch, botUrl(deps.apiBase, deps.botToken, "deleteWebhook"), { drop_pending_updates: false }, 15_000);
 }

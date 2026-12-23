@@ -398,3 +398,40 @@ test("22 bot command list matches what the webhook understands", async () => {
   await registerCommands({ botToken: "1:t", apiBase: "https://api.telegram.org", fetch: async (url, init) => { calls.push([String(url).split("/").at(-1), JSON.parse(init.body)]); return new Response('{"ok":true,"result":true}'); } });
   assert.deepEqual(calls, [["setMyCommands", { commands: BOT_COMMANDS }]]);
 });
+
+test("23 the poller never silences a bot that runs on a webhook", () => {
+  const { spawnSync } = require("node:child_process");
+  const os = require("node:os"), fs = require("node:fs"), path = require("node:path");
+  // An empty working folder: the script loads .env.local from there, so no real token can reach this test.
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "kfc-telegram-poll-"));
+  const preload = path.join(cwd, "fake-bot-api.cjs");
+  fs.writeFileSync(preload, `
+    global.fetch = async (url) => {
+      const method = String(url).split("/").at(-1);
+      process.stdout.write("CALL " + method + "\\n");
+      if (method === "getUpdates") process.exit(0);
+      if (method === "getWebhookInfo" && process.env.FAKE_WEBHOOK === "down") throw new TypeError("fetch failed " + url);
+      return new Response(JSON.stringify({ ok: true, result: method === "getWebhookInfo" ? { url: process.env.FAKE_WEBHOOK } : true }));
+    };`);
+  const run = (webhook, ...flags) => {
+    const result = spawnSync(process.execPath, ["-r", preload, path.join(__dirname, "telegram-poll.cjs"), ...flags], {
+      cwd, encoding: "utf8", timeout: 60_000,
+      env: { ...process.env, TELEGRAM_BOT_TOKEN: "123:synthetic", TELEGRAM_WEBHOOK_SECRET: "synthetic-secret", TELEGRAM_API_BASE: "", FAKE_WEBHOOK: webhook },
+    });
+    assert.doesNotMatch(result.stdout + result.stderr, /123:synthetic|synthetic-secret|dfixture/);
+    return { status: result.status, errors: result.stderr, calls: result.stdout.split("\n").filter((line) => line.startsWith("CALL ")).map((line) => line.slice(5).trim()) };
+  };
+  try {
+    const live = "https://dfixture.cloudfront.net/api/channels/telegram/webhook";
+    const refused = run(live);
+    assert.deepEqual([refused.status, refused.calls], [1, ["getWebhookInfo"]], "stops without touching the webhook");
+    assert.match(refused.errors, /webhook/);
+    assert.match(refused.errors, /--take-over/);
+    assert.deepEqual(run(live, "--take-over").calls, ["deleteWebhook", "setMyCommands", "getUpdates"]);
+    assert.deepEqual(run("").calls, ["getWebhookInfo", "setMyCommands", "getUpdates"], "a bot without a webhook starts as before");
+    const down = run("down");
+    assert.deepEqual([down.status, down.calls], [1, ["getWebhookInfo"]], "unknown state: stop rather than guess");
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});

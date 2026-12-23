@@ -452,3 +452,21 @@ test("18 forged or outdated button ids are answered, never guessed", async () =>
   }
   assert.deepEqual(await vy.cart(), []);
 });
+
+test("19 when the AI cannot answer, the customer still orders with buttons", async () => {
+  const vy = customer(700000020);
+  const answer = services.chatService.processChat;
+  services.chatService.processChat = async () => { throw new Error("Daily Bedrock limit reached"); };
+  try {
+    const logs = await captureLogs(async () => { await vy.say("cho mình món gì ngon"); });
+    assert.doesNotMatch(logs, /700000020|món gì ngon/);
+    assert.match(vy.last().text, /Bạn vẫn chọn món và chốt đơn được bằng nút bên dưới/);
+    assert.deepEqual(vy.labels(), ["Xem thực đơn", "Giỏ hàng"]);
+    // Browsing and picking a dish never ask the AI, so the outage does not stop the order.
+    await vy.tap("Xem thực đơn");
+    await vy.tap(/Thức Uống/);
+    assert.ok(vy.find(/₫/));
+  } finally {
+    services.chatService.processChat = answer;
+  }
+});
