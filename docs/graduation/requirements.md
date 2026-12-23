@@ -111,7 +111,9 @@ Quản trị huỷ đơn CONFIRMED qua modal xác nhận, lý do5–300 ký tự
 
 Staff mở Bảng bếp, xem CONFIRMED/PREPARING/READY/DELIVERING trong200 đơn gần nhất, theo thứ tự đặt cũ trước. Mỗi thẻ có shortID, pickup/delivery, snapshot món/số phần, ghi chú và số phút từ lúc đặt. Tổng hợp phần còn chờ/đang làm theo SKU, không tính món đã sẵn sàng/giao vào nhu cầu chuẩn bị. Nhãn tổng hợp dùng snapshot tên gần nhất, từng thẻ giữ snapshot gốc. Không đọc giá/tên catalog hiện tại để sửa đơn đã đặt.
 
-Lọc riêng pickup/delivery; đồng bộ15 giây khi visible, focus/visibility và manual refresh. Chuyển đúng bước bằng API workflow đã có và expectedStatus; không huỷ trực tiếp từ bảng, mở chi tiết để xử lý huỷ có lý do. Kết quả cũ khi đổi bộ lọc/unmount hoặc sau thao tác không được ghi đè view mới. Lỗi API/phiên hiển thị rõ,401 clear staff state. Không tự retry mutation khi lỗi mạng; tải lại để người vận hành xem kết quả.
+Lọc riêng đơn nhận tại quán và đơn giao hàng. Khi tab cùng trình duyệt báo thay đổi, bảng tải lại từ API. Bảng cũng tự tải mỗi 15 giây khi hiển thị, khi lấy lại tiêu điểm hoặc khi nhân viên bấm làm mới. Nếu tải lỗi, giữ bản gần nhất của bộ lọc đang xem và tạm khóa chuyển trạng thái đến lần tải thành công. Mã 401 xoá dữ liệu trên giao diện quản trị và yêu cầu đăng nhập lại.
+
+Chuyển đúng bước bằng API hiện có và `expectedStatus`. Nhân viên mở chi tiết đơn để huỷ có lý do. Kết quả cũ khi đổi bộ lọc, rời bảng hoặc sau thao tác không được ghi đè bảng hiện tại. Nếu yêu cầu chuyển trạng thái gặp lỗi mạng, bảng tải lại để nhân viên kiểm tra kết quả.
 
 GET DTO không gửi trường customerName/phone/shippingAddress/price. Ghi chú của khách có thể chứa thông tin riêng tư, nên toàn bảng vẫn cần staff auth/no-store; không gọi là bảng công khai hoặc không có PII tuyệt đối. Đơn active thiếu chi tiết, options chưa hỗ trợ, quantity sai, lane/date sai bị loại và cảnh báo count để staff kiểm tra danh sách gốc. Chỉ cửa sổ200, không phải queue toàn lịch sử hay hệ thống POS/máy in/kết nối bếp vật lý; thời gian không phải SLA hoặc dự đoán hoàn tất.
 

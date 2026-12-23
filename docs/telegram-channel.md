@@ -9,7 +9,7 @@ Kênh chat thứ hai, thêm ngày 21/12/2026. Meta đang chặn tin trả lời 
 | Gửi tin qua Bot API (chữ, nút inline), thử lại có giới hạn, không ghi log token | Đã code, đã test với Bot API giả |
 | Cổng `/api/channels/telegram/webhook`: kiểm header secret, hàng đợi local, chống trùng `update_id` | Đã code, đã test offline |
 | Worker, agent, nút xác nhận, chốt đơn → đơn CONFIRMED trên kitchen board, bấm đúp chỉ tạo một đơn | Đã code, đã test end-to-end local (AI mock, Bot API giả) |
-| Báo trạng thái đơn khi admin chuyển trạng thái | Đã code, đã test offline phần chọn kênh; route admin **chưa có test tự động**; đã thử tay với bot thật |
+| Báo trạng thái đơn khi admin chuyển trạng thái | Đã thử tay với bot thật ngày 21/12. `npm run test:smoke` kiểm tra từ API quản trị đến Bot API giả: gửi đúng thứ tự khi có phản hồi chậm và chỉ gửi một lần khi nhân viên gửi lại yêu cầu chuyển trạng thái. |
 | Nhân viên tiếp quản (tab "Hội thoại" có cả khách Telegram, ghi kênh và chat id đã che) | Service đã test offline; route admin và giao diện **chưa có test tự động**; đã thử tay với bot thật |
 | Poller local (`npm run telegram:poll`), task VS Code "Telegram demo" | Đã code, đã test offline phần chuyển tin theo thứ tự và log lỗi; đã chạy với Bot API giả và bot thật |
 | Thử với bot Telegram thật | Đã chạy ngày 21/12/2026 trên commit `c2f7539`, AI mock, Telegram Web: đặt đơn nhận tại quán, ba tin báo trạng thái (đang chuẩn bị, sẵn sàng, hoàn tất), tiếp quản rồi trả lại AI. Chưa thử: đơn giao hàng, "dừng", "gặp nhân viên", "xóa dữ liệu", Haiku thật |
@@ -45,6 +45,7 @@ Telegram ← getUpdates (poller local) → POST /api/channels/telegram/webhook (
 | `TELEGRAM_INBOUND_OPEN` | `1`: bỏ cổng đầu vào, ai nhắn bot cũng được xử lý (cần người dùng duyệt). |
 | `TELEGRAM_FORWARD_URL` | Chỉ poller dùng. Mặc định `http://localhost:3000/api/channels/telegram/webhook`. |
 | `CHANNEL_ID_SECRET` | Dùng chung với WhatsApp, tối thiểu 32 ký tự. Tiền tố nguồn khác nhau nên mã khách hai kênh không trùng. |
+| `CHANNEL_PURGE_AUTO` | `1`: xoá hội thoại quá 90 ngày, lượt đầu 10 phút sau khi dev server chạy rồi mỗi 24 giờ. Mặc định tắt trên máy local; bắt buộc bật khi có người ngoài nhóm thử (C-DP-5). |
 
 ## Khác với WhatsApp
 
@@ -63,6 +64,8 @@ Các quy tắc còn lại giống WhatsApp:
 - "dừng" để ngừng nhận tin (C-WA-3), "gặp nhân viên" (C-WA-6), "xóa dữ liệu" (C-DP-3);
 - che dữ liệu nhạy cảm (C-DP-4), giới hạn 5 tin mỗi lượt (C-WA-9), giới hạn lượt gọi agent (C-SEC-8);
 - luật không dùng chữ "KFC" ngoài câu miễn trừ (C-BR-7).
+
+"dừng", "gặp nhân viên", che số thẻ và "xóa dữ liệu" đã test end-to-end local với Bot API giả (`npm run test:telegram-checkout`), chưa thử với bot thật. Bảng đối chiếu từng quy tắc: [tuân thủ, mục 6.1b](compliance.md).
 
 Chỉ `outbound-guard.ts` được import sender Telegram (ESLint, C-WA-9).
 
@@ -89,6 +92,18 @@ Chỉ `outbound-guard.ts` được import sender Telegram (ESLint, C-WA-9).
 
    Nếu `/admin` tự tải lại liên tục ngay lần mở đầu, hãy mở `/chat` rồi quay lại `/admin`. Lỗi này gặp một lần ngày 21/12, ở chế độ dev (Turbopack báo lệch phiên bản HMR), và không tái hiện được khi chạy lại dev server.
 6. Ghi ngày và commit vào bảng trạng thái ở đầu tài liệu này.
+
+### Trước khi mời người ngoài nhóm
+
+Dữ liệu của người thử nằm trên máy đang chạy bot, nên làm đủ các việc sau rồi mới thêm ai vào `TELEGRAM_ALLOWLIST`:
+
+1. Bật mã hoá ổ đĩa của máy (BitLocker hoặc Device encryption). Telegram yêu cầu dữ liệu người dùng được mã hoá khi lưu (C-TG-2).
+2. Đặt `CHANNEL_PURGE_AUTO=1` trong `.env.local` (C-DP-5), và một `LOCAL_DATA_DIR` riêng cho đợt thử để sau này xoá trọn thư mục đó.
+3. Mở `/privacy` trên bản AWS, xem trang đã có phần Telegram chưa, rồi đặt đường dẫn này làm chính sách quyền riêng tư của bot trong `@BotFather` (C-TG-1).
+4. Thử "dừng", "gặp nhân viên" và "xóa dữ liệu" một lần với bot thật bằng tài khoản của nhóm.
+5. Nhận phiếu đồng ý của người thử trước khi lấy chat id của họ ([phiếu đồng ý](graduation/participant-consent.md)).
+
+Xong đợt thử: dừng poller và dev server, xoá thư mục `LOCAL_DATA_DIR` đó, xoá bot hoặc thu hồi token trong `@BotFather`.
 
 ### Khi bot không trả lời
 

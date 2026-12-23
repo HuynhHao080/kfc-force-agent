@@ -20,7 +20,12 @@ export function KitchenBoardPanel({ onExpired, onOpenOrder, onMenuChanged, locke
 }) {
   const [fulfillment, setFulfillment] = useState<KitchenBoard["fulfillment"]>("all");
   const [reload, setReload] = useState(0);
-  const [state, setState] = useState<{ key: string; board?: KitchenBoard; error?: string }>({ key: "" });
+  const [state, setState] = useState<{
+    key: string;
+    fulfillment: KitchenBoard["fulfillment"];
+    board?: KitchenBoard;
+    error?: string;
+  }>();
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
@@ -37,30 +42,53 @@ export function KitchenBoardPanel({ onExpired, onOpenOrder, onMenuChanged, locke
   }, []);
   useEffect(() => {
     let active = true, fetching = false;
+    let refreshRequested = false;
     let controller: AbortController | undefined;
     const load = async () => {
       if (fetching || acting.current || document.hidden) return;
       fetching = true;
       const version = ++generation.current;
-      controller = new AbortController();
-      readController.current = controller;
-      const timeout = window.setTimeout(() => controller?.abort(), 20000);
+      const request = new AbortController();
+      controller = request;
+      readController.current = request;
+      const timeout = window.setTimeout(() => request.abort(), 20000);
       try {
-        const board = await api<KitchenBoard>("/api/admin/kitchen?fulfillment=" + fulfillment, { signal: controller.signal });
+        const board = await api<KitchenBoard>("/api/admin/kitchen?fulfillment=" + fulfillment, { signal: request.signal });
         if (active && version === generation.current) {
-          setState({ key, board });
+          setState({ key, fulfillment, board });
           setClock(Date.now());
         }
       } catch (error) {
         if (!active || version !== generation.current) return;
-        if (error instanceof RequestError && error.status === 401) onExpired();
-        else setState({ key, error: error instanceof Error ? error.message : "Chưa tải được bảng bếp." });
+        if (error instanceof RequestError && error.status === 401) {
+          refreshRequested = false;
+          onExpired();
+        } else {
+          setState(current => ({
+            key,
+            fulfillment,
+            board: current?.fulfillment === fulfillment ? current.board : undefined,
+            error: error instanceof Error ? error.message : "Chưa tải được bảng bếp.",
+          }));
+        }
       } finally {
         fetching = false;
         window.clearTimeout(timeout);
+        if (readController.current === request) readController.current = null;
+        if (active && refreshRequested) {
+          refreshRequested = false;
+          void load();
+        }
       }
     };
     const wake = () => { if (!document.hidden) void load(); };
+    const channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("kfc-storefront-state") : null;
+    if (channel) channel.onmessage = (event) => {
+      if (event.data !== "changed" || document.hidden) return;
+      // A read already in flight may have sampled the board before this change.
+      if (fetching) refreshRequested = true;
+      else void load();
+    };
     void load();
     const timer = window.setInterval(wake, 15000);
     window.addEventListener("focus", wake);
@@ -68,15 +96,18 @@ export function KitchenBoardPanel({ onExpired, onOpenOrder, onMenuChanged, locke
     return () => {
       active = false;
       controller?.abort();
+      channel?.close();
       window.clearInterval(timer);
       window.removeEventListener("focus", wake);
       document.removeEventListener("visibilitychange", wake);
     };
   }, [fulfillment, key, onExpired]);
-  const board = state.key === key ? state.board : undefined;
-  const error = state.key === key ? state.error : undefined;
+  const board = state?.fulfillment === fulfillment ? state.board : undefined;
+  const error = state?.key === key ? state.error : undefined;
+  const refreshing = state?.key !== key;
+  const stale = !!board && (refreshing || !!error);
   const advance = async (card: KitchenCard) => {
-    if (acting.current || locked) return;
+    if (acting.current || locked || stale) return;
     const nextStatus = nextOrderStatuses(card).find(status => status !== "CANCELLED");
     if (!nextStatus) return;
     acting.current = true;
@@ -90,7 +121,7 @@ export function KitchenBoardPanel({ onExpired, onOpenOrder, onMenuChanged, locke
         orderId: card.id, expectedStatus: card.status, nextStatus,
       }) });
       if (!alive.current) return;
-      setNotice("Trạng thái đơn đã được ghi nhận. Bảng đang tải lại.");
+      setNotice("Đã cập nhật trạng thái đơn.");
       if (typeof BroadcastChannel !== "undefined") {
         const channel = new BroadcastChannel("kfc-storefront-state");
         channel.postMessage("changed");
@@ -111,16 +142,23 @@ export function KitchenBoardPanel({ onExpired, onOpenOrder, onMenuChanged, locke
         <div><span className="eyebrow">MỖI THẺ MỘT ĐƠN · MỖI BƯỚC MỘT LẦN</span><h2 id="kitchen-title">Điều phối bếp</h2></div>
         <button className="button secondary" disabled={busy || locked} onClick={() => { setActionError(""); setReload(value => value + 1); }}>Làm mới bảng bếp</button>
       </div>
-      <p className="small muted">Đơn đang xử lý trong 200 đơn gần nhất. Tự đồng bộ mỗi 15 giây khi trang hiển thị; thời gian tính từ lúc đặt, không phải cam kết phục vụ. Trạng thái nội bộ demo.</p>
+      <p className="small muted">Đơn đang xử lý trong 200 đơn gần nhất. Bảng cập nhật khi tab cùng trình duyệt báo thay đổi và tự tải lại mỗi 15 giây khi hiển thị.</p>
       <label className="kitchen-filter">Hình thức trên bảng bếp
-        <select value={fulfillment} disabled={busy || locked} onChange={event => { setActionError(""); setNotice(""); setFulfillment(event.target.value as KitchenBoard["fulfillment"]); }}>
+        <select value={fulfillment} disabled={busy || locked} onChange={event => {
+          setActionError("");
+          setNotice("");
+          setFulfillment(event.target.value as KitchenBoard["fulfillment"]);
+          setReload(value => value + 1);
+        }}>
           <option value="all">Tất cả hình thức</option><option value="pickup">Nhận tại cửa hàng</option><option value="delivery">Giao hàng</option>
         </select>
       </label>
       <SoldOutPanel locked={locked} onExpired={onExpired} onChanged={onMenuChanged} />
       {notice && <p role="status" className="notice-box">{notice}</p>}
       {actionError && <p role="alert" className="error-box">{actionError}</p>}
-      {error ? <p role="alert" className="error-box">{error}</p> : !board ? <p role="status">Đang tải bảng bếp…</p> : <>
+      {error && <p role="alert" className="error-box">{error}{board && " Đang hiển thị dữ liệu lần tải gần nhất. Tạm dừng chuyển trạng thái đơn đến khi đồng bộ lại."}</p>}
+      {refreshing && <p role="status">Đang tải bảng bếp…</p>}
+      {board && <>
         <p className="small muted">Nguồn: {board.sampledOrders}/{board.sampleLimit} đơn gần nhất · {board.cards.length} đơn trên bảng · cập nhật {new Date(board.generatedAt).toLocaleTimeString("vi-VN")}</p>
         {board.excludedActiveOrders > 0 && <p role="alert" className="error-box">Có {board.excludedActiveOrders} đơn đang xử lý thiếu dữ liệu hợp lệ, chưa đưa lên bảng. Hãy kiểm tra ở danh sách đơn.</p>}
         <section className="kitchen-preparation panel" aria-labelledby="prep-title">
@@ -137,7 +175,7 @@ export function KitchenBoardPanel({ onExpired, onOpenOrder, onMenuChanged, locke
               <time dateTime={card.createdAt}>Từ lúc đặt: {clock ? Math.max(0, Math.floor((clock - Date.parse(card.createdAt)) / 60000)) : 0} phút</time>
               <ul>{card.items.map(item => <li key={item.menuItemId}><b>{item.quantity}×</b><span>{item.name}</span></li>)}</ul>
               {card.note && <p className="kitchen-note">Ghi chú: {card.note}</p>}
-              <button className="button primary full-width" disabled={busy || locked} onClick={() => void advance(card)}>{actions[status]}</button>
+              <button className="button primary full-width" disabled={busy || locked || stale} onClick={() => void advance(card)}>{actions[status]}</button>
               <button className="text-button" disabled={busy || locked} onClick={() => onOpenOrder(card.id)}>Mở chi tiết đơn</button>
             </article>)}
           </section>)}

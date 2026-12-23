@@ -44,7 +44,7 @@ flowchart LR
   G --> CS[ChatService và agent-core]
   CS --> TA[Tool agent: Haiku 4.5 trên Bedrock, model local hoặc mock]
   TA --> T[6 tool chung và 3 tool cho kênh nhắn tin]
-  TA --> RG[Reply guard R-REPLY-01..06]
+  TA --> RG[Reply guard R-REPLY-01..07]
   CS --> P[Đề xuất: UUID, hạn 15 phút, chữ ký giỏ và thực đơn, luật server]
   P --> B[Nút Xác nhận / Bỏ qua]
   B --> CART[CartService: revision CAS]

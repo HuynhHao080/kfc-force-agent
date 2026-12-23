@@ -82,7 +82,7 @@ export const PendingConfirmationSchema = z.object({
 
 Khách bấm nút **Xác nhận thao tác** thì server kiểm lại: đúng mã đề xuất, còn hạn, đúng chủ, giỏ và thực đơn chưa đổi, luật vẫn đạt. Chỉ khi đó giỏ mới được ghi. Gõ chữ "xác nhận" không thực thi gì.
 
-Trước khi câu trả lời của model tới khách, **reply guard** (`reply-guard.ts`) kiểm sáu nhóm luật R-REPLY-01 đến R-REPLY-06: thông tin phải khớp dữ liệu tool, không nói đã thêm vào giỏ khi chưa xác nhận, phải gọi tool trước khi khẳng định, trả lời đủ ý, giữ đúng danh tính, đúng hình thức. Câu trả lời vi phạm bị trả lại cho model sửa; vi phạm lần hai thì khách nhận câu giải thích theo luật.
+Trước khi câu trả lời của model tới khách, **reply guard** (`reply-guard.ts`) kiểm bảy nhóm luật R-REPLY-01 đến R-REPLY-07: thông tin phải khớp dữ liệu tool, không nói đã thêm vào giỏ khi chưa xác nhận, phải gọi tool trước khi khẳng định, trả lời đủ ý, giữ đúng danh tính, đúng hình thức, không kể lại hướng dẫn nội bộ. Câu trả lời vi phạm bị trả lại cho model sửa; vi phạm lần hai thì khách nhận câu giải thích theo luật.
 
 Trace `tool_agent_turn` ghi kênh, phiên bản prompt, provider, model, từ vựng, thực đơn và mã luật. Đây là log tóm tắt, tách khỏi chế độ chẩn đoán có thể ghi truy vấn tìm món. Dùng chế độ chẩn đoán với dữ liệu thử offline.
 

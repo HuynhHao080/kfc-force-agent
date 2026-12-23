@@ -45,7 +45,7 @@ Hệ thống dùng tên hiển thị "Force Agent Demo" và không đại diện
 ## 1.5 Phương pháp thực hiện
 
 - **Phát triển lặp theo yêu cầu:** yêu cầu chức năng FR01–FR36 kèm tiêu chí nghiệm thu ([requirements.md](requirements.md)); mỗi thay đổi đi qua pull request, kiểm thử tự động và CI.
-- **Tách đề xuất khỏi thực thi:** model gọi tool đọc dữ liệu và tool đề xuất; server kiểm 24 luật có mã rồi chờ khách bấm xác nhận.
+- **Tách đề xuất khỏi thực thi:** model gọi tool đọc dữ liệu và tool đề xuất; server kiểm 25 luật có mã rồi chờ khách bấm xác nhận.
 - **Đánh giá có kiểm soát:** bộ câu giữ riêng được khoá trước lượt đo đầu. Sau khi phân tích lỗi và sửa code, nhóm dùng bộ câu mới để đo bản sửa. Bảy chỉ số: Intent, Entity, Cart Operation, Task Completion, Transaction Error, Unauthorized Order và Latency. Baseline chạy trên cùng model và cùng thực đơn.
 - **Kiểm thử offline bằng model giả** để tái lập và không tốn phí; chỉ các lượt đo trong chương 5 gọi model thật, trong ngân sách được duyệt.
 
