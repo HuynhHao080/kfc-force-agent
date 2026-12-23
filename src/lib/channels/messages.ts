@@ -12,7 +12,7 @@ const REVIEW_CHOICES = ["menu", "back", "fulfillment", "name", "phone", "address
 export type ReviewChoice = (typeof REVIEW_CHOICES)[number];
 const NAV_TARGETS = ["home", "menu", "cart", "orders", "help"] as const;
 export type NavTarget = (typeof NAV_TARGETS)[number];
-const SAVED_CONTACT_CHOICES = ["save", "use", "new", "forget"] as const;
+const SAVED_CONTACT_CHOICES = ["use", "new", "forget"] as const;
 export type SavedContactChoice = (typeof SAVED_CONTACT_CHOICES)[number];
 /** Mã món, nhóm món, đơn trong id nút. */
 const RECORD_ID = /^[a-zA-Z0-9_-]{1,100}$/;
@@ -44,6 +44,8 @@ export const BUTTON = {
   other: (id: string) => `other:${id}`,
   /** Thông tin nhận hàng khách cho lưu (Telegram, checkout-flow.ts). */
   savedContact: (choice: SavedContactChoice) => `contact:${choice}`,
+  /** "Lưu cho lần sau": mang mã của đơn trong lời mời, để nút cũ không lưu nhầm thông tin của đơn đặt sau đó. */
+  saveContact: (orderId: string) => `contact:save:${orderId}`,
 } as const;
 
 export type ChannelChoice = "stop" | "human" | "continue";
@@ -61,6 +63,7 @@ export const isBrowseAction = (action: ButtonAction): action is BrowseAction => 
 export type ButtonAction =
   | BrowseAction
   | { kind: "savedContact"; choice: SavedContactChoice }
+  | { kind: "saveContact"; orderId: string }
   | { kind: "erase"; token: string }
   | { kind: "keepData" }
   | { kind: "reviewEdit"; token: string; choice: ReviewChoice }
@@ -93,6 +96,8 @@ export function parseButton(replyId: string | undefined): ButtonAction | null {
     return to ? { kind: "nav", to } : null;
   }
   if (kind === "contact") {
+    const orderId = value.startsWith("save:") ? value.slice("save:".length) : "";
+    if (RECORD_ID.test(orderId)) return { kind: "saveContact", orderId };
     const choice = SAVED_CONTACT_CHOICES.find((candidate) => candidate === value);
     return choice ? { kind: "savedContact", choice } : null;
   }

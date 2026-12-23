@@ -363,6 +363,39 @@ test("12 delivery details are saved only on the button, reused, and removable", 
   assert.match(vy.last().text, /Tên người nhận/, "checkout goes on without the saved details");
 });
 
+test("12b each offer saves the details of its own order, never those of a newer one", async () => {
+  const id = 700000025, vy = customer(id);
+  await addPepsi(vy);
+  const first = await orderWithSharedPhone(vy, id);
+  const oldOffer = vy.find("Lưu cho lần sau");
+  await addPepsi(vy);
+  await vy.tap("Chốt đơn");
+  await vy.tap("Giao hàng");
+  await vy.say("An");
+  await vy.say("0900000155");
+  await vy.say("34 Trần Văn Thử, phường Demo, quận 3");
+  await vy.tap("Đặt đơn");
+  const newOffer = vy.find("Lưu cho lần sau");
+  assert.notEqual(oldOffer.entry.id, newOffer.entry.id);
+  const saved = async () => { const { savedContact: contact } = await vy.state(); return contact && [contact.customerName, contact.phone, contact.address]; };
+
+  await vy.post([vy.press(oldOffer)]);
+  assert.deepEqual(await saved(), ["Vy", "0901234567", undefined], "the order this offer was shown for");
+  const answered = vy.screen().messages.find((entry) => entry.id === oldOffer.entry.id);
+  assert.ok(answered.text.includes("#" + first.id.slice(-8).toUpperCase()), "the reply takes the offer's place and names that order");
+  await vy.post([vy.press(newOffer)]);
+  assert.deepEqual(await saved(), ["An", "0900000155", "34 Trần Văn Thử, phường Demo, quận 3"]);
+  // Another person's address never stays under a new name.
+  await vy.post([vy.press(oldOffer)]);
+  assert.deepEqual(await saved(), ["Vy", "0901234567", undefined]);
+
+  const thief = customer(700000026);
+  await thief.say("/start");
+  for (const data of [oldOffer.button.callback_data, "contact:save", "contact:save:order_khong_co"])
+    await thief.post([thief.press({ entry: thief.last(), button: { callback_data: data } })]);
+  assert.equal((await thief.state()).savedContact, undefined);
+  assert.doesNotMatch(texts(thief), /0901234567|0900000155/);
+});
 test("13 orders: status and reorder at today's price, only the customer's own", async () => {
   const id = 700000013, vy = customer(id);
   await vy.say("/donhang");
