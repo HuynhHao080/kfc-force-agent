@@ -297,7 +297,7 @@ async function main() {
         assert.doesNotMatch(title, /KFC/, "C-BR: the page is not branded as KFC");
         for (const phrase of ["không phải kênh chính thức của KFC Việt Nam", "xóa dữ liệu", "dừng", "gặp nhân viên",
           "tối đa 90 ngày", "Meta (WhatsApp Business Platform)", "Amazon Bedrock", "từ 18 tuổi trở lên", "Summary in English",
-          "<strong>Telegram</strong>", "tên hiển thị và mã cuộc trò chuyện Telegram", "máy tính của một thành viên nhóm", "Trên website demo chưa có lệnh",
+          "<strong>Telegram</strong>", "tên hiển thị và mã cuộc trò chuyện Telegram", "bot Telegram và website demo tại vùng", "Trên website demo chưa có lệnh",
           "Lưu cho lần sau", "Xóa thông tin đã lưu", "bấm nút chia sẻ số"])
           assert.ok(html.includes(phrase), "policy mentions: " + phrase);
       },

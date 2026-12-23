@@ -13,7 +13,7 @@ Trên WhatsApp, bot mang tên **Force Agent Demo** và không tự nhận là KF
 | Thành phần | Vai trò | Trạng thái |
 |---|---|---|
 | WhatsApp (WhatsApp Cloud API) | Kênh chính theo thiết kế: chat, nút xác nhận, đặt đơn | Đã code, test offline và cấu hình trên AWS (webhook, hàng đợi, nút xác nhận, chốt đơn, nhân viên tiếp quản; xem [kênh WhatsApp](docs/whatsapp-channel.md)). Thử bằng điện thoại thật ngày 20/12: tin của khách tới AWS và agent xử lý đúng, **nhưng Meta chặn tin trả lời** (lỗi 131031), nên khách chưa nhận được câu trả lời |
-| Telegram (Bot API) | Kênh chat thứ hai, chạy song song WhatsApp: cùng agent, nút xác nhận, chốt đơn, nhân viên tiếp quản | Đã code, test offline và thử đặt đơn nhận tại quán với bot thật ngày 21/12, AI mock (xem [kênh Telegram](docs/telegram-channel.md)). **Chỉ chạy local bằng long polling, không deploy AWS** |
+| Telegram (Bot API) | Kênh chat thứ hai, chạy song song WhatsApp: cùng agent, nút xác nhận, chốt đơn, nhân viên tiếp quản | Đã code, test offline và thử đặt đơn nhận tại quán với bot thật ngày 21/12, AI mock (xem [kênh Telegram](docs/telegram-channel.md)). Đặt trọn đơn bằng nút và chạy trên AWS bằng webhook: đã code, test offline, **chưa phát hành** |
 | Web `/chat` và storefront | Kênh demo khi bảo vệ | Đã deploy AWS, đã đặt đơn với Haiku thật bằng dữ liệu thử |
 | Admin, kitchen board | Nhân viên xử lý đơn, quản lý món, xem báo cáo, xem máy chủ kiểm AI ở tab Giám sát AI | Đã deploy AWS |
 | Đặt đơn → CONFIRMED → kitchen board | Đầu ra chính | Đã có; là cấu hình mặc định trong `.env.example` |

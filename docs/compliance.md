@@ -44,7 +44,7 @@ Compliance Gate (`compliance-gate.ts` + `worker.ts`), Outbound Guard (`outbound-
 - **Đo bằng Haiku thật** cho phần `feat/compliance-agent`: đã đo lượt 9 (132/150 lượt duyệt), xem `docs/agent-conversation-eval.md`.
 - **C-DP-5:** stack EC2 (local JSON) có lịch xoá trong tiến trình (15/12/2026, chưa deploy). Bản DynamoDB còn bật TTL trên bảng thật (`npm run dynamodb:table ttl -- --approve-aws <account>`, cần duyệt) và lịch chạy `channel:purge` (giai đoạn 7).
 - **Chat trên website:** chưa có lệnh xoá và chưa nằm trong lịch xoá 90 ngày (lịch chỉ gồm WhatsApp và Telegram). Trang `/privacy` ghi rõ điều này; dữ liệu giữ tới khi kết thúc dự án.
-- **Telegram:** xem mục 6.1b. Trước khi mời người ngoài nhóm phải xong C-TG-1, C-TG-2 và bật lịch xoá trên máy chạy thử.
+- **Telegram:** xem mục 6.1b. Trước khi mời người ngoài nhóm phải phát hành bot lên AWS và xong C-TG-1; người ngoài nhóm không dùng bot thử trên máy.
 - **Tài liệu:** đã có `docs/whatsapp-setup.md` (C-SEC-3, C-SEC-4, C-SEC-7, C-BR-1) và `docs/graduation/participant-consent.md` (C-DP-7); các mục thủ công vẫn chờ người làm.
 - **WAF (C-SEC-6): không làm trong khoá luận, ghi là giới hạn** (quyết định 19/12/2026 khi hoàn tất kế hoạch). Lý do: pilot chạy một tiến trình trên một EC2, webhook chỉ nhận yêu cầu có chữ ký của Meta, và đợt thử chỉ có vài số trong allowlist. Các lớp đang có thay cho WAF:
   1. Body lớn hơn 1 MB trả 413: theo `content-length` khai báo trước khi đọc, và theo kích thước thật trước khi kiểm chữ ký (`C-SEC-6`).
@@ -72,7 +72,7 @@ Compliance Gate (`compliance-gate.ts` + `worker.ts`), Outbound Guard (`outbound-
 
 ## 6.1b. Telegram: quy tắc dùng chung và yêu cầu riêng [TG-BOT] [TG-PRIVACY]
 
-Telegram chỉ chạy local, trên máy của một thành viên nhóm, không deploy AWS ([kênh Telegram](telegram-channel.md)). Tin Telegram đi qua cùng worker, Compliance Gate và Outbound Guard với WhatsApp. Cột cuối ghi test chạy qua webhook, worker và service thật với Bot API giả, trừ khi ghi khác. Lần thử với bot thật ngày 21/12/2026 dùng AI mock và chưa thử "dừng", "gặp nhân viên", "xóa dữ liệu", đơn giao hàng.
+Bot chính thức của đợt thử chạy trên stack AWS bằng webhook; bot thử trên máy là một bot khác và chỉ dành cho thành viên nhóm ([kênh Telegram](telegram-channel.md)). Phần AWS đã code và test offline ngày 23/12/2026, **chưa phát hành**. Tin Telegram đi qua cùng worker, Compliance Gate và Outbound Guard với WhatsApp. Cột cuối ghi test chạy qua webhook, worker và service thật với Bot API giả, trừ khi ghi khác. Lần thử với bot thật ngày 21/12/2026 dùng AI mock và chưa thử "dừng", "gặp nhân viên", "xóa dữ liệu", đơn giao hàng.
 
 | Mã | Trên Telegram | Chứng minh |
 |---|---|---|
@@ -87,10 +87,10 @@ Telegram chỉ chạy local, trên máy của một thành viên nhóm, không d
 | C-DP-2 | Lưu chat id, tên hiển thị (họ và tên, tối đa 100 ký tự), tin nhắn và nút bấm. Không lưu `@username`. Số điện thoại luôn hỏi khi chốt đơn, không suy ra từ chat id; nút chia sẻ số chỉ nhận số Việt Nam của chính người gửi, và chỉ ở bước hỏi số. Tên, số, địa chỉ chỉ được giữ cho lần sau khi khách bấm "Lưu cho lần sau". Tin trong nhóm và kênh bị bỏ qua, không lưu | `telegram/normalize.ts`; `scripts/test-telegram-checkout.cjs`: `checkout over Telegram`; `scripts/test-telegram-ordering.cjs`: test 10, 12 |
 | C-DP-3 | Như WhatsApp, xoá riêng từng kênh | `scripts/test-telegram-checkout.cjs`: `C-DP-3 on Telegram` (tên, chat id, số điện thoại và nội dung chat không còn trong file dữ liệu); `scripts/test-telegram-ordering.cjs`: test 14 (thông tin nhận hàng đã lưu) |
 | C-DP-4 | Như WhatsApp | `scripts/test-telegram-checkout.cjs`: `C-DP-4 on Telegram` |
-| C-DP-5 | Lịch xoá gồm cả Telegram, nhưng **mặc định tắt trên máy local**: phải đặt `CHANNEL_PURGE_AUTO=1` trong `.env.local`. Lượt đầu chạy sau khi tiến trình web mở được 10 phút | `scripts/test-compliance.cjs`: `C-DP-5d`, `C-DP-5e` |
+| C-DP-5 | Lịch xoá gồm cả Telegram. Trên AWS luôn bật (`runtime-config.py`); trên máy local **mặc định tắt**, phải đặt `CHANNEL_PURGE_AUTO=1`. Lượt đầu chạy sau khi tiến trình web mở được 10 phút | `scripts/test-compliance.cjs`: `C-DP-5d`, `C-DP-5e`; `scripts/test-aws-package.py` |
 | C-DP-6 | Log và trang admin chỉ có mã Telegram đã che | `maskExternalId()` trong log, `maskTelegramChatId()` ở trang admin; `scripts/test-staff-takeover.cjs`: test 07 (trang admin) |
 | C-DP-7 | Cùng phiếu đồng ý, có phần riêng cho Telegram | `docs/graduation/participant-consent.md`; thủ công |
-| C-SEC-1 | Token bot nằm trong `.env.local`, không log (URL Bot API chứa token). Secret scan của `team:check` **chưa có mẫu** nhận ra token Telegram | `scripts/test-telegram-channel.cjs`: test 06, 15 |
+| C-SEC-1 | Token bot trên AWS nằm trong Secrets Manager, token bot thử nằm trong `.env.local`. Không log token (URL Bot API chứa token), kể cả khi đăng ký webhook trên máy chủ (`infra/aws/telegram-webhook.py`). Secret scan của `team:check` **chưa có mẫu** nhận ra token Telegram | `scripts/test-telegram-channel.cjs`: test 06, 15, 23; `scripts/test-aws-package.py`: `TelegramWebhookTests` |
 | C-SEC-2, C-SEC-6 | Header `X-Telegram-Bot-Api-Secret-Token` thay cho chữ ký của Meta, so sánh constant-time, sai hoặc thiếu trả 401; body quá 1 MB trả 413 | `scripts/test-telegram-channel.cjs`: test 10 |
 | C-SEC-8 | Như WhatsApp: 10 lượt/10 phút, 40 lượt/ngày cho mỗi khách | `rate-limit.ts`; test ở mục 6.5 |
 
@@ -98,9 +98,9 @@ Yêu cầu riêng của Telegram:
 
 | Mã | Mức | Quy tắc | Thực hiện | Trạng thái | Chứng minh |
 |---|---|---|---|---|---|
-| C-TG-1 | MUST | Bot có chính sách quyền riêng tư mà người dùng mở được dễ dàng, nêu dữ liệu nào được lưu, thu thế nào và để làm gì ([TG-BOT] mục 4). Không đặt thì Telegram áp dụng chính sách bot mặc định của họ | Trang `/privacy`; chủ bot đặt đường dẫn này trong `@BotFather` | **Một phần** | `src/app/privacy/page.tsx` có phần Telegram; `npm run test:smoke` kiểm nội dung. Trang trên AWS còn là bản cũ tới lần phát hành sau; chưa đặt đường dẫn trong `@BotFather` |
-| C-TG-2 | MUST | Dữ liệu người dùng được mã hoá khi lưu, khoá giải mã để riêng ([TG-BOT] mục 4.4) | Bật mã hoá ổ đĩa (BitLocker hoặc Device encryption) trên máy chạy thử. File dữ liệu local là JSON, ứng dụng không tự mã hoá | Thủ công | Chưa kiểm trên máy chạy thử |
-| C-TG-3 | MUST | Xoá dữ liệu khi người dùng yêu cầu, khi không còn cần, và khi bot dừng hoạt động ([TG-BOT] mục 4.2) | "xóa dữ liệu" (C-DP-3), lịch 90 ngày (C-DP-5), và xoá `LOCAL_DATA_DIR` khi kết thúc dự án | **Đạt** | Test của C-DP-3 và C-DP-5 ở bảng trên; bước kết thúc dự án là thủ công (C-SEC-7) |
+| C-TG-1 | MUST | Bot có chính sách quyền riêng tư mà người dùng mở được dễ dàng, nêu dữ liệu nào được lưu, thu thế nào và để làm gì ([TG-BOT] mục 4). Không đặt thì Telegram áp dụng chính sách bot mặc định của họ | Trang `/privacy`; chủ bot đặt đường dẫn này trong `@BotFather` | **Một phần** | `src/app/privacy/page.tsx` có phần Telegram; `npm run test:smoke` kiểm nội dung. Trang trên AWS còn ghi đợt thử chạy trên máy của nhóm tới lần phát hành sau; chưa đặt đường dẫn trong `@BotFather` |
+| C-TG-2 | MUST | Dữ liệu người dùng được mã hoá khi lưu, khoá giải mã để riêng ([TG-BOT] mục 4.4) | Trên AWS: ổ EBS mã hoá, khoá do AWS KMS giữ, tách khỏi dữ liệu. Trên máy thử: file JSON không được ứng dụng mã hoá, nên chỉ dùng dữ liệu của thành viên nhóm và bật mã hoá ổ đĩa (BitLocker hoặc Device encryption) | **Một phần** | `scripts/test-aws-package.py`: `DataVolume` có `Encrypted`. Bot chưa phát hành lên AWS; máy thử chưa kiểm |
+| C-TG-3 | MUST | Xoá dữ liệu khi người dùng yêu cầu, khi không còn cần, và khi bot dừng hoạt động ([TG-BOT] mục 4.2) | "xóa dữ liệu" (C-DP-3), lịch 90 ngày (C-DP-5), và xoá dữ liệu trên AWS cùng `LOCAL_DATA_DIR` trên máy thử khi kết thúc dự án | **Đạt** | Test của C-DP-3 và C-DP-5 ở bảng trên; bước kết thúc dự án là thủ công (C-SEC-7) |
 
 ## 6.2. C-AI: quy định chatbot AI của Meta [SOLUTION]
 
@@ -234,9 +234,9 @@ Bạn vừa gửi thông tin có vẻ nhạy cảm, mình đã che lại và kh�
 | Mã | Việc | Trạng thái |
 |---|---|---|
 | C-BR-1 | Tên hiển thị/ảnh/Business Profile là "Force Agent Demo", không logo KFC | App và hồ sơ doanh nghiệp đã đặt tên "Force Agent Demo"; ảnh đại diện chưa đặt |
-| C-TG-1 | Đặt đường dẫn `/privacy` làm chính sách của bot trong `@BotFather`. Trang mới đã lên AWS ngày 22/12/2026 | Chưa |
-| C-TG-2 | Bật mã hoá ổ đĩa trên máy chạy thử Telegram | Chưa kiểm |
-| C-DP-5 | `CHANNEL_PURGE_AUTO=1` trong `.env.local` của máy chạy thử Telegram | Chưa kiểm |
+| C-TG-1 | Đặt đường dẫn `/privacy` làm chính sách của bot AWS trong `@BotFather`, sau lần phát hành có Telegram trên AWS | Chưa |
+| C-TG-2 | Bật mã hoá ổ đĩa trên máy chạy bot thử (chỉ dữ liệu của thành viên nhóm) | Chưa kiểm |
+| C-DP-5 | `CHANNEL_PURGE_AUTO=1` trong `.env.local` của máy chạy bot thử | Chưa kiểm |
 | C-DP-7 | Phiếu đồng ý (≥18 tuổi, Google Form) trước khi thêm số hoặc chat id vào allowlist; danh sách lưu ngoài repo | Nội dung phiếu và quy trình đã có (`docs/graduation/participant-consent.md`); chưa tạo form, chưa có phiếu đã ký |
 | C-SEC-4 | Mỗi thành viên có tài khoản Developer riêng trên app Meta | Chưa |
 | C-SEC-7 | Khi kết thúc: xoá app hoặc gỡ số test, xoá bot Telegram, thu hồi token, xoá dữ liệu trên máy chạy thử | Chưa tới lúc |

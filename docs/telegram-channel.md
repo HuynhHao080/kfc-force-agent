@@ -13,16 +13,20 @@ Kênh chat thứ hai, thêm ngày 21/12/2026. Meta đang chặn tin trả lời 
 | Báo trạng thái đơn khi admin chuyển trạng thái | Đã thử tay với bot thật ngày 21/12. `npm run test:smoke` kiểm tra từ API quản trị đến Bot API giả: gửi đúng thứ tự khi có phản hồi chậm và chỉ gửi một lần khi nhân viên gửi lại yêu cầu chuyển trạng thái. |
 | Nhân viên tiếp quản (tab "Hội thoại" có cả khách Telegram, ghi kênh và chat id đã che) | Service đã test offline; route admin và giao diện **chưa có test tự động**; đã thử tay với bot thật |
 | Poller local (`npm run telegram:poll`), task VS Code "Telegram demo" | Đã code, đã test offline phần chuyển tin theo thứ tự và log lỗi; đã chạy với Bot API giả và bot thật |
+| Chạy trên AWS bằng webhook (cấu hình từ Secrets Manager, đăng ký webhook sau mỗi lần phát hành) | Đã code, đã test offline với Bot API giả ([thiết kế](superpowers/specs/2026-12-23-telegram-aws-design.md)). **Chưa phát hành** |
+| AI lỗi hoặc hết lượt trong ngày: câu báo lỗi kèm nút *Xem thực đơn*, *Giỏ hàng* | Đã code, đã test offline |
 | Thử với bot Telegram thật | Đã chạy ngày 21/12/2026 trên commit `c2f7539`, AI mock, Telegram Web: đặt đơn nhận tại quán, ba tin báo trạng thái (đang chuẩn bị, sẵn sàng, hoàn tất), tiếp quản rồi trả lại AI. Chưa thử: đơn giao hàng, "dừng", "gặp nhân viên", "xóa dữ liệu", Haiku thật, và toàn bộ phần đặt món bằng nút thêm ngày 23/12 |
-| Deploy AWS (Lambda/SQS) | **Không làm**: Telegram chỉ chạy local, một tiến trình |
+| Cổng Lambda/SQS | **Không làm**: Telegram chạy trong một tiến trình web, trên máy local cũng như trên EC2 |
 
 ## Luồng
+
+Trên AWS, Telegram gọi thẳng webhook qua CloudFront và nginx; trên máy local, poller thay cho bước đó. Từ webhook trở đi hai bên giống nhau.
 
 ```text
 Telegram ← getUpdates (poller local) → POST /api/channels/telegram/webhook (kiểm secret, chuẩn hoá) → hàng đợi → gộp tin → worker → ChatService → Outbound Guard → Bot API sendMessage
 ```
 
-1. `npm run telegram:poll` xoá webhook của bot một lần, rồi hỏi `getUpdates` (long polling 25 giây, chỉ `message` và `callback_query`). Không cần tunnel hay địa chỉ công khai.
+1. `npm run telegram:poll` kiểm bot có đang đặt webhook không. Có thì dừng, vì đó là bot trên AWS và gỡ webhook sẽ làm nó im lặng (muốn gỡ thật: `npm run telegram:poll -- --take-over`). Không thì hỏi `getUpdates` (long polling 25 giây, chỉ `message` và `callback_query`). Không cần tunnel hay địa chỉ công khai.
 2. Poller chuyển từng update, đúng thứ tự, tới webhook local, kèm header `X-Telegram-Bot-Api-Secret-Token`. Một update chuyển lỗi thì poller dừng ở đó và lấy lại đúng update đó ở vòng sau. Update sau không bao giờ đi trước update lỗi.
 3. Webhook so sánh header với `TELEGRAM_WEBHOOK_SECRET` (constant-time):
    - thiếu hoặc sai: trả 401, không đọc nội dung;
@@ -115,17 +119,51 @@ Chỉ `outbound-guard.ts` được import sender Telegram (ESLint, C-WA-9).
    Nếu `/admin` tự tải lại liên tục ngay lần mở đầu, hãy mở `/chat` rồi quay lại `/admin`. Lỗi này gặp một lần ngày 21/12, ở chế độ dev (Turbopack báo lệch phiên bản HMR), và không tái hiện được khi chạy lại dev server.
 6. Ghi ngày và commit vào bảng trạng thái ở đầu tài liệu này.
 
+## Chạy trên AWS
+
+**Trạng thái 23/12/2026: đã code, test offline, chưa phát hành.** Dùng stack EC2 đang có, không thêm tài nguyên. WhatsApp giữ nguyên: hai trường Telegram nằm cạnh các trường WhatsApp trong cùng một secret.
+
+### Người dùng chuẩn bị
+
+1. Trong Telegram, nhắn `@BotFather` → `/newbot` để tạo **bot mới cho AWS**. Tên hiển thị "Force Agent Demo", không có chữ KFC (C-BR-1). Không dùng chung bot với máy local.
+2. Mở `WhatsAppSecret` trong Secrets Manager → *Retrieve secret value* → *Edit* → *Key/value*. **Giữ nguyên mọi dòng đang có**, thêm hai dòng:
+
+   | Trường | Nội dung |
+   |---|---|
+   | `telegramBotToken` | Token của bot AWS |
+   | `telegramAllowlist` | Chat id của người được thử, phân tách bằng dấu phẩy, tối đa 10. Chat id của một người giống nhau ở mọi bot, nên chép được từ `TELEGRAM_ALLOWLIST` trong `.env.local` |
+
+3. Không gửi token hay chat id qua chat, không đưa vào Git.
+
+Thiếu một trong hai trường thì Telegram tắt; web chat và WhatsApp vẫn chạy. Sai định dạng thì host dừng trước khi thay container và chỉ nêu tên trường.
+
+### Phát hành và nạp lại cấu hình
+
+- Bản đầu tiên có Telegram phải là một lần phát hành đầy đủ (`release`), vì nginx cũng đổi: webhook Telegram nhận tới 256 KB, các đường khác giữ 32 KB.
+- Sau đó, đổi token hay danh sách người thử thì dùng [nạp lại cấu hình](whatsapp-channel.md#nạp-lại-cấu-hình-whatsapp) (`whatsapp-refresh`), không build lại. Cả hai đều ghi trên AWS nên cần duyệt.
+- Khi ứng dụng mới báo khoẻ, host tự chạy `infra/aws/telegram-webhook.py`: đăng ký webhook, đăng ký danh sách lệnh, rồi in kết quả. Mã bí mật của webhook được tính từ `SessionSecret`, không phải điền.
+
+Đọc kết quả trong đầu ra của lệnh SSM:
+
+| Dòng | Nghĩa là |
+|---|---|
+| `Telegram: configured` | Hai trường đúng định dạng |
+| `Telegram: off until the WhatsApp secret has …` | Còn thiếu trường được nêu tên |
+| `Telegram: webhook set, N update(s) waiting` | Telegram đã nhận địa chỉ; N tin đang chờ giao |
+| `Telegram: HTTP 401`, rồi `webhook NOT set` | Token sai hoặc đã bị thu hồi. Sửa secret rồi nạp lại cấu hình; web chat không bị ảnh hưởng |
+| `Telegram: last delivery error: …` | Lỗi giao tin gần nhất Telegram ghi lại, có thể cũ hơn lần phát hành này |
+
+Trong lúc thay container, tin khách gửi được Telegram giữ lại và giao sau. Bot trên AWS dùng chung hạn mức lượt AI mỗi ngày với web chat; hết lượt thì khách vẫn đặt được bằng nút.
+
 ### Trước khi mời người ngoài nhóm
 
-Dữ liệu của người thử nằm trên máy đang chạy bot, nên làm đủ các việc sau rồi mới thêm ai vào `TELEGRAM_ALLOWLIST`:
+Người ngoài nhóm chỉ dùng bot trên AWS: dữ liệu ở đó nằm trên ổ mã hoá (C-TG-2) và lịch xoá 90 ngày luôn bật (C-DP-5). Làm đủ các việc sau rồi mới thêm ai vào `telegramAllowlist`:
 
-1. Bật mã hoá ổ đĩa của máy (BitLocker hoặc Device encryption). Telegram yêu cầu dữ liệu người dùng được mã hoá khi lưu (C-TG-2).
-2. Đặt `CHANNEL_PURGE_AUTO=1` trong `.env.local` (C-DP-5), và một `LOCAL_DATA_DIR` riêng cho đợt thử để sau này xoá trọn thư mục đó.
-3. Mở `/privacy` trên bản AWS, xem trang đã có phần Telegram chưa, rồi đặt đường dẫn này làm chính sách quyền riêng tư của bot trong `@BotFather` (C-TG-1).
-4. Thử "dừng", "gặp nhân viên" và "xóa dữ liệu" một lần với bot thật bằng tài khoản của nhóm.
-5. Nhận phiếu đồng ý của người thử trước khi lấy chat id của họ ([phiếu đồng ý](graduation/participant-consent.md)).
+1. Mở `/privacy` trên bản AWS, xem trang đã ghi bot Telegram chạy trên AWS chưa, rồi đặt đường dẫn này làm chính sách quyền riêng tư của bot trong `@BotFather` (C-TG-1).
+2. Thử "dừng", "gặp nhân viên" và "xóa dữ liệu" một lần với bot thật bằng tài khoản của nhóm.
+3. Nhận phiếu đồng ý của người thử trước khi lấy chat id của họ ([phiếu đồng ý](graduation/participant-consent.md)).
 
-Xong đợt thử: dừng poller và dev server, xoá thư mục `LOCAL_DATA_DIR` đó, xoá bot hoặc thu hồi token trong `@BotFather`.
+Xong đợt thử trên máy: dừng poller và dev server, xoá thư mục `LOCAL_DATA_DIR` đã dùng, xoá bot hoặc thu hồi token trong `@BotFather`.
 
 ### Khi bot không trả lời
 
@@ -135,5 +173,6 @@ Xong đợt thử: dừng poller và dev server, xoá thư mục `LOCAL_DATA_DIR
 | Poller: `telegram_forward_failed {"status":503}` | Dev server thiếu `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` hoặc `CHANNEL_ID_SECRET` (32+ ký tự) | Sửa `.env.local`, chạy lại task |
 | Poller: `telegram_forward_failed {"status":null}` | Không gọi được webhook local | Kiểm tra dev server đã chạy, đúng cổng 3000 (hoặc đặt `TELEGRAM_FORWARD_URL`) |
 | Poller: `telegram_poll_failed {"status":409}` | Một poller khác, hoặc tab trình duyệt đang mở `getUpdates`, đang dùng bot | Chỉ chạy một poller, đóng tab đó |
-| Poller dừng ngay: `Không xoá được webhook của bot: {"status":401}` | Token sai hoặc đã bị thu hồi | Lấy lại token ở `@BotFather` |
+| Poller dừng ngay: `Bot này đang nhận tin qua webhook` | `.env.local` đang dùng token của bot AWS | Điền token của bot thử trên máy |
+| Poller dừng ngay: `Không kiểm tra hoặc không gỡ được webhook của bot: {"status":401}` | Token sai hoặc đã bị thu hồi | Lấy lại token ở `@BotFather` |
 | Dev server: `channel_inbound_blocked` | Chat id chưa có trong `TELEGRAM_ALLOWLIST`, hoặc chưa chạy lại task sau khi sửa `.env.local` | Kiểm tra chat id, chạy lại task |
