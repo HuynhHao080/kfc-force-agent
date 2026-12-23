@@ -17,22 +17,33 @@ export interface InboundMessage {
   receivedAt: string;
   /** Tên hiển thị WhatsApp, chỉ để gợi ý tên nhận đơn. */
   profileName?: string;
-  kind: "text" | "button_reply" | "list_reply" | "unsupported";
+  /** contact: khách bấm nút chia sẻ số điện thoại (chỉ Telegram). */
+  kind: "text" | "button_reply" | "list_reply" | "contact" | "unsupported";
   /** kind = text: nội dung; button_reply/list_reply: tiêu đề nút khách bấm (để ghi lịch sử). */
   text?: string;
   /** Id nút/dòng khi kind = button_reply | list_reply. */
   replyId?: string;
+  /** kind = contact: số của chính người gửi. Không có khi khách gửi danh thiếp của người khác. Không ghi log, không ghi lịch sử. */
+  phone?: string;
+  /** Tin của bot chứa nút khách vừa bấm (Telegram): câu trả lời có thể thay nội dung tin đó. */
+  sourceMessageId?: string;
 }
 
 /**
  * Phản hồi đã chuẩn hoá; adapter tự dịch sang định dạng của kênh. Không có kiểu ảnh: trên WhatsApp chỉ gửi chữ (C-BR-6).
  * Mọi tin đi ra phải qua Outbound Guard (outbound-guard.ts, C-WA-9).
+ *
+ * Chỉ Telegram dùng, adapter WhatsApp bỏ qua:
+ * - `edit`: thay nội dung tin có id này thay vì gửi tin mới;
+ * - `rows`: số nút trên mỗi hàng, cộng lại bằng số nút (mặc định một nút mỗi hàng);
+ * - `requestContact`: nhãn nút chia sẻ số điện thoại, hiện thành bàn phím thay cho nút trong tin;
+ * - `removeKeyboard`: gỡ bàn phím đó.
  */
 export type OutboundMessage =
-  | { kind: "text"; text: string }
+  | { kind: "text"; text: string; edit?: string; removeKeyboard?: true }
   /** WhatsApp: tối đa 3 nút, tiêu đề ≤ 20 ký tự. */
-  | { kind: "buttons"; text: string; buttons: { id: string; title: string }[] }
-  | { kind: "list"; text: string; buttonLabel: string; rows: { id: string; title: string; description?: string }[] }
+  | { kind: "buttons"; text: string; buttons: { id: string; title: string }[]; edit?: string; rows?: number[]; requestContact?: string }
+  | { kind: "list"; text: string; buttonLabel: string; rows: { id: string; title: string; description?: string }[]; edit?: string }
   /** Chỉ dùng ngoài cửa sổ 24 giờ; Outbound Guard chặn ở cấu hình mặc định (C-WA-5). */
   | { kind: "template"; name: string; language: string; params: string[] };
 

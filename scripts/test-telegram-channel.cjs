@@ -287,3 +287,114 @@ test("15 poller logs: status and a hint, once per failure streak, never the toke
   assert.match(network, /^telegram_poll_failed TypeError/, "other errors: the name only");
   for (const text of [...lines, line, network]) assert.ok(!text.includes(token) && !text.includes("api.telegram.org"), text);
 });
+
+// ---- Ordering without typing: commands, shared phone number, edited messages (spec 2026-12-23) ----
+const privateMessage = (fields) => ({ update_id: 2001, message: {
+  message_id: 40, from: { id: 123456789, is_bot: false, first_name: "Vy" }, chat: { id: 123456789, type: "private" }, date: 1798354800, ...fields } });
+
+test("16 normalize: commands become navigation buttons, unknown commands open the help", () => {
+  const { normalizeUpdate } = require("../src/lib/channels/telegram/normalize.ts");
+  const read = (text) => normalizeUpdate(privateMessage({ text })).message;
+  for (const [text, replyId] of [["/start", "nav:home"], ["/start abc", "nav:home"], ["/menu@ForceAgentDemoBot", "nav:menu"], ["/giohang", "nav:cart"],
+    ["/donhang", "nav:orders"], ["/trogiup", "nav:help"], ["/MENU", "nav:menu"], ["/abc", "nav:help"]]) {
+    const message = read(text);
+    assert.deepEqual([message.kind, message.replyId], ["button_reply", replyId], text);
+    assert.equal(message.sourceMessageId, undefined, "a typed command has no message to edit");
+  }
+  assert.equal(read("/start abc").text, "/start", "the deep-link payload is dropped");
+  for (const text of ["cho 2 gà / 1 pepsi", "/", "/ menu", "1/2 con gà"]) assert.equal(read(text).kind, "text", text);
+});
+
+test("17 normalize: only the sender's own contact carries a phone number", () => {
+  const { normalizeUpdate } = require("../src/lib/channels/telegram/normalize.ts");
+  const own = normalizeUpdate(privateMessage({ contact: { phone_number: "84901234567", first_name: "Vy", user_id: 123456789 } })).message;
+  assert.deepEqual([own.kind, own.phone], ["contact", "84901234567"]);
+  for (const contact of [{ phone_number: "84901234567", first_name: "Bạn", user_id: 987654321 }, { phone_number: "84901234567", first_name: "Danh bạ" }, { user_id: 123456789 }, "x"]) {
+    const other = normalizeUpdate(privateMessage({ contact })).message;
+    assert.equal(other.kind, "contact");
+    assert.equal(other.phone, undefined);
+    assert.doesNotMatch(JSON.stringify(other), /84901234567|987654321/, "another person's number is dropped at the door");
+  }
+});
+
+test("18 normalize: a tap names the message that held the button", () => {
+  const u = require("../tests/data/telegram/updates.json");
+  const { normalizeUpdate } = require("../src/lib/channels/telegram/normalize.ts");
+  assert.equal(normalizeUpdate(u.callback).message.sourceMessageId, "12");
+  assert.equal(normalizeUpdate(u.text).message.sourceMessageId, undefined);
+});
+
+test("19 sender: button rows, edits, contact keyboard and keyboard removal", () => {
+  const { toBotApiRequests } = require("../src/lib/channels/telegram/sender.ts");
+  const three = [{ id: "a", title: "A" }, { id: "b", title: "B" }, { id: "c", title: "C" }];
+  const [rows] = toBotApiRequests("1", { kind: "buttons", text: "Chọn", buttons: three, rows: [2, 1] });
+  assert.deepEqual(rows.body.reply_markup.inline_keyboard.map((row) => row.map((entry) => entry.callback_data)), [["a", "b"], ["c"]]);
+  assert.throws(() => toBotApiRequests("1", { kind: "buttons", text: "Chọn", buttons: three, rows: [2] }), RangeError, "every button needs a row");
+  assert.throws(() => toBotApiRequests("1", { kind: "buttons", text: "Chọn", buttons: three, rows: [9, -6] }), RangeError);
+
+  const [edited] = toBotApiRequests("1", { kind: "buttons", text: "Mới", buttons: three.slice(0, 1), edit: "12" });
+  assert.equal(edited.method, "editMessageText");
+  assert.deepEqual([edited.body.chat_id, edited.body.message_id, edited.body.text], ["1", 12, "Mới"]);
+  const [plain] = toBotApiRequests("1", { kind: "text", text: "Xong", edit: "12" });
+  assert.equal(plain.method, "editMessageText");
+  assert.equal(plain.body.reply_markup, undefined, "an edit without buttons drops the old keyboard");
+  assert.ok(toBotApiRequests("1", { kind: "text", text: "a".repeat(5000), edit: "12" }).every((request) => request.method === "sendMessage"), "too long to edit: sent as new messages");
+  assert.throws(() => toBotApiRequests("1", { kind: "text", text: "x", edit: "abc" }), RangeError);
+
+  const [contact] = toBotApiRequests("1", { kind: "buttons", text: "Số điện thoại?", buttons: [{ id: "checkout:cancel", title: "Huỷ chốt đơn" }], requestContact: "Gửi số của tôi" });
+  assert.deepEqual(contact.body.reply_markup, { keyboard: [[{ text: "Gửi số của tôi", request_contact: true }], [{ text: "Huỷ chốt đơn" }]], resize_keyboard: true, one_time_keyboard: true });
+  const [removed] = toBotApiRequests("1", { kind: "text", text: "Đã nhận", removeKeyboard: true });
+  assert.deepEqual(removed.body.reply_markup, { remove_keyboard: true });
+});
+
+test("20 sender: a refused edit is sent as a new message; an identical edit counts as delivered", async () => {
+  const { createTelegramSender } = require("../src/lib/channels/telegram/sender.ts");
+  const run = async (editReply, message) => {
+    const calls = [];
+    const fetch = async (url, init) => {
+      const method = String(url).split("/").at(-1);
+      calls.push([method, JSON.parse(init.body)]);
+      const { status, body } = method === "editMessageText" ? editReply : { status: 200, body: { ok: true, result: {} } };
+      return new Response(JSON.stringify(body), { status });
+    };
+    const result = await createTelegramSender({ botToken: "1:t", fetch, sleep: async () => {} }).send("123456789", message);
+    return { result, calls };
+  };
+  const message = { kind: "buttons", text: "Mới", buttons: [{ id: "a", title: "A" }], edit: "12" };
+  const same = await run({ status: 400, body: { ok: false, error_code: 400, description: "Bad Request: message is not modified: …" } }, message);
+  assert.deepEqual([same.result.ok, same.calls.map(([method]) => method)], [true, ["editMessageText"]]);
+  const gone = await run({ status: 400, body: { ok: false, error_code: 400, description: "Bad Request: message to edit not found" } }, message);
+  assert.deepEqual([gone.result.ok, gone.calls.map(([method]) => method)], [true, ["editMessageText", "sendMessage"]]);
+  assert.equal(gone.calls[1][1].message_id, undefined);
+  assert.equal(gone.calls[1][1].text, "Mới");
+  assert.ok(gone.calls[1][1].reply_markup.inline_keyboard, "the buttons come along");
+});
+
+test("21 sender: typing and clearing buttons never fail a turn and never log an id", async () => {
+  const { createTelegramSender } = require("../src/lib/channels/telegram/sender.ts");
+  const calls = [];
+  const ok = createTelegramSender({ botToken: "1:t", fetch: async (url, init) => { calls.push([String(url).split("/").at(-1), JSON.parse(init.body)]); return new Response('{"ok":true}'); } });
+  await ok.typing("123456789");
+  await ok.clearButtons("123456789", "12");
+  assert.deepEqual(calls, [["sendChatAction", { chat_id: "123456789", action: "typing" }], ["editMessageReplyMarkup", { chat_id: "123456789", message_id: 12 }]]);
+  const logs = await captureLogs(async () => {
+    const broken = createTelegramSender({ botToken: "1:SECRET", fetch: async () => { throw new TypeError("fetch failed https://api.telegram.org/bot1:SECRET/x"); } });
+    await broken.typing("123456789");
+    await broken.clearButtons("123456789", "12");
+  });
+  assert.doesNotMatch(logs, /SECRET|123456789/);
+});
+
+test("22 bot command list matches what the webhook understands", async () => {
+  const { BOT_COMMANDS, registerCommands } = require("../src/lib/channels/telegram/poller.ts");
+  const { normalizeUpdate } = require("../src/lib/channels/telegram/normalize.ts");
+  for (const { command, description } of BOT_COMMANDS) {
+    assert.match(command, /^[a-z0-9_]{1,32}$/);
+    assert.ok(description.length >= 3 && description.length <= 256 && !/kfc/i.test(description), "C-BR-7");
+    const { replyId } = normalizeUpdate(privateMessage({ text: "/" + command })).message;
+    assert.ok(replyId !== "nav:help" || command === "trogiup", command + " is not an unknown command");
+  }
+  const calls = [];
+  await registerCommands({ botToken: "1:t", apiBase: "https://api.telegram.org", fetch: async (url, init) => { calls.push([String(url).split("/").at(-1), JSON.parse(init.body)]); return new Response('{"ok":true,"result":true}'); } });
+  assert.deepEqual(calls, [["setMyCommands", { commands: BOT_COMMANDS }]]);
+});

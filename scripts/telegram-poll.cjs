@@ -4,7 +4,7 @@
 const { loadEnvConfig } = require("@next/env");
 loadEnvConfig(process.cwd());
 require("./register-typescript.cjs");
-const { botApiErrorLine, clearWebhook, forwardFailureLog, pollOnce } = require("../src/lib/channels/telegram/poller.ts");
+const { botApiErrorLine, clearWebhook, forwardFailureLog, pollOnce, registerCommands } = require("../src/lib/channels/telegram/poller.ts");
 const { readTelegramConfig } = require("../src/lib/channels/telegram/config.ts");
 
 const DEFAULT_FORWARD_URL = "http://localhost:3000/api/channels/telegram/webhook";
@@ -28,6 +28,12 @@ async function main() {
   } catch (error) {
     console.error(botApiErrorLine("Không xoá được webhook của bot:", error));
     process.exit(1);
+  }
+  try {
+    await registerCommands({ botToken: config.botToken, apiBase: config.apiBase });
+  } catch (error) {
+    // Bot vẫn chạy được: khách chỉ không thấy danh sách lệnh trong nút Menu.
+    console.error(botApiErrorLine("Chưa đăng ký được danh sách lệnh:", error));
   }
   console.log("telegram_poll_started: đang chờ tin nhắn Telegram (Ctrl+C để dừng).");
   // Webhook local từ chối hoặc không gọi được: ghi một lần mỗi đợt lỗi, kèm mã HTTP và gợi ý.

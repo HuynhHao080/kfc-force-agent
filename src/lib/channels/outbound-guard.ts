@@ -20,6 +20,12 @@ export const MAX_MESSAGES_PER_TURN = 5;
 /** Transport thô của kênh (Graph API). Chỉ Outbound Guard được gọi. */
 export interface ChannelTransport {
   send(to: string, message: OutboundMessage): Promise<{ ok: boolean }>;
+  /**
+   * Tín hiệu giao diện, không mang nội dung nào nên không qua guard: "đang nhập…" và gỡ nút khỏi tin đã gửi.
+   * Worker chỉ gọi sau mọi cổng tuân thủ. Kênh không hỗ trợ thì không có.
+   */
+  typing?(to: string): Promise<void>;
+  clearButtons?(to: string, messageId: string): Promise<void>;
 }
 
 export interface ComplianceEventPort {

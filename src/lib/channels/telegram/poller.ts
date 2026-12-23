@@ -112,6 +112,20 @@ export async function pollOnce(deps: PollDeps): Promise<number> {
   return offset;
 }
 
+/** Lệnh hiện trong nút Menu của bot. Mỗi lệnh phải có trong `COMMANDS` của normalize.ts. */
+export const BOT_COMMANDS = [
+  { command: "start", description: "Bắt đầu đặt món" },
+  { command: "menu", description: "Xem thực đơn" },
+  { command: "giohang", description: "Xem giỏ hàng" },
+  { command: "donhang", description: "Xem đơn và đặt lại" },
+  { command: "trogiup", description: "Cách dùng" },
+];
+
+/** Đăng ký danh sách lệnh với Telegram; gọi lại nhiều lần không sao. */
+export async function registerCommands(deps: { botToken: string; apiBase: string; fetch?: typeof fetch }): Promise<void> {
+  await callBotApi(deps.fetch ?? fetch, botUrl(deps.apiBase, deps.botToken, "setMyCommands"), { commands: BOT_COMMANDS }, 15_000);
+}
+
 /** `getUpdates` không chạy khi bot đang đặt webhook: xoá webhook một lần trước khi poll (giữ update đang chờ). */
 export async function clearWebhook(deps: { botToken: string; apiBase: string; fetch?: typeof fetch }): Promise<void> {
   await callBotApi(deps.fetch ?? fetch, botUrl(deps.apiBase, deps.botToken, "deleteWebhook"), { drop_pending_updates: false }, 15_000);
