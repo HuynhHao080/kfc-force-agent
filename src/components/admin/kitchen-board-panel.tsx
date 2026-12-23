@@ -11,6 +11,8 @@ const labels: Record<KitchenStatus, string> = {
 const actions: Record<KitchenStatus, string> = {
   CONFIRMED: "Bắt đầu chuẩn bị", PREPARING: "Món đã chuẩn bị xong", READY: "Đã giao món cho khách", DELIVERING: "Hoàn tất giao demo",
 };
+const shortOrderCode = (id: string) => id.slice(-8).toUpperCase();
+
 export function KitchenBoardPanel({ onExpired, onOpenOrder, onMenuChanged, locked }: {
   locked: boolean;
   onExpired: () => void;
@@ -19,6 +21,7 @@ export function KitchenBoardPanel({ onExpired, onOpenOrder, onMenuChanged, locke
   onMenuChanged?: () => void;
 }) {
   const [fulfillment, setFulfillment] = useState<KitchenBoard["fulfillment"]>("all");
+  const [orderSearch, setOrderSearch] = useState("");
   const [reload, setReload] = useState(0);
   const [state, setState] = useState<{
     key: string;
@@ -106,6 +109,8 @@ export function KitchenBoardPanel({ onExpired, onOpenOrder, onMenuChanged, locke
   const error = state?.key === key ? state.error : undefined;
   const refreshing = state?.key !== key;
   const stale = !!board && (refreshing || !!error);
+  const orderQuery = orderSearch.trim().replace(/^#\s*/, "").toUpperCase();
+  const visibleCards = (board?.cards ?? []).filter(card => shortOrderCode(card.id).includes(orderQuery));
   const advance = async (card: KitchenCard) => {
     if (acting.current || locked || stale) return;
     const nextStatus = nextOrderStatuses(card).find(status => status !== "CANCELLED");
@@ -143,16 +148,28 @@ export function KitchenBoardPanel({ onExpired, onOpenOrder, onMenuChanged, locke
         <button className="button secondary" disabled={busy || locked} onClick={() => { setActionError(""); setReload(value => value + 1); }}>Làm mới bảng bếp</button>
       </div>
       <p className="small muted">Đơn đang xử lý trong 200 đơn gần nhất. Bảng cập nhật khi tab cùng trình duyệt báo thay đổi và tự tải lại mỗi 15 giây khi hiển thị.</p>
-      <label className="kitchen-filter">Hình thức trên bảng bếp
-        <select value={fulfillment} disabled={busy || locked} onChange={event => {
-          setActionError("");
-          setNotice("");
-          setFulfillment(event.target.value as KitchenBoard["fulfillment"]);
-          setReload(value => value + 1);
-        }}>
-          <option value="all">Tất cả hình thức</option><option value="pickup">Nhận tại cửa hàng</option><option value="delivery">Giao hàng</option>
-        </select>
-      </label>
+      <div className="kitchen-filters">
+        <label className="kitchen-filter">Hình thức trên bảng bếp
+          <select value={fulfillment} disabled={busy || locked} onChange={event => {
+            setActionError("");
+            setNotice("");
+            setFulfillment(event.target.value as KitchenBoard["fulfillment"]);
+            setReload(value => value + 1);
+          }}>
+            <option value="all">Tất cả hình thức</option><option value="pickup">Nhận tại cửa hàng</option><option value="delivery">Giao hàng</option>
+          </select>
+        </label>
+        <label className="kitchen-filter">Tìm mã đơn
+          <input type="search" value={orderSearch} placeholder="Ví dụ #284A0868"
+            onChange={event => setOrderSearch(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === "Escape" && orderSearch) {
+                event.preventDefault();
+                setOrderSearch("");
+              }
+            }} />
+        </label>
+      </div>
       <SoldOutPanel locked={locked} onExpired={onExpired} onChanged={onMenuChanged} />
       {notice && <p role="status" className="notice-box">{notice}</p>}
       {actionError && <p role="alert" className="error-box">{actionError}</p>}
@@ -166,20 +183,27 @@ export function KitchenBoardPanel({ onExpired, onOpenOrder, onMenuChanged, locke
           {!board.preparation.length ? <p className="small muted">Không còn món chờ hoặc đang chuẩn bị trong bộ lọc này.</p> :
             <ul>{board.preparation.map(item => <li key={item.menuItemId}><strong>{item.name}</strong><span><b>{item.total}</b> phần · chờ {item.waiting} / đang làm {item.preparing}</span></li>)}</ul>}
         </section>
-        <div className="kitchen-columns">
-          {kitchenStatuses.map(status => <section key={status} className={"kitchen-column kitchen-" + status.toLowerCase()} aria-label={labels[status]}>
-            <header><h3>{labels[status]}</h3><span>{board.counts[status]}</span></header>
-            {!board.counts[status] && <p className="kitchen-empty">Chưa có đơn ở bước này.</p>}
-            {board.cards.filter(card => card.status === status).map(card => <article className="kitchen-ticket" key={card.id} aria-label={"Đơn #" + card.id.slice(-8).toUpperCase()}>
-              <div className="section-heading"><strong>#{card.id.slice(-8).toUpperCase()}</strong><span className="small">{card.fulfillment === "delivery" ? "Giao hàng" : "Đến lấy"}</span></div>
-              <time dateTime={card.createdAt}>Từ lúc đặt: {clock ? Math.max(0, Math.floor((clock - Date.parse(card.createdAt)) / 60000)) : 0} phút</time>
-              <ul>{card.items.map(item => <li key={item.menuItemId}><b>{item.quantity}×</b><span>{item.name}</span></li>)}</ul>
-              {card.note && <p className="kitchen-note">Ghi chú: {card.note}</p>}
-              <button className="button primary full-width" disabled={busy || locked || stale} onClick={() => void advance(card)}>{actions[status]}</button>
-              <button className="text-button" disabled={busy || locked} onClick={() => onOpenOrder(card.id)}>Mở chi tiết đơn</button>
-            </article>)}
-          </section>)}
-        </div>
+        {orderQuery && <p role="status" className="small muted">
+          {visibleCards.length ? `${visibleCards.length}/${board.cards.length} đơn khớp mã tìm kiếm.` : "Không tìm thấy mã đơn đang xử lý."}
+        </p>}
+        {(!orderQuery || visibleCards.length > 0) && <div className="kitchen-columns">
+          {kitchenStatuses.map(status => {
+            const cards = visibleCards.filter(card => card.status === status);
+            if (orderQuery && !cards.length) return null;
+            return <section key={status} className={"kitchen-column kitchen-" + status.toLowerCase()} aria-label={labels[status]}>
+              <header><h3>{labels[status]}</h3><span>{cards.length}</span></header>
+              {!cards.length && <p className="kitchen-empty">Chưa có đơn ở bước này.</p>}
+              {cards.map(card => <article className="kitchen-ticket" key={card.id} aria-label={"Đơn #" + shortOrderCode(card.id)}>
+                <div className="section-heading"><strong>#{shortOrderCode(card.id)}</strong><span className="small">{card.fulfillment === "delivery" ? "Giao hàng" : "Đến lấy"}</span></div>
+                <time dateTime={card.createdAt}>Từ lúc đặt: {clock ? Math.max(0, Math.floor((clock - Date.parse(card.createdAt)) / 60000)) : 0} phút</time>
+                <ul>{card.items.map(item => <li key={item.menuItemId}><b>{item.quantity}×</b><span>{item.name}</span></li>)}</ul>
+                {card.note && <p className="kitchen-note">Ghi chú: {card.note}</p>}
+                <button className="button primary full-width" disabled={busy || locked || stale} onClick={() => void advance(card)}>{actions[status]}</button>
+                <button className="text-button" disabled={busy || locked} onClick={() => onOpenOrder(card.id)}>Mở chi tiết đơn</button>
+              </article>)}
+            </section>;
+          })}
+        </div>}
       </>}
     </section>
   );

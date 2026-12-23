@@ -2371,8 +2371,9 @@ dialog::backdrop {
 /* Kitchen dispatch: paper tickets, strong stage markers, no horizontal board scroll. */
 .kitchen-panel { margin-top: 28px; min-width: 0; }
 .kitchen-panel > .small { margin: 14px 0; line-height: 1.7; }
-.kitchen-filter { display: grid; gap: 8px; max-width: 280px; margin: 20px 0; font-size: 12px; font-weight: 700; }
-.kitchen-filter select { width: 100%; min-height: 42px; border: 1px solid var(--line); border-radius: 10px; background: #fffdf9; padding: 9px; color: var(--ink); }
+.kitchen-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 14px; max-width: 570px; margin: 20px 0; }
+.kitchen-filter { display: grid; gap: 8px; min-width: 0; font-size: 12px; font-weight: 700; }
+.kitchen-filter :is(select, input) { width: 100%; min-width: 0; min-height: 42px; border: 1px solid var(--line); border-radius: 10px; background: #fffdf9; padding: 9px; color: var(--ink); }
 .kitchen-preparation { margin: 20px 0; }
 .kitchen-preparation ul { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .kitchen-preparation li { border-left: 3px solid #bc1233; padding-left: 12px; display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
