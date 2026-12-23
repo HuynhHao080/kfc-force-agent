@@ -141,6 +141,38 @@ class RuntimeConfigTests(unittest.TestCase):
                 self.assertNotIn(bad, str(caught.exception))
         self.assertIn('tg_' + 'a' * 32, environment_for({**TELEGRAM, 'telegramAllowlist': 'tg_' + 'a' * 32})[0]['TELEGRAM_ALLOWLIST'])
 
+    def test_refreshing_one_channel_keeps_the_running_values_of_the_other(self):
+        def read(fields):
+            return {**GENERATED, 'whatsapp': json.dumps(fields)}.__getitem__
+        def lines(path):
+            return dict(line.split('=', 1) for line in path.read_text().splitlines())
+        changed = {**FILLED, 'accessToken': 'EAA' + 'y2' * 40, **TELEGRAM, 'telegramBotToken': '9876543210:' + 'Zz-_1' * 7}
+        with tempfile.TemporaryDirectory(prefix='kfc-runtime-channel-') as tmp:
+            directory, environ = Path(tmp), Path(tmp) / 'runtime.env'
+            runtime.write_runtime(RUNTIME_CONFIG, read({**FILLED, **TELEGRAM}), directory)
+            before = lines(environ)
+            telegram = {key for key in before if key.startswith('TELEGRAM_')}
+            self.assertEqual(len(telegram), 4)
+
+            runtime.write_runtime(RUNTIME_CONFIG, read(changed), directory, require_whatsapp=True)
+            after = lines(environ)
+            self.assertEqual({key for key in after if after[key] != before.get(key)}, {'WHATSAPP_ACCESS_TOKEN'})
+            # A half-filled Telegram field does not stop a WhatsApp refresh, and the running bot keeps its values.
+            runtime.write_runtime(RUNTIME_CONFIG, read({**changed, 'telegramBotToken': 'half'}), directory, require_whatsapp=True)
+            self.assertEqual(lines(environ), after)
+
+            runtime.write_runtime(RUNTIME_CONFIG, read({**changed, 'accessToken': 'not valid!'}), directory, require_telegram=True)
+            final = lines(environ)
+            self.assertEqual({key for key in final if final[key] != after.get(key)}, {'TELEGRAM_BOT_TOKEN'})
+            with self.assertRaisesRegex(ValueError, 'telegramAllowlist'):
+                runtime.write_runtime(RUNTIME_CONFIG, read({**changed, 'telegramAllowlist': ''}), directory, require_telegram=True)
+            self.assertEqual(lines(environ), final)
+
+            # The release running today has no Telegram values: a WhatsApp refresh does not add them.
+            environ.write_text('AI_PROVIDER=bedrock\n')
+            runtime.write_runtime(RUNTIME_CONFIG, read(changed), directory, require_whatsapp=True)
+            self.assertEqual({key for key in lines(environ) if key.startswith('TELEGRAM_')}, {'TELEGRAM_INBOUND_OPEN'})
+
     def test_only_the_telegram_webhook_accepts_a_larger_body(self):
         config = runtime.nginx_config('O' * 64)
         self.assertIn('if ($http_x_kfc_origin != "' + 'O' * 64 + '") { return 403; }', config)

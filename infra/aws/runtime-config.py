@@ -68,12 +68,19 @@ def telegram_environment(raw, session_secret):
     return {**environment, 'TELEGRAM_WEBHOOK_SECRET': webhook_secret}, []
 
 
-def build_environment(config, read_secret):
+def running_values(path, prefix):
+    """The values one channel already runs with, so refreshing the other channel leaves them exactly as they are."""
+    lines = path.read_text(encoding='utf-8').splitlines()
+    return dict(line.split('=', 1) for line in lines if line.startswith(prefix) and '=' in line)
+
+
+def build_environment(config, read_secret, whatsapp_running=None, telegram_running=None):
     """Runtime environment of the single Next.js process: tool agent, real KFC catalog, chat channels on the in-process queue."""
     channel_secret = read_secret(config['whatsappSecret'])
     session_secret = generated(read_secret(config['sessionSecret']))
-    whatsapp, missing = whatsapp_environment(channel_secret)
-    telegram, _ = telegram_environment(channel_secret, session_secret)
+    # A channel with running values is not being refreshed: its fields in the secret are not even read.
+    whatsapp, missing = whatsapp_environment(channel_secret) if whatsapp_running is None else (whatsapp_running, [])
+    telegram = telegram_environment(channel_secret, session_secret)[0] if telegram_running is None else telegram_running
     environment = {'AI_PROVIDER': 'bedrock', 'PERSISTENCE_DRIVER': 'local', 'LOCAL_DATA_DIR': '/data',
                    'AWS_REGION': config['region'], 'BEDROCK_MODEL_ID': config['model'],
                    'BEDROCK_DAILY_REQUEST_LIMIT': str(config['dailyLimit']),
@@ -107,13 +114,20 @@ def private_write(path, text):
             temporary.unlink(missing_ok=True)
 
 
-def write_runtime(config, read_secret, directory, require_whatsapp=False, expected_daily_limit=None):
+def write_runtime(config, read_secret, directory, require_whatsapp=False, expected_daily_limit=None, require_telegram=False):
     if expected_daily_limit is not None and (
             type(config.get('dailyLimit')) is not int or str(config['dailyLimit']) != expected_daily_limit):
         raise ValueError('Host inference limit differs from the reviewed release target')
-    environment, missing = build_environment(config, read_secret)
-    if missing and require_whatsapp:
-        raise ValueError('WhatsApp secret needs: ' + ', '.join(missing))
+    current = directory / 'runtime.env'
+    environment, missing = build_environment(
+        config, read_secret,
+        whatsapp_running=running_values(current, 'WHATSAPP_') if require_telegram else None,
+        telegram_running=running_values(current, 'TELEGRAM_') if require_whatsapp else None)
+    needed = missing if require_whatsapp else []
+    if require_telegram:
+        needed = telegram_environment(read_secret(config['whatsappSecret']), environment['SESSION_SECRET'])[1]
+    if needed:
+        raise ValueError('WhatsApp secret needs: ' + ', '.join(needed))
     private_write(directory / 'runtime.env', ''.join(f'{key}={value}\n' for key, value in environment.items()))
     return missing
 
@@ -148,7 +162,9 @@ http {
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--require-whatsapp', action='store_true')
+    refresh = parser.add_mutually_exclusive_group()
+    refresh.add_argument('--require-whatsapp', action='store_true')
+    refresh.add_argument('--require-telegram', action='store_true')
     args = parser.parse_args()
     config = json.loads(Path('/etc/kfc/config.json').read_text())
 
@@ -160,15 +176,23 @@ def main():
         return json.loads(result.stdout)['SecretString']
 
     directory = Path('/etc/kfc')
-    origin = None if args.require_whatsapp else generated(read_secret(config['originSecret']))
+    origin = None if args.require_whatsapp or args.require_telegram else generated(read_secret(config['originSecret']))
     missing = write_runtime(config, read_secret, directory, args.require_whatsapp,
-                            expected_daily_limit=os.environ.get('KFC_RELEASE_DAILY_LIMIT'))
-    print('WhatsApp: configured' if not missing else 'WhatsApp: off until the WhatsApp secret has ' + ', '.join(missing))
-    _, missing = telegram_environment(read_secret(config['whatsappSecret']), read_secret(config['sessionSecret']))
-    print('Telegram: configured' if not missing else 'Telegram: off until the WhatsApp secret has ' + ', '.join(missing))
+                            expected_daily_limit=os.environ.get('KFC_RELEASE_DAILY_LIMIT'),
+                            require_telegram=args.require_telegram)
+    if args.require_telegram:
+        print('WhatsApp: unchanged')
+    else:
+        print('WhatsApp: configured' if not missing else 'WhatsApp: off until the WhatsApp secret has ' + ', '.join(missing))
+    if args.require_whatsapp:
+        print('Telegram: unchanged')
+    else:
+        _, missing = telegram_environment(read_secret(config['whatsappSecret']), read_secret(config['sessionSecret']))
+        print('Telegram: configured' if not missing else 'Telegram: off until the WhatsApp secret has ' + ', '.join(missing))
     if origin is None:
         return
-    private_write(directory / 'nginx.conf', nginx_config(origin))
+    # release.sh proves this file with nginx, then puts it in place together with the new proxy.
+    private_write(directory / 'nginx.conf.next', nginx_config(origin))
 
 
 if __name__ == '__main__':

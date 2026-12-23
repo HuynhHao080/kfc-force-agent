@@ -45,6 +45,8 @@ function assertArtifactVersion(object, sha, requestedVersion) {
     throw new Error('Artifact version or SHA256 does not match. Stop before SSM.');
   return version;
 }
+const CHANNEL_NAMES = { whatsapp: 'WhatsApp', telegram: 'Telegram' };
+const BOT_CHANGES = 'Sets the webhook and the command list of the bot in WhatsAppSecret, if both Telegram fields are filled';
 function releaseCommands(target, outputs, version, sha) {
   if (!/^[a-f0-9]{64}$/.test(sha) || !/^[a-z0-9.-]{3,63}$/.test(outputs.ArtifactBucket) || !version || version === 'null') throw new Error('Release must pin a versioned artifact.');
   const key = 'releases/' + sha + '.tar.gz';
@@ -59,24 +61,20 @@ function releaseCommands(target, outputs, version, sha) {
       " || { echo 'Use a current release package with an explicit SHA marker.'; exit 1; }",
     'bash ' + shellQuote(source + '/infra/aws/release.sh') + ' --release-sha ' + shellQuote(sha)];
 }
-function whatsAppRefreshCommands(sha) {
+/** Refresh one channel ("whatsapp" or "telegram") without rebuilding. Only the Telegram refresh talks to the bot. */
+function refreshCommands(sha, channel) {
   if (!/^[a-f0-9]{64}$/.test(sha)) throw new Error('Refresh must pin the running release SHA256.');
   const archive = shellQuote('/opt/kfc/artifacts/' + sha + '.tar.gz');
-  const source = '/opt/kfc/releases/' + sha;
-  const release = shellQuote(source + '/infra/aws/release.sh');
-  const runtime = shellQuote(source + '/infra/aws/runtime-config.py');
-  const telegram = 'infra/aws/telegram-webhook.py';
+  const installed = file => shellQuote('/opt/kfc/releases/' + sha + '/' + file);
+  const release = installed('infra/aws/release.sh');
+  const files = ['infra/aws/release.sh', 'infra/aws/runtime-config.py', ...(channel === 'telegram' ? ['infra/aws/telegram-webhook.py'] : [])];
   return ['set -euo pipefail', 'umask 077',
     '[ "$(cat /etc/kfc/release-sha)" = ' + shellQuote(sha) + ' ]',
     "printf '%s  %s\\n' " + shellQuote(sha) + ' ' + archive + ' | sha256sum -c -',
-    'tar -xOf ' + archive + ' infra/aws/release.sh | cmp - ' + release,
-    'tar -xOf ' + archive + ' infra/aws/runtime-config.py | cmp - ' + runtime,
-    // Packages built before 23/12/2026 have no Telegram script. The list is read first: if tar fails, the refresh stops.
-    'names=$(tar -tf ' + archive + ')',
-    'if printf "%s\\n" "$names" | grep -Fx ' + telegram + ' >/dev/null; then tar -xOf ' + archive + ' ' + telegram + ' | cmp - ' + shellQuote(source + '/' + telegram) + '; fi',
-    "grep -Fxq '# Supports --refresh-whatsapp' " + release +
-      " || { echo 'The installed release does not support a WhatsApp-only refresh.'; exit 1; }",
-    'bash ' + release + ' --refresh-whatsapp ' + shellQuote(sha)];
+    "grep -Fxq '# Supports --refresh-" + channel + "' " + release +
+      " || { echo 'The installed release does not support a " + CHANNEL_NAMES[channel] + "-only refresh.'; exit 1; }",
+    ...files.map(file => 'tar -xOf ' + archive + ' ' + file + ' | cmp - ' + installed(file)),
+    'bash ' + release + ' --refresh-' + channel + ' ' + shellQuote(sha)];
 }
 function assertCreateChangeSet(change, stackState, stored, reviewed, target) {
   if (stackState !== 'REVIEW_IN_PROGRESS' || change.Status !== 'CREATE_COMPLETE' || change.ExecutionStatus !== 'AVAILABLE' || change.NextToken)
@@ -97,12 +95,13 @@ function main(argv = process.argv.slice(2), callAws = aws) {
     if (!['--config', '--change-set', '--artifact', '--sha256', '--version-id'].includes(values[index]) || !values[index + 1]) throw new Error('Unknown or incomplete deployment argument.');
     args[values[index]] = values[index + 1];
   }
-  const refresh = command === 'whatsapp-refresh-plan' || command === 'whatsapp-refresh';
+  const channel = /^(whatsapp|telegram)-refresh(-plan)?$/.exec(command)?.[1];
+  const refresh = !!channel;
   if (!refresh && !['plan', 'prepare', 'execute', 'release-plan', 'release'].includes(command))
-    throw new Error('Use plan, prepare, execute, release-plan, release, whatsapp-refresh-plan or whatsapp-refresh.');
+    throw new Error('Use plan, prepare, execute, release-plan, release, whatsapp-refresh-plan, whatsapp-refresh, telegram-refresh-plan or telegram-refresh.');
   if (refresh && (!args['--version-id'] || args['--version-id'] === 'null' || args['--artifact'] || !/^[a-f0-9]{64}$/.test(args['--sha256'] || '')))
-    throw new Error('Provide the deployed --sha256 and --version-id without --artifact for a WhatsApp refresh.');
-  if (!refresh && args['--version-id']) throw new Error('--version-id is only supported for a WhatsApp refresh.');
+    throw new Error('Provide the deployed --sha256 and --version-id without --artifact for a channel refresh.');
+  if (!refresh && args['--version-id']) throw new Error('--version-id is only supported for a channel refresh.');
   const target = loadTarget(path.resolve(args['--config'] || path.join(root, 'infra/aws/target.example.json')));
   const run = operation => callAws(target, operation);
   const identity = run(['sts', 'get-caller-identity']);
@@ -159,7 +158,7 @@ function main(argv = process.argv.slice(2), callAws = aws) {
   const sha = refresh ? args['--sha256'] : digest(fs.readFileSync(path.resolve(args['--artifact'] || '')));
   if (args['--sha256'] !== sha) throw new Error('Artifact digest mismatch.');
   if (command === 'release-plan') {
-    console.log(JSON.stringify({ sha256: sha, instance: outputs.HostId, url: outputs.Url, mutationPerformed: false }, null, 2));
+    console.log(JSON.stringify({ sha256: sha, instance: outputs.HostId, url: outputs.Url, telegram: BOT_CHANGES, mutationPerformed: false }, null, 2));
     return;
   }
   const object = ['--bucket', outputs.ArtifactBucket, '--key', 'releases/' + sha + '.tar.gz', '--expected-bucket-owner', target.expectedAccount];
@@ -167,18 +166,20 @@ function main(argv = process.argv.slice(2), callAws = aws) {
     ? assertArtifactVersion(run(['s3api', 'head-object', ...object, '--version-id', args['--version-id'], '--checksum-mode', 'ENABLED']), sha, args['--version-id'])
     : assertArtifactVersion(run(['s3api', 'put-object', ...object,
       '--body', path.resolve(args['--artifact']), '--checksum-algorithm', 'SHA256', '--if-none-match', '*']), sha);
-  if (command === 'whatsapp-refresh-plan') {
-    console.log(JSON.stringify({ sha256: sha, artifactVersion, instance: outputs.HostId, url: outputs.Url, mutationPerformed: false }, null, 2));
+  if (refresh && command.endsWith('-plan')) {
+    console.log(JSON.stringify({ sha256: sha, artifactVersion, instance: outputs.HostId, url: outputs.Url,
+      telegram: channel === 'telegram' ? BOT_CHANGES : 'unchanged', mutationPerformed: false }, null, 2));
     return;
   }
   const commands = ['export KFC_RELEASE_DAILY_LIMIT=' + shellQuote(String(target.dailyRequestLimit)),
-    'export KFC_PUBLIC_URL=' + shellQuote(outputs.Url),
-    ...(refresh ? whatsAppRefreshCommands(sha) : releaseCommands(target, outputs, artifactVersion, sha))];
-  const comment = refresh ? 'KFC WhatsApp runtime refresh ' : 'KFC source release ';
+    // Where Telegram delivers. A WhatsApp refresh does not touch the bot, so it does not get the address.
+    ...(channel === 'whatsapp' ? [] : ['export KFC_PUBLIC_URL=' + shellQuote(outputs.Url)]),
+    ...(refresh ? refreshCommands(sha, channel) : releaseCommands(target, outputs, artifactVersion, sha))];
+  const comment = refresh ? 'KFC ' + CHANNEL_NAMES[channel] + ' runtime refresh ' : 'KFC source release ';
   const commandResult = run(['ssm', 'send-command', '--document-name', 'AWS-RunShellScript', '--instance-ids', outputs.HostId,
     '--parameters', JSON.stringify({ commands }), '--timeout-seconds', '3600', '--comment', comment + sha.slice(0, 12)]);
   console.log(JSON.stringify({ commandId: commandResult.Command.CommandId, artifactVersion, sha256: sha, url: outputs.Url,
-    nextStep: refresh ? 'Monitor this SSM command, then run HTTPS and WhatsApp acceptance.' :
+    nextStep: refresh ? 'Monitor this SSM command, then run HTTPS and ' + CHANNEL_NAMES[channel] + ' acceptance.' :
       'Monitor this SSM command, then run HTTPS and AI acceptance. No inference is invoked by this CLI.' }, null, 2));
 }
 module.exports = { loadTarget, releaseCommands, assertCreateChangeSet, main };
