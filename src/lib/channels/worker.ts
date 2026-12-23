@@ -4,7 +4,7 @@ import { editCheckoutReview } from "./checkout-flow";
 import type { ConversationState, InboundMessage, OutboundMessage } from "./types";
 import type { ChannelCommercePort } from "./commerce";
 import type { TranscriptPort } from "./transcript";
-import { cancelCheckout, checkoutText, chooseFulfillment, chooseSavedContact, placeOrder, shareContact, startCheckout, useProfileName, type FlowContext, type FlowResult } from "./checkout-flow";
+import { cancelCheckout, checkoutText, chooseFulfillment, chooseSavedContact, placeOrder, saveContact, shareContact, startCheckout, useProfileName, type FlowContext, type FlowResult } from "./checkout-flow";
 import { AGENT_ERROR_WITH_BUTTONS, browse } from "./browse-flow";
 import { BUTTON, isBrowseAction, parseButton, proposalMessage, withCheckoutButton } from "./messages";
 import { gateKeyword, redactTurn } from "./compliance-gate";
@@ -432,6 +432,7 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
             } else if (action.kind === "checkout") await apply(await startCheckout(context()));
             else if (action.kind === "cancelCheckout") await apply(cancelCheckout(channel));
             else if (action.kind === "savedContact") await apply(await chooseSavedContact(context(), action.choice));
+            else if (action.kind === "saveContact") await apply(await saveContact(context(), action.orderId));
             else if (action.kind === "fulfillment") await apply(await chooseFulfillment(context(), action.value));
             else if (action.kind === "profileName") await apply(await useProfileName(context()));
             else if (action.kind === "reviewEdit") await apply(await editCheckoutReview(context(), action.token, action.choice));

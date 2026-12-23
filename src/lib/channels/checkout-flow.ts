@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { DomainError } from "@/lib/domain-error";
 import { proposalMessage } from "./messages";
 import type { ChannelCommercePort, ChannelQuote } from "./commerce";
-import { BUTTON, CANCEL_CHECKOUT_BUTTON, DEMO_PRICE_NOTE, money, withCheckoutButton } from "./messages";
+import { BUTTON, CANCEL_CHECKOUT_BUTTON, DEMO_PRICE_NOTE, fitsButtonId, money, withCheckoutButton } from "./messages";
 import type { CheckoutDraft, ConversationState, OutboundMessage } from "./types";
 import { vietnamPhoneFromWaId } from "./whatsapp/identity";
 import type { ReviewChoice, SavedContactChoice } from "./messages";
@@ -177,19 +177,23 @@ export async function startCheckout(ctx: FlowContext): Promise<FlowResult> {
   return advance(ctx, activeCheckout(ctx.state, now) ?? { step: "fulfillment", startedAt: now.toISOString() });
 }
 
-/** Khách trả lời câu hỏi về thông tin nhận hàng đã lưu, hoặc bấm "Lưu cho lần sau" sau khi đặt đơn. */
+/** Khách bấm "Lưu cho lần sau": lưu đúng thông tin của đơn trong lời mời đó, đọc lại từ đơn của chính khách. */
+export async function saveContact(ctx: FlowContext, orderId: string): Promise<FlowResult> {
+  const contact = await ctx.commerce.browse?.orderContact(ctx.userId, orderId);
+  if (!contact) return { replies: [text("Không còn thông tin nhận hàng của đơn này để lưu.")] };
+  const saved = ctx.state.savedContact;
+  // Đơn nhận tại quán không có địa chỉ: chỉ giữ địa chỉ đã lưu khi vẫn là người đó, không ghép với tên hay số khác.
+  const samePerson = saved?.customerName === contact.customerName && saved?.phone === contact.phone;
+  const address = contact.address ?? (samePerson ? saved?.address : undefined);
+  const savedAt = (ctx.now ?? (() => new Date()))().toISOString();
+  return {
+    patch: { savedContact: { customerName: contact.customerName, phone: contact.phone, ...(address ? { address } : {}), savedAt } },
+    replies: [text(`Đã lưu thông tin nhận hàng của đơn ${orderCode(orderId)}. Lần sau bạn bấm “Dùng thông tin này” khi chốt đơn; ở bước đó cũng có nút xóa.`)],
+  };
+}
+
+/** Khách trả lời câu hỏi về thông tin nhận hàng đã lưu. */
 export async function chooseSavedContact(ctx: FlowContext, choice: SavedContactChoice): Promise<FlowResult> {
-  if (choice === "save") {
-    const orderId = ctx.state.lastOrder?.orderId;
-    const contact = orderId ? await ctx.commerce.browse?.orderContact(ctx.userId, orderId) : null;
-    if (!contact) return { replies: [text("Không còn đơn nào để lưu thông tin nhận hàng.")] };
-    const address = contact.address ?? ctx.state.savedContact?.address;
-    const savedAt = (ctx.now ?? (() => new Date()))().toISOString();
-    return {
-      patch: { savedContact: { customerName: contact.customerName, phone: contact.phone, ...(address ? { address } : {}), savedAt } },
-      replies: [text("Đã lưu thông tin nhận hàng. Lần sau bạn bấm “Dùng thông tin này” khi chốt đơn; ở bước đó cũng có nút xóa.")],
-    };
-  }
   const draft = activeCheckout(ctx.state, ctx.now?.());
   if (!draft) return restart();
   const saved = ctx.state.savedContact;
@@ -311,8 +315,8 @@ export function cancelCheckout(channel?: ConversationState["channel"], typed = f
 }
 
 /** Telegram: mời lưu thông tin nhận hàng khi khác bản đã lưu. Khách không bấm thì không lưu gì. */
-function offerToSave(ctx: FlowContext, draft: CheckoutDraft): OutboundMessage[] {
-  if (ctx.state.channel !== "telegram") return [];
+function offerToSave(ctx: FlowContext, draft: CheckoutDraft, orderId: string): OutboundMessage[] {
+  if (ctx.state.channel !== "telegram" || !fitsButtonId(BUTTON.saveContact(orderId))) return [];
   const saved = ctx.state.savedContact;
   const same = saved?.customerName === draft.customerName && saved?.phone === draft.phone
     && (draft.fulfillment === "pickup" || saved?.address === draft.address);
@@ -320,7 +324,7 @@ function offerToSave(ctx: FlowContext, draft: CheckoutDraft): OutboundMessage[] 
   return [{
     kind: "buttons",
     text: `Lưu tên, số điện thoại${draft.fulfillment === "delivery" ? " và địa chỉ" : ""} cho lần đặt sau? Thông tin được giữ tối đa 90 ngày kể từ tin nhắn cuối của bạn, và xóa được bất cứ lúc nào.`,
-    buttons: [{ id: BUTTON.savedContact("save"), title: "Lưu cho lần sau" }],
+    buttons: [{ id: BUTTON.saveContact(orderId), title: "Lưu cho lần sau" }],
   }];
 }
 
@@ -352,7 +356,7 @@ export async function placeOrder(ctx: FlowContext, token: string): Promise<FlowR
       patch: { checkout: null, lastOrder: { token, orderId: order.orderId, total: order.total, placedAt } },
       replies: [
         text(`Đặt đơn thành công. Mã đơn ${orderCode(order.orderId)}, tổng ${money(order.total)}. Cửa hàng đã nhận đơn; mình sẽ nhắn khi đơn được chuẩn bị nhé.`),
-        ...offerToSave(ctx, draft),
+        ...offerToSave(ctx, draft, order.orderId),
       ],
     };
   } catch (error) {
