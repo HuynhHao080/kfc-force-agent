@@ -4,12 +4,14 @@ import hashlib
 import importlib.util
 import io
 import json
+import re
 import runpy
 import subprocess
 import sys
 import tarfile
 import tempfile
 import unittest
+import urllib.error
 from unittest.mock import patch
 from pathlib import Path
 
@@ -20,6 +22,9 @@ spec.loader.exec_module(package)
 runtime_spec = importlib.util.spec_from_file_location('aws_runtime_config', ROOT / 'infra/aws/runtime-config.py')
 runtime = importlib.util.module_from_spec(runtime_spec)
 runtime_spec.loader.exec_module(runtime)
+webhook_spec = importlib.util.spec_from_file_location('aws_telegram_webhook', ROOT / 'infra/aws/telegram-webhook.py')
+webhook = importlib.util.module_from_spec(webhook_spec)
+webhook_spec.loader.exec_module(webhook)
 
 GENERATED = {'admin': 'A' * 64, 'session': 'S' * 64, 'channel': 'C' * 64, 'verify': 'V' * 64}
 RUNTIME_CONFIG = {'region': 'ap-southeast-1', 'model': 'global.anthropic.claude-haiku-4-5-20251001-v1:0', 'dailyLimit': 200,
@@ -28,6 +33,8 @@ RUNTIME_CONFIG = {'region': 'ap-southeast-1', 'model': 'global.anthropic.claude-
 # Synthetic values in the shape Meta uses; the numbers are in the fake +84900000xxx range (C-DP-8).
 FILLED = {'accessToken': 'EAA' + 'x1' * 40, 'appSecret': 'ab' * 16, 'phoneNumberId': '1234567890',
           'graphVersion': 'v25.0', 'testRecipientAllowlist': '84900000001, +84900000002', 'unused': 'random'}
+# Synthetic Telegram values: the shape @BotFather and private chats use, not a real bot or person.
+TELEGRAM = {'telegramBotToken': '1234567890:' + 'Ab-_9' * 7, 'telegramAllowlist': '700000001, 700000002'}
 
 def environment_for(whatsapp):
     secrets = {**GENERATED, 'whatsapp': json.dumps(whatsapp)}
@@ -93,6 +100,150 @@ class RuntimeConfigTests(unittest.TestCase):
             self.assertIn('WHATSAPP_INBOUND_OPEN=0\n', environ.read_text())
             self.assertEqual(nginx.read_text(), 'existing proxy config\n')
             self.assertEqual({entry.name for entry in directory.iterdir()}, {'nginx.conf', 'runtime.env'})
+
+
+    def test_telegram_fields_sit_beside_the_whatsapp_values(self):
+        environment, missing = environment_for({**FILLED, **TELEGRAM})
+        self.assertEqual(missing, [])
+        self.assertEqual(environment['TELEGRAM_BOT_TOKEN'], TELEGRAM['telegramBotToken'])
+        self.assertEqual(environment['TELEGRAM_ALLOWLIST'], '700000001,700000002')
+        # C-WA-10: only the listed people; opening the bot to everyone needs a new approval.
+        self.assertEqual(environment['TELEGRAM_INBOUND_OPEN'], '0')
+        self.assertEqual(environment['WHATSAPP_ACCESS_TOKEN'], FILLED['accessToken'])
+        secret = environment['TELEGRAM_WEBHOOK_SECRET']
+        self.assertRegex(secret, r'\A[A-Za-z0-9_-]{1,256}\Z')
+        self.assertEqual(secret, environment_for({**FILLED, **TELEGRAM})[0]['TELEGRAM_WEBHOOK_SECRET'])
+        self.assertNotIn(secret, [*GENERATED.values(), hashlib.sha256(GENERATED['session'].encode()).hexdigest()])
+        self.assertTrue(all('\n' not in value for value in environment.values()))
+
+    def test_telegram_stays_off_until_both_fields_are_filled(self):
+        for telegram, expected in [({}, ['telegramBotToken', 'telegramAllowlist']),
+                                   ({**TELEGRAM, 'telegramBotToken': ' '}, ['telegramBotToken']),
+                                   ({**TELEGRAM, 'telegramAllowlist': ''}, ['telegramAllowlist'])]:
+            with self.subTest(expected=expected):
+                environment, missing = environment_for({**FILLED, **telegram})
+                self.assertEqual(missing, [], 'WhatsApp does not depend on Telegram')
+                self.assertFalse(any(key in environment for key in ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_WEBHOOK_SECRET', 'TELEGRAM_ALLOWLIST']))
+                self.assertEqual(runtime.telegram_environment(json.dumps({**FILLED, **telegram}), 'S' * 64)[1], expected)
+        # The other way round: Telegram runs while WhatsApp is still empty.
+        environment, missing = environment_for(TELEGRAM)
+        self.assertEqual(missing, list(runtime.WHATSAPP_FIELDS))
+        self.assertIn('TELEGRAM_BOT_TOKEN', environment)
+
+    def test_malformed_telegram_values_name_the_field_but_never_the_value(self):
+        cases = {'telegramBotToken': ['not-a-token', '1234567890:short', '1234567890:' + 'a' * 34 + '\nX=1'],
+                 'telegramAllowlist': ['-1001234567890', '@someone', '0700000001', ','.join(str(700000001 + n) for n in range(11))]}
+        for field, values in cases.items():
+            for bad in values:
+                with self.subTest(field=field, bad=bad), self.assertRaises(ValueError) as caught:
+                    environment_for({**FILLED, **TELEGRAM, field: bad})
+                self.assertIn(field, str(caught.exception))
+                self.assertNotIn(bad, str(caught.exception))
+        self.assertIn('tg_' + 'a' * 32, environment_for({**TELEGRAM, 'telegramAllowlist': 'tg_' + 'a' * 32})[0]['TELEGRAM_ALLOWLIST'])
+
+    def test_only_the_telegram_webhook_accepts_a_larger_body(self):
+        config = runtime.nginx_config('O' * 64)
+        self.assertIn('if ($http_x_kfc_origin != "' + 'O' * 64 + '") { return 403; }', config)
+        self.assertNotIn('ORIGIN_TOKEN', config)
+        self.assertEqual(config.count('client_max_body_size 32k;'), 1)
+        self.assertEqual(config.count('client_max_body_size 256k;'), 1)
+        block = re.search(r'location = /api/channels/telegram/webhook \{([^}]*)\}', config).group(1)
+        self.assertIn('client_max_body_size 256k;', block)
+        self.assertIn('proxy_pass http://127.0.0.1:3000;', block)
+        # Set once for the server: a location that defines its own proxy_set_header would drop the others.
+        for line in ['proxy_set_header Host $http_host;', 'proxy_set_header X-Forwarded-Host $http_host;', 'proxy_set_header X-Forwarded-Proto https;',
+                     'proxy_set_header X-KFC-Origin "";', 'proxy_read_timeout 30s;', 'proxy_buffering off;']:
+            self.assertEqual(config.count(line), 1)
+            self.assertNotIn(line, ''.join(re.findall(r'location [^{]*\{([^}]*)\}', config)))
+        self.assertEqual(config.count('{'), config.count('}'))
+
+
+class FakeResponse(io.BytesIO):
+    def __init__(self, body):
+        super().__init__(json.dumps(body).encode())
+
+
+class TelegramWebhookTests(unittest.TestCase):
+    URL = 'https://dfixture.cloudfront.net'
+    SECRET = 'f' * 64
+
+    def run_script(self, replies=None, environment=None, url=URL):
+        """Run main() against a fake Bot API. A reply is a result, or an exception to raise."""
+        token = TELEGRAM['telegramBotToken']
+        environment = environment if environment is not None else {
+            'TELEGRAM_BOT_TOKEN': token, 'TELEGRAM_WEBHOOK_SECRET': self.SECRET, 'TELEGRAM_ALLOWLIST': '700000001'}
+        replies = {'setWebhook': True, 'setMyCommands': True,
+                   'getWebhookInfo': {'url': self.URL + '/api/channels/telegram/webhook', 'pending_update_count': 0}, **(replies or {})}
+        calls = []
+
+        def urlopen(request, timeout):
+            self.assertLessEqual(timeout, 30)
+            base, method = request.full_url.rsplit('/', 1)
+            self.assertEqual(base, 'https://api.telegram.org/bot' + token)
+            calls.append((method, json.loads(request.data)))
+            if isinstance(replies[method], Exception):
+                raise replies[method]
+            return FakeResponse({'ok': True, 'result': replies[method]})
+
+        output = io.StringIO()
+        with tempfile.TemporaryDirectory(prefix='kfc-telegram-webhook-') as tmp:
+            path = Path(tmp) / 'runtime.env'
+            path.write_text('AI_PROVIDER=bedrock\n' + ''.join(f'{key}={value}\n' for key, value in environment.items()))
+            with patch.object(webhook.urllib.request, 'urlopen', urlopen), contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                code = webhook.main(path, url)
+        for private in [token, token.split(':')[1], self.SECRET, '700000001', 'api.telegram.org']:
+            self.assertNotIn(private, output.getvalue())
+        return code, calls, output.getvalue()
+
+    def test_registers_the_webhook_then_commands_then_reports(self):
+        code, calls, output = self.run_script()
+        self.assertEqual(code, 0)
+        self.assertEqual(calls[0], ('setWebhook', {
+            'url': self.URL + '/api/channels/telegram/webhook', 'secret_token': self.SECRET,
+            'allowed_updates': ['message', 'callback_query'], 'max_connections': 1}))
+        self.assertEqual(calls[1], ('setMyCommands', {'commands': webhook.COMMANDS}))
+        self.assertEqual(calls[2], ('getWebhookInfo', {}))
+        self.assertIn('Telegram: webhook set, 0 update(s) waiting', output)
+
+    def test_command_list_equals_the_poller(self):
+        poller = (ROOT / 'src/lib/channels/telegram/poller.ts').read_text(encoding='utf-8')
+        block = poller[poller.index('export const BOT_COMMANDS'):]
+        found = re.findall(r'\{ command: "([^"]+)", description: "([^"]+)" \}', block[:block.index('];')])
+        self.assertGreaterEqual(len(found), 5)
+        self.assertEqual([(entry['command'], entry['description']) for entry in webhook.COMMANDS], found)
+
+    def test_reports_the_last_delivery_error(self):
+        _, _, output = self.run_script({'getWebhookInfo': {'url': self.URL + '/api/channels/telegram/webhook', 'pending_update_count': 3,
+                                                           'last_error_date': 1, 'last_error_message': 'Wrong response from the webhook: 503 Service Unavailable'}})
+        self.assertIn('3 update(s) waiting', output)
+        self.assertIn('Wrong response from the webhook: 503', output)
+
+    def test_no_token_means_off_without_any_call(self):
+        code, calls, output = self.run_script(environment={'TELEGRAM_INBOUND_OPEN': '0'})
+        self.assertEqual((code, calls), (0, []))
+        self.assertIn('Telegram: off', output)
+
+    def test_failures_name_the_status_never_the_address(self):
+        leak = 'https://api.telegram.org/bot' + TELEGRAM['telegramBotToken'] + '/setWebhook'
+        for error, expected in [(urllib.error.HTTPError(leak, 401, 'Unauthorized', {}, None), 'HTTP 401'),
+                                (urllib.error.URLError('cannot reach ' + leak), 'URLError'), (TimeoutError(leak), 'TimeoutError')]:
+            with self.subTest(expected=expected):
+                code, calls, output = self.run_script({'setWebhook': error})
+                self.assertEqual((code, len(calls)), (1, 1))
+                self.assertIn(expected, output)
+        # Without its command list the bot still answers.
+        code, calls, output = self.run_script({'setMyCommands': urllib.error.HTTPError(leak, 429, 'Too Many Requests', {}, None)})
+        self.assertEqual((code, len(calls)), (0, 3))
+        self.assertIn('HTTP 429', output)
+
+    def test_wrong_address_is_refused(self):
+        for url in [None, '', 'http://dfixture.cloudfront.net', 'https://dfixture.cloudfront.net/x', 'https://example.com']:
+            with self.subTest(url=url):
+                code, calls, _ = self.run_script(url=url)
+                self.assertEqual((code, calls), (1, []))
+        code, _, output = self.run_script({'getWebhookInfo': {'url': 'https://other.example/hook', 'pending_update_count': 0}})
+        self.assertEqual(code, 1)
+        self.assertNotIn('other.example', output)
 
 
 class AwsPreparationTests(unittest.TestCase):
@@ -215,6 +366,7 @@ class AwsPreparationTests(unittest.TestCase):
         entries = package.source_entries()
         self.assertIn('src/lib/aws/invocation-budget.ts', entries)
         self.assertIn('infra/aws/release.sh', entries)
+        self.assertIn('infra/aws/telegram-webhook.py', entries)
         self.assertNotIn('.env.local', entries)
         self.assertFalse(any(name.startswith(('.local/', 'output/', 'node_modules/')) for name in entries))
         dockerignore = (ROOT / '.dockerignore').read_text()

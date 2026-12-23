@@ -102,6 +102,7 @@ test('full release pins exactly one uploaded artifact before SSM', (context) => 
   const send = calls.at(-1);
   const commands = JSON.parse(send[send.indexOf('--parameters') + 1]).commands.join('\n');
   assert.ok(commands.includes("export KFC_RELEASE_DAILY_LIMIT='25'"));
+  assert.ok(commands.includes("export KFC_PUBLIC_URL='https://dfixture.cloudfront.net'"));
   assert.ok(commands.includes("--version-id '" + versionId + "'"));
   assert.ok(commands.includes('sha256sum -c'));
   assert.ok(commands.endsWith("--release-sha '" + sha + "'"));
@@ -130,9 +131,11 @@ test('refresh starts one SSM command, verifies the installed source and reuses t
   const send = calls.at(-1);
   const commands = JSON.parse(send[send.indexOf('--parameters') + 1]).commands;
   assert.ok(commands.includes("export KFC_RELEASE_DAILY_LIMIT='25'"));
+  assert.ok(commands.includes("export KFC_PUBLIC_URL='https://dfixture.cloudfront.net'"));
   assert.ok(commands.some((command) => command.includes('/etc/kfc/release-sha')));
   assert.ok(commands.some((command) => command.includes('sha256sum -c')));
   assert.ok(commands.some((command) => command.includes('infra/aws/runtime-config.py') && command.includes('cmp')));
+  assert.ok(commands.some((command) => command.includes('infra/aws/telegram-webhook.py') && command.includes('cmp')));
   assert.ok(commands.at(-1).endsWith("--refresh-whatsapp '" + sha + "'"));
 });
 

@@ -39,6 +39,11 @@ else
   # Build fully before stopping the running application.
   docker build --pull -t "$image" .
 fi
+# Telegram must know the public address. A failure here leaves the new release running: web chat and WhatsApp do not need it.
+register_telegram() {
+  python3 infra/aws/telegram-webhook.py ||
+    echo 'Telegram: webhook NOT set. Fix the reason above, then run the configuration refresh again.'
+}
 previous=$(docker inspect --format '{{.Config.Image}}' kfc-app 2>/dev/null || true)
 if [ -n "$previous" ]; then
   docker stop --time 30 kfc-app
@@ -86,6 +91,7 @@ fi
 # The previous container holds only code. /srv/kfc/data remains mounted on EBS.
 docker rm kfc-app-previous 2>/dev/null || true
 if [ "$refresh" = true ]; then
+  register_telegram
   printf 'WhatsApp configuration refreshed. Run webhook acceptance separately.\n'
   exit 0
 fi
@@ -94,4 +100,5 @@ docker rm -f kfc-proxy 2>/dev/null || true
 docker run -d --name kfc-proxy --restart unless-stopped --network host \
   --log-opt max-size=10m --log-opt max-file=3 \
   --mount type=bind,source=/etc/kfc/nginx.conf,target=/etc/nginx/nginx.conf,readonly nginx:stable-alpine
+register_telegram
 printf 'Release started. Run HTTPS acceptance separately.\n'

@@ -25,6 +25,7 @@ mv() {
 }
 python3() {
   printf 'python %s\n' "$*" >> "$TRACE"
+  if [[ "$*" == *telegram-webhook.py* ]]; then [[ "$MODE" != *failed_webhook ]]; return; fi
   test "$MODE" != incomplete
 }
 docker() {
@@ -65,15 +66,19 @@ with tempfile.TemporaryDirectory(prefix='kfc-shell-release-') as tmp:
         script = script.replace(old, new)
     executable.write_bytes((MOCKS + script).encode())
 
-    for mode in ('ready', 'incomplete', 'wrong_image', 'wrong_sha', 'overlap', 'interrupted', 'failed_run', 'failed_health', 'failed_rename'):
+    for mode in ('ready', 'failed_webhook', 'incomplete', 'wrong_image', 'wrong_sha', 'overlap', 'interrupted', 'failed_run', 'failed_health', 'failed_rename'):
         trace.write_text('')
         result = subprocess.run([str(bash), executable.as_posix(), '--refresh-whatsapp', 'c' * 64 if mode == 'wrong_sha' else SHA],
                                 env={**os.environ, 'MODE': mode, 'IMAGE': IMAGE, 'TRACE': trace.as_posix()},
                                 capture_output=True, text=True, check=False)
         calls = trace.read_text()
         assert 'docker build' not in calls and 'docker pull' not in calls, calls
-        if mode == 'ready':
+        # Telegram is told where to deliver only once the new app answers.
+        assert calls.count('telegram-webhook.py') == (1 if mode in ('ready', 'failed_webhook') else 0), (mode, calls)
+        if mode in ('ready', 'failed_webhook'):
             assert result.returncode == 0, (result.stdout, result.stderr, calls)
+            assert calls.index('docker exec ') < calls.index('telegram-webhook.py'), calls
+            assert ('Telegram: webhook NOT set' in result.stdout) == (mode == 'failed_webhook'), result.stdout
             assert 'python infra/aws/runtime-config.py --require-whatsapp' in calls, calls
             assert 'docker stop --time 30 kfc-app' in calls, calls
             assert IMAGE in next(line for line in calls.splitlines() if line.startswith('docker run ')), calls
@@ -90,7 +95,7 @@ with tempfile.TemporaryDirectory(prefix='kfc-shell-release-') as tmp:
         print('PASS', mode)
 
     next_sha = 'c' * 64
-    for mode in ('full_ready', 'full_failed_health', 'failed_marker'):
+    for mode in ('full_ready', 'full_failed_webhook', 'full_failed_health', 'failed_marker'):
         trace.write_text('')
         marker.write_text(SHA + '\n')
         result = subprocess.run([str(bash), executable.as_posix(), '--release-sha', next_sha],
@@ -98,8 +103,11 @@ with tempfile.TemporaryDirectory(prefix='kfc-shell-release-') as tmp:
                                 capture_output=True, text=True, check=False)
         calls = trace.read_text()
         assert f'docker build --pull -t kfc-force-agent:{next_sha}' in calls, calls
-        if mode == 'full_ready':
+        assert calls.count('telegram-webhook.py') == (1 if mode in ('full_ready', 'full_failed_webhook') else 0), (mode, calls)
+        if mode in ('full_ready', 'full_failed_webhook'):
             assert result.returncode == 0, (result.stdout, result.stderr, calls)
+            assert calls.index('docker run -d --name kfc-proxy') < calls.index('telegram-webhook.py'), calls
+            assert ('Telegram: webhook NOT set' in result.stdout) == (mode == 'full_failed_webhook'), result.stdout
             assert marker.read_text() == next_sha + '\n'
         else:
             assert result.returncode != 0, (result.stdout, result.stderr, calls)

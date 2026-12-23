@@ -65,11 +65,15 @@ function whatsAppRefreshCommands(sha) {
   const source = '/opt/kfc/releases/' + sha;
   const release = shellQuote(source + '/infra/aws/release.sh');
   const runtime = shellQuote(source + '/infra/aws/runtime-config.py');
+  const telegram = 'infra/aws/telegram-webhook.py';
   return ['set -euo pipefail', 'umask 077',
     '[ "$(cat /etc/kfc/release-sha)" = ' + shellQuote(sha) + ' ]',
     "printf '%s  %s\\n' " + shellQuote(sha) + ' ' + archive + ' | sha256sum -c -',
     'tar -xOf ' + archive + ' infra/aws/release.sh | cmp - ' + release,
     'tar -xOf ' + archive + ' infra/aws/runtime-config.py | cmp - ' + runtime,
+    // Packages built before 23/12/2026 have no Telegram script. The list is read first: if tar fails, the refresh stops.
+    'names=$(tar -tf ' + archive + ')',
+    'if printf "%s\\n" "$names" | grep -Fx ' + telegram + ' >/dev/null; then tar -xOf ' + archive + ' ' + telegram + ' | cmp - ' + shellQuote(source + '/' + telegram) + '; fi',
     "grep -Fxq '# Supports --refresh-whatsapp' " + release +
       " || { echo 'The installed release does not support a WhatsApp-only refresh.'; exit 1; }",
     'bash ' + release + ' --refresh-whatsapp ' + shellQuote(sha)];
@@ -168,6 +172,7 @@ function main(argv = process.argv.slice(2), callAws = aws) {
     return;
   }
   const commands = ['export KFC_RELEASE_DAILY_LIMIT=' + shellQuote(String(target.dailyRequestLimit)),
+    'export KFC_PUBLIC_URL=' + shellQuote(outputs.Url),
     ...(refresh ? whatsAppRefreshCommands(sha) : releaseCommands(target, outputs, artifactVersion, sha))];
   const comment = refresh ? 'KFC WhatsApp runtime refresh ' : 'KFC source release ';
   const commandResult = run(['ssm', 'send-command', '--document-name', 'AWS-RunShellScript', '--instance-ids', outputs.HostId,
