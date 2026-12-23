@@ -5,7 +5,8 @@ import type { ChannelCommercePort, ChannelQuote } from "./commerce";
 import { BUTTON, CANCEL_CHECKOUT_BUTTON, DEMO_PRICE_NOTE, money, withCheckoutButton } from "./messages";
 import type { CheckoutDraft, ConversationState, OutboundMessage } from "./types";
 import { vietnamPhoneFromWaId } from "./whatsapp/identity";
-import type { ReviewChoice } from "./messages";
+import type { ReviewChoice, SavedContactChoice } from "./messages";
+import { normalizeVietnamese } from "@/lib/menu-search";
 import { promotionCodeMention, removePromotionMention } from "@/lib/promotions/promotion-mention";
 
 /** Bản nháp chốt đơn bỏ dở quá lâu thì hết hạn; tin chữ sau đó lại đi tới agent. */
@@ -24,7 +25,7 @@ export interface FlowContext {
 export interface FlowResult {
   replies: OutboundMessage[];
   /** Thay đổi cần ghi vào trạng thái hội thoại (undefined = không đổi). */
-  patch?: Partial<Pick<ConversationState, "checkout" | "lastOrder">>;
+  patch?: Partial<Pick<ConversationState, "checkout" | "lastOrder" | "savedContact">>;
 }
 
 const text = (value: string): OutboundMessage => ({ kind: "text", text: value });
@@ -32,6 +33,16 @@ const text = (value: string): OutboundMessage => ({ kind: "text", text: value })
 const appName = (state: Pick<ConversationState, "channel">) => (state.channel === "telegram" ? "Telegram" : "WhatsApp");
 const ask = (value: string, extra: { id: string; title: string }[] = []): OutboundMessage =>
   ({ kind: "buttons", text: value, buttons: [...extra, CANCEL_CHECKOUT_BUTTON] });
+
+const SHARE_PHONE = "Gửi số điện thoại của tôi";
+/** Hỏi số điện thoại: trên Telegram có thêm nút chia sẻ số của chính khách. */
+const askPhone = (ctx: FlowContext, value: string): OutboundMessage => {
+  const message = ask(value);
+  return ctx.state.channel === "telegram" && message.kind === "buttons" ? { ...message, requestContact: SHARE_PHONE } : message;
+};
+/** Bàn phím chia sẻ số chỉ gỡ được bằng một tin mới, nên tin này đi trước bước kế tiếp. */
+const phoneReceived = (ctx: FlowContext, phone: string): OutboundMessage[] =>
+  ctx.state.channel === "telegram" ? [{ kind: "text", text: `Đã nhận số ${phone}.`, removeKeyboard: true }] : [];
 
 export function activeCheckout(state: ConversationState, now: Date = new Date()): CheckoutDraft | null {
   const draft = state.checkout;
@@ -75,7 +86,7 @@ async function advance(ctx: FlowContext, draft: CheckoutDraft, note?: string): P
   if (draft.step === "phone" && !draft.phone) {
     return {
       patch: { checkout: draft },
-      replies: [ask(prefix + "Bạn nhắn số điện thoại Việt Nam muốn dùng để nhận đơn nhé.")],
+      replies: [askPhone(ctx, prefix + "Bạn nhắn số điện thoại Việt Nam muốn dùng để nhận đơn nhé.")],
     };
   }
   if (!draft.fulfillment) {
@@ -83,6 +94,18 @@ async function advance(ctx: FlowContext, draft: CheckoutDraft, note?: string): P
     return { patch: { checkout: next }, replies: [ask(prefix + "Bạn muốn nhận món thế nào?", [
       { id: BUTTON.pickup, title: "Nhận tại quán" }, { id: BUTTON.delivery, title: "Giao hàng" },
     ])] };
+  }
+  const saved = ctx.state.savedContact;
+  if (saved && !draft.contactAsked && !draft.customerName && !draft.phone) {
+    const address = draft.fulfillment === "delivery" ? saved.address : undefined;
+    return {
+      patch: { checkout: { ...draft, step: "contact", review: undefined } },
+      replies: [ask(`${prefix}Dùng lại thông tin nhận hàng đã lưu?\n${saved.customerName} · ${saved.phone}${address ? `\n${address}` : ""}`, [
+        { id: BUTTON.savedContact("use"), title: "Dùng thông tin này" },
+        { id: BUTTON.savedContact("new"), title: "Nhập thông tin khác" },
+        { id: BUTTON.savedContact("forget"), title: "Xóa thông tin đã lưu" },
+      ])],
+    };
   }
   if (!draft.customerName) {
     const next = { ...draft, step: "name" as const, review: undefined };
@@ -96,7 +119,7 @@ async function advance(ctx: FlowContext, draft: CheckoutDraft, note?: string): P
     const phone = ctx.state.channel === "whatsapp" ? vietnamPhoneFromWaId(ctx.state.externalUserId) : null;
     if (phone) return advance(ctx, { ...draft, phone }, note);
     const next = { ...draft, step: "phone" as const, review: undefined };
-    return { patch: { checkout: next }, replies: [ask(prefix + "Bạn nhắn số điện thoại Việt Nam để cửa hàng liên hệ khi cần nhé (ví dụ 0901234567).")] };
+    return { patch: { checkout: next }, replies: [askPhone(ctx, prefix + "Bạn nhắn số điện thoại Việt Nam để cửa hàng liên hệ khi cần nhé (ví dụ 0901234567).")] };
   }
   if (draft.fulfillment === "delivery" && !draft.address) {
     const next = { ...draft, step: "address" as const, review: undefined };
@@ -154,6 +177,44 @@ export async function startCheckout(ctx: FlowContext): Promise<FlowResult> {
   return advance(ctx, activeCheckout(ctx.state, now) ?? { step: "fulfillment", startedAt: now.toISOString() });
 }
 
+/** Khách trả lời câu hỏi về thông tin nhận hàng đã lưu, hoặc bấm "Lưu cho lần sau" sau khi đặt đơn. */
+export async function chooseSavedContact(ctx: FlowContext, choice: SavedContactChoice): Promise<FlowResult> {
+  if (choice === "save") {
+    const orderId = ctx.state.lastOrder?.orderId;
+    const contact = orderId ? await ctx.commerce.browse?.orderContact(ctx.userId, orderId) : null;
+    if (!contact) return { replies: [text("Không còn đơn nào để lưu thông tin nhận hàng.")] };
+    const address = contact.address ?? ctx.state.savedContact?.address;
+    const savedAt = (ctx.now ?? (() => new Date()))().toISOString();
+    return {
+      patch: { savedContact: { customerName: contact.customerName, phone: contact.phone, ...(address ? { address } : {}), savedAt } },
+      replies: [text("Đã lưu thông tin nhận hàng. Lần sau bạn bấm “Dùng thông tin này” khi chốt đơn; ở bước đó cũng có nút xóa.")],
+    };
+  }
+  const draft = activeCheckout(ctx.state, ctx.now?.());
+  if (!draft) return restart();
+  const saved = ctx.state.savedContact;
+  if (draft.step !== "contact" || !saved) return advance(ctx, draft);
+  const next: CheckoutDraft = { ...draft, contactAsked: true };
+  if (choice === "use")
+    return advance(ctx, { ...next, customerName: saved.customerName, phone: saved.phone, ...(draft.fulfillment === "delivery" && saved.address ? { address: saved.address } : {}) });
+  if (choice === "new") return advance(ctx, next);
+  const result = await advance(ctx, next, "Đã xóa thông tin nhận hàng đã lưu.");
+  return { ...result, patch: { ...result.patch, savedContact: undefined } };
+}
+
+/** Số khách chia sẻ bằng nút của Telegram (`undefined`: danh thiếp của người khác). Ngoài bước hỏi số thì không giữ lại. */
+export async function shareContact(ctx: FlowContext, phone: string | undefined): Promise<FlowResult> {
+  const draft = activeCheckout(ctx.state, ctx.now?.());
+  if (draft?.step !== "phone")
+    return { replies: [{ kind: "text", text: "Mình chỉ cần số điện thoại ở bước chốt đơn, nên không lưu số bạn vừa gửi.", removeKeyboard: true }] };
+  if (!phone) return advance(ctx, draft, "Mình chỉ nhận số của chính bạn qua nút này. Muốn dùng số khác thì bạn gõ số giúp mình nhé.");
+  const digits = phone.replace(/\D/g, "");
+  const local = validPhone(vietnamPhoneFromWaId(digits) ?? digits);
+  if (!local) return advance(ctx, draft, "Số này không phải số Việt Nam nên cửa hàng chưa dùng được.");
+  const result = await advance(ctx, { ...draft, phone: local });
+  return { ...result, replies: [...phoneReceived(ctx, local), ...result.replies] };
+}
+
 /** Nút của bước chốt đơn khi không có bản nháp còn hạn: mời bắt đầu lại. */
 const restart = (): FlowResult => ({ patch: { checkout: null }, replies: [withCheckoutButton("Phiên chốt đơn đã hết hạn hoặc đã thay đổi. Bấm “Chốt đơn” để bắt đầu lại nhé.")] });
 
@@ -207,6 +268,9 @@ export async function editCheckoutReview(ctx: FlowContext, token: string, choice
  */
 export async function checkoutText(ctx: FlowContext, value: string): Promise<FlowResult | null> {
   const draft = activeCheckout(ctx.state, ctx.now?.());
+  // Gõ "huỷ chốt đơn" (hoặc bấm phím này trên bàn phím chia sẻ số) có tác dụng như nút, không thành tên người nhận.
+  if (normalizeVietnamese(value) === normalizeVietnamese(CANCEL_CHECKOUT_BUTTON.title) && (draft || ctx.state.channel === "telegram"))
+    return cancelCheckout(ctx.state.channel, true);
   if (!draft) return null;
   // "mã KFC20" khi đang được hỏi tên/số điện thoại/địa chỉ là mã giảm giá, không phải câu trả lời cho bước đó.
   const earlyCode = draft.step !== "review" ? promotionCodeMention(value) : null;
@@ -217,7 +281,9 @@ export async function checkoutText(ctx: FlowContext, value: string): Promise<Flo
   }
   if (draft.step === "phone") {
     const phone = validPhone(value);
-    return phone ? advance(ctx, { ...draft, phone }) : advance(ctx, draft, "Số điện thoại Việt Nam chưa hợp lệ (10 số, bắt đầu bằng 0 hoặc +84).");
+    if (!phone) return advance(ctx, draft, "Số điện thoại Việt Nam chưa hợp lệ (10 số, bắt đầu bằng 0 hoặc +84).");
+    const result = await advance(ctx, { ...draft, phone });
+    return { ...result, replies: [...phoneReceived(ctx, phone), ...result.replies] };
   }
   if (draft.step === "address") {
     const address = validAddress(value);
@@ -235,8 +301,27 @@ export async function checkoutText(ctx: FlowContext, value: string): Promise<Flo
   return null;
 }
 
-export function cancelCheckout(): FlowResult {
-  return { patch: { checkout: null }, replies: [withCheckoutButton("Đã huỷ bước chốt đơn. Giỏ hàng vẫn giữ nguyên; bạn có thể hỏi thêm món hoặc chốt đơn lại.")] };
+export function cancelCheckout(channel?: ConversationState["channel"], typed = false): FlowResult {
+  const done = "Đã huỷ bước chốt đơn.", next = "Giỏ hàng vẫn giữ nguyên; bạn có thể hỏi thêm món hoặc chốt đơn lại.";
+  // Trên Telegram, gõ chữ có thể đến từ bàn phím chia sẻ số: gỡ bàn phím đó bằng một tin riêng.
+  const replies: OutboundMessage[] = channel === "telegram" && typed
+    ? [{ kind: "text", text: done, removeKeyboard: true }, withCheckoutButton(next, channel)]
+    : [withCheckoutButton(`${done} ${next}`, channel)];
+  return { patch: { checkout: null }, replies };
+}
+
+/** Telegram: mời lưu thông tin nhận hàng khi khác bản đã lưu. Khách không bấm thì không lưu gì. */
+function offerToSave(ctx: FlowContext, draft: CheckoutDraft): OutboundMessage[] {
+  if (ctx.state.channel !== "telegram") return [];
+  const saved = ctx.state.savedContact;
+  const same = saved?.customerName === draft.customerName && saved?.phone === draft.phone
+    && (draft.fulfillment === "pickup" || saved?.address === draft.address);
+  if (same) return [];
+  return [{
+    kind: "buttons",
+    text: `Lưu tên, số điện thoại${draft.fulfillment === "delivery" ? " và địa chỉ" : ""} cho lần đặt sau? Thông tin được giữ tối đa 90 ngày kể từ tin nhắn cuối của bạn, và xóa được bất cứ lúc nào.`,
+    buttons: [{ id: BUTTON.savedContact("save"), title: "Lưu cho lần sau" }],
+  }];
 }
 
 /** Đặt đơn bằng đúng khoá của lần xem lại gần nhất. Bấm lại nút của đơn đã đặt không tạo đơn mới. */
@@ -265,7 +350,10 @@ export async function placeOrder(ctx: FlowContext, token: string): Promise<FlowR
     const placedAt = (ctx.now ?? (() => new Date()))().toISOString();
     return {
       patch: { checkout: null, lastOrder: { token, orderId: order.orderId, total: order.total, placedAt } },
-      replies: [text(`Đặt đơn thành công. Mã đơn ${orderCode(order.orderId)}, tổng ${money(order.total)}. Cửa hàng đã nhận đơn; mình sẽ nhắn khi đơn được chuẩn bị nhé.`)],
+      replies: [
+        text(`Đặt đơn thành công. Mã đơn ${orderCode(order.orderId)}, tổng ${money(order.total)}. Cửa hàng đã nhận đơn; mình sẽ nhắn khi đơn được chuẩn bị nhé.`),
+        ...offerToSave(ctx, draft),
+      ],
     };
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;

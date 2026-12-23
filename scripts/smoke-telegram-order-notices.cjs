@@ -26,8 +26,14 @@ async function startTelegramSmokeBot() {
         response.end(JSON.stringify({ ok: true, result: true }));
         return;
       }
-      assert.equal(request.url === `/bot${token}/sendMessage`, true, "the fixture only handles Bot API methods");
+      const method = request.url.startsWith(`/bot${token}/`) ? request.url.slice(`/bot${token}/`.length) : "";
+      assert.ok(["sendMessage", "editMessageText", "sendChatAction", "editMessageReplyMarkup"].includes(method),
+        "the fixture only handles Bot API methods");
       assert.equal(body.chat_id, String(chatId), "the notification must go to the customer who placed the order");
+      if (method === "sendChatAction" || method === "editMessageReplyMarkup") { // "typing…" and removed buttons carry no text
+        response.end(JSON.stringify({ ok: true, result: true }));
+        return;
+      }
       attempted.push(body);
       if (body.text.includes(preparing)) await preparingResponse;
       delivered.push(body);
@@ -69,7 +75,7 @@ async function startTelegramSmokeBot() {
 }
 
 const inlineButton = (message, prefix) =>
-  message.reply_markup?.inline_keyboard.flat().find(button => button.callback_data.startsWith(prefix));
+  message.reply_markup?.inline_keyboard?.flat().find(button => button.callback_data.startsWith(prefix));
 
 async function smokeTelegramOrderNotices({ base, request, adminPassword, bot }) {
   let seq = 0;
@@ -113,7 +119,10 @@ async function smokeTelegramOrderNotices({ base, request, adminPassword, bot }) 
   const profile = await buttonAfter(pickup, "name:profile");
   await send(profile, reply => /số điện thoại/.test(reply.text), "request for contact");
   const place = await buttonAfter("0900000411", "order:");
+  const placedAt = bot.delivered.length;
   const receipt = await send(place, reply => /Đặt đơn thành công/.test(reply.text), "order receipt");
+  // The offer to remember the delivery details is the last message of the turn; the status notices come after it.
+  await bot.waitFor(() => bot.delivered.slice(placedAt).find(reply => inlineButton(reply, "contact:save")), "the offer to save details");
   const cards = (await kitchen()).filter(({ id }) => !existing.has(id));
   assert.equal(cards.length, 1);
   const [order] = cards;

@@ -89,9 +89,10 @@ Không có mua bán thật: không thanh toán, không giao món, không ai gọ
 #### Dữ liệu được thu thập
 
 - Nếu bạn dùng WhatsApp: số WhatsApp và tên hiển thị WhatsApp.
-- Nếu bạn dùng Telegram: tên hiển thị và mã cuộc trò chuyện Telegram (chat ID). Bot không tự biết số điện thoại của bạn.
+- Nếu bạn dùng Telegram: tên hiển thị và mã cuộc trò chuyện Telegram (chat ID). Bot không tự biết số điện thoại của bạn; bot chỉ nhận số khi bạn nhắn số hoặc bấm nút chia sẻ số lúc chốt đơn.
 - Nội dung tin nhắn và các nút bạn bấm.
 - Đơn thử nghiệm: món, số lượng, tổng tiền tham khảo, tên người nhận, số điện thoại, ghi chú, và địa chỉ nếu bạn chọn giao hàng.
+- Trên Telegram, chỉ khi bạn bấm "Lưu cho lần sau": tên người nhận, số điện thoại và địa chỉ của đơn vừa đặt, để điền sẵn cho lần chốt đơn sau.
 - Câu trả lời khảo sát và ghi chú quan sát của thành viên nhóm (thời gian làm, hoàn thành nhiệm vụ hay không, nhận xét), gắn với mã người tham gia (ví dụ P3), không gắn với tên.
 - Phiếu này: họ tên, số WhatsApp hoặc tên hiển thị Telegram, và thời điểm bạn gửi phiếu.
 
@@ -110,6 +111,7 @@ Nhóm không bán dữ liệu, không dùng cho quảng cáo và không chia s�
 #### Dữ liệu được lưu bao lâu
 
 - Tin nhắn và ngữ cảnh trò chuyện: tối đa 90 ngày kể từ tin nhắn cuối của bạn.
+- Thông tin nhận hàng bạn đã bấm "Lưu cho lần sau": xóa cùng lúc với tin nhắn, hoặc sớm hơn khi bạn bấm "Xóa thông tin đã lưu" ở bước chốt đơn.
 - Mọi dữ liệu còn lại của bạn trên máy chủ hoặc trên máy tính chạy đợt thử Telegram, phiếu này và câu trả lời khảo sát: xóa khi dự án kết thúc, dự kiến trước ngày [ngày xoá, sau buổi bảo vệ].
 - Báo cáo khóa luận chỉ có số liệu tổng hợp, và đoạn trích hoặc ảnh chụp đã bỏ tên, số điện thoại và địa chỉ (chỉ khi bạn đồng ý ở ô A, B bên dưới). Báo cáo được lưu theo quy định của trường.
 
@@ -166,6 +168,7 @@ Trạng thái ở cột cuối là hiện trạng ngày 15/12/2026. "Offline" ng
 | Chỉ người đã đồng ý nhắn được | Allowlist đầu vào; người khác nhắn bị bỏ qua, không lưu, không gọi AI | C-WA-10, C-WA-2 | Offline |
 | Thông báo dữ liệu ở tin đầu | `GREETING_NOTICE`; Telegram: `TELEGRAM_GREETING_NOTICE` | C-DP-1 | Offline; Telegram đã thử với bot thật (AI mock) |
 | Chỉ thu tên, số, địa chỉ khi giao, ghi chú | Luồng chốt đơn có danh sách trường cố định | C-DP-2 | Offline |
+| Trên Telegram chỉ lưu thông tin nhận hàng khi người tham gia bấm nút | Nút "Lưu cho lần sau"; "Xóa thông tin đã lưu"; xoá cùng hội thoại | C-DP-2, C-DP-3, C-DP-5 | Offline |
 | Không lưu thẻ, tài khoản, CCCD, mật khẩu, OTP | Che trước khi lưu và trước AI | C-DP-4 | Offline |
 | Lưu tin nhắn tối đa 90 ngày | Lịch xoá trong tiến trình, `CHANNEL_PURGE_AUTO=1` | C-DP-5 | Offline; máy chạy thử Telegram phải tự bật biến này |
 | "xóa dữ liệu", "dừng", "gặp nhân viên" | Compliance Gate | C-DP-3, C-WA-3, C-WA-6 | Offline |

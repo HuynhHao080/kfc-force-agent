@@ -8,11 +8,12 @@ Kênh chat thứ hai, thêm ngày 21/12/2026. Meta đang chặn tin trả lời 
 | Chuẩn hoá `Update` của Bot API thành `InboundMessage` (chữ, nút inline, loại chưa hỗ trợ; bỏ nhóm, kênh, tin sửa) | Đã code, đã test offline |
 | Gửi tin qua Bot API (chữ, nút inline), thử lại có giới hạn, không ghi log token | Đã code, đã test với Bot API giả |
 | Cổng `/api/channels/telegram/webhook`: kiểm header secret, hàng đợi local, chống trùng `update_id` | Đã code, đã test offline |
+| Lệnh `/start`, `/menu`, `/giohang`, `/donhang`, `/trogiup`; xem thực đơn, giỏ, đơn và chọn món bằng nút; sửa tin tại chỗ, "đang nhập…", chia sẻ số điện thoại, đặt lại đơn, lưu thông tin nhận hàng ([thiết kế](superpowers/specs/2026-12-23-telegram-ordering-design.md)) | Đã code, đã test end-to-end local với Bot API giả (`npm run test:telegram-ordering`). **Chưa thử với bot thật**, chưa deploy |
 | Worker, agent, nút xác nhận, chốt đơn → đơn CONFIRMED trên kitchen board, bấm đúp chỉ tạo một đơn | Đã code, đã test end-to-end local (AI mock, Bot API giả) |
 | Báo trạng thái đơn khi admin chuyển trạng thái | Đã thử tay với bot thật ngày 21/12. `npm run test:smoke` kiểm tra từ API quản trị đến Bot API giả: gửi đúng thứ tự khi có phản hồi chậm và chỉ gửi một lần khi nhân viên gửi lại yêu cầu chuyển trạng thái. |
 | Nhân viên tiếp quản (tab "Hội thoại" có cả khách Telegram, ghi kênh và chat id đã che) | Service đã test offline; route admin và giao diện **chưa có test tự động**; đã thử tay với bot thật |
 | Poller local (`npm run telegram:poll`), task VS Code "Telegram demo" | Đã code, đã test offline phần chuyển tin theo thứ tự và log lỗi; đã chạy với Bot API giả và bot thật |
-| Thử với bot Telegram thật | Đã chạy ngày 21/12/2026 trên commit `c2f7539`, AI mock, Telegram Web: đặt đơn nhận tại quán, ba tin báo trạng thái (đang chuẩn bị, sẵn sàng, hoàn tất), tiếp quản rồi trả lại AI. Chưa thử: đơn giao hàng, "dừng", "gặp nhân viên", "xóa dữ liệu", Haiku thật |
+| Thử với bot Telegram thật | Đã chạy ngày 21/12/2026 trên commit `c2f7539`, AI mock, Telegram Web: đặt đơn nhận tại quán, ba tin báo trạng thái (đang chuẩn bị, sẵn sàng, hoàn tất), tiếp quản rồi trả lại AI. Chưa thử: đơn giao hàng, "dừng", "gặp nhân viên", "xóa dữ liệu", Haiku thật, và toàn bộ phần đặt món bằng nút thêm ngày 23/12 |
 | Deploy AWS (Lambda/SQS) | **Không làm**: Telegram chỉ chạy local, một tiến trình |
 
 ## Luồng
@@ -30,9 +31,28 @@ Telegram ← getUpdates (poller local) → POST /api/channels/telegram/webhook (
 4. Update được chuẩn hoá:
    - chỉ tin trong cuộc trò chuyện riêng với bot và lượt bấm nút inline được xử lý;
    - nhóm, siêu nhóm, kênh, tin sửa (`edited_message`) bị bỏ qua: không lưu, không gọi agent, không trả lời;
+   - lệnh (`/start`, `/menu`…) thành lượt bấm nút tương ứng, không gọi AI; lệnh lạ trả hướng dẫn;
+   - số điện thoại chia sẻ bằng nút chỉ được nhận khi là số của chính người gửi;
    - ảnh, sticker, giọng nói… thành `unsupported`, bot trả câu hướng dẫn nhắn bằng chữ.
 5. Lượt bấm nút được trả lời `answerCallbackQuery` ngay để Telegram tắt vòng xoay trên nút. Mã chống trùng là `tg:<update_id>`, nên update gửi lại (poller thử lại) chỉ được xử lý một lần.
 6. Từ hàng đợi trở đi dùng đúng pipeline của WhatsApp (worker, Compliance Gate, agent với `platform: "telegram"`, Outbound Guard).
+
+## Đặt món bằng nút
+
+Khách nhắn như nói chuyện (AI xử lý) hoặc chỉ bấm nút; hai cách trộn được trong cùng một đơn.
+
+| Khách làm | Bot trả | Gọi AI |
+|---|---|---|
+| `/start`, `/trogiup` | Lời mời hoặc hướng dẫn, nút *Xem thực đơn*, *Giỏ hàng*; đã có đơn thì thêm *Đơn của tôi*, *Đặt lại đơn gần nhất* | Không |
+| *Xem thực đơn* → nhóm món → món | Danh sách 8 món mỗi trang, rồi thẻ món với số lượng 1–5 | Không |
+| *Xác nhận thao tác* | Máy chủ kiểm lại rồi mới đổi giỏ | Không |
+| `/donhang`, *Đặt lại* | Ba đơn gần nhất; đặt lại là đề xuất mới theo giá hiện tại | Không |
+| Nhắn "cho mình 2 pepsi lon" | "Đang nhập…", rồi đề xuất kèm nút | Có |
+
+- **Chọn món bằng nút cũng chỉ là đề xuất.** Cùng luật với đề xuất của AI: món còn bán, tối đa 100 phần mỗi món, ngân sách khách đã nêu. Đề xuất mới thay đề xuất đang chờ.
+- **Tin được bấm đổi nội dung tại chỗ,** nên không còn nút cũ để bấm nhầm. Riêng *Đặt đơn* giữ bản xem lại làm biên nhận, chỉ gỡ nút. Telegram không cho sửa tin thì bot gửi tin mới.
+- **Bấm đúp** cùng một nút trên cùng một tin trong 10 giây chỉ tính một lần.
+- **Thông tin nhận hàng** chỉ được giữ cho lần sau khi khách bấm *Lưu cho lần sau*; khách xoá được ở bước chốt đơn hoặc bằng "xóa dữ liệu".
 
 ## Biến môi trường
 
@@ -53,10 +73,11 @@ Telegram ← getUpdates (poller local) → POST /api/channels/telegram/webhook (
 |---|---|---|
 | Cửa sổ 24 giờ (C-WA-4) | Ngoài 24 giờ chỉ gửi được template | Không có: bot, nhân viên và báo trạng thái đơn gửi được bất cứ lúc nào |
 | Template (C-WA-5) | Chặn, trừ khi bật `WHATSAPP_ALLOW_TEMPLATES=1` | Luôn chặn: Telegram không có template |
-| Số điện thoại khi chốt đơn | Tự lấy từ số WhatsApp Việt Nam | Luôn hỏi khách. Chat id có thể trông giống số Việt Nam (`84` + 9 số) nhưng không phải số điện thoại. |
+| Số điện thoại khi chốt đơn | Tự lấy từ số WhatsApp Việt Nam | Luôn hỏi khách: gõ số hoặc bấm *Gửi số điện thoại của tôi*. Chat id có thể trông giống số Việt Nam (`84` + 9 số) nhưng không phải số điện thoại. |
 | Loại cuộc trò chuyện | Một khách một số | Chỉ cuộc trò chuyện riêng; nhóm và kênh bị bỏ qua |
 | Thông báo đầu tiên | `GREETING_NOTICE` | `TELEGRAM_GREETING_NOTICE` (nói về tên Telegram thay vì số điện thoại; cần duyệt trong PR) |
-| Nút | Tối đa 3 nút hoặc danh sách 10 dòng | Nút inline, một nút mỗi hàng, tối đa 10. `callback_data` 1–64 byte: id dài hơn thì báo lỗi, không cắt. |
+| Nút | Tối đa 3 nút hoặc danh sách 10 dòng | Nút inline, một hoặc nhiều nút mỗi hàng, tối đa 40. `callback_data` 1–64 byte: id dài hơn thì báo lỗi, không cắt. |
+| Lệnh, thực đơn bằng nút, đặt lại, lưu thông tin nhận hàng | Không có | Có |
 | Định dạng | Chữ thường | Không đặt `parse_mode`: chữ của khách và agent không bao giờ bị hiểu thành HTML/Markdown |
 
 Các quy tắc còn lại giống WhatsApp:
@@ -85,9 +106,10 @@ Chỉ `outbound-guard.ts` được import sender Telegram (ESLint, C-WA-9).
 
    Dev server và poller giữ cấu hình đọc lúc khởi động. **Mỗi lần sửa `.env.local`, dừng cả hai rồi chạy lại task**; nếu không, allowlist mới không có tác dụng và secret hai bên lệch nhau.
 5. Kiểm tra, theo thứ tự (với `AI_PROVIDER=mock`, agent trả lời theo luật cố định, không dùng model):
-   - bot trả lời tin đang chờ ở bước 3: thông báo đầu tiên, rồi câu trả lời của agent. Bấm *Start* là gửi `/start`; agent nhận `/start` như một tin thường (AI mock trả câu chào kèm gợi ý cách nhắn);
+   - bot trả lời tin đang chờ ở bước 3: thông báo đầu tiên, rồi câu trả lời của agent. Bấm *Start* là gửi `/start`: bot trả lời mời đặt món kèm nút, không gọi AI;
+   - bấm *Xem thực đơn* → một nhóm → một món → số lượng *2* → *Xác nhận thao tác*: tin đổi nội dung tại chỗ, giỏ chỉ có món sau nút cuối;
    - nhắn `Cho mình 2 combo gà cay` → nhận đề xuất kèm nút → bấm *Xác nhận thao tác* → *Chốt đơn*. AI mock chỉ đề xuất khi tên món rõ: `cho 2 gà rán` chỉ ra danh sách món, vì thực đơn có hai món tên "gà rán";
-   - chọn cách nhận, tên người nhận, nhập số điện thoại (trên Telegram bot luôn hỏi), bấm *Đặt đơn* → đơn hiện trên kitchen board của admin;
+   - chọn cách nhận, tên người nhận, nhập số điện thoại hoặc bấm *Gửi số điện thoại của tôi* (ứng dụng nào không hiện nút này thì gõ số), bấm *Đặt đơn* → đơn hiện trên kitchen board của admin;
    - tab *Hội thoại* của admin có cuộc trò chuyện của bạn, hiện bằng tên Telegram và dòng `Telegram · ID …` (4 số cuối của chat id): tiếp quản, nhắn khách, trả lại AI.
 
    Nếu `/admin` tự tải lại liên tục ngay lần mở đầu, hãy mở `/chat` rồi quay lại `/admin`. Lỗi này gặp một lần ngày 21/12, ở chế độ dev (Turbopack báo lệch phiên bản HMR), và không tái hiện được khi chạy lại dev server.

@@ -1330,6 +1330,40 @@ async function storePendingProposal(
   return pendingConfirmation;
 }
 
+/**
+ * Món khách tự chọn bằng nút trong kênh chat. Cùng luật và cùng nút xác nhận với đề xuất của AI (R-CART-01…04,
+ * R-SOLDOUT-01, R-BUDGET-01): chỉ lưu đề xuất, không đổi giỏ, không gọi model. Lượt chọn mới luôn thay đề xuất đang chờ,
+ * kể cả khi bị từ chối, để không còn đề xuất nào mà khách không thấy nút.
+ */
+export async function proposeMenuItems(
+  userId: string,
+  sessionId: string,
+  items: { itemId: string; quantity: number }[],
+): Promise<{ pending: PendingConfirmation; cartTotal: number } | { refused: string }> {
+  return withUserLock(SHOP_ORDER_GATE, async () => {
+    const refuse = async (refused: string) => {
+      await storePendingProposal(sessionId, userId, []);
+      return { refused };
+    };
+    const menu = await services.menuService.getMenuItems();
+    const unavailable = unavailableItems(items.map((item) => item.itemId), menu);
+    if (unavailable.length) return refuse(soldOutNotice(unavailable, menu, "", "Giỏ hàng vẫn giữ nguyên."));
+    const actions = items.map((item): ProposedAction => (
+      { id: randomUUID(), type: "ADD_TO_CART", parameters: { ...item }, requiresConfirmation: true }));
+    const execution = await executeProposedActions(actions, { userId, sessionId, confirmed: false });
+    const rejected = execution.find((step) => step.decision !== "REQUIRE_CONFIRMATION");
+    if (rejected) return refuse(rejected.reason);
+    const cart = (await services.cartService.getCartView(userId))?.items ?? [];
+    const cartTotal = projectedCartTotal(actions, cart, menu);
+    if (cartTotal === null) return refuse("Mỗi món tối đa 100 phần. Bạn hãy kiểm tra số lượng trong giỏ rồi thử lại.");
+    const budgetVnd = await toolTurnBudget(userId, sessionId, "");
+    const violation = taskBudgetViolation(budgetVnd, actions, cart, menu);
+    if (violation) return refuse(violation);
+    const pending = await storePendingProposal(sessionId, userId, actions, { budgetVnd });
+    return pending ? { pending, cartTotal } : { refused: "Bạn chưa chọn món nào." };
+  });
+}
+
 /** Kiểm mã giảm giá với giỏ hiện tại (không ghi gì) và chỉ nơi nhập mã theo kênh. */
 async function promotionHint(userId: string, code: string, platform: string): Promise<string> {
   const where = isChatAppChannel(platform)

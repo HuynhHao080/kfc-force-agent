@@ -4,8 +4,9 @@ import { editCheckoutReview } from "./checkout-flow";
 import type { ConversationState, InboundMessage, OutboundMessage } from "./types";
 import type { ChannelCommercePort } from "./commerce";
 import type { TranscriptPort } from "./transcript";
-import { cancelCheckout, checkoutText, chooseFulfillment, placeOrder, startCheckout, useProfileName, type FlowContext, type FlowResult } from "./checkout-flow";
-import { BUTTON, parseButton, proposalMessage, withCheckoutButton } from "./messages";
+import { cancelCheckout, checkoutText, chooseFulfillment, chooseSavedContact, placeOrder, shareContact, startCheckout, useProfileName, type FlowContext, type FlowResult } from "./checkout-flow";
+import { browse } from "./browse-flow";
+import { BUTTON, isBrowseAction, parseButton, proposalMessage, withCheckoutButton } from "./messages";
 import { gateKeyword, redactTurn } from "./compliance-gate";
 import {
   CHANNEL_CHOICE, CHANNEL_CHOICE_BUTTONS, CHANNEL_CONTINUE, ERASURE_BLOCKED_ACTIVE, ERASURE_CONFIRM, ERASURE_DONE, ERASURE_EXPIRED, ERASURE_KEPT,
@@ -28,6 +29,11 @@ export const AGENT_ERROR_REPLY: OutboundMessage = {
   kind: "text",
   text: "Xin lỗi, mình đang gặp sự cố nên chưa trả lời được. Bạn nhắn lại sau ít phút giúp mình nhé.",
 };
+
+/** Telegram tắt "đang nhập…" sau 5 giây, nên nhắc lại tới khi agent trả lời xong. */
+const TYPING_REPEAT_MS = 4000;
+/** Bấm lại đúng nút đó trên đúng tin đó trong khoảng này là bấm đúp. */
+const DOUBLE_TAP_MS = 10_000;
 
 const STALE_BUTTON_REPLY: OutboundMessage = { kind: "text", text: "Nút này không còn dùng được. Bạn nhắn yêu cầu bằng chữ giúp mình nhé." };
 
@@ -126,18 +132,32 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
   const record = (event: Parameters<ChannelStateService["recordEvent"]>[0]) =>
     deps.states.recordEvent(event).catch((error) => console.error("compliance_event_failed", error instanceof Error ? error.name : "unknown"));
 
+  /** Hiện "đang nhập…" trên kênh có hỗ trợ, cho tới khi gọi hàm trả về. Chỉ là tín hiệu: lỗi bị bỏ qua. */
+  function showTyping(to: string): () => void {
+    const { typing } = deps.sender;
+    if (!typing) return () => undefined;
+    const ping = () => void typing(to).catch(() => undefined);
+    ping();
+    const timer = setInterval(ping, TYPING_REPEAT_MS);
+    return () => clearInterval(timer);
+  }
+
   /** Gọi agent; đề xuất đang chờ thì gửi kèm nút xác nhận, giỏ có món thì kèm nút "Chốt đơn". */
-  async function agentTurn(userId: string, input: { message: string; confirm?: boolean; confirmationId?: string }) {
+  async function agentTurn(state: ConversationState, input: { message: string; confirm?: boolean; confirmationId?: string }) {
+    const { customerId: userId, channel } = state;
+    const stopTyping = input.confirm ? () => undefined : showTyping(state.externalUserId);
     try {
       const result = await deps.agent.chat({ userId, ...input });
       if (!result.reply.trim()) return { reply: AGENT_ERROR_REPLY, outcome: "agent_error" as const };
       const flags = { declined: result.declined, unresolved: result.unresolved === true, channelRequest: result.channelRequest };
       if (result.pendingConfirmation) return { reply: proposalMessage(result.reply, result.pendingConfirmation), outcome: "replied" as const, ...flags };
       const cart = await deps.commerce.cart(userId);
-      return { reply: cart ? withCheckoutButton(result.reply) : { kind: "text" as const, text: result.reply }, outcome: "replied" as const, ...flags };
+      return { reply: cart ? withCheckoutButton(result.reply, channel) : { kind: "text" as const, text: result.reply }, outcome: "replied" as const, ...flags };
     } catch (error) {
       console.error("channel_agent_failed", error instanceof Error ? error.name : "unknown");
       return { reply: AGENT_ERROR_REPLY, outcome: "agent_error" as const };
+    } finally {
+      stopTyping();
     }
   }
 
@@ -168,7 +188,29 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
         const change = async (patch: Parameters<ChannelStateService["update"]>[2]) => { state = await deps.states.update(channel, userId, patch); };
         // Một bộ gửi cho cả lượt: tối đa 5 tin (C-WA-9). Trả false nếu tin không tới được khách.
         const turnGuard = guard.turn();
-        const deliver = async (list: OutboundMessage[], options?: SendOptions): Promise<boolean> => {
+        // Telegram: lượt chỉ gồm một lần bấm nút thì câu trả lời thay nội dung tin chứa nút đó; các trường hợp khác chỉ gỡ nút,
+        // để khách không bấm lại nút đã dùng. "Đặt đơn" giữ bản xem lại làm biên nhận.
+        const tapped = [...messages].reverse().find((message) => message.kind === "button_reply" && message.sourceMessageId);
+        const tapInPlace = tapped !== undefined && messages.length === 1 && !["order", undefined].includes(parseButton(tapped.replyId)?.kind);
+        if (tapInPlace && state.lastTap?.messageId === tapped.sourceMessageId && state.lastTap?.replyId === tapped.replyId
+          && now().getTime() - Date.parse(state.lastTap!.at) < DOUBLE_TAP_MS) return "ignored";
+        let tapAnswered = false;
+        const answerTap = async (list: OutboundMessage[]): Promise<OutboundMessage[]> => {
+          if (!tapped?.sourceMessageId || tapAnswered || !list.length) return list;
+          tapAnswered = true;
+          const [first, ...rest] = list;
+          const newMessageOnly = first.kind === "template" || (first.kind === "text" && first.removeKeyboard) || (first.kind === "buttons" && first.requestContact);
+          if (tapInPlace && !notices.length && !newMessageOnly) return [{ ...first, edit: tapped.sourceMessageId } as OutboundMessage, ...rest];
+          await deps.sender.clearButtons?.(state.externalUserId, tapped.sourceMessageId).catch(() => undefined);
+          return list;
+        };
+        const deliver = async (messagesOut: OutboundMessage[], options?: SendOptions): Promise<boolean> => {
+          const delivered = await deliverAll(await answerTap(messagesOut), options);
+          if (delivered && tapInPlace && messagesOut.length)
+            await change(() => ({ lastTap: { messageId: tapped.sourceMessageId!, replyId: tapped.replyId!, at: now().toISOString() } }));
+          return delivered;
+        };
+        const deliverAll = async (list: OutboundMessage[], options?: SendOptions): Promise<boolean> => {
           for (const message of list) {
             let reply = message;
             let result: Awaited<ReturnType<OutboundGuard["send"]>> = { ok: false };
@@ -197,7 +239,8 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
         };
         const transcribe = async (text: string) => {
           const pressed = turnMessages.filter((message) => message.kind !== "text").map((message) =>
-            message.kind === "unsupported" ? "[Khách gửi nội dung chưa hỗ trợ: ảnh, sticker…]" : `[Khách bấm nút: ${message.text ?? message.replyId}]`);
+            message.kind === "unsupported" ? "[Khách gửi nội dung chưa hỗ trợ: ảnh, sticker…]"
+              : message.kind === "contact" ? "[Khách bấm nút chia sẻ số điện thoại]" : `[Khách bấm nút: ${message.text ?? message.replyId}]`);
           const content = [text, ...pressed].filter(Boolean).join("\n");
           if (content) await deps.transcript?.append(userId, { role: "user", content });
         };
@@ -212,6 +255,8 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
           notices.push({ kind: "text", text: SENSITIVE_DATA_WARNING });
         }
         const turnText = mergeTurnText(turnMessages);
+        // Lệnh /start (không phải nút trên tin cũ) có hiệu lực như "bắt đầu" khi khách đang ngừng nhận tin.
+        const startCommand = turnMessages.some((message) => message.kind === "button_reply" && message.replyId === BUTTON.nav("home") && !message.sourceMessageId);
         const keyword = turnText && turnMessages.every((message) => message.kind === "text") ? gateKeyword(turnText) : null;
         // Nút chọn sau khi agent hiểu khách muốn ngừng nhận tin/gặp nhân viên: bấm nút có hiệu lực như gõ từ khoá.
         const pressedChoice = [...turnMessages].reverse().map((message) => message.kind === "button_reply" ? parseButton(message.replyId) : null)
@@ -276,7 +321,7 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
         }
         // 5. Đang opt-out: chỉ nhận "bắt đầu", còn lại im lặng, không xử lý, không lưu.
         if (state.optedOutAt) {
-          if (keyword !== "start") return "opted_out";
+          if (keyword !== "start" && !startCommand) return "opted_out";
           await change(() => ({ optedOutAt: undefined }));
           await event("OPT_IN_AGAIN");
         }
@@ -337,7 +382,7 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
               await transcribe(text);
               outcome = "rate_limited";
             } else {
-              const turn = await agentTurn(userId, { message: text });
+              const turn = await agentTurn(state, { message: text });
               // Yêu cầu bằng lời mà từ khoá không khớp ("đừng nhắn cho mình nữa"): hỏi lại bằng nút (C-WA-3, C-WA-6);
               // xoá dữ liệu hỏi xác nhận như từ khoá, dữ liệu chỉ bị xoá khi khách bấm "Xóa dữ liệu" (C-DP-3).
               const request = "channelRequest" in turn ? turn.channelRequest : undefined;
@@ -362,11 +407,11 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
               outcome = outcome === "ignored" ? "unsupported" : outcome;
             } else if (action.kind === "channel") {
               // "Ngừng nhận tin" và "Gặp nhân viên" đã xử lý ở Compliance Gate phía trên; tới đây là "Tiếp tục đặt món".
-              replies.push((await deps.commerce.cart(userId)) ? withCheckoutButton(CHANNEL_CONTINUE) : { kind: "text", text: CHANNEL_CONTINUE });
+              replies.push((await deps.commerce.cart(userId)) ? withCheckoutButton(CHANNEL_CONTINUE, channel) : { kind: "text", text: CHANNEL_CONTINUE });
               outcome = "replied";
             } else if (action.kind === "confirm") {
               // Đúng luồng xác nhận của web: kiểm id, hạn, chữ ký giỏ và giá trước khi thực thi.
-              const turn = await agentTurn(userId, { message: "Xác nhận", confirm: true, confirmationId: action.id });
+              const turn = await agentTurn(state, { message: "Xác nhận", confirm: true, confirmationId: action.id });
               replies.push(turn.reply);
               outcome = turn.outcome;
             } else if (action.kind === "skip") {
@@ -375,16 +420,24 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
               if (pending) replies.push(proposalMessage("Đề xuất đã thay đổi, đây là đề xuất mới nhất:", pending));
               else {
                 const message = result === "skipped" ? "Đã bỏ qua đề xuất, giỏ hàng giữ nguyên." : "Không có đề xuất nào đang chờ.";
-                replies.push((await deps.commerce.cart(userId)) ? withCheckoutButton(message) : { kind: "text", text: message });
+                replies.push((await deps.commerce.cart(userId)) ? withCheckoutButton(message, channel) : { kind: "text", text: message });
               }
               outcome = "replied";
+            } else if (isBrowseAction(action)) {
+              // Xem thực đơn, giỏ, đơn và chọn món bằng nút: không gọi AI, chọn món chỉ tạo đề xuất chờ xác nhận.
+              const port = deps.commerce.browse;
+              replies.push(...(port ? await browse({ userId, channel, commerce: { ...deps.commerce, browse: port } }, action) : [STALE_BUTTON_REPLY]));
+              outcome = "replied";
             } else if (action.kind === "checkout") await apply(await startCheckout(context()));
-            else if (action.kind === "cancelCheckout") await apply(cancelCheckout());
+            else if (action.kind === "cancelCheckout") await apply(cancelCheckout(channel));
+            else if (action.kind === "savedContact") await apply(await chooseSavedContact(context(), action.choice));
             else if (action.kind === "fulfillment") await apply(await chooseFulfillment(context(), action.value));
             else if (action.kind === "profileName") await apply(await useProfileName(context()));
             else if (action.kind === "reviewEdit") await apply(await editCheckoutReview(context(), action.token, action.choice));
             else if (action.kind === "order") await apply(await placeOrder(context(), action.token));
           }
+          const contact = [...turnMessages].reverse().find((message) => message.kind === "contact");
+          if (contact) await apply(await shareContact(context(), contact.phone));
           if (replies.length === notices.length && turnMessages.some((message) => message.kind === "unsupported")) {
             replies.push(UNSUPPORTED_REPLY);
             outcome = "unsupported";
