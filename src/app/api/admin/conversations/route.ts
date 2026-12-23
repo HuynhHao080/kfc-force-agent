@@ -6,14 +6,26 @@ import { services } from "@/lib/agent/agent-core";
 import { withUserLock } from "@/lib/server/user-lock";
 import { readWhatsAppConfig } from "@/lib/channels/whatsapp/config";
 import { localWhatsAppRuntime } from "@/lib/channels/whatsapp/local-runtime";
+import { readTelegramConfig } from "@/lib/channels/telegram/config";
+import { localTelegramRuntime } from "@/lib/channels/telegram/local-runtime";
+import { CHANNEL_CUSTOMER_ID, channelOfCustomerId } from "@/lib/channels/channel-ids";
+import type { OutboundGuard } from "@/lib/channels/outbound-guard";
 
 /**
- * Hội thoại WhatsApp cho nhân viên (issue #16, giai đoạn 6): danh sách, lịch sử, tiếp quản / trả lại AI, nhắn khách.
- * Repo có một tài khoản quản trị nên mã nhân viên là "admin". Khoá theo khách giống worker, nên tiếp quản không
- * chen giữa một lượt AI đang xử lý.
+ * Hội thoại WhatsApp và Telegram cho nhân viên (issue #16, giai đoạn 6): danh sách, lịch sử, tiếp quản / trả lại AI,
+ * nhắn khách. Repo có một tài khoản quản trị nên mã nhân viên là "admin". Khoá theo khách giống worker, nên tiếp quản
+ * không chen giữa một lượt AI đang xử lý.
  */
 const STAFF_ID = "admin";
-const customerId = z.string().regex(/^wa_[0-9a-f]{32}$/, "Mã hội thoại không hợp lệ.");
+const customerId = z.string().regex(CHANNEL_CUSTOMER_ID, "Mã hội thoại không hợp lệ.");
+
+/** Outbound Guard của đúng kênh của khách; kênh chưa cấu hình → null (503). */
+function outboundFor(id: string): OutboundGuard | null {
+  const channel = channelOfCustomerId(id);
+  if (channel === "telegram") return localTelegramRuntime(readTelegramConfig())?.outbound ?? null;
+  if (channel === "whatsapp") return localWhatsAppRuntime(readWhatsAppConfig())?.outbound ?? null;
+  return null;
+}
 const handoffSchema = z.object({ customerId, action: z.enum(["takeover", "release"]), expectedRevision: z.string().uuid() }).strict();
 const messageSchema = z.object({ customerId, message: z.string().trim().min(1, "Vui lòng nhập tin nhắn.").max(1000, "Tin nhắn tối đa 1000 ký tự.") }).strict();
 
@@ -48,7 +60,7 @@ export async function POST(request: Request) {
     if (!input.success) throw new ApiError(400, input.error.issues[0]?.message ?? "Yêu cầu không hợp lệ.");
     return withUserLock(input.data.customerId, async () => {
       await requireAdminSession();
-      const outbound = localWhatsAppRuntime(readWhatsAppConfig())?.outbound ?? null;
+      const outbound = outboundFor(input.data.customerId);
       const conversation = await services.channelStaffService.send(input.data.customerId, STAFF_ID, input.data.message, outbound);
       return NextResponse.json({ conversation });
     });

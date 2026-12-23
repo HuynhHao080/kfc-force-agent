@@ -1,7 +1,7 @@
 export interface Session {
   id: string;
   userId: string;
-  platform: "web" | "mobile" | "whatsapp";
+  platform: "web" | "mobile" | "whatsapp" | "telegram";
   status: "ACTIVE" | "INACTIVE" | "EXPIRED";
   createdAt: string;
   updatedAt: string;

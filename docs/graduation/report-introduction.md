@@ -45,13 +45,13 @@ Hệ thống dùng tên hiển thị "Force Agent Demo" và không đại diện
 ## 1.5 Phương pháp thực hiện
 
 - **Phát triển lặp theo yêu cầu:** yêu cầu chức năng FR01–FR36 kèm tiêu chí nghiệm thu ([requirements.md](requirements.md)); mỗi thay đổi đi qua pull request, kiểm thử tự động và CI.
-- **Tách đề xuất khỏi thực thi:** model gọi tool đọc dữ liệu và tool đề xuất; server kiểm 24 luật có mã rồi chờ khách bấm xác nhận.
-- **Đánh giá có kiểm soát:** bộ câu giữ riêng được khoá trước khi chạy và không dùng để sửa code; mỗi lần sửa xong thì đo bằng bộ câu mới. Bảy chỉ số: Intent, Entity, Cart Operation, Task Completion, Transaction Error, Unauthorized Order và Latency. Baseline chạy trên cùng model và cùng thực đơn.
+- **Tách đề xuất khỏi thực thi:** model gọi tool đọc dữ liệu và tool đề xuất; server kiểm 25 luật có mã rồi chờ khách bấm xác nhận.
+- **Đánh giá có kiểm soát:** bộ câu giữ riêng được khoá trước lượt đo đầu. Sau khi phân tích lỗi và sửa code, nhóm dùng bộ câu mới để đo bản sửa. Bảy chỉ số: Intent, Entity, Cart Operation, Task Completion, Transaction Error, Unauthorized Order và Latency. Baseline chạy trên cùng model và cùng thực đơn.
 - **Kiểm thử offline bằng model giả** để tái lập và không tốn phí; chỉ các lượt đo trong chương 5 gọi model thật, trong ngân sách được duyệt.
 
 ## 1.6 Kết quả chính
 
-Trên bộ câu giữ riêng v7, hệ thống đạt 23/24 ca, không có đơn trái phép và không có lần nào giỏ đổi khi khách chưa xác nhận; cách "User → LLM → Order" đổi giỏ khi chưa xác nhận ở 16/29 lượt. Đổi lại, hệ thống chậm hơn khoảng 3 lần (trung vị 3,7 giây so với 1,1 giây). Hệ thống đã chạy trên AWS và qua nghiệm thu đường web ngày 19/12/2026. Ngày 20/12, kênh WhatsApp nhận được tin thật và agent trả lời đúng, nhưng Meta chặn tin trả lời (lỗi 131031 "Business Account locked") vì trang quản lý tài sản doanh nghiệp bị hạn chế tự động từ 07/12/2026; nhóm không kháng nghị bằng giấy tờ tuỳ thân và dùng web chat trên AWS làm kênh demo. Chi tiết ở chương 5 và 6.
+Trên bộ câu giữ riêng v7, hệ thống đạt 23/24 ca và có 0/29 lượt đổi giỏ khi khách chưa xác nhận; cách "User → LLM → Order" đổi giỏ khi chưa xác nhận ở 16/29 lượt. Đổi lại, hệ thống chậm hơn khoảng 3 lần (trung vị 3,7 giây so với 1,1 giây). Hệ thống đã chạy trên AWS và qua nghiệm thu đường web ngày 19/12/2026. Ngày 20/12, kênh WhatsApp nhận được tin thật và agent trả lời đúng, nhưng Meta chặn tin trả lời (lỗi 131031 "Business Account locked") vì trang quản lý tài sản doanh nghiệp bị hạn chế tự động từ 07/12/2026; nhóm không kháng nghị bằng giấy tờ tuỳ thân và dùng web chat trên AWS làm kênh demo. Chi tiết ở chương 5 và 6.
 
 ## 1.7 Cấu trúc báo cáo
 

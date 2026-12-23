@@ -31,9 +31,9 @@ Monolith chia lớp giữ đường đi giao dịch dễ kiểm chứng trong m�
 
 ## Kênh WhatsApp (issue #16)
 
-**Trạng thái:** đã code và đã test offline. Stack EC2 `kfc-graduation-pilot` cũ (tài khoản 0098) đã phát hành ngày 17/12/2026 một bản trước các thay đổi ngày 18/12; từ 19/12 nhóm chuyển sang stack mới ở tài khoản của VINO, chưa tạo. Webhook Meta trên AWS chưa cấu hình, chưa có đơn đặt bằng điện thoại thật ([Chạy trên AWS](../whatsapp-channel.md#chạy-trên-aws-stack-ec2-một-tiến-trình)).
+**Trạng thái pilot.** Stack do Vĩ phụ trách được tạo ngày 19/12/2026. Ngày 20/12, webhook nhận được tin WhatsApp thật và agent tạo câu trả lời. Meta báo lỗi 131031 khi giao tin tới điện thoại. Demo bảo vệ dùng web chat trên AWS. Telegram đã thử với bot thật ngày 21/12 trên máy local và dùng AI mock. Xem [bằng chứng theo từng đợt](aws-readiness.md) và [phạm vi Telegram](../telegram-channel.md).
 
-Kênh chính của khách là WhatsApp. Kênh là một adapter gọi vào `ChatService` hiện có, nên đi qua cùng agent, policy, xác nhận, tool và service như web. Bản triển khai chạy trong **một tiến trình Next.js** (local hoặc EC2), cùng với dữ liệu JSON và budget Bedrock.
+Adapter WhatsApp gọi `ChatService` và dùng chung nghiệp vụ giỏ, xác nhận và đặt đơn với web. WhatsApp có thêm bước xử lý tuân thủ và quy tắc gửi tin. Bản pilot chạy trong một tiến trình Next.js với dữ liệu JSON và ngân sách gọi Bedrock.
 
 ```mermaid
 flowchart LR
@@ -43,8 +43,8 @@ flowchart LR
   Q --> G[Compliance Gate: thông báo, dừng nhắn, xoá dữ liệu, che số thẻ và OTP, giới hạn tần suất]
   G --> CS[ChatService và agent-core]
   CS --> TA[Tool agent: Haiku 4.5 trên Bedrock, model local hoặc mock]
-  TA --> T[9 tool: search_menu, view_cart, propose_cart_change, ...]
-  TA --> RG[Reply guard R-REPLY-01..06]
+  TA --> T[6 tool chung và 3 tool cho kênh nhắn tin]
+  TA --> RG[Reply guard R-REPLY-01..07]
   CS --> P[Đề xuất: UUID, hạn 15 phút, chữ ký giỏ và thực đơn, luật server]
   P --> B[Nút Xác nhận / Bỏ qua]
   B --> CART[CartService: revision CAS]
@@ -215,14 +215,14 @@ flowchart LR
 - Sự thật về món (tên, giá, còn bán, thành phần) chỉ lấy từ kho thực đơn. Prompt không chép giá hay danh sách món.
 - Luật mới viết trong code tất định (policy, guard, checkout) và có test; không viết luật chỉ bằng câu trong prompt.
 - Đổi prompt, alias hoặc guard thì chạy lại bộ đo offline. Lượt đo có Bedrock phải ghi `promptSha256`, phiên bản dataset và commit ([đo hard-case](../agent-hard-case-eval.md)).
-- Bộ held-out không dùng để sửa code. Nếu một bản sửa xuất phát từ ca held-out thì ghi rõ, và không tính lại ca đó như ca chưa thấy.
+- Khoá bộ held-out trước lượt đo đầu. Khi một ca dẫn tới sửa code, dùng bộ câu khác để đánh giá bản sửa và giữ lại điểm lượt đầu.
 
 ### Giới hạn đã biết
 
 - **Từ vựng cỡ món đã gom về một chỗ, trừ prompt.** Từ 18/12/2026, cỡ món, cách phân biệt "lớn" với "lon", từ chỉ đơn vị và vật chứa đồ uống nằm trong `src/lib/semantic/vocabulary.ts`. Resolver, parser, `agent-core.ts`, tool agent và mô tả tool `search_menu` đọc từ module này. Hai chỗ còn lại:
   - ví dụ viết tay trong `prompts/system-prompt.ts` và prompt tool agent: đổi prompt phải đo lại bằng model, nên để sang đợt rút gọn prompt;
   - từ chỉ số lượng vẫn nằm ở nhiều nơi, có khác biệt chủ đích (xem [từ điển dữ liệu](../data-dictionary.md#khái-niệm-chưa-gom-về-một-chỗ)).
-- **Prompt và guard lớn dần theo từng ca lỗi.** Ngày 18/12/2026 prompt tool agent được rút gọn từ 5.948 xuống 5.586 ký tự (40 → 35 dòng): gộp các câu nói trùng nhau và bỏ phần đã có trong mô tả tool, không bỏ luật nào (test 94 giữ mỗi luật đã gộp đúng một lần). Bản rút gọn chưa được đo bằng Haiku. Reply-guard và resolver mỗi file khoảng 450–480 dòng. Một số alias được thêm sau khi trượt ca held-out (ghi chú như "HO-142"). Các lần này đã được công khai, nhưng điểm held-out của các vòng sau vì vậy lạc quan hơn so với dữ liệu thật sự chưa thấy. Đánh giá với người dùng thật mới là số liệu độc lập.
+- **Prompt và guard lớn dần theo từng ca lỗi.** Ngày 18/12/2026 prompt tool agent được rút gọn từ 5.948 xuống 5.586 ký tự (40 → 35 dòng): gộp các câu nói trùng nhau và bỏ phần đã có trong mô tả tool, không bỏ luật nào (test 94 giữ mỗi luật đã gộp đúng một lần). Bản rút gọn đã được đo bằng Haiku ở [lượt v7 ngày 18/12](../agent-hard-case-eval.md#lượt-2026-12-18-held-out-v7-bộ-demo-và-thí-nghiệm-baseline). Reply-guard và resolver mỗi file khoảng 450–480 dòng. Một số alias được thêm sau khi trượt ca held-out (ghi chú như "HO-142"). Các lần này đã được công khai, nhưng điểm held-out của các vòng sau vì vậy lạc quan hơn so với dữ liệu thật sự chưa thấy. Đánh giá với người dùng thật mới là số liệu độc lập.
 - **Gợi ý theo ngân sách do model chọn, server chặn phần vượt.** Ở đường tool agent, model tự đặt `max_price` (giá mỗi món) khi gọi `search_menu` và tự chọn combo. Từ 18/12/2026, khi khách nêu rõ ngân sách tổng, server giữ lại đề xuất làm tổng giỏ vượt ngân sách và kiểm lại khi khách bấm xác nhận (R-BUDGET-01 trong [luật nghiệp vụ](../business-rules.md)). Ngân sách theo người hoặc "tầm 100k" vẫn chỉ là gợi ý cho model.
 - **Phiên bản từ vựng.** `SEMANTIC_VERSION` trong `vocabulary.ts` được ghi vào báo cáo đo hard-case, cạnh `promptSha256`. Thực đơn được theo dõi qua `catalogFingerprint`. Trace từng lượt của tool agent ghi các phiên bản này cùng mã luật đã chặn ([từ điển dữ liệu](../data-dictionary.md)).
 

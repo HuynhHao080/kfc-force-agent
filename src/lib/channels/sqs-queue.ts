@@ -47,7 +47,7 @@ export function createSqsInboundQueue(options: {
 }
 
 const inboundSchema = z.object({
-  channel: z.enum(["whatsapp", "web"]),
+  channel: z.enum(["whatsapp", "web", "telegram"]),
   // Số WhatsApp hoặc BSUID (khách ẩn số điện thoại).
   externalUserId: z.string().regex(/^(?:\d{6,15}|[A-Z]{2}\.[A-Za-z0-9]{1,128})$/),
   externalMessageId: z.string().min(1).max(256),

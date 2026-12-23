@@ -9,13 +9,13 @@ import { BUTTON, parseButton, proposalMessage, withCheckoutButton } from "./mess
 import { gateKeyword, redactTurn } from "./compliance-gate";
 import {
   CHANNEL_CHOICE, CHANNEL_CHOICE_BUTTONS, CHANNEL_CONTINUE, ERASURE_BLOCKED_ACTIVE, ERASURE_CONFIRM, ERASURE_DONE, ERASURE_EXPIRED, ERASURE_KEPT,
-  GREETING_NOTICE, HUMAN_HANDOFF, HUMAN_OFFER, HUMAN_WAITING, OPT_OUT_CONFIRM, RATE_LIMITED_DAY_NOTICE, RATE_LIMITED_NOTICE,
+  greetingNotice, HUMAN_HANDOFF, HUMAN_OFFER, HUMAN_WAITING, OPT_OUT_CONFIRM, RATE_LIMITED_DAY_NOTICE, RATE_LIMITED_NOTICE,
   SENSITIVE_DATA_WARNING,
 } from "./notices";
 import { AGENT_RATE_LIMIT, checkAgentRate, type AgentRateLimit, type RateDecision } from "./rate-limit";
 import { createOutboundGuard, type ChannelTransport, type OutboundGuard, type SendOptions } from "./outbound-guard";
 import type { OutboundPolicy } from "./whatsapp/config";
-import { maskWaId } from "./whatsapp/identity";
+import { maskChannelExternalId } from "./identity-display";
 import { UNSUPPORTED_REPLY } from "./whatsapp/replies";
 
 /** Giới hạn tin nhắn của ChatService (chatRequestSchema). */
@@ -115,7 +115,7 @@ export function mergeTurnText(messages: InboundMessage[], max = MAX_TURN_TEXT): 
  * 1. ghi nhận trạng thái; nhân viên đang tiếp quản (HUMAN) thì AI im lặng;
  * 2. tin chữ: nếu đang ở bước nhập tên/số điện thoại/địa chỉ của chốt đơn thì dùng cho bước đó, không thì gửi agent;
  * 3. nút bấm: xác nhận/bỏ qua đề xuất (luồng xác nhận hiện có), các bước chốt đơn, "Đặt đơn".
- * Không bao giờ im lặng với khách: lỗi thì gửi câu xin lỗi. Log chỉ có kết quả và số đã che.
+ * Không bao giờ im lặng với khách: lỗi thì gửi câu xin lỗi. Log ghi kết quả và mã khách đã che.
  */
 export function createChannelWorker(deps: ChannelWorkerDeps) {
   const lock = deps.lock ?? (<T>(_key: string, run: () => Promise<T>) => run());
@@ -150,7 +150,9 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
       const userId = deps.customerId(first.externalUserId);
       // Cổng đầu vào (C-WA-10), trước mọi việc khác: người ngoài danh sách thử nghiệm không được lưu, không gọi agent.
       if (deps.inbound && !deps.inbound.has(first.externalUserId) && !deps.inbound.has(userId)) {
-        console.warn("channel_inbound_blocked", JSON.stringify({ from: maskWaId(first.externalUserId) }));
+        console.warn("channel_inbound_blocked", JSON.stringify({
+          channel: first.channel, from: maskChannelExternalId(first.channel, first.externalUserId),
+        }));
         return "not_participant";
       }
       return lock(userId, async () => {
@@ -184,7 +186,10 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
             // Quá 5 tin trong một lượt: cắt phần còn lại, các tin trước đã tới khách.
             if (result.blocked === "C-WA-9") return true;
             if (!result.ok) {
-              console.error("channel_reply_not_delivered", JSON.stringify({ blocked: result.blocked ?? null, to: maskWaId(first.externalUserId) }));
+              console.error("channel_reply_not_delivered", JSON.stringify({
+                blocked: result.blocked ?? null, channel,
+                to: maskChannelExternalId(channel, first.externalUserId),
+              }));
               return false;
             }
           }
@@ -294,7 +299,7 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
         if (!state.noticeShownAt) {
           await change(() => ({ noticeShownAt: now().toISOString() }));
           await event("NOTICE_SHOWN");
-          notices.unshift({ kind: "text", text: GREETING_NOTICE });
+          notices.unshift({ kind: "text", text: greetingNotice(first.channel) });
         }
 
         // 10. Agent → policy → xác nhận → Outbound Guard.

@@ -3,7 +3,7 @@
  *
  * Với PERSISTENCE_DRIVER=local, dữ liệu JSON nằm trong bộ nhớ của đúng một tiến trình: một script chạy riêng
  * (`npm run channel:purge -- --apply`) sẽ ghi song song và có thể bị tiến trình web ghi đè. Vì vậy trên stack EC2
- * lịch xoá chạy ở đây, dùng chung service và khoá theo khách với worker WhatsApp.
+ * lịch xoá chạy ở đây, dùng chung service và khoá theo khách với worker của kênh chat (WhatsApp, Telegram).
  *
  * Bật bằng CHANNEL_PURGE_AUTO=1 (runtime-config.py của stack EC2 đặt sẵn). Lần đầu chạy sau
  * FIRST_RUN_DELAY_MS kể từ khi khởi động, sau đó mỗi 24 giờ. Log chỉ có số đếm, không có mã khách hay số điện thoại.
@@ -48,7 +48,7 @@ export function startRetentionPurge(): boolean {
       import("@/lib/agent/agent-core"),
       import("@/lib/server/user-lock"),
     ]);
-    return services.channelErasureService.purgeExpired("whatsapp", undefined, { lock: withUserLock });
+    return services.channelErasureService.purgeExpiredChats(undefined, { lock: withUserLock });
   });
   const first = setTimeout(() => void task(), FIRST_RUN_DELAY_MS);
   const daily = setInterval(() => void task(), PURGE_INTERVAL_MS);

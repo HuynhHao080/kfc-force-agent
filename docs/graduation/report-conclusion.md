@@ -4,14 +4,14 @@ Bản nháp để sinh viên biên tập lại theo lời của mình. Số li�
 
 ## 6.1 Tóm tắt
 
-Đề tài xây dựng một hệ thống đặt món qua chat bằng tiếng Việt, kênh chính là WhatsApp. Khách nhắn tin tự nhiên; một model ngôn ngữ (Claude Haiku 4.5 trên Amazon Bedrock) hiểu yêu cầu, tra thực đơn qua tool và **đề xuất** thay đổi giỏ. Server kiểm đề xuất theo 24 luật có mã và chỉ ghi giỏ khi khách bấm nút xác nhận; đơn chỉ được tạo khi khách bấm "Đặt đơn" ở bản xem lại. Đơn lên bảng bếp và đi theo máy trạng thái có ghi sự kiện. Hệ thống chạy được trên máy (miễn phí, model giả) và trên AWS (một máy EC2 sau CloudFront). Đề tài dùng nguyên bản model huấn luyện sẵn, không huấn luyện hay tinh chỉnh model; phần đề tài xây dựng là mọi thứ quanh model: tool, luật, bước xác nhận, đặt đơn và cách đo.
+Đề tài xây dựng một hệ thống đặt món qua chat bằng tiếng Việt, kênh chính là WhatsApp. Khách nhắn tin tự nhiên; một model ngôn ngữ (Claude Haiku 4.5 trên Amazon Bedrock) hiểu yêu cầu, tra thực đơn qua tool và **đề xuất** thay đổi giỏ. Server kiểm đề xuất theo 25 luật có mã và chỉ ghi giỏ khi khách bấm nút xác nhận; đơn chỉ được tạo khi khách bấm "Đặt đơn" ở bản xem lại. Đơn lên bảng bếp và đi theo máy trạng thái có ghi sự kiện. Hệ thống chạy được trên máy (miễn phí, model giả) và trên AWS (một máy EC2 sau CloudFront). Đề tài dùng nguyên bản model huấn luyện sẵn, không huấn luyện hay tinh chỉnh model; phần đề tài xây dựng là mọi thứ quanh model: tool, luật, bước xác nhận, đặt đơn và cách đo.
 
 ## 6.2 Đối chiếu mục tiêu với bằng chứng
 
 | Mục tiêu | Bằng chứng | Trạng thái |
 |---|---|---|
 | Đặt món qua chat, không cần cài ứng dụng | Luồng WhatsApp từ tin nhắn đến bảng bếp: `test:whatsapp-channel`, `test:whatsapp-checkout`, 6 kịch bản demo (`test:demo`), smoke HTTP có một đơn WhatsApp đi đến bảng bếp | Đã cài đặt, đã test offline. Trên AWS: tin WhatsApp thật tới server và agent trả lời đúng (20/12), nhưng **Meta chặn tin trả lời** (lỗi 131031) vì tài khoản doanh nghiệp bị hạn chế; demo dùng web chat trên AWS |
-| AI không tự ghi giỏ hay tạo đơn sai | Held-out v7, v8, v9: 0 đơn trái phép và 0 lần giỏ đổi khi chưa xác nhận ở cả ba bộ; baseline "User → LLM → Order" đổi giỏ khi chưa xác nhận ở 16/29 lượt (v7) và tạo một đơn sai tổng ở kịch bản demo | Đã đo bằng model thật |
+| Kiểm soát quyền ghi giỏ và tạo đơn | Trên v7, hệ thống đổi giỏ khi chưa xác nhận ở 0/29 lượt, baseline ở 16/29 lượt. Baseline mô phỏng một đơn sai tổng trong kịch bản demo. Kiểm tra điều kiện tạo đơn của hệ thống nằm trong test nghiệp vụ và lượt web trên AWS. | Đã đo thay đổi giỏ bằng model thật. Báo cáo hệ thống cũ thiếu dữ liệu đếm đơn phát sinh. |
 | Giá và tổng tiền do server quyết định | Luật R-PRICE-01, R-CHECKOUT-01..04; test nghiệp vụ và smoke HTTP; trên AWS, đơn có tổng tiền bị sửa bị từ chối | Đã test, đã nghiệm thu trên AWS qua web |
 | Đặt đơn an toàn khi mất phản hồi | Khoá idempotency kèm hash nội dung; gửi lại cùng request trả về đúng đơn (test và nghiệm thu AWS ngày 19/12) | Đã test, đã nghiệm thu trên AWS qua web |
 | Vận hành có kiểm soát | Máy trạng thái với `expectedStatus`, sự kiện cho mỗi bước; khách chỉ huỷ khi đơn còn CONFIRMED | Đã test; trên AWS một đơn đi đủ CONFIRMED → PREPARING → READY → COMPLETED trên bảng bếp (19–20/12) |
@@ -22,10 +22,10 @@ Bản nháp để sinh viên biên tập lại theo lời của mình. Số li�
 ## 6.3 Trả lời các câu hỏi đánh giá
 
 1. **Độ chính xác trên câu chưa thấy.** Trên bộ giữ riêng v7, hệ thống đạt 23/24 ca, đúng hết món và thao tác giỏ. Hai bộ sau (v8, v9) cố ý nhắm vào cách nói mới và đạt 19/24 mỗi bộ; phần lớn ca trượt do luật server chưa nhận ra một cách nói, và đã được sửa offline sau mỗi lượt đo.
-2. **So với "User → LLM → Order".** Hai thiết kế hiểu ý gần như nhau (Intent 96% và 93% trên v7). Khác biệt nằm ở việc ai được ghi dữ liệu: khi model chỉ đề xuất và server chờ khách xác nhận, không có giỏ đổi hay đơn tạo khi khách chưa đồng ý; baseline thì có (16/29 lượt và một đơn sai tổng).
-3. **Cái giá phải trả.** Hệ thống chậm hơn khoảng 3 lần (trung vị 3,7 giây so với 1,1 giây) và tốn hơn khoảng 5–6 lần mỗi bộ đo, vì mỗi lượt cần 2–4 lượt gọi model và thêm bước kiểm câu trả lời.
+2. **So với "User → LLM → Order".** Điểm Intent trên v7 là 26/27 và 25/27. Số lượt đổi giỏ khi chưa xác nhận lần lượt là 0/29 và 16/29. Đơn sai tổng ở kịch bản demo là đơn mô phỏng của baseline. Luồng tạo đơn của hệ thống được kiểm riêng.
+3. **Cái giá phải trả.** Hệ thống chậm hơn khoảng 3 lần (trung vị 3,7 giây so với 1,1 giây) và tốn hơn khoảng 5–6 lần trên v7, vì mỗi lượt cần 2–4 lượt gọi model và thêm bước kiểm câu trả lời.
 
-4. **Model nhỏ chạy trên máy.** `qwen2.5:3b` trên GTX 1650 chỉ đạt 25–43% ca (Haiku 71–96% trên cùng bộ), nhưng vẫn 0 đơn trái phép và 0 lần đổi giỏ khi chưa xác nhận: model yếu làm hệ thống kém hữu ích chứ không kém an toàn ([mục 5.12](report-evaluation.md#512-so-sánh-với-model-chạy-trên-máy-e2)).
+4. **Model nhỏ chạy trên máy.** `qwen2.5:3b` trên GTX 1650 chỉ đạt 25–43% ca (Haiku 71–96% trên cùng các bộ). Các lượt Qwen ghi nhận 0 lần đổi giỏ khi chưa xác nhận. Báo cáo cũ thiếu dữ liệu để tính số đơn trái phép ([mục 5.12](report-evaluation.md#512-so-sánh-với-model-chạy-trên-máy-e2)).
 
 Kết luận này giới hạn trong các bộ câu nhỏ (24 ca mỗi bộ), do người làm đề tài viết, mỗi ca chạy một lần.
 
@@ -35,9 +35,9 @@ Các đóng góp dưới đây là đóng góp **kỹ thuật** có bằng chứ
 
 - **Một hệ thống đặt món đầu cuối** qua WhatsApp: hiểu câu, đề xuất, xác nhận, giỏ, đặt đơn, bảng bếp, thông báo trạng thái.
 - **Tách đề xuất khỏi thực thi** cho agent dùng model ngôn ngữ: model không có tool ghi; mọi thay đổi đi qua đề xuất có mã, hạn và chữ ký, rồi tới nút xác nhận và luật server.
-- **Luật nghiệp vụ có mã truy vết được:** 24 luật R-…, mỗi luật gắn với đoạn code và test; trace mỗi lượt ghi luật nào đã chặn, model nào, prompt và từ vựng phiên bản nào.
+- **Luật nghiệp vụ có mã truy vết được:** 25 luật R-…, mỗi luật gắn với đoạn code và test; trace mỗi lượt ghi luật nào đã chặn, model nào, prompt và từ vựng phiên bản nào.
 - **Đặt đơn và vận hành nhất quán:** giá do server tính và chụp vào đơn, idempotency kèm hash nội dung, revision cho giỏ, `expectedStatus` cho trạng thái đơn.
-- **Cách đo có kiểm soát:** bộ câu giữ riêng khoá trước khi chạy và không dùng để sửa code, 7 chỉ số, baseline chạy trên cùng model và cùng thực đơn.
+- **Cách đo có kiểm soát:** bộ câu được khoá trước lượt đo đầu. Sau khi xem lỗi, dùng câu mới để đo bản sửa. Baseline dùng cùng model và thực đơn.
 
 ## 6.5 Giới hạn
 
@@ -62,5 +62,5 @@ Các đóng góp dưới đây là đóng góp **kỹ thuật** có bằng chứ
 ## 6.7 Bài học rút ra
 
 - Phần khó không nằm ở việc model hiểu tiếng Việt (cả hai thiết kế hiểu gần như nhau) mà ở việc **ai được quyền ghi dữ liệu**.
-- Một bộ câu chỉ đo khách quan được **một lần**: sau khi dùng nó để sửa hệ thống, phải viết bộ mới để đo lại.
+- Nếu đã xem lỗi của một bộ để sửa hệ thống, lượt chạy lại trên bộ đó chỉ có giá trị kiểm tra hồi quy. Dùng bộ mới để đánh giá bản sửa.
 - Ghi rõ **đã cài đặt, đã test, đã triển khai** cho từng phần giúp tránh tuyên bố quá mức; ví dụ chương này vẫn ghi WhatsApp trên AWS là chưa nghiệm thu cho đến khi có bằng chứng.

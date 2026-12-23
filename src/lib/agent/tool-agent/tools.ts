@@ -1,6 +1,8 @@
+import type { MonitorRule } from "../turn-steps";
 import { z } from "zod";
 import type { ToolDefinition } from "@/lib/aws/bedrock";
 import { SIZE_HINT } from "@/lib/semantic/vocabulary";
+import { isChatAppChannel, type ChatAppChannel } from "@/lib/channels/channel-ids";
 
 /**
  * Tools the model may call. They only read, or *propose* a cart change that
@@ -133,9 +135,9 @@ export const CHANNEL_REQUEST_TOOLS: ToolDefinition[] = [
 export type ChannelRequest = "human" | "stop" | "erase";
 export const CHANNEL_REQUEST_BY_TOOL: Record<string, ChannelRequest> = { request_staff: "human", stop_messages: "stop", erase_my_data: "erase" };
 
-/** Tools offered on a channel: WhatsApp adds the three channel-request tools. */
-export const toolDefinitionsFor = (channel: "web" | "whatsapp" | undefined): ToolDefinition[] =>
-  channel === "whatsapp" ? [...TOOL_DEFINITIONS, ...CHANNEL_REQUEST_TOOLS] : TOOL_DEFINITIONS;
+/** Tools offered on a channel: chat apps (WhatsApp, Telegram) add the three channel-request tools. */
+export const toolDefinitionsFor = (channel: "web" | ChatAppChannel | undefined): ToolDefinition[] =>
+  isChatAppChannel(channel) ? [...TOOL_DEFINITIONS, ...CHANNEL_REQUEST_TOOLS] : TOOL_DEFINITIONS;
 
 export const changeSchema = z.object({
   action: z.enum(["add", "set_quantity", "remove", "clear"]),
@@ -197,13 +199,15 @@ export interface RecentOrdersResult {
 
 /** Capabilities bound to one customer and session by agent-core. */
 export interface ToolAgentDeps {
-  /** Channel of the conversation; WhatsApp adds the brand rule (C-BR-7). */
-  channel?: "web" | "whatsapp";
+  /** Channel of the conversation; chat apps (WhatsApp, Telegram) add the brand rule (C-BR-7). */
+  channel?: "web" | ChatAppChannel;
   /** Total budget the customer stated in this or an earlier turn and that is still in force (R-BUDGET-01). */
   activeBudgetVnd?: number | null;
   searchMenu(input: SearchInput): Promise<SearchResult>;
   viewCart(): Promise<CartResult>;
   proposeChanges(changes: CartChange[]): Promise<ProposalResult>;
+  /** Rules that held back all or part of the latest proposal. For the admin monitor; never sent to the model. */
+  heldBy?(): MonitorRule[];
   officialInfo(topic: OfficialTopic): { topic: OfficialTopic; url: string; note: string };
   /** The customer's own recent orders, with each line checked against the current catalog. */
   recentOrders(): Promise<RecentOrdersResult>;

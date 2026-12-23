@@ -1,8 +1,10 @@
-import { maskExternalId } from "@/lib/privacy";
 import { normalizeVietnamese } from "@/lib/menu-search";
+import { maskChannelExternalId } from "./identity-display";
 import type { ComplianceEvent, ConversationState, OutboundMessage } from "./types";
 import type { OutboundPolicy, WhatsAppConfig } from "./whatsapp/config";
 import { createWhatsAppSender } from "./whatsapp/sender";
+import type { TelegramConfig } from "./telegram/config";
+import { createTelegramSender } from "./telegram/sender";
 
 /**
  * Outbound Guard (docs/compliance.md mục 3): điểm duy nhất được gọi transport gửi tin. Worker, báo trạng thái đơn
@@ -74,10 +76,12 @@ export function createOutboundGuard(deps: {
   const now = deps.now ?? (() => new Date());
 
   function rule(recipient: Recipient, message: OutboundMessage, options: SendOptions): BlockRule | null {
-    if (message.kind === "template" && !policy.allowTemplates) return "C-WA-5";
+    // Telegram không có template; WhatsApp chỉ khi được bật (C-WA-5).
+    if (message.kind === "template" && (recipient.channel !== "whatsapp" || !policy.allowTemplates)) return "C-WA-5";
     if (!recipient.lastInboundAt) return "C-WA-1";
     if (recipient.optedOutAt && !options.purpose) return "C-WA-3";
-    if (message.kind !== "template" && now().getTime() - Date.parse(recipient.lastInboundAt) >= CUSTOMER_SERVICE_WINDOW_MS) return "C-WA-4";
+    // Cửa sổ 24 giờ là quy tắc riêng của WhatsApp; Telegram không giới hạn thời gian bot trả lời.
+    if (recipient.channel === "whatsapp" && message.kind !== "template" && now().getTime() - Date.parse(recipient.lastInboundAt) >= CUSTOMER_SERVICE_WINDOW_MS) return "C-WA-4";
     if (policy.testRecipients && !policy.testRecipients.has(recipient.externalUserId) && !policy.testRecipients.has(recipient.customerId)) return "C-WA-2";
     if (asksForSensitiveData(message)) return "C-DP-4";
     if (budget && budget.left <= 0) return "C-WA-9";
@@ -88,7 +92,10 @@ export function createOutboundGuard(deps: {
     async send(recipient, message, options = {}) {
       const blocked = rule(recipient, message, options);
       if (blocked) {
-        console.warn("channel_outbound_blocked", JSON.stringify({ rule: blocked, to: maskExternalId(recipient.externalUserId) }));
+        console.warn("channel_outbound_blocked", JSON.stringify({
+          rule: blocked, channel: recipient.channel,
+          to: maskChannelExternalId(recipient.channel, recipient.externalUserId),
+        }));
         await deps.events?.record({ channel: recipient.channel, customerId: recipient.customerId, type: "OUTBOUND_BLOCKED", detail: blocked })
           .catch((error) => console.error("compliance_event_failed", error instanceof Error ? error.name : "unknown"));
         return { ok: false, blocked };
@@ -107,4 +114,12 @@ export function createOutboundGuard(deps: {
  */
 export function createWhatsAppTransport(config: Pick<WhatsAppConfig, "accessToken" | "phoneNumberId" | "graphVersion">): ChannelTransport {
   return createWhatsAppSender({ accessToken: config.accessToken, phoneNumberId: config.phoneNumberId, graphVersion: config.graphVersion });
+}
+
+/**
+ * Transport Bot API của Telegram, cùng quy tắc: chỉ file này được import sender Telegram (ESLint, C-WA-9).
+ * `answerCallback` chỉ tắt vòng xoay trên nút khách vừa bấm, không gửi nội dung nào nên không cần qua guard.
+ */
+export function createTelegramTransport(config: Pick<TelegramConfig, "botToken" | "apiBase">): ChannelTransport & { answerCallback(id: string): Promise<void> } {
+  return createTelegramSender({ botToken: config.botToken, apiBase: config.apiBase });
 }

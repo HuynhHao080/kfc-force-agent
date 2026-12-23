@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { RepositorySet } from "@/lib/db/repositories/repositories";
 import { isActiveOrder } from "@/lib/privacy/erasure";
+import { CHAT_APP_CHANNELS } from "./channel-ids";
 import type { ChannelId } from "./types";
 
 /** Lịch sử chat và memory được giữ tối đa 90 ngày kể từ tin cuối của khách (C-DP-5). */
@@ -10,6 +11,13 @@ export { RETENTION_DAYS };
 export interface ErasureResult {
   sessions: number;
   orders: number;
+}
+
+export interface PurgeOptions {
+  /** Chỉ đếm, không xoá. */
+  dryRun?: boolean;
+  /** Khoá theo khách mà worker kênh dùng (local: withUserLock). */
+  lock?: <T>(key: string, run: () => Promise<T>) => Promise<T>;
 }
 
 /**
@@ -54,7 +62,7 @@ export class CustomerErasureService {
   async purgeExpired(
     channel: ChannelId = "whatsapp",
     days = RETENTION_DAYS,
-    options: { dryRun?: boolean; lock?: <T>(key: string, run: () => Promise<T>) => Promise<T> } = {},
+    options: PurgeOptions = {},
   ): Promise<{ erased: number; kept: number; dryRun: boolean }> {
     const cutoff = this.now().getTime() - days * 24 * 60 * 60 * 1000;
     const { channelRepository } = this.repositories;
@@ -72,6 +80,20 @@ export class CustomerErasureService {
       });
       if (outcome === "kept") kept++;
       if (outcome === "erased") erased++;
+    }
+    return { erased, kept, dryRun: !!options.dryRun };
+  }
+
+  /** `purgeExpired` cho mọi kênh chat (WhatsApp, Telegram), số đếm cộng dồn: lịch xoá và script gọi hàm này. */
+  async purgeExpiredChats(
+    days = RETENTION_DAYS,
+    options: PurgeOptions = {},
+  ): Promise<{ erased: number; kept: number; dryRun: boolean }> {
+    let erased = 0, kept = 0;
+    for (const channel of CHAT_APP_CHANNELS) {
+      const result = await this.purgeExpired(channel, days, options);
+      erased += result.erased;
+      kept += result.kept;
     }
     return { erased, kept, dryRun: !!options.dryRun };
   }

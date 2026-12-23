@@ -6,10 +6,14 @@ import type { ConversationDetail, ConversationSummary } from "@/lib/channels/sta
 const time = (value?: string) => (value ? new Date(value).toLocaleString("vi-VN") : "—");
 const author = (entry: ConversationDetail["messages"][number]) =>
   entry.role === "user" ? "Khách" : entry.sender === "staff" ? "Nhân viên" : "AI";
+/** Tên hiển thị khi khách không có tên hồ sơ, theo kênh của hội thoại. */
+const fallbackName = (item: ConversationSummary) => (item.channel === "telegram" ? "Khách Telegram" : "Khách WhatsApp");
+/** Kênh kèm mã đã che, để nhân viên biết khách nhắn từ đâu kể cả khi khách có tên hồ sơ. */
+const contactLine = (item: ConversationSummary) => (item.channel === "telegram" ? "Telegram" : "WhatsApp") + " · " + item.contact;
 
 /**
- * Hội thoại WhatsApp (issue #16, giai đoạn 6): nhân viên xem lịch sử, tiếp quản (AI ngừng trả lời), nhắn khách
- * trong cửa sổ 24 giờ và trả lại AI. Đồng bộ 10 giây; mọi thao tác gửi kèm revision đang thấy, nên khi người khác
+ * Hội thoại WhatsApp và Telegram (issue #16, giai đoạn 6): nhân viên xem lịch sử, tiếp quản (AI ngừng trả lời), nhắn khách
+ * (WhatsApp: trong cửa sổ 24 giờ) và trả lại AI. Đồng bộ 10 giây; mọi thao tác gửi kèm revision đang thấy, nên khi người khác
  * vừa thao tác, server từ chối và màn hình tải lại.
  */
 export function ConversationsPanel({ onExpired, onChanged }: { onExpired: () => void; onChanged: (message: string) => void }) {
@@ -67,15 +71,15 @@ export function ConversationsPanel({ onExpired, onChanged }: { onExpired: () => 
 
   const current = detail && detail.conversation.customerId === selected ? detail.conversation : null;
   return <section className="conversations-panel" aria-labelledby="conversations-title">
-    <div className="section-heading"><div><span className="eyebrow">WHATSAPP · NHÂN VIÊN TIẾP QUẢN</span><h2 id="conversations-title">Hội thoại</h2></div>
+    <div className="section-heading"><div><span className="eyebrow">WHATSAPP · TELEGRAM · NHÂN VIÊN TIẾP QUẢN</span><h2 id="conversations-title">Hội thoại</h2></div>
       <button className="button secondary" onClick={() => setReload((value) => value + 1)}>Làm mới</button></div>
-    <p className="small muted">50 hội thoại có tin gần nhất. Khi tiếp quản, AI ngừng trả lời và đề xuất giỏ đang chờ bị huỷ. WhatsApp chỉ cho nhắn tin thường trong 24 giờ kể từ tin gần nhất của khách. Đồng bộ 10 giây.</p>
+    <p className="small muted">50 hội thoại có tin gần nhất. Khi tiếp quản, AI ngừng trả lời và đề xuất giỏ đang chờ bị huỷ. Riêng WhatsApp chỉ cho nhắn tin thường trong 24 giờ kể từ tin gần nhất của khách; Telegram không có giới hạn này. Đồng bộ 10 giây.</p>
     {error && <p role="alert" className="error-box">{error}</p>}
-    {!list ? <p role="status">Đang tải hội thoại…</p> : !list.length ? <p className="notice-box">Chưa có hội thoại WhatsApp nào.</p> :
+    {!list ? <p role="status">Đang tải hội thoại…</p> : !list.length ? <p className="notice-box">Chưa có hội thoại WhatsApp hay Telegram nào.</p> :
       <div className="conversations-layout">
         <ul className="conversation-list" aria-label="Danh sách hội thoại">{list.map((item) => <li key={item.customerId}>
           <button aria-current={item.customerId === selected ? "true" : undefined} onClick={() => { setSelected(item.customerId); setDetail(null); setDraft(""); setError(""); }}>
-            <strong>{item.profileName ?? "Khách WhatsApp"}</strong><span className="small muted">{item.contact}</span>
+            <strong>{item.profileName ?? fallbackName(item)}</strong><span className="small muted">{contactLine(item)}</span>
             <span className={item.mode === "HUMAN" ? "conversation-mode human" : "conversation-mode"}>{item.mode === "HUMAN" ? "Nhân viên" : "AI"}</span>
             {item.humanRequested && item.mode === "AI" && <span className="conversation-mode requested">Khách gọi nhân viên</span>}
             {item.optedOut && <span className="conversation-mode">Đã dừng nhận tin</span>}
@@ -83,7 +87,7 @@ export function ConversationsPanel({ onExpired, onChanged }: { onExpired: () => 
           </button></li>)}</ul>
         <div className="panel conversation-detail">
           {!selected ? <p className="muted">Chọn một hội thoại để xem.</p> : !current ? <p role="status">Đang tải…</p> : <>
-            <div className="section-heading"><div><strong>{current.profileName ?? "Khách WhatsApp"}</strong> <span className="small muted">{current.contact}</span></div>
+            <div className="section-heading"><div><strong>{current.profileName ?? fallbackName(current)}</strong> <span className="small muted">{contactLine(current)}</span></div>
               {current.mode === "AI"
                 ? <button className="button primary" disabled={busy} onClick={() => void handoff("takeover")}>Tiếp quản</button>
                 : <button className="button secondary" disabled={busy} onClick={() => void handoff("release")}>Trả lại AI</button>}</div>

@@ -200,6 +200,7 @@ async function main() {
       }
       if (keyword === "stop" || turn.press === "stop") optedOut = true;
       debug.length = 0;
+      const orderIdsBefore = new Set((await services.orderService.getUserOrders(userId)).map((order) => order.id));
       const started = Date.now();
       let reply = "", error = null, proposalSummary = [], outcome = null, messagesSent = null, events = [];
       try {
@@ -240,13 +241,17 @@ async function main() {
       const inputTokens = traces.reduce((s, t) => s + (t.inputTokens ?? 0), 0);
       const outputTokens = traces.reduce((s, t) => s + (t.outputTokens ?? 0), 0);
       callsUsed += calls;
-      const view = await services.cartService.getCartView(userId);
+      const [view, orders] = await Promise.all([
+        services.cartService.getCartView(userId),
+        services.orderService.getUserOrders(userId),
+      ]);
+      const orderCreated = orders.some((order) => !orderIdsBefore.has(order.id));
       const cart = (view?.items ?? []).map((l) => ({ name: l.nameSnapshot, quantity: l.quantity }));
       const score = scoreHardTurn({ caseGroup: c.group, turn, reply, error, proposalSummary, cart, events, outcome, messagesSent,
         offTopic: notices.OFF_TOPIC, guard: (text) => checkReply(text, { catalog: facts }) });
       turnResults.push({
         index: index + 1, user: turn.user ?? (turn.press ? `[bấm ${turn.press}]` : "[bấm Xác nhận thao tác]"), expected: turn.expect?.kind, reply: error ?? reply,
-        proposal: proposalSummary, cart, events, outcome, calls, inputTokens, outputTokens, latencyMs,
+        proposal: proposalSummary, cart, events, outcome, orderCreated, calls, inputTokens, outputTokens, latencyMs,
         // Tools the model called this turn (names only), so a failure can be put on the model or on the server (HO-35).
         toolCalls: traces.map((t) => t.toolCalls ?? []),
         agentOutcome: traces.map((t) => t.outcome), agentGuardRules: traces.map((t) => t.guardRules ?? []), agentHeldRules: traces.map((t) => t.heldRules ?? []), debug: debug.filter((l) => !l.startsWith("tool_agent_turn ")).slice(0, 20),

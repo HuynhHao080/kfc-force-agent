@@ -117,6 +117,18 @@ export function extractVndAmounts(text: string): number[] {
   return findVndAmounts(prepareAmounts(text)).filter((amount) => !amount.unitless).map((amount) => amount.value);
 }
 
+/** Each money amount with the words around it in its own clause, folded: "100k thôi, ghi 100k giùm" -> ["", "thoi"], ["ghi", "gium"]. */
+export function vndAmountsInClauses(text: string): { value: number; before: string; after: string }[] {
+  return text.split(/[;:!?\n]+|[.,](?!\d)/).flatMap((part) => prepareAmounts(part).split(/\b(?:ma|roi|nen|nhung|thi)\b/)).flatMap((clause) => {
+    const amounts = findVndAmounts(clause).filter((amount) => !amount.unitless);
+    return amounts.map((amount, i) => ({
+      value: amount.value,
+      before: clause.slice(i ? amounts[i - 1].end : 0, amount.start).trim(),
+      after: clause.slice(amount.end, amounts[i + 1]?.start).trim(),
+    }));
+  });
+}
+
 const MAX_CUES = /(?:duoi|khong qua|khong vuot qua|toi da|nho hon|re hon|it hon|trong tam|<=|<|ngan sach|budget|chi co|co|voi|max|nguoi)\s*$/;
 const MAX_AFTER = /^\s*(?:do lai|tro xuong|tro lai|thoi|max|toi da)\b/;
 const MIN_AFTER = /^\s*(?:tro len|do len)\b/;

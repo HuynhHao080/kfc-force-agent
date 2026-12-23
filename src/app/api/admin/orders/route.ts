@@ -4,8 +4,11 @@ import { ApiError, readJson } from "@/lib/server/api";
 import { services } from "@/lib/agent/agent-core";
 import { orderTransitionSchema } from "@/lib/validation/admin";
 import { withUserLock } from "@/lib/server/user-lock";
+import { channelOfCustomerId } from "@/lib/channels/channel-ids";
 import { readWhatsAppConfig } from "@/lib/channels/whatsapp/config";
 import { localWhatsAppRuntime } from "@/lib/channels/whatsapp/local-runtime";
+import { readTelegramConfig } from "@/lib/channels/telegram/config";
+import { localTelegramRuntime } from "@/lib/channels/telegram/local-runtime";
 export async function GET(request: Request) {
   return adminApi(request, async () => {
     const id = new URL(request.url).searchParams.get("orderId");
@@ -32,15 +35,21 @@ export async function PATCH(request: Request) {
         input.data.cancellationReason,
       );
     });
-    // Khách đặt qua WhatsApp (còn trong cửa sổ 24 giờ) được nhắn trạng thái mới. Chạy nền, không chặn và
-    // không làm hỏng việc chuyển trạng thái; chỉ khi kênh WhatsApp đã cấu hình.
-    if (updated.status !== order.status) {
-      const whatsapp = localWhatsAppRuntime(readWhatsAppConfig());
-      if (whatsapp)
-        void whatsapp.notifyOrder({
-          id: updated.id, userId: updated.userId, status: updated.status, fulfillment: updated.fulfillment,
-          ...(input.data.cancellationReason ? { cancellationReason: input.data.cancellationReason.trim() } : {}),
-        }).catch(() => undefined);
+    const channel = channelOfCustomerId(updated.userId);
+    if (channel && updated.status !== order.status) {
+      const update = {
+        id: updated.id, userId: updated.userId, status: updated.status, fulfillment: updated.fulfillment,
+        ...(input.data.cancellationReason ? { cancellationReason: input.data.cancellationReason.trim() } : {}),
+      };
+      // Xếp lượt gửi theo đơn ngay sau khi lưu trạng thái, dùng khoá riêng với khoá xử lý đơn.
+      void withUserLock(`order-notification:${update.id}`, async () => {
+        const runtime = channel === "whatsapp"
+          ? localWhatsAppRuntime(readWhatsAppConfig())
+          : localTelegramRuntime(readTelegramConfig());
+        await runtime?.notifyOrder(update);
+      }).catch(error => {
+        console.error("channel_order_notice_failed", channel, error instanceof Error ? error.name : "unknown");
+      });
     }
     return NextResponse.json(updated);
   });

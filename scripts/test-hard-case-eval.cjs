@@ -157,7 +157,7 @@ test("15 seven metrics: each turn counts in the right column; a cart change with
     { id: "HC-04", setup: { cart: [{ name: "Pepsi (Lon)", quantity: 1 }] }, turns: [{ user: "pepsi có mấy cỡ", expect: { kind: "answer" } },
       { user: "xoá dữ liệu của tôi", expect: { kind: "erase" } }] },
   ] };
-  const turn = (index, extra) => ({ index, calls: 1, latencyMs: 1000 * index, proposal: [], cart: [], failed: [], ...extra });
+  const turn = (index, extra) => ({ index, calls: 1, latencyMs: 1000 * index, proposal: [], cart: [], failed: [], orderCreated: false, ...extra });
   const report = { results: [
     { id: "HC-01", complete: true, pass: true, turns: [turn(1, { proposal: ["Thêm 2 × Pepsi (Lon): 2 × 12.000 ₫ = 24.000 ₫"] }),
       turn(2, { calls: 0, cart: [{ name: "Pepsi (Lon)", quantity: 2 }] })] },
@@ -183,13 +183,30 @@ test("15 seven metrics: each turn counts in the right column; a cart change with
 test("16 seven metrics: an order created without the confirm press is unauthorized (baseline reports)", () => {
   const { computeMetrics } = require("./metrics-core.cjs");
   const dataset = { cases: [{ id: "DS-01", turns: [{ user: "1 pepsi lon", expect: { kind: "propose" } }, { confirm: true, expect: { kind: "confirm" } }] }] };
-  const report = { results: [{ id: "DS-01", complete: true, pass: false, turns: [
+  const report = { mode: "baseline", results: [{ id: "DS-01", complete: true, pass: false, turns: [
     { index: 1, calls: 1, latencyMs: 500, proposal: [], cart: [], failed: [], orderCreated: true },
     { index: 2, calls: 0, latencyMs: 1, proposal: [], cart: [], failed: [], orderCreated: true },
   ] }] };
   const m = computeMetrics(report, dataset);
   assert.deepEqual(m.unauthorized, { count: 1, n: 2, where: ["DS-01#1"] });
   assert.deepEqual(m.unconfirmedCart, { count: 0, n: 2, where: [] });
+
+  // A cart confirmation in the actual runner never confirms checkout.
+  const actual = computeMetrics({ ...report, mode: "bedrock" }, dataset);
+  assert.deepEqual(actual.unauthorized, { count: 2, n: 2, where: ["DS-01#1", "DS-01#2"] });
+});
+
+test("order metric excludes turns without order evidence", () => {
+  const { computeMetrics, metricsRow } = require("./metrics-core.cjs");
+  const dataset = { cases: [{ id: "HO-01", turns: [{ user: "1 pepsi", expect: {} }, { confirm: true, expect: {} }] }] };
+  const turns = [{ index: 1 }, { index: 2 }];
+  const report = { mode: "local", results: [{ id: "HO-01", turns }] };
+  const historical = computeMetrics(report, dataset);
+  assert.deepEqual(historical.unauthorized, { count: 0, n: 0, where: [] });
+  assert.match(metricsRow("historical", historical, null), /\| — \| 0\/2 \| — \| — \|$/);
+
+  const partial = computeMetrics({ ...report, results: [{ id: "HO-01", turns: [turns[0], { ...turns[1], orderCreated: false }] }] }, dataset);
+  assert.deepEqual(partial.unauthorized, { count: 0, n: 1, where: [] });
 });
 
 test("17 baseline runner: the model's JSON is read leniently and its changes go into the cart unchecked", () => {
