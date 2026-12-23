@@ -60,6 +60,10 @@ export const RATE_LIMITED_DAY_NOTICE = "Hôm nay bạn đã dùng hết lượt 
 
 export const HUMAN_WAITING ="Bạn đang chờ nhân viên trả lời. Nếu muốn mình tiếp tục hỗ trợ đặt món, gõ \"tiếp tục với bot\".";
 
+/** Nhân viên giữ hội thoại nhưng im lặng quá lâu (C-WA-6c): báo khách một lần, kèm nút để khách tự quay lại với bot. */
+export const STAFF_SILENT = "Nhân viên chưa trả lời được lúc này; tin của bạn đã được lưu để nhân viên đọc. Bạn chờ thêm, hoặc bấm “Tiếp tục với bot” để mình hỗ trợ đặt món nhé.";
+export const STAFF_SILENT_BUTTON = "Tiếp tục với bot";
+
 /*
  * Khách nói bằng câu thường (không phải từ khoá) mà agent hiểu là muốn ngừng nhận tin hoặc gặp nhân viên: hỏi lại bằng
  * nút, không làm ngay, vì agent có thể nhầm hai việc này với nhau (held-out HO-37). Ngoài mục 6.6; người dùng đã duyệt

@@ -80,6 +80,8 @@ export interface ConversationState {
   optedOutAt?: string;
   /** Khách yêu cầu gặp nhân viên (C-WA-6): bot không tự đặt món cho tới khi khách nói "tiếp tục với bot" hoặc nhân viên trả lại AI. */
   humanRequestedAt?: string;
+  /** Lần gần nhất báo khách rằng nhân viên đang giữ hội thoại chưa trả lời (C-WA-6c). */
+  staffSilentNoticeAt?: string;
   /** Lượt liên tiếp bot không trả lời được (C-WA-6b); tới 2 thì đề nghị gặp nhân viên rồi đếm lại. */
   failedTurns?: number;
   /** Khách đã gõ "xóa dữ liệu" và đang chờ bấm nút xác nhận (C-DP-3); mã của nút xác nhận và lúc yêu cầu. */
@@ -114,7 +116,7 @@ export interface ComplianceEvent {
 
 export interface HandoffEvent {
   type: "TAKEOVER" | "RELEASE";
-  /** Mã nhân viên (hiện là "admin": repo có một tài khoản quản trị). */
+  /** Mã nhân viên (hiện là "admin": repo có một tài khoản quản trị), hoặc "customer" khi khách tự quay lại với bot (C-WA-6c). */
   by: string;
   at: string;
 }

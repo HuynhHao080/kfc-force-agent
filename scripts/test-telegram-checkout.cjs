@@ -158,6 +158,22 @@ test("C-WA-6 on Telegram: \"gặp nhân viên\" tells the customer and flags the
   assert.ok((await services.channelStateService.get("telegram", userOf(chat))).humanRequestedAt);
 });
 
+test("C-WA-6 on Telegram: staff silent for 10 minutes: one notice, and its button gives the chat back to the bot", async () => {
+  const chat = 555000449, id = userOf(chat), staff = services.channelStaffService;
+  await deliver(textUpdate(chat, "menu có gì"));
+  await staff.takeOver(id, "admin", (await services.channelStateService.get("telegram", id)).revision);
+  assert.deepEqual(await deliver(textUpdate(chat, "mình muốn đặt đơn")), []);
+  const state = await services.channelStateService.get("telegram", id);
+  await staff.repository.saveConversationState({ ...state, takenOverAt: new Date(Date.now() - 11 * 60_000).toISOString(), revision: "aged" }, state.revision);
+  const told = await deliver(textUpdate(chat, "có ai không"));
+  assert.equal(textOf(told), notices.STAFF_SILENT);
+  const back = button(told, "channel:");
+  assert.equal(back.text, "Tiếp tục với bot");
+  const resumed = await deliver(tap(chat, back.callback_data, back.text));
+  assert.ok(textOf(resumed).includes(notices.CHANNEL_CONTINUE));
+  assert.equal((await services.channelStateService.get("telegram", id)).mode, "AI");
+});
+
 test("C-DP-4 on Telegram: a card number is masked before it is stored, and the customer is warned", async () => {
   const chat = 555000443;
   const out = await deliver(textUpdate(chat, "thẻ của mình là 4111 1111 1111 1111 nhé"));
