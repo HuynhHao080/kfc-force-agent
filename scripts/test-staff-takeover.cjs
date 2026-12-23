@@ -195,3 +195,26 @@ test("07 telegram contact: the chat id is masked as an id, never like a phone nu
   assert.equal(detail.conversation.contact, "ID …5678", "the detail view masks it the same way");
   assert.doesNotMatch(JSON.stringify([listed, detail]), /7012345678/, "no full chat id in the response");
 });
+
+test("08 staff silent for 10 minutes: the customer is told once and can go back to the bot; staff then has to take over again", async () => {
+  const waId = "84900000208", id = userOf(waId);
+  await say(waId, "menu có gì");
+  await staff.takeOver(id, "staff-a", await revisionOf(waId));
+  assert.deepEqual(await say(waId, "mình muốn đặt đơn"), [], "just taken over: silent");
+  const state = await services.channelStateService.get("whatsapp", id);
+  await staff.repository.saveConversationState({ ...state, takenOverAt: new Date(Date.now() - 11 * 60_000).toISOString(), revision: crypto.randomUUID() }, state.revision);
+
+  const told = await say(waId, "có ai không");
+  assert.equal(told.length, 1);
+  const back = button(told, "channel:");
+  assert.deepEqual(back, { id: BUTTON.channel("continue"), title: "Tiếp tục với bot" });
+  assert.deepEqual(await say(waId, "alo"), [], "told once");
+
+  const resumed = await say(waId, back);
+  assert.match(JSON.stringify(resumed), /mình tiếp tục hỗ trợ bạn đặt món/);
+  const detail = await staff.detail(id);
+  assert.equal(detail.conversation.mode, "AI");
+  assert.deepEqual(detail.events.map((e) => [e.type, e.by]), [["TAKEOVER", "staff-a"], ["RELEASE", "customer"]]);
+  assert.ok((await say(waId, "Thêm 1 Pepsi")).length >= 1, "the AI answers again");
+  await assert.rejects(staff.send(id, "staff-a", "Mình đây", runtime.outbound), (e) => e.code === "NOT_TAKEN_OVER");
+});

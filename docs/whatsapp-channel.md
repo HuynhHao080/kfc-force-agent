@@ -31,7 +31,7 @@ Meta → webhook (kiểm chữ ký, chuẩn hoá) → hàng đợi → gộp tin
 4. Tin được đưa vào hàng đợi, cổng trả 200 ngay. Hàng đợi lỗi thì trả 500 để Meta gửi lại; tin trùng `wamid` bị bỏ.
 5. Tin chữ liên tiếp của một khách được gộp thành một lượt (xuống dòng giữa các tin), ví dụ "cho 2 gà" / "à 3 đi" / "thêm pepsi" thành một lượt agent. Nút bấm và loại khác được gửi đi ngay.
 6. Worker ghi nhận trạng thái hội thoại (tạo ở tin đầu, cập nhật thời điểm tin gần nhất cho cửa sổ 24 giờ, tên hiển thị) rồi:
-   - mode `HUMAN` (nhân viên tiếp quản): không gọi agent, không trả lời;
+   - mode `HUMAN` (nhân viên tiếp quản): không gọi agent, không trả lời, trừ một tin báo khi nhân viên im lặng quá 10 phút;
    - có tin chữ: gọi agent với `platform: "whatsapp"`, phiên `chat_<userId>`, và gửi câu trả lời. Agent lỗi thì gửi câu xin lỗi, không để khách chờ;
    - chỉ có loại chưa hỗ trợ: gửi câu hướng dẫn nhắn bằng chữ.
 
@@ -98,7 +98,9 @@ Admin → tab **09 Hội thoại**: 50 hội thoại có tin gần nhất, lịc
 
 **Nhắn khách:** chỉ nhân viên đang giữ hội thoại, chỉ trong 24 giờ kể từ tin gần nhất của khách (quy định của WhatsApp với tin thường). Tin chỉ được lưu sau khi Meta nhận. Tin đã gửi cũng vào ngữ cảnh hội thoại, nên khi trả lại, AI biết nhân viên đã nói gì.
 
-**Trả lại AI** (`mode: AI`): chỉ nhân viên đang giữ hội thoại mới trả lại được.
+**Trả lại AI** (`mode: AI`): nhân viên đang giữ hội thoại bấm trả lại, hoặc khách tự quay lại với bot khi nhân viên im lặng (mục dưới).
+
+**Nhân viên im lặng (C-WA-6c):** tính từ lúc tiếp quản hoặc từ tin gần nhất của nhân viên. Sau 10 phút, khách nhắn tới thì nhận **một** tin báo (`STAFF_SILENT`) kèm nút **Tiếp tục với bot**; các tin sau vẫn được lưu nhưng không báo lại. Khách bấm nút hoặc gõ "tiếp tục với bot" thì hội thoại về AI, nhật ký ghi `RELEASE` với `by: "customer"`. Nhân viên nhắn lại trước đó thì nút hết tác dụng và AI vẫn đứng ngoài. Bot chỉ báo khi khách nhắn, không tự nhắn trước theo giờ: khách nhắn một tin rồi chờ thì chưa được báo.
 
 **Cạnh tranh:**
 - Mọi thao tác gửi kèm `revision` màn hình đang thấy, và repository ghi compare-and-set. Hai nhân viên bấm "Tiếp quản" cùng lúc thì một người thắng, người kia nhận lỗi 409 và màn hình tải lại.
@@ -127,7 +129,7 @@ Quy tắc đầy đủ và hiện trạng từng mã ở [tuân thủ](complianc
 2. "dừng"/"stop"/"hủy nhận tin"/"unsubscribe": ghi `optedOutAt`, gửi đúng một tin xác nhận cuối, ghi `OPT_OUT` (C-WA-3).
 3. Đang opt-out: chỉ nhận "bắt đầu"/"start" (ghi `OPT_IN_AGAIN`); tin khác bị bỏ qua, không lưu.
 4. "gặp nhân viên"/"nhân viên"/"người thật"/"human"/"agent": ghi `humanRequestedAt` và `HUMAN_REQUESTED`, báo khách, hiện badge trên tab Hội thoại. Bot không tự đặt món cho tới khi khách gõ "tiếp tục với bot" hoặc nhân viên bấm "Trả lại AI". Trong lúc chờ, khách được nhắc cách quay lại bot (C-WA-6).
-5. Mode HUMAN: như giai đoạn 6.
+5. Mode HUMAN: như giai đoạn 6, gồm tin báo khi nhân viên im lặng quá 10 phút (C-WA-6c).
 6. Khách mới: gửi `GREETING_NOTICE` (danh tính "Force Agent Demo", không phải kênh chính thức của KFC Việt Nam, dữ liệu đi qua Meta và AWS, lưu 90 ngày, cách gặp nhân viên, cách dừng, cách xoá dữ liệu) trước phản hồi đầu tiên; ghi `NOTICE_SHOWN` (C-DP-1, C-BR-3, C-WA-7).
 
 Từ khoá chỉ khớp khi cả tin nhắn là từ khoá (cho phép vài từ đệm như "cho mình … nhé"). Không khớp chuỗi con, vì "dung" (dừng, gõ không dấu) trùng với "dùng", và "nhân viên ơi cho 2 gà" vẫn là gọi món.

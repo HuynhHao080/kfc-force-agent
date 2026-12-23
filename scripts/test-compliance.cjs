@@ -202,6 +202,88 @@ test("C-WA-6a: dashboard có badge khách gọi nhân viên; trả lại AI thì
   assert.ok(types.includes("TAKEOVER") && types.includes("RELEASE"));
 });
 
+test("C-WA-6c: nhân viên giữ hội thoại mà im lặng 10 phút: khách nhắn thì được báo một lần, kèm nút quay lại bot", async () => {
+  const { BUTTON } = require("../src/lib/channels/messages.ts");
+  const { ChannelStaffService } = require("../src/lib/channels/staff-service.ts");
+  let minute = 0;
+  const now = () => new Date(T0 + minute * 60_000);
+  const h = harness({ now });
+  // The transcript stamps entries with the test clock, like the real one does with the real clock.
+  const log = [];
+  h.deps.transcript = { append: async (userId, entry) => { log.push({ ...entry, createdAt: now().toISOString() }); }, recent: async (userId, limit) => log.slice(-limit) };
+  const worker = createChannelWorker(h.deps);
+  const staff = new ChannelStaffService(h.repository, { transcript: h.deps.transcript, invalidateProposal: async () => {}, now });
+  const outbound = createOutboundGuard({ transport: h.deps.sender, now });
+  const waId = "84900000016", id = channelUserId(waId, ID_SECRET);
+  const at = async (value, text, extra) => { minute = value; h.sent.length = 0; return worker.handleTurn([message(waId, text, extra)]); };
+  await at(0, "menu có gì");
+  const asked = h.asked.length;
+  await staff.takeOver(id, "admin", (await h.state(waId)).revision);
+
+  assert.equal(await at(9, "mình muốn đặt đơn"), "human");
+  assert.deepEqual(h.texts(), [], "staff has just taken over: the bot stays out");
+  await staff.send(id, "admin", "Chào bạn", outbound);
+  assert.equal(await at(18, "mình muốn đặt đơn"), "human");
+  assert.deepEqual(h.texts(), [], "counted from the last staff message, not from the takeover");
+
+  // The notice that cannot be delivered is not counted as sent.
+  const { send } = h.deps.sender;
+  h.deps.sender.send = async () => ({ ok: false });
+  assert.equal(await at(19, "alo"), "send_failed");
+  h.deps.sender.send = send;
+  assert.equal(await at(19, "có ai không"), "human");
+  assert.deepEqual(h.texts(), [notices.STAFF_SILENT]);
+  assert.deepEqual(h.sent[0].out.buttons, [{ id: BUTTON.channel("continue"), title: "Tiếp tục với bot" }]);
+  assert.equal(await at(25, "alo alo"), "human");
+  assert.deepEqual(h.texts(), [], "told once, not after every message");
+  assert.ok(["mình muốn đặt đơn", "có ai không", "alo alo", notices.STAFF_SILENT].every((text) => log.some((entry) => entry.content === text)), "staff sees the messages and the notice");
+  assert.equal(h.asked.length, asked, "the AI is never called while staff has the conversation");
+
+  // Staff answers after all: the button and the words no longer take the conversation away from staff.
+  minute = 26;
+  await staff.send(id, "admin", "Mình đây, bạn cần gì?", outbound);
+  assert.equal(await at(27, undefined, { kind: "button_reply", replyId: BUTTON.channel("continue") }), "human");
+  assert.equal(await at(28, "tiếp tục với bot"), "human");
+  assert.deepEqual(h.texts(), []);
+  assert.equal((await h.state(waId)).mode, "HUMAN");
+
+  // Silent again for 10 minutes: told again, and now the customer can go back to the bot.
+  assert.equal(await at(36, "bạn ơi"), "human");
+  assert.deepEqual(h.texts(), [notices.STAFF_SILENT]);
+  assert.equal(await at(37, "tiếp tục với bot"), "replied");
+  assert.equal(h.asked.length, asked + 1);
+  const state = await h.state(waId);
+  assert.deepEqual([state.mode, state.takenOverBy, state.takenOverAt], ["AI", undefined, undefined]);
+  assert.deepEqual(state.handoffEvents.map((e) => [e.type, e.by]), [["TAKEOVER", "admin"], ["RELEASE", "customer"]]);
+  assert.equal((await h.events(waId)).filter((type) => type === "RELEASE").length, 1);
+});
+
+test("C-WA-6c: khách bấm quay lại đúng lúc nhân viên tiếp quản lại: nhân viên vẫn giữ hội thoại", async () => {
+  const { ChannelStaffService } = require("../src/lib/channels/staff-service.ts");
+  let minute = 0;
+  const now = () => new Date(T0 + minute * 60_000);
+  const h = harness({ now });
+  const staff = new ChannelStaffService(h.repository, { transcript: h.deps.transcript, invalidateProposal: async () => {}, now });
+  const waId = "84900000017", id = channelUserId(waId, ID_SECRET);
+  await h.turn(waId, "menu có gì");
+  await staff.takeOver(id, "admin", (await h.state(waId)).revision);
+  const asked = h.asked.length;
+  minute = 11;
+  h.sent.length = 0;
+  const release = h.states.releaseToBot.bind(h.states);
+  h.states.releaseToBot = async (...args) => {
+    await staff.release(id, "admin", (await h.state(waId)).revision);
+    await staff.takeOver(id, "admin", (await h.state(waId)).revision);
+    return release(...args);
+  };
+  assert.equal(await h.turn(waId, "tiếp tục với bot"), "human");
+  assert.deepEqual(h.texts(), []);
+  assert.equal(h.asked.length, asked, "the AI does not answer");
+  const state = await h.state(waId);
+  assert.deepEqual([state.mode, state.takenOverBy], ["HUMAN", "admin"]);
+  assert.ok(!state.handoffEvents.some((event) => event.by === "customer"));
+});
+
 test("C-WA-7: tin chào chứa hướng dẫn \"gặp nhân viên\" và \"dừng\"", () => {
   assert.match(notices.GREETING_NOTICE, /"gặp nhân viên"/);
   assert.match(notices.GREETING_NOTICE, /"dừng"/);

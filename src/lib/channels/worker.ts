@@ -11,7 +11,7 @@ import { gateKeyword, redactTurn } from "./compliance-gate";
 import {
   CHANNEL_CHOICE, CHANNEL_CHOICE_BUTTONS, CHANNEL_CONTINUE, ERASURE_BLOCKED_ACTIVE, ERASURE_CONFIRM, ERASURE_DONE, ERASURE_EXPIRED, ERASURE_KEPT,
   greetingNotice, HUMAN_HANDOFF, HUMAN_OFFER, HUMAN_WAITING, OPT_OUT_CONFIRM, RATE_LIMITED_DAY_NOTICE, RATE_LIMITED_NOTICE,
-  SENSITIVE_DATA_WARNING,
+  SENSITIVE_DATA_WARNING, STAFF_SILENT, STAFF_SILENT_BUTTON,
 } from "./notices";
 import { AGENT_RATE_LIMIT, checkAgentRate, type AgentRateLimit, type RateDecision } from "./rate-limit";
 import { createOutboundGuard, type ChannelTransport, type OutboundGuard, type SendOptions } from "./outbound-guard";
@@ -24,6 +24,9 @@ export const MAX_TURN_TEXT = 1000;
 
 /** Nút "Xóa dữ liệu" có hiệu lực 30 phút kể từ lúc khách yêu cầu (C-DP-3). */
 export const ERASURE_CONFIRM_TTL_MS = 30 * 60 * 1000;
+
+/** Nhân viên giữ hội thoại mà không nhắn gì trong 10 phút thì khách nhắn tới sẽ được báo (C-WA-6c). */
+export const STAFF_SILENT_MS = 10 * 60 * 1000;
 
 export const AGENT_ERROR_REPLY: OutboundMessage = {
   kind: "text",
@@ -75,7 +78,7 @@ export type TurnOutcome =
 export interface ChannelWorkerDeps {
   /** externalUserId → userId nội bộ (identity.ts). */
   customerId(externalUserId: string): string;
-  states: Pick<ChannelStateService, "recordInbound" | "update" | "recordEvent">;
+  states: Pick<ChannelStateService, "recordInbound" | "update" | "releaseToBot" | "recordEvent">;
   agent: ChannelChatPort;
   commerce: ChannelCommercePort;
   /** Transport thô (Graph API); chỉ được gọi qua Outbound Guard. */
@@ -91,8 +94,8 @@ export interface ChannelWorkerDeps {
   };
   /** Khoá theo khách (local: withUserLock, như route web). Trên AWS, SQS FIFO đã tuần tự theo khách. */
   lock?: <T>(key: string, run: () => Promise<T>) => Promise<T>;
-  /** Lưu tin của khách khi nhân viên đang tiếp quản (agent không chạy nên ChatService không lưu). */
-  transcript?: Pick<TranscriptPort, "append">;
+  /** Lưu tin của khách khi nhân viên đang tiếp quản (agent không chạy nên ChatService không lưu); đọc lại để biết nhân viên nhắn lần cuối lúc nào. */
+  transcript?: Pick<TranscriptPort, "append"> & Partial<Pick<TranscriptPort, "recent">>;
   /** Giới hạn lượt gọi agent của một khách (C-SEC-8). Mặc định `AGENT_RATE_LIMIT`. */
   agentRate?: AgentRateLimit;
   now?: () => Date;
@@ -118,7 +121,7 @@ export function mergeTurnText(messages: InboundMessage[], max = MAX_TURN_TEXT): 
 
 /**
  * Worker xử lý một lượt của một khách:
- * 1. ghi nhận trạng thái; nhân viên đang tiếp quản (HUMAN) thì AI im lặng;
+ * 1. ghi nhận trạng thái; nhân viên đang tiếp quản (HUMAN) thì AI im lặng, trừ một tin báo khi nhân viên im quá 10 phút;
  * 2. tin chữ: nếu đang ở bước nhập tên/số điện thoại/địa chỉ của chốt đơn thì dùng cho bước đó, không thì gửi agent;
  * 3. nút bấm: xác nhận/bỏ qua đề xuất (luồng xác nhận hiện có), các bước chốt đơn, "Đặt đơn".
  * Không bao giờ im lặng với khách: lỗi thì gửi câu xin lỗi. Log ghi kết quả và mã khách đã che.
@@ -329,9 +332,27 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
         // 7. "gặp nhân viên": báo dashboard, bot ngừng tự đặt món (C-WA-6).
         if ((keyword === "human" || choice === "human") && state.mode === "AI") return requestHuman();
         // 8. Nhân viên đang tiếp quản: AI không trả lời, không chạy nút bấm; tin của khách được lưu để nhân viên đọc.
+        // Nhân viên im lặng quá 10 phút thì báo khách một lần, và chỉ lúc đó khách mới tự quay lại với bot được (C-WA-6c).
         if (state.mode === "HUMAN") {
-          await transcribe(turnText);
-          return "human";
+          const lastStaffMessage = (await deps.transcript?.recent?.(userId, 50))?.filter((entry) => entry.sender === "staff").at(-1);
+          const staffActiveAt = [state.takenOverAt ?? "", lastStaffMessage?.createdAt ?? ""].sort().at(-1)!;
+          const silent = !!staffActiveAt && now().getTime() - Date.parse(staffActiveAt) >= STAFF_SILENT_MS;
+          if (!silent || (keyword !== "resume_bot" && choice !== "continue")) {
+            await transcribe(turnText);
+            if (!silent || (state.staffSilentNoticeAt ?? "") > staffActiveAt) return "human";
+            const told: OutboundMessage = { kind: "buttons", text: STAFF_SILENT, buttons: [{ id: BUTTON.channel("continue"), title: STAFF_SILENT_BUTTON }] };
+            if (!(await deliver([...notices, told]))) return "send_failed";
+            await change(() => ({ staffSilentNoticeAt: now().toISOString() }));
+            await deps.transcript?.append(userId, { role: "assistant", content: STAFF_SILENT });
+            return "human";
+          }
+          state = await deps.states.releaseToBot(channel, userId, state.takenOverAt);
+          // Nhân viên vừa tiếp quản lại đúng lúc này: AI vẫn đứng ngoài.
+          if (state.mode === "HUMAN") {
+            await transcribe(turnText);
+            return "human";
+          }
+          await event("RELEASE", "customer");
         }
         // Khách đã gọi nhân viên nhưng chưa ai tiếp quản: chờ, trừ khi khách quay lại với bot.
         if (state.humanRequestedAt) {
