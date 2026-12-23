@@ -701,7 +701,9 @@ test("16 promotion codes (B4): checked by the server at the review, shown in the
   const hint = flat(await say(waId, "mình có mã KFC20 được không"));
   assert.match(hint, new RegExp(`Mã KFC20 \\(Giảm 20%\\) dùng được với giỏ hiện tại, giảm ${vnd(Math.floor(item.price * 0.2))}`));
   assert.match(hint, /bước xem lại đơn/);
-  assert.match(flat(await say(waId, "mã NOPE99")), /Mã NOPE99 chưa dùng được: Mã giảm giá không có sẵn/);
+  const unknown = flat(await say(waId, "mã NOPE99"));
+  assert.match(unknown, /Mã NOPE99 chưa dùng được: Mã giảm giá không có sẵn/);
+  assert.doesNotMatch(unknown, /Đã áp mã/, "a refused code is never announced as applied");
 
   await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
   await say(waId, { id: BUTTON.pickup, title: "Nhận tại quán" });
@@ -711,6 +713,7 @@ test("16 promotion codes (B4): checked by the server at the review, shown in the
 
   const tooSmall = await say(waId, "mã MIN200K");
   assert.match(flat(tooSmall), /Mã MIN200K chưa dùng được: Giỏ chưa đạt giá trị tối thiểu 200\.000đ\./);
+  assert.doesNotMatch(flat(tooSmall), /Đã áp mã/);
   assert.match(flat(tooSmall), new RegExp(`Tổng: ${vnd(item.price)}`), "a refused code leaves the total unchanged");
 
   const applied = await say(waId, "KFC20");

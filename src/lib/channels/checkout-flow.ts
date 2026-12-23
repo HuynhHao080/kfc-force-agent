@@ -81,6 +81,8 @@ function reviewText(draft: CheckoutDraft, quote: ChannelQuote): string {
   ].join("\n");
 }
 
+const appliedNote = (code: string) => `Đã áp mã ${code}, bạn kiểm tra lại tổng tiền nhé.`;
+
 /** Chuyển sang bước còn thiếu hoặc gửi bản xem lại theo báo giá mới nhất. */
 async function advance(ctx: FlowContext, draft: CheckoutDraft, note?: string): Promise<FlowResult> {
   const prefix = note ? note + "\n" : "";
@@ -132,8 +134,11 @@ async function advance(ctx: FlowContext, draft: CheckoutDraft, note?: string): P
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
     // Mã không dùng được: nói lý do của server và báo giá lại không có mã; giỏ và thông tin nhận giữ nguyên.
-    if (error.code.startsWith("PROMOTION_") && draft.promotionCode)
-      return advance(ctx, { ...draft, promotionCode: undefined, review: undefined }, `${prefix}Mã ${draft.promotionCode} chưa dùng được: ${error.message}`);
+    // Mã vừa gõ bị từ chối thì bỏ luôn câu "Đã áp mã", nếu không một tin nói cả hai điều trái nhau.
+    if (error.code.startsWith("PROMOTION_") && draft.promotionCode) {
+      const kept = note === appliedNote(draft.promotionCode) ? "" : prefix;
+      return advance(ctx, { ...draft, promotionCode: undefined, review: undefined }, `${kept}Mã ${draft.promotionCode} chưa dùng được: ${error.message}`);
+    }
     if (error.code === "EMPTY_CART") return { patch: { checkout: null }, replies: [text("Giỏ hàng đang trống. Bạn chọn món trước rồi chốt đơn nhé.")] };
     // Giỏ có món vừa hết: dừng chốt đơn và nói món nào (lời báo đã nêu món và việc khách cần làm). Không đưa nút
     // "Đặt đơn" cho giỏ này, nếu không khách bấm, bị từ chối rồi lại thấy đúng bước xem lại đó.
@@ -304,7 +309,7 @@ export async function checkoutText(ctx: FlowContext, value: string): Promise<Flo
         ? advance(ctx, { ...draft, promotionCode: undefined, review: undefined }, "Đã bỏ mã giảm giá.")
         : advance(ctx, draft, "Đơn này chưa áp mã giảm giá nào.");
     const code = promotionCodeMention(value, { bare: true });
-    if (code) return advance(ctx, { ...draft, promotionCode: code, review: undefined }, `Đã áp mã ${code}, bạn kiểm tra lại tổng tiền nhé.`);
+    if (code) return advance(ctx, { ...draft, promotionCode: code, review: undefined }, appliedNote(code));
   }
   return null;
 }
