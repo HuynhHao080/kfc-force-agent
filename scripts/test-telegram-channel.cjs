@@ -98,6 +98,7 @@ test("06 sender: retries 5xx, stops on 4xx, never logs the token", async () => {
     assert.deepEqual([bad.ok, bad.attempts, bad.errorCode], [false, 1, 403]);
   });
   assert.doesNotMatch(logs, /SYNTHETIC-TOKEN|123456789|hi"/);
+  assert.match(logs, /telegram_send_failed .*"channel":"telegram".*"to":"ID …6789"/);
   assert.match(calls[0], /\/bot123:SYNTHETIC-TOKEN-do-not-log\/sendMessage$/);
 });
 
@@ -174,6 +175,53 @@ test("12 order notice goes only to customers of its own channel", async () => {
   const order = { id: "o1", userId: "wa_" + "a".repeat(32), status: "READY", fulfillment: "pickup" };
   const deps = { channel: "telegram", states: { get: async () => null, recordEvent: async () => {} }, sender: { send: async () => ({ ok: true }) } };
   assert.equal(await notifyOrderStatus(deps, order), "other_channel");
+});
+
+test("12b channel diagnostics use masked chat IDs and keep WhatsApp formatting", async () => {
+  const { createChannelWorker } = require("../src/lib/channels/worker.ts");
+  const { createOutboundGuard } = require("../src/lib/channels/outbound-guard.ts");
+  const { notifyOrderStatus } = require("../src/lib/channels/order-notifications.ts");
+  const at = "2026-12-21T12:00:00.000Z";
+  const state = {
+    channel: "telegram", customerId: "tg_" + "d".repeat(32), externalUserId: "84900000678",
+    mode: "AI", lastInboundAt: at, noticeShownAt: at,
+  };
+  const input = {
+    channel: state.channel, externalUserId: state.externalUserId, externalMessageId: "tg:1",
+    receivedAt: at, kind: "text", text: "Nội dung tổng hợp",
+  };
+  const sender = { send: async () => ({ ok: false }) };
+  const states = {
+    get: async () => state,
+    recordInbound: async () => state,
+    recordEvent: async () => {},
+    update: async (_channel, _customerId, change) => ({ ...state, ...change(state) }),
+  };
+  const deps = {
+    customerId: () => state.customerId, states, sender,
+    commerce: { cart: async () => null },
+    agent: { chat: async () => ({ reply: "Phản hồi tổng hợp" }) },
+    now: () => new Date(at),
+  };
+  const logs = await captureLogs(async () => {
+    const denied = createChannelWorker({ ...deps, inbound: new Set() });
+    assert.equal(await denied.handleTurn([input]), "not_participant");
+    assert.equal(await createChannelWorker(deps).handleTurn([input]), "send_failed");
+    assert.equal(await notifyOrderStatus({ channel: "telegram", states, sender }, {
+      id: "fixture", userId: state.customerId, status: "READY",
+    }), "failed");
+
+    const guard = createOutboundGuard({ transport: sender, now: deps.now });
+    const message = { kind: "text", text: "Tin tổng hợp" };
+    assert.equal((await guard.send({ ...state, externalUserId: "7342", optedOutAt: at }, message)).blocked, "C-WA-3");
+    assert.equal((await guard.send({ ...state, channel: "whatsapp", optedOutAt: at }, message)).blocked, "C-WA-3");
+  });
+  assert.match(logs, /channel_inbound_blocked .*"channel":"telegram".*"from":"ID …0678"/);
+  assert.match(logs, /channel_reply_not_delivered .*"channel":"telegram".*"to":"ID …0678"/);
+  assert.match(logs, /channel_order_notice_failed .*"channel":"telegram".*"to":"ID …0678"/);
+  assert.match(logs, /channel_outbound_blocked .*"channel":"telegram".*"to":"ID \*{3}"/);
+  assert.match(logs, /channel_outbound_blocked .*"channel":"whatsapp".*"to":"\+84\*{6}678"/);
+  assert.doesNotMatch(logs, /84900000678|7342|tổng hợp/);
 });
 
 test("13 poller: forwards in order, keeps the offset of a failed forward", async () => {

@@ -3,7 +3,7 @@ import type { OutboundMessage } from "./types";
 import { orderCode } from "./checkout-flow";
 import { createOutboundGuard, type ChannelTransport } from "./outbound-guard";
 import type { OutboundPolicy } from "./whatsapp/config";
-import { maskExternalId } from "@/lib/privacy";
+import { maskChannelExternalId } from "./identity-display";
 import { channelOfCustomerId, type ChatAppChannel } from "./channel-ids";
 
 /** Giữ để tương thích: cửa sổ 24 giờ nay do Outbound Guard kiểm (C-WA-4). */
@@ -33,7 +33,7 @@ export function orderStatusMessage(order: OrderStatusUpdate): OutboundMessage | 
 /**
  * Báo khách kênh chat (WhatsApp: userId wa_…, Telegram: tg_…) khi đơn đổi trạng thái, qua transport của đúng kênh đó.
  * Tin đi qua Outbound Guard: ngoài 24 giờ (C-WA-4), khách đã "dừng" (C-WA-3) hay ngoài allowlist (C-WA-2) đều bị chặn
- * và ghi OUTBOUND_BLOCKED. Không bao giờ làm hỏng việc chuyển trạng thái: lỗi chỉ được ghi log (số đã che).
+ * và ghi OUTBOUND_BLOCKED. Không bao giờ làm hỏng việc chuyển trạng thái: lỗi chỉ được ghi log (mã khách đã che).
  */
 export async function notifyOrderStatus(
   deps: {
@@ -54,7 +54,9 @@ export async function notifyOrderStatus(
     const sent = await guard.send(state, message);
     if (sent.ok) return "sent";
     if (sent.blocked) return sent.blocked === "C-WA-4" ? "outside_window" : sent.blocked === "C-WA-3" ? "opted_out" : "blocked";
-    console.error("channel_order_notice_failed", JSON.stringify({ status: order.status, to: maskExternalId(state.externalUserId) }));
+    console.error("channel_order_notice_failed", JSON.stringify({
+      status: order.status, channel, to: maskChannelExternalId(channel, state.externalUserId),
+    }));
     return "failed";
   } catch (error) {
     console.error("channel_order_notice_failed", error instanceof Error ? error.name : "unknown");

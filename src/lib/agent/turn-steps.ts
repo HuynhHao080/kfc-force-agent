@@ -33,6 +33,7 @@ export const RULE_LABELS: Record<MonitorRule, string> = {
   "R-REPLY-04": "Bỏ sót điều khách đã nói",
   "R-REPLY-05": "Tự nhận sai danh tính hoặc thương hiệu",
   "R-REPLY-06": "Câu trả lời sai hình thức",
+  "R-REPLY-07": "Kể lại hướng dẫn nội bộ hoặc tên công cụ",
   "R-CART-01": "Chỉ nút xác nhận còn hạn mới đổi được giỏ",
   "R-CART-02": "Giỏ hoặc đề xuất đã đổi, nút cũ hết hiệu lực",
   "R-CART-03": "Giá hoặc tình trạng món đã đổi sau khi đề xuất",
