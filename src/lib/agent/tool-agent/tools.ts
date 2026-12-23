@@ -176,8 +176,11 @@ export interface SearchResult {
   concepts?: string[];
 }
 export interface CartResult { lines: { item_id: string; name: string; quantity: number; unit_price: number; subtotal: number }[]; total: number }
-/** `items`: product names the pending proposal touches. */
-export interface ProposalResult { status: "awaiting_customer_confirmation" | "blocked"; summary: string[]; items: string[]; blocked: string[]; note?: string }
+/**
+ * `items`: product names the pending proposal touches.
+ * `total`: cart total once the customer confirms, for the reply check only; it is never sent to the model.
+ */
+export interface ProposalResult { status: "awaiting_customer_confirmation" | "blocked"; summary: string[]; items: string[]; blocked: string[]; note?: string; total?: number }
 
 /**
  * A past order line as it stands now. `price` is today's price (the only price the model may quote);

@@ -341,6 +341,7 @@ export class ToolAgent {
       catalog: await deps.catalog(),
       proposalPending: await deps.hasPendingProposal(),
       cartItems: cart.lines.map((line) => line.name),
+      cartTotal: cart.total,
       lookedUp: false,
       namedProducts: namedProductFamilies(message),
       ...(deps.activeBudgetVnd ? { activeBudgetVnd: deps.activeBudgetVnd } : {}),
@@ -433,6 +434,7 @@ export class ToolAgent {
             proposal = value;
             evidence.proposalPending = !!value;
             evidence.proposalItems = value?.items;
+            evidence.proposalTotal = value?.total;
             evidence.proposalSummary = value?.summary;
           });
           steps.push(...toolOutcome(use.name, output, deps));
@@ -562,7 +564,8 @@ export class ToolAgent {
         // Local diagnosis (TOOL_AGENT_DEBUG=1): outcome and server reasons only, no customer text.
         if (process.env.TOOL_AGENT_DEBUG === "1")
           console.info("tool_agent_proposal", JSON.stringify({ actions: parsed.data.changes.map((c) => c.action), status: result.status, blocked: result.blocked }));
-        return { data: result };
+        // `undefined` is left out of the JSON: the model reads the same result as before.
+        return { data: { ...result, total: undefined } };
       }
       return { data: { error: `Không có công cụ ${name}.` }, error: true };
     } catch {

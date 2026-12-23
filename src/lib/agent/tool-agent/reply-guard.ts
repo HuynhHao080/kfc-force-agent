@@ -55,6 +55,10 @@ export interface Evidence {
   proposalItems?: string[];
   /** Products already in the customer's cart (a reply may describe the cart after the change). */
   cartItems?: string[];
+  /** Cart total now, in VND, computed by the server. */
+  cartTotal?: number;
+  /** Cart total once the customer confirms the proposal made in this turn, in VND, computed by the server. */
+  proposalTotal?: number;
   /** Whether any tool was called in this turn. Unknown when omitted. */
   lookedUp?: boolean;
   /** Whether propose_cart_change was called in this turn (accepted or blocked). */
@@ -127,6 +131,12 @@ const SOLD_OUT_BEFORE_NAME = /^(?:(?:hien|hien tai|quan|ben minh|da|dang|vua) )*
 const SENTENCE_BOUNDARY = /[!?;\n]+|(?<!\d)\.|\.(?!\d)/;
 /** A sentence that states a cart change (folded text): items named in it must be in the proposal (R-REPLY-04). */
 const CHANGE_CLAIM = / (?:de xuat|chuan bi|vua them|da (?:them|dat|xoa|bo|doi|cap nhat|chuan bi)|gio (?:se|gom|co)) /;
+/** A sentence that suggests something extra (folded text): "bạn thêm được", "có thể chọn thêm", "gợi ý thêm". */
+const SUGGESTS_EXTRA = / (?:them duoc|(?:co the|muon) them|(?:chon|goi|lay|mua) (?:them|duoc)|co the (?:chon|goi|lay|mua)|goi y) /;
+/** "Mình chọn thêm …", "đã lấy thêm …": the bot says it did it, so this is a change, not a suggestion. */
+const BOT_ACTS = / (?:(?:minh|em|toi) (?:(?:se|da|vua|cung|dang|giup) )*(?:them|chon|goi(?! y)|lay|mua|doi|dat)|(?:da|vua) (?:chon|goi(?! y)|lay|mua)) /;
+/** The button confirms the proposal only, so a sentence that mentions pressing it is never a mere suggestion. */
+const PRESS_BUTTON = / (?:bam|nhan nut|xac nhan) /;
 const PRODUCT_OFFER = /^(?:(?:ban|minh|hay) )?(?:co the (?:chon|thu|lay)|goi y(?: thu)?|thu(?: dung)?|chon) (.+)$/;
 const UNITS = "phan|lon|ly|chai|hop|mieng|cai|suat|mon";
 const COUNT_BEFORE_NAME = new RegExp(
@@ -330,6 +340,10 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
   // was blocked as naming items outside the proposal, although the prompt asks for exactly that. Items offered in the
   // question and the lines after it do not count, unless that sentence states a change; earlier lines always count.
   const claimedIds: string[] = [];
+  // Telegram 23/12: "đổi sang Burger Tôm …, còn dư 15.000 ₫. Bạn thêm được: - Pepsi …" was blocked the same way. Items in a
+  // sentence that suggests something extra, or in the bullets right under it, are checked separately at the end.
+  const suggestions: { id: string; cost: number }[] = [];
+  let suggestionList = false;
   const question = text.indexOf("?");
   const choiceFrom = question < 0 ? Infinity : Math.max(...[".", "!", ";", "\n"].map((mark) => text.lastIndexOf(mark, question))) + 1;
   let cursor = 0;
@@ -342,7 +356,14 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
     if (at >= 0) cursor = at + sentence.length;
     const offered = at >= choiceFrom && !CHANGE_CLAIM.test(original);
     const hits = findHits(original, names);
-    if (!offered) for (const hit of hits) if (hit.item.available) claimedIds.push(hit.item.id);
+    const changes = [CHANGE_CLAIM, BOT_ACTS, PRESS_BUTTON].some((pattern) => pattern.test(original));
+    if (sentence.trim() && !BULLET.test(sentence)) suggestionList = !changes && SUGGESTS_EXTRA.test(original) && sentence.trimEnd().endsWith(":");
+    const suggested = !changes && (BULLET.test(sentence) ? suggestionList : SUGGESTS_EXTRA.test(original));
+    if (!offered) hits.forEach(({ item, at: start }, index) => {
+      if (!item.available) return;
+      if (!suggested) claimedIds.push(item.id);
+      else suggestions.push({ id: item.id, cost: item.price * (quantityJustBefore(original.slice(hits[index - 1]?.end ?? 0, start)) ?? 1) });
+    });
     const offer = evidence.brandRestricted && singleOffer(sentence);
     if (offer && !hits.length && !offeredNames.has(offer) &&
         !offer.split(" ").every((word) => LIST_WORDS.has(word) || /^(?:tuong|tu|gan|giong)$/.test(word)))
@@ -526,18 +547,37 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
   if (evidence.budgetVnd !== undefined) {
     const total = listedTotals.length === 1 && quotedTotals.reduce((sum, quote) => sum + quote, 0) === listedTotals[0]
       ? listedTotals[0] : quotedTotals.length === 1 && referencedIds.length === 1 ? quotedTotals[0] : undefined;
+    // Telegram 23/12: "còn dư 15.000 ₫" followed by two suggestions was blocked, because the total was guessed from the
+    // items named in the reply. The server knows the total: the cart, or the cart after the proposal made in this turn.
+    const serverTotal = evidence.proposalTotal ?? evidence.cartTotal;
+    const left = serverTotal ? evidence.budgetVnd - serverTotal : undefined;
+    const counted = new Set([...(evidence.proposalItems ?? []), ...(evidence.cartItems ?? [])].map(normalizeVietnamese));
+    let extraNamed = false;
     for (const sentence of sentences) {
       const folded = normalizeVietnamese(separateNumbers(sentence));
+      const padded = ` ${folded} `;
+      // Items that are not in that total yet: naming one before the amount means its price is taken off too.
+      const extras = findHits(padded, names).filter((hit) => !counted.has(hit.item.key));
       for (const match of folded.matchAll(REMAINDER)) {
         const after = folded.slice(match.index + match[0].length);
         const amount = amounts(after).find(({ at }) => at === 0)?.value ?? (/^0\b/.test(after) ? 0 : undefined);
         if (amount === undefined) continue;
-        const remaining = total === undefined ? undefined : evidence.budgetVnd - total;
+        const before = extras.filter((hit) => hit.end <= match.index + 1);
+        const [extra] = before;
+        const known = left === undefined ? undefined
+          : !before.length && !extraNamed ? left
+          : before.length === 1 && (!extraNamed || BULLET.test(sentence))
+            ? left - extra.item.price * (quantityJustBefore(padded.slice(0, extra.at)) ?? 1) : undefined;
+        if (known !== undefined && known >= 0 && amount === known) continue;
+        const quoted = total === undefined ? undefined : evidence.budgetVnd - total;
+        if (quoted !== undefined && quoted >= 0 && amount === quoted) continue;
+        const remaining = known !== undefined && known >= 0 ? known : quoted;
         if (remaining === undefined || remaining < 0)
           fail("R-REPLY-01", "Chưa có tổng phù hợp để tính số tiền còn dư. Kiểm tra lại tên món, số lượng và giá hoặc bỏ số tiền còn dư.");
-        else if (amount !== remaining)
+        else
           fail("R-REPLY-01", `Số tiền còn dư theo ngân sách khách và giá thực đơn là ${remaining.toLocaleString("vi-VN")} ₫.`);
       }
+      if (extras.length) extraNamed = true;
     }
   }
   // 08/12 (CV-42): "2 gà rán, 1 pepsi vừa với 1 phần khoai lắc" proposed the first two and never mentioned khoai lắc.
@@ -569,7 +609,17 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
     const allowed = new Set([...evidence.proposalItems, ...(evidence.cartItems ?? []), ...(evidence.pendingChoices ?? []).flatMap((choice) => choice.options)]
       .map((name) => normalizeVietnamese(name)));
     const byId = new Map(evidence.catalog.map((item) => [item.id, item.name]));
-    const outside = [...new Set(claimedIds)].map((id) => byId.get(id) ?? "").filter((name) => name && !allowed.has(normalizeVietnamese(name)));
+    const isOutside = (name: string) => !!name && !allowed.has(normalizeVietnamese(name));
+    const claimed = new Set(claimedIds.map((id) => normalizeVietnamese(byId.get(id) ?? "")));
+    // Suggestions are fine next to a proposal the reply describes: every item it adds, or an item it touches when it adds none.
+    const described = added.size ? [...added.keys()].every((name) => claimed.has(name))
+      : evidence.proposalItems.some((name) => claimed.has(normalizeVietnamese(name)));
+    const outside = [...new Set(described ? claimedIds : [...claimedIds, ...suggestions.map(({ id }) => id)])].map((id) => byId.get(id) ?? "").filter(isOutside);
+    const budget = evidence.activeBudgetVnd ?? evidence.budgetVnd;
+    const spare = budget === undefined || evidence.proposalTotal === undefined ? undefined : Math.max(0, budget - evidence.proposalTotal);
+    const tooDear = !described || spare === undefined ? [] : [...new Set(suggestions.filter(({ cost }) => cost > spare).map(({ id }) => byId.get(id) ?? ""))].filter(isOutside);
+    if (tooDear.length)
+      fail("R-REPLY-04", `Gợi ý thêm ${tooDear.map((name) => `"${name}"`).join(", ")} vượt ngân sách khách đã nêu: sau đề xuất chỉ còn ${spare!.toLocaleString("vi-VN")} ₫. Chỉ gợi ý món từ số tiền đó trở xuống, hoặc nói rõ không còn món nào vừa.`);
     if (outside.length)
       fail("R-REPLY-04", `Câu trả lời nhắc ${outside.map((name) => `"${name}"`).join(", ")} nhưng đề xuất vừa tạo chỉ gồm ${evidence.proposalItems.map((name) => `"${name}"`).join(", ")}. Sửa đề xuất (gọi lại propose_cart_change với đúng item_id) hoặc sửa câu trả lời cho khớp đề xuất.`);
   }
