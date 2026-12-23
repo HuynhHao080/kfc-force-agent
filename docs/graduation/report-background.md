@@ -1,6 +1,6 @@
 # Bản nháp chương 2: Cơ sở kỹ thuật và liên quan
 
-Bản nháp để sinh viên biên tập lại theo lời của mình. Chương này giải thích các khái niệm mà chương 3 và 4 dùng tới. Theo [đề cương báo cáo](report-outline.md), tài liệu SDK không thay cho tổng quan nghiên cứu: phần **2.10 Nghiên cứu liên quan** để trống cho sinh viên tự chọn, đọc và phân tích bài báo phù hợp. Chỗ ghi **[BỔ SUNG]** là phần cần thêm nguồn hoặc nội dung.
+Bản nháp để sinh viên biên tập lại theo lời của mình. Chương này giải thích các khái niệm mà chương 3 và 4 dùng tới. Mục 2.10 đối chiếu các nghiên cứu về gọi công cụ và đánh giá agent, cùng dự án One Team mà nhóm tham khảo khi chọn đề tài.
 
 ## 2.1 Model ngôn ngữ lớn và tool use
 
@@ -69,32 +69,29 @@ WhatsApp Cloud API của Meta cho doanh nghiệp nhận và gửi tin qua HTTP [
 ## 2.8 Hạ tầng AWS
 
 - **Amazon Bedrock:** dịch vụ gọi model qua API; đề tài dùng `InvokeModel` [4] với một inference profile toàn cầu cho Haiku 4.5.
-- **EC2, EBS, CloudFront:** máy ảo chạy ứng dụng, ổ đĩa giữ dữ liệu, mạng phân phối nội dung đứng trước máy chủ và là cổng vào duy nhất.
+- **EC2, EBS, CloudFront:** máy ảo chạy ứng dụng, ổ đĩa giữ dữ liệu và CloudFront tiếp nhận HTTPS từ trình duyệt. Chi tiết kết nối đến máy chủ ở mục 4.9.
 - **Secrets Manager:** lưu mật khẩu quản trị, khoá phiên, token WhatsApp; ứng dụng đọc lúc khởi động, không ghi vào mã nguồn.
 - **CloudFormation và change set:** khai báo toàn bộ hạ tầng bằng template; change set cho xem trước các thay đổi trước khi thực hiện.
 - **Systems Manager (SSM):** gửi lệnh tới máy chủ mà không mở cổng SSH.
 
 ## 2.9 Đánh giá hệ thống dùng model ngôn ngữ
 
-- **Bộ kiểm tra giữ riêng (held-out):** câu dùng để đo không được dùng để sửa hệ thống; nếu đã dùng để sửa thì kết quả đo lại trên bộ đó không còn khách quan (rò rỉ dữ liệu).
+- **Bộ kiểm tra giữ riêng (held-out):** khoá bộ câu trước lượt đo đầu. Khi nhóm đã xem lỗi và sửa hệ thống, dùng bộ câu mới để đo bản sửa. Lượt chạy lại chính bộ cũ dùng để kiểm tra hồi quy.
 - **Chỉ số theo tầng:** hiểu ý định (Intent), nhận đúng món và số lượng (Entity), đề xuất đúng thao tác giỏ (Cart Operation), hoàn thành tác vụ (Task Completion), lỗi giao dịch (Transaction Error), đơn trái phép (Unauthorized Order) và độ trễ (Latency).
-- **Baseline:** một thiết kế đơn giản hơn chạy trên cùng model và cùng dữ liệu, để biết phần nào của kết quả là do thiết kế chứ không do model.
+- **Baseline:** một thiết kế đơn giản hơn chạy trên cùng model và cùng dữ liệu. Chênh lệch điểm phản ánh cả nhóm thay đổi về công cụ, luật và quy trình xác nhận. Đo tác động riêng từng thành phần cần thêm thí nghiệm.
 - **Model trả lời khác nhau giữa các lần chạy**, nên một ca chạy một lần chỉ cho thấy xu hướng; muốn kết luận chắc hơn phải chạy lặp.
 
 ## 2.10 Nghiên cứu liên quan
 
-[BỔ SUNG — sinh viên tự chọn, đọc và phân tích.] Gợi ý các hướng nên tìm, mỗi hướng chọn một đến hai bài báo đã được bình duyệt và đối chiếu với đề tài:
+**Gọi công cụ.** ReAct của Yao và cộng sự xen kẽ suy luận với hành động để model lấy thông tin mới và tiếp tục tác vụ [8]. Toolformer của Schick và cộng sự dùng phương pháp tự giám sát để huấn luyện model chọn API, tham số và cách dùng kết quả [9]. Đề tài dùng khả năng gọi công cụ sẵn có của Haiku 4.5. Ứng dụng khai báo công cụ, kiểm dữ liệu trả về và yêu cầu khách xác nhận trước khi ghi. Nhật ký của nhóm lưu tên công cụ và mã luật, nên có thể truy ngược vì sao một đề xuất bị giữ lại.
 
-- Agent dùng model ngôn ngữ kết hợp suy luận và gọi công cụ (ví dụ hướng "ReAct" của Yao và cộng sự, hay "Toolformer" của Schick và cộng sự; kiểm tra lại thông tin xuất bản trước khi trích).
-- Đối thoại hướng tác vụ (task-oriented dialogue) và hiểu ý định, nhận thực thể cho tiếng Việt.
-- An toàn khi model thao tác dữ liệu: xác nhận của người dùng, giới hạn quyền của công cụ, prompt injection.
-- Phương pháp đánh giá agent dùng công cụ.
+**Đánh giá agent theo tác vụ.** τ-bench mô phỏng người dùng hội thoại với agent có API và quy tắc nghiệp vụ. Tác giả so trạng thái cuối của cơ sở dữ liệu với trạng thái mong đợi và dùng pass^k để đánh giá độ ổn định qua nhiều lần chạy [10]. Đề tài cũng kiểm kết quả dựa trên trạng thái giỏ và tách riêng luồng đặt đơn đến bảng bếp. Bộ tiếng Việt của nhóm chạy mỗi ca một lần nên kết quả chương 5 chỉ mô tả các lượt đó.
 
-Khi viết, nêu rõ đề tài giống và khác các nghiên cứu đó ở đâu; không trình bày đóng góp kỹ thuật của đề tài như một thuật toán mới.
+**Dự án tham khảo ở FCAJ.** One Team trình bày KFCBot, trợ lý đặt món trên Zalo và WhatsApp [11]. Danh mục dự án FCAJ liệt kê Bedrock AgentCore, API Gateway, Lambda, SQS, Step Functions và DynamoDB [12]. Nhóm lấy ý tưởng đặt món qua hội thoại và tự cài hệ thống phục vụ khóa luận, với Next.js một tiến trình, Bedrock và bảng bếp. Phần nhóm đánh giá là cơ chế tách đề xuất khỏi thao tác ghi, gồm kiểm tra giá, xác nhận của khách và đặt đơn có idempotency. Tài liệu One Team dùng để đối chiếu phạm vi và kiến trúc. So sánh thực nghiệm trong chương 5 dùng baseline do nhóm dựng trên cùng bộ câu.
 
-## Tài liệu tham khảo (nguồn kỹ thuật)
+## Tài liệu tham khảo
 
-Các nguồn 1–4 lấy từ [references.md](references.md); nguồn 6–7 đã kiểm tra mở được ngày 20/12/2026. Khi nộp, chuyển sang kiểu trích dẫn của trường và ghi ngày truy cập.
+Các nguồn 1–7 là tài liệu kỹ thuật. Nguồn 8–10 là công trình về agent. Nguồn 11–12 là thông tin công khai về dự án tham khảo.
 
 1. Next.js — Route Handlers. https://nextjs.org/docs/app/getting-started/route-handlers
 2. Node.js — crypto (scrypt, HMAC, timingSafeEqual). https://nodejs.org/api/crypto.html
@@ -103,3 +100,8 @@ Các nguồn 1–4 lấy từ [references.md](references.md); nguồn 6–7 đã
 5. Meta — WhatsApp Cloud API. https://developers.facebook.com/docs/whatsapp/cloud-api
 6. Anthropic — Tool use with Claude. https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview ; AWS — Anthropic Claude Messages API trên Amazon Bedrock. https://docs.aws.amazon.com/bedrock/latest/userguide/model-parameters-anthropic-claude-messages.html
 7. AWS — Updating stacks using change sets (CloudFormation). https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/using-cfn-updating-stacks-changesets.html ; AWS — What is AWS Secrets Manager? https://docs.aws.amazon.com/secretsmanager/latest/userguide/intro.html
+8. Yao, S. và cộng sự (2023). [ReAct: Synergizing Reasoning and Acting in Language Models](https://iclr.cc/virtual/2023/poster/11003). ICLR 2023.
+9. Schick, T. và cộng sự (2023). [Toolformer: Language Models Can Teach Themselves to Use Tools](https://proceedings.neurips.cc/paper/2023/hash/d842425e4bf79ba039352da0f658a906-Abstract-Conference.html). NeurIPS 2023.
+10. Yao, S., Shinn, N., Razavi, P. và Narasimhan, K. (2024). [τ-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains](https://arxiv.org/abs/2406.12045). Bản công bố trên arXiv.
+11. Trường Đại học FPT (2026). [Sinh viên Trường Đại học FPT chinh phục Top 1 tại Agentic AI Build Week 2026](https://daihoc.fpt.edu.vn/hcm/sinh-vien-truong-dai-hoc-fpt-chinh-phuc-top-1-tai-agentic-ai-build-week-2026).
+12. AWS FCAJ. [Learning roadmap, mục Agentic Ordering for KFC Vietnam](https://awsfcaj.com/roadmap). Danh mục dự án công khai.

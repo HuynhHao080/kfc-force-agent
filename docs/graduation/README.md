@@ -19,7 +19,7 @@ Hồ sơ này bám theo mã nguồn và kết quả chạy của KFC Force Agent
 | [Khung báo cáo](report-outline.md)      | Cấu trúc chương để sinh viên biên tập                       |
 | [Bản nháp chương giới thiệu](report-introduction.md) | Chương 1: đặt vấn đề, mục tiêu, câu hỏi đánh giá, phạm vi, phương pháp, kết quả chính |
 | [Bản nháp chương cơ sở kỹ thuật](report-background.md) | Chương 2: model ngôn ngữ và tool use, kiểm soát agent, nhất quán dữ liệu, web, WhatsApp, AWS, cách đánh giá; mục nghiên cứu liên quan để sinh viên bổ sung |
-| [Bản nháp chương phân tích và thiết kế](report-design.md) | Chương 3: tác nhân, yêu cầu, use case, ma trận quyền, kiến trúc, agent và 24 luật, xác nhận, giỏ nhất quán, đặt đơn, máy trạng thái, khoá, dữ liệu, đường đi khi lỗi |
+| [Bản nháp chương phân tích và thiết kế](report-design.md) | Chương 3: tác nhân, yêu cầu, use case, ma trận quyền, kiến trúc, agent và 25 luật, xác nhận, giỏ nhất quán, đặt đơn, máy trạng thái, khoá, dữ liệu, đường đi khi lỗi |
 | [Bản nháp chương cài đặt](report-implementation.md) | Chương 4: công nghệ, cấu trúc mã, agent và tool, đặt đơn, kênh WhatsApp, quản trị, lưu trữ, triển khai AWS |
 | [Bản nháp chương đánh giá](report-evaluation.md) | Chương 5: bộ giữ riêng, 7 chỉ số, so với baseline, giới hạn |
 | [Bản nháp chương kết luận](report-conclusion.md) | Chương 6: đối chiếu mục tiêu với bằng chứng, trả lời câu hỏi đánh giá, đóng góp, giới hạn, hướng phát triển |

@@ -6,11 +6,13 @@ const { tmpdir } = require("node:os");
 const assert = require("node:assert/strict");
 const { once } = require("node:events");
 const { smokeWhatsAppKitchen, whatsAppSmokeEnv } = require("./smoke-whatsapp-kitchen.cjs");
+const { smokeTelegramOrderNotices, startTelegramSmokeBot } = require("./smoke-telegram-order-notices.cjs");
 const dataDirectory = mkdtempSync(path.join(tmpdir(), "kfc-smoke-"));
 const graphFile = path.join(dataDirectory, "synthetic-graph.ndjson");
 const base = "http://localhost:3197";
 const adminPassword = `Test-${crypto.randomUUID()}`;
 let server;
+let telegramBot;
 let output = "";
 let checks = 0;
 async function check(label, run) {
@@ -33,6 +35,7 @@ async function start() {
         LOCAL_DATA_DIR: dataDirectory,
         ADMIN_PASSWORD: adminPassword,
         ...whatsAppSmokeEnv(graphFile),
+        ...telegramBot?.env,
       },
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
@@ -93,11 +96,18 @@ async function request(cookie, route, method = "GET", body, headers = {}) {
 }
 async function main() {
   try {
+    telegramBot = await startTelegramSmokeBot();
     await start();
     const checkWhatsApp = () => check("WhatsApp item changes and explicit confirmation produce one correct kitchen order", () =>
       smokeWhatsAppKitchen({ base, request, adminPassword, graphFile }));
+    const checkTelegram = () => check("Telegram order notifications follow kitchen transitions despite a slow send", () =>
+      smokeTelegramOrderNotices({ base, request, adminPassword, bot: telegramBot }));
     if (process.argv.includes("--whatsapp-kitchen")) {
       await checkWhatsApp();
+      return;
+    }
+    if (process.argv.includes("--telegram-order-notices")) {
+      await checkTelegram();
       return;
     }
     const alice = await guest();
@@ -286,7 +296,8 @@ async function main() {
         assert.match(title, /Force Agent Demo/);
         assert.doesNotMatch(title, /KFC/, "C-BR: the page is not branded as KFC");
         for (const phrase of ["không phải kênh chính thức của KFC Việt Nam", "xóa dữ liệu", "dừng", "gặp nhân viên",
-          "tối đa 90 ngày", "Meta (WhatsApp Business Platform)", "Amazon Bedrock", "từ 18 tuổi trở lên", "Summary in English"])
+          "tối đa 90 ngày", "Meta (WhatsApp Business Platform)", "Amazon Bedrock", "từ 18 tuổi trở lên", "Summary in English",
+          "<strong>Telegram</strong>", "tên hiển thị và mã cuộc trò chuyện Telegram", "máy tính của một thành viên nhóm", "Trên website demo chưa có lệnh"])
           assert.ok(html.includes(phrase), "policy mentions: " + phrase);
       },
     );
@@ -3146,6 +3157,15 @@ async function main() {
       }
       assert.equal((await fetch(base + "/api/admin/kitchen", { method: "POST", headers: { Cookie: kitchenStaff } })).status, 405);
     });
+    await check("AI monitor is staff-only, read-only, no-store and says when the tool agent is off", async () => {
+      assert.equal((await request("", "/api/admin/agent-turns")).status, 401);
+      assert.equal((await request(cancellationOwner, "/api/admin/agent-turns")).status, 401);
+      const response = await fetch(base + "/api/admin/agent-turns", { headers: { Cookie: kitchenStaff } });
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get("cache-control"), /private, no-store/);
+      assert.deepEqual(await response.json(), { active: false, turns: [] });
+      assert.equal((await fetch(base + "/api/admin/agent-turns", { method: "POST", headers: { Cookie: kitchenStaff } })).status, 405);
+    });
     await check("kitchen lanes follow pickup and delivery workflows, filter consistently and survive restart", async () => {
       const owner = await guest(), available = (await request(owner, "/api/menu")).data.items[0], placed = [];
       const initial = (await request(kitchenStaff, "/api/admin/kitchen")).data;
@@ -3524,11 +3544,16 @@ async function main() {
       assert.equal((await request(owner, "/api/cart")).data.items[0].quantity, 2);
     });
     await checkWhatsApp();
+    await checkTelegram();
     console.log(
       `${checks} HTTP integration checks passed, including local persistence across restart. No AWS calls. Data: ${dataDirectory}`,
     );
   } finally {
-    await stop();
+    try {
+      await stop();
+    } finally {
+      await telegramBot?.close();
+    }
   }
 }
 main().catch((error) => {

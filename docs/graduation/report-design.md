@@ -42,7 +42,7 @@ Kênh WhatsApp bổ sung các yêu cầu tuân thủ ghi trong [bảng tuân th�
 
 **Yêu cầu phi chức năng và giới hạn.**
 
-- An toàn giao dịch quan trọng hơn tốc độ: chấp nhận agent trả lời chậm hơn (trung vị khoảng 3,7 giây so với 1,1 giây của baseline, xem chương 5) để không có giỏ sai hay đơn trái phép.
+- Xác nhận giao dịch làm tăng độ trễ. Trên v7, trung vị phản hồi là 3,7 giây ở hệ thống đề xuất và 1,1 giây ở baseline. Hệ thống ghi nhận 0/29 lượt đổi giỏ khi chưa xác nhận. Bước đặt đơn được kiểm thử riêng ở chương 5.
 - Tái lập: test và CI chạy bằng model giả, không cần tài khoản cloud.
 - Chưa có số đo chứng minh tải lớn, độ sẵn sàng hay khả năng phục vụ khách thật; hệ thống chạy một tiến trình.
 
@@ -148,7 +148,7 @@ Agent được tổ chức theo ba lớp (chi tiết ở [kiến trúc](architec
 | Đặt đơn | Không làm được | Chỉ khi khách bấm Đặt đơn ở bản xem lại |
 | Câu trả lời | Viết câu trả lời | Reply guard kiểm trước khi gửi |
 
-**Bảng 24 luật** (chi tiết ở [business-rules.md](../business-rules.md)), mỗi luật có mã, đoạn code và test tương ứng:
+**Bảng 25 luật** (chi tiết ở [business-rules.md](../business-rules.md)), mỗi luật có mã, đoạn code và test tương ứng:
 
 | Nhóm | Số luật | Ý chính |
 |---|---|---|
@@ -159,7 +159,7 @@ Agent được tổ chức theo ba lớp (chi tiết ở [kiến trúc](architec
 | R-CHECKOUT | 4 | Đặt lại cùng khoá trả cùng đơn; chụp giá; giỏ đổi sau bước xem lại thì phải xem lại; mã giảm giá do server kiểm |
 | R-ORDER | 2 | Thứ tự trạng thái; khách chỉ huỷ khi còn CONFIRMED |
 | R-GATE | 1 | Thứ tự khoá cố định; không gọi model khi đang giữ khoá cửa hàng |
-| R-REPLY | 6 | Câu trả lời khớp dữ liệu tool; không nói đã thêm khi chưa xác nhận; tra trước khi khẳng định; đủ ý; đúng danh tính; đúng hình thức |
+| R-REPLY | 7 | Câu trả lời khớp dữ liệu tool; không nói đã thêm khi chưa xác nhận; tra trước khi khẳng định; đủ ý; đúng danh tính; đúng hình thức; không kể lại hướng dẫn nội bộ |
 | R-SCOPE | 1 | Chỉ phục vụ đặt món |
 
 ## 3.8 Đề xuất và xác nhận

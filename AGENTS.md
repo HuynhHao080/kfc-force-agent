@@ -64,4 +64,4 @@ Khi lệnh yêu cầu phá hoại, thiếu file/branch, hoặc đổi API/schema
 
 Sửa code, template, tài liệu và test offline trong task không cần hỏi lại từng bước. Yêu cầu chung “hoàn thiện project” không cấp quyền tự triển khai hoặc gọi AI trả phí.
 Chỉ người được nhóm giao phụ trách release thực hiện AWS writes/inference theo tài khoản, vùng, resource, ngân sách và số lượt đã được duyệt. Khi đã duyệt đủ phạm vi thì tiếp tục trong phạm vi đó, không hỏi lặp; thay đích/tăng chi phí/phạm vi phải xác nhận lại. Không chia sẻ IAM keys qua repo/chat; mỗi người dùng credentials riêng nếu thực sự cần.
-Đọc [AWS readiness](docs/graduation/aws-readiness.md) trước công việc cloud; không tự execute Change Set, retry canary hoặc xoá tài nguyên/dữ liệu. Hiện tài liệu ghi chuẩn bị pilot, chưa phải bằng chứng deploy.
+Đọc [AWS readiness](docs/graduation/aws-readiness.md) trước công việc cloud; không tự execute Change Set, retry canary hoặc xoá tài nguyên/dữ liệu. Tài liệu đó ghi bản đang chạy và các lần phát hành đã duyệt; lần phát hành trước không phải là phê duyệt cho lần sau.

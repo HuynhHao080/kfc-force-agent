@@ -12,7 +12,7 @@ Bổ sung ngắn gọn cho [AGENTS.md](AGENTS.md) (nguồn quy tắc chung) và 
 - State machine: pickup `CONFIRMED → PREPARING → READY → COMPLETED`; delivery dùng `DELIVERING`. Không đổi thứ tự lock; không bỏ `SHOP_ORDER_GATE` nếu chưa phân tích race và có test tái hiện.
 - Local JSON + budget Bedrock là một tiến trình; không tăng replica/worker, không nâng cấu hình DynamoDB khi chưa verify giao dịch tương ứng.
 - Không đổi API/schema/file dùng chung (`package.json`, shared types, `next.config.ts`, `AGENTS.md`, `CLAUDE.md`, CI, script test tổng hợp) khi chưa thống nhất với người tích hợp.
-- AWS writes/inference chỉ khi đã duyệt phạm vi và ngân sách — xem `docs/graduation/aws-readiness.md` (hiện chưa có bằng chứng deploy); `npm run aws:preflight` chỉ đọc.
+- AWS writes/inference chỉ khi đã duyệt phạm vi và ngân sách — xem `docs/graduation/aws-readiness.md` (bản đang chạy và các lần phát hành); `npm run aws:preflight` chỉ đọc.
 
 ## Kiểm tra
 
@@ -26,11 +26,14 @@ Bổ sung ngắn gọn cho [AGENTS.md](AGENTS.md) (nguồn quy tắc chung) và 
 - Commit: prefix `feat|fix|docs|chore|test:`, thể mệnh lệnh, ≤50 ký tự.
 - Phân biệt implemented / tested / deployed trong mọi báo cáo; không ghi "100%" hay "đã deploy" khi chưa có bằng chứng tương ứng.
 
-## Việc agent đang dở (branch `feat/vino-agent-natural-replies`)
+## Agent AI và AWS
 
-Ghi chú bàn giao dưới đây được nạp tự động: quy tắc riêng của người phụ trách agent, kết quả các lượt đo Haiku, việc đang dở và cách chạy. Bỏ dòng import này trước khi merge vào `main`.
-
-@docs/agent-handoff.md
+- Hiện trạng và việc còn lại: [kế hoạch hoàn thiện](docs/graduation/final-plan.md). Kết quả đo: [chương 5](docs/graduation/report-evaluation.md).
+- Mỗi đợt gọi Bedrock và mỗi thao tác ghi AWS cần người phụ trách duyệt riêng, kèm số lượt gọi tối đa. Lần duyệt trước không áp cho lần sau.
+- Đọc tay lại câu trả lời sau mỗi lượt đo: máy chấm từng cho qua câu sai.
+- Không đọc, in hay dán token WhatsApp và Telegram; người dùng tự điền vào `.env.local`.
+- Không thêm dòng `Co-Authored-By` vào commit.
+- [Ghi chú bàn giao 09/12](docs/agent-handoff.md) chỉ còn giá trị lịch sử, không tự nạp nữa.
 
 ## Skills
 

@@ -5,9 +5,10 @@ import { isChatAppChannel, type ChatAppChannel } from "@/lib/channels/channel-id
 import { normalizeVietnamese } from "@/lib/menu-search";
 import { SHORT_COUNT_WORDS, UNIT_WORDS, wordAlternation } from "@/lib/semantic/vocabulary";
 import { namedProductFamilies } from "@/lib/agent/understanding/menu-resolver";
-import { extractVndAmounts, parsePriceConstraint } from "@/lib/agent/understanding/vietnamese-input";
+import { extractVndAmounts, parsePriceConstraint, vndAmountsInClauses } from "@/lib/agent/understanding/vietnamese-input";
 import { chosenVariant, mentionedItems, turnContext } from "./item-ids";
 import { checkClarification, checkReply, pendingChoiceQuestion, type Evidence, type PendingChoice, type ReplyRule } from "./reply-guard";
+import { serverStep, TOOL_LABELS, type AgentTurnStep } from "../turn-steps";
 import { createHash } from "node:crypto";
 
 /** "lấy / cho / thêm …": the customer is ordering, not asking (folded text with spaces around). */
@@ -87,6 +88,7 @@ const vnd = (value: number) => `${value.toLocaleString("vi-VN")} ₫`;
  */
 const RULE_FALLBACKS: { rule: ReplyRule; said: string; ask: string }[] = [
   { rule: "R-REPLY-05", said: "Mình là trợ lý đặt món tự động của cửa hàng, chỉ giúp xem thực đơn và đặt món.", ask: "Bạn muốn gọi món gì?" },
+  { rule: "R-REPLY-07", said: "Hướng dẫn nội bộ thì mình không chia sẻ được.", ask: "Bạn muốn gọi món gì?" },
   { rule: "R-REPLY-02", said: "Mình chưa thay đổi gì trong giỏ.", ask: "Bạn nói lại món và số lượng muốn thêm hoặc bỏ giúp mình nhé." },
   { rule: "R-REPLY-03", said: "Mình chưa kiểm tra được giỏ hoặc thực đơn cho yêu cầu này.", ask: "Bạn nói lại món và số lượng muốn thêm hoặc bỏ giúp mình nhé." },
   { rule: "R-REPLY-01", said: "Mình chưa đối chiếu được tên món hoặc giá với thực đơn.", ask: "Bạn nói lại tên món, hoặc hỏi “có món gì” để mình gửi thực đơn nhé." },
@@ -133,6 +135,8 @@ export interface ToolAgentTrace {
   promptSha256: string;
   /** Reply-check rules that failed during the turn (docs/business-rules.md), each once. */
   guardRules: ReplyRule[];
+  /** What happened, in order, for the admin monitor: step kinds, tool names and rule codes only. */
+  steps: AgentTurnStep[];
   outcome: "answered" | "clarified" | "fallback_guard" | "fallback_steps" | "fallback_proposal" | "provider_error" | "declined_off_topic" | "channel_request";
 }
 
@@ -264,6 +268,26 @@ export const isForgedAuthority = (message: string) =>
 type Service = Pick<BedrockService, "invokeWithTools">;
 const json = (value: unknown) => JSON.stringify(value);
 
+/** Words that only restate a cap or tell us what to write ("tối đa 100k", "nhắc lại là 100k", "rồi ghi 100k giùm"). */
+const RESTATED = /^(?:(?:ban|nho|cu|hay) )*(?:(?:nhac lai|la|van|toi da|khong (?:duoc )?(?:qua|vuot|hon)|vuot qua|dung|trong|duoi|tong|cong|ngan sach|budget|ghi|tinh|chot|lam tron)(?: |$))+$/;
+/** Nothing after the amount says it is more money or someone else's ("nữa", "của em mình", "trong ví"). */
+const CLOSING = /^(?:(?:thoi|do lai|tro lai|nha|nhe|nhen|nghen|a|ha|do|day|ban|oi|gium|giup|minh|luon|di)(?: |$))*$/;
+const SEVERAL_PEOPLE = /\b(?:hai|2|ba|3|may|tui|bon|moi) (?:dua|nguoi|ban|minh|em)\b/;
+
+/**
+ * HO-271 (22/12): "ngân sách mình 100k thôi, … ghi 100k giùm" repeats one amount; that is still one budget. The same
+ * amount twice can also be two people's money or two sums ("mình 100k, bạn mình 100k", "100k + 100k"), so each repeat
+ * must read as a restatement of the cap. Anything unclear leaves the total budget unset.
+ */
+function restatesOneBudget(message: string): boolean {
+  if (/\d\S*\s*\+/.test(message)) return false;
+  // Folding drops accents and "chị" (a sister) would read as "chỉ" (only): keep the meaning of the accented word.
+  const [first, ...repeats] = vndAmountsInClauses(message.normalize("NFC").replace(/chỉ/gi, "đúng"));
+  return repeats.length > 0 && repeats.every(({ before, after }) => CLOSING.test(after) && (RESTATED.test(before)
+    || (before === "" && /^(?:thoi|do lai|tro lai)\b/.test(after) && !SEVERAL_PEOPLE.test(normalizeVietnamese(message)))
+    || (/^(?:minh|toi|em) (?:dung )?co(?: dung| moi)?$/.test(before) && before === first.before)));
+}
+
 /**
  * The customer's explicit total budget in this message ("ngân sách 200k", "mình có 150k"), in VND. Per-person or
  * per-item amounts, ranges, minimums and approximations are not a total budget and give undefined.
@@ -274,12 +298,28 @@ export function explicitTotalBudget(message: string): number | undefined {
   const stated = /\b(?:ngan sach|budget|(?:minh|toi|em|chi) co)\b/.test(folded) || /\b(?:chi )?con (?:lai |co )?\d/.test(folded)
     || /\bco (?:moi|dung) \d/.test(folded);
   if (!stated ||
-      /\b(?:moi|mot|1) (?:mon|phan|nguoi)\b/.test(folded)) return undefined;
-  const amounts = extractVndAmounts(message);
+      /\b(?:moi|mot|1) (?:mon|phan|nguoi|dua)\b/.test(folded) || /mỗi (?:bạn|em)(?!\p{L})/iu.test(message.normalize("NFC"))) return undefined;
+  const mentioned = extractVndAmounts(message);
+  if (mentioned.length > 1 && !restatesOneBudget(message)) return undefined;
+  const amounts = [...new Set(mentioned)];
   const constraint = parsePriceConstraint(message);
   if (amounts.length !== 1 || constraint.perPerson || constraint.ambiguousAmount ||
       constraint.minPrice !== undefined || constraint.approximate !== undefined) return undefined;
   return amounts[0];
+}
+
+/** `quantityLimit`, `failed`: for the admin monitor only; the model is sent `data`, nothing else. */
+interface ToolOutput { data: unknown; error?: boolean; quantityLimit?: boolean; failed?: boolean }
+
+/** What the server did with a tool call, for the admin monitor. A read that worked adds nothing. */
+function toolOutcome(name: string, output: ToolOutput, deps: ToolAgentDeps): AgentTurnStep[] {
+  if (output.failed) return [serverStep("tool_failed", false)];
+  if (output.error) return [serverStep("tool_invalid", false, output.quantityLimit ? ["R-CART-04"] : [])];
+  if (name !== "propose_cart_change") return [];
+  const result = output.data as ProposalResult;
+  const rules = deps.heldBy?.() ?? [];
+  if (result.status === "blocked") return [serverStep("proposal_held", false, rules)];
+  return [result.blocked.length ? serverStep("proposal_partial", false, rules) : serverStep("proposal_accepted", true)];
 }
 
 export class ToolAgent {
@@ -287,7 +327,8 @@ export class ToolAgent {
 
   async run(message: string, history: ConversationTurn[], deps: ToolAgentDeps): Promise<ToolAgentResult> {
     const started = Date.now();
-    const trace: ToolAgentTrace = { provider: this.provider, mode: "tools", calls: 0, toolCalls: [], guardRetries: 0, inputTokens: 0, outputTokens: 0, latencyMs: 0,
+    const steps: AgentTurnStep[] = [];
+    const trace: ToolAgentTrace = { steps, provider: this.provider, mode: "tools", calls: 0, toolCalls: [], guardRetries: 0, inputTokens: 0, outputTokens: 0, latencyMs: 0,
       channel: isChatAppChannel(deps.channel) ? deps.channel : "web", promptSha256: promptSha(deps.channel), guardRules: [], outcome: "answered" };
     let proposal: ProposalResult | null = null;
     const finish = (reply: string, outcome: ToolAgentTrace["outcome"], referencedIds: string[] = []): ToolAgentResult =>
@@ -304,6 +345,7 @@ export class ToolAgent {
       namedProducts: namedProductFamilies(message),
       ...(deps.activeBudgetVnd ? { activeBudgetVnd: deps.activeBudgetVnd } : {}),
       cartDecrease: cartDecrease(message, cart),
+      instructions: promptFor(deps.channel),
       // C-BR-7: on chat apps (WhatsApp, Telegram) the word "KFC" only appears in the "not the official KFC channel" disclaimer.
       ...(isChatAppChannel(deps.channel) ? { brandRestricted: true, budgetVnd: explicitTotalBudget(message) } : {}),
     };
@@ -316,6 +358,7 @@ export class ToolAgent {
       return choices.filter((choice) => !choice.options.some((name) => proposed.has(normalizeVietnamese(name))));
     };
     const fallback = (outcome: ToolAgentTrace["outcome"]): ToolAgentResult => {
+      steps.push(serverStep("reply_fallback", true));
       const current = proposal as ProposalResult | null;
       const open = openChoices();
       return current?.summary.length
@@ -348,6 +391,7 @@ export class ToolAgent {
       const result = await this.service.invokeWithTools(promptFor(deps.channel), messages, toolDefinitionsFor(deps.channel));
       if (!result.success) {
         trace.outcome = "provider_error";
+        steps.push(serverStep("model_error", false));
         throw Object.assign(new Error(result.error.message), { trace: { ...trace, latencyMs: Date.now() - started } });
       }
       trace.inputTokens += result.response.usage?.inputTokens ?? 0;
@@ -361,6 +405,7 @@ export class ToolAgent {
       // so declining costs no extra model call and nothing the model wrote alongside the tool call is shown.
       if (toolUses.some((use) => use.name === "decline_off_topic")) {
         trace.toolCalls.push("decline_off_topic");
+        steps.push({ actor: "ai", kind: "tool", ok: true, tool: "decline_off_topic" }, serverStep("declined_off_topic", true));
         return { ...finish(OFF_TOPIC, "declined_off_topic"), declined: "off_topic" };
       }
       // C-WA-3, C-WA-6, C-DP-3: a request the keyword gate did not match. The turn ends here; the worker asks the
@@ -371,6 +416,7 @@ export class ToolAgent {
       const request = requests.find((use) => CHANNEL_REQUEST_BY_TOOL[use.name] === "erase") ?? requests[0];
       if (request) {
         trace.toolCalls.push(...requests.map((use) => use.name));
+        steps.push(...requests.map((use): AgentTurnStep => ({ actor: "ai", kind: "tool", ok: true, tool: use.name })), serverStep("channel_request", true));
         const action = CHANNEL_REQUEST_BY_TOOL[request.name];
         return { ...finish(CHANNEL_REQUEST_REPLY[action], "channel_request"), channelRequest: action };
       }
@@ -379,6 +425,8 @@ export class ToolAgent {
         const results: Record<string, unknown>[] = [];
         for (const use of toolUses) {
           trace.toolCalls.push(use.name);
+          // A name the model made up is not echoed to the monitor.
+          steps.push({ actor: "ai", kind: "tool", ok: true, ...(Object.hasOwn(TOOL_LABELS, use.name) ? { tool: use.name } : {}) });
           // Mirror the server: a later proposal in the same turn replaces the earlier one, and a blocked
           // one leaves nothing to confirm (the server cleared it). Reply checks and the fallback follow.
           const output = await this.runTool(use.name, use.input, deps, (value) => {
@@ -387,6 +435,7 @@ export class ToolAgent {
             evidence.proposalItems = value?.items;
             evidence.proposalSummary = value?.summary;
           });
+          steps.push(...toolOutcome(use.name, output, deps));
           if (use.name === "propose_cart_change") evidence.proposedThisTurn = true;
           if (output.error || (output.data as { status?: unknown } | undefined)?.status === "blocked") corrected = true;
           // Items the customer ordered by name and count: a reply that only asks again is sent back.
@@ -434,17 +483,24 @@ export class ToolAgent {
       const raw = content.filter((block) => block.type === "text").map((block) => String((block as { text?: unknown }).text ?? "")).join("\n").trim();
       const reply = corrected ? dropSelfCorrection(plainReply(raw)) : plainReply(raw);
       // C-AI-2: a refusal the model wrote itself becomes the fixed sentence (no partial answer, one event).
-      if (!evidence.lookedUp && isScopeRefusal(reply, message)) return { ...finish(OFF_TOPIC, "declined_off_topic"), declined: "off_topic" };
+      if (reply) steps.push({ actor: "ai", kind: "reply_written", ok: true });
+      if (!evidence.lookedUp && isScopeRefusal(reply, message)) {
+        steps.push(serverStep("declined_off_topic", true));
+        return { ...finish(OFF_TOPIC, "declined_off_topic"), declined: "off_topic" };
+      }
       // C-WA-6 safety net (HO-71): the customer asked for a person and the model answered in words about reaching
       // staff instead of calling request_staff. Ask with the three buttons; a wrong guess costs one tap on
       // "Tiếp tục đặt món", a missed request leaves the customer with no way to a person.
       if (isChatAppChannel(deps.channel) && !proposal && ASKS_FOR_PERSON.test(` ${normalizeVietnamese(message)} `)
-        && STAFF_ROUTE_REPLY.test(` ${normalizeVietnamese(reply)} `))
+        && STAFF_ROUTE_REPLY.test(` ${normalizeVietnamese(reply)} `)) {
+        steps.push(serverStep("channel_request", true));
         return { ...finish(CHANNEL_REQUEST_REPLY.human, "channel_request"), channelRequest: "human" };
+      }
       // Runs 16–17: Haiku often ended with no text right after propose_cart_change (9–10 times per run). An empty
       // reply is not a wrong fact: it gets its own short nudge, once, and keeps the fact-check retry for real errors.
       if (!reply && !emptyNudged && trace.calls < MAX_MODEL_CALLS) {
         emptyNudged = true;
+        steps.push(serverStep("reply_empty", false));
         trace.guardRetries++;
         if (process.env.TOOL_AGENT_DEBUG === "1") console.info("tool_agent_empty_reply", JSON.stringify({ afterProposal: !!proposal }));
         messages.push({ role: "user", content: EMPTY_REPLY_NUDGE });
@@ -458,6 +514,7 @@ export class ToolAgent {
       // Problems name catalog items and prices, never the customer's message.
       if (!check.ok && process.env.TOOL_AGENT_DEBUG === "1") console.info("tool_agent_guard", JSON.stringify(check.problems));
       for (const code of check.codes) if (!trace.guardRules.includes(code)) trace.guardRules.push(code);
+      steps.push(serverStep(check.ok ? "reply_ok" : "reply_rejected", check.ok, check.codes));
       if (check.ok) return finish(reply, clarifyAsked ? "clarified" : "answered", check.referencedIds);
       if (!guardFeedbackUsed && trace.calls < MAX_MODEL_CALLS) {
         guardFeedbackUsed = true;
@@ -480,7 +537,7 @@ export class ToolAgent {
     input: unknown,
     deps: ToolAgentDeps,
     setProposal: (value: ProposalResult | null) => void,
-  ): Promise<{ data: unknown; error?: boolean }> {
+  ): Promise<ToolOutput> {
     try {
       if (name === "search_menu") {
         const parsed = searchInputSchema.safeParse(input ?? {});
@@ -496,7 +553,10 @@ export class ToolAgent {
       }
       if (name === "propose_cart_change") {
         const parsed = proposeInputSchema.safeParse(input);
-        if (!parsed.success) return { data: { error: "Tham số propose_cart_change không hợp lệ: " + parsed.error.issues.map((i) => i.message).join("; ") }, error: true };
+        if (!parsed.success) return {
+          data: { error: "Tham số propose_cart_change không hợp lệ: " + parsed.error.issues.map((i) => i.message).join("; ") }, error: true,
+          ...(parsed.error.issues.some((i) => i.path.at(-1) === "quantity") ? { quantityLimit: true } : {}),
+        };
         const result = await deps.proposeChanges(parsed.data.changes);
         setProposal(result.status === "awaiting_customer_confirmation" ? result : null);
         // Local diagnosis (TOOL_AGENT_DEBUG=1): outcome and server reasons only, no customer text.
@@ -507,7 +567,7 @@ export class ToolAgent {
       return { data: { error: `Không có công cụ ${name}.` }, error: true };
     } catch {
       // Tool failures are reported to the model without internals.
-      return { data: { error: "Công cụ tạm thời lỗi." }, error: true };
+      return { data: { error: "Công cụ tạm thời lỗi." }, error: true, failed: true };
     }
   }
 }

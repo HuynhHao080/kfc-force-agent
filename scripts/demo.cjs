@@ -103,7 +103,7 @@ async function doctor(base) {
       "staff page",
       "/admin",
       200,
-      async (r) => (await r.text()).includes("KFC"),
+      async (r) => (await r.text()).includes("<title>Vận hành | Force Agent Demo</title>"),
     ],
     ["staff orders require authentication", "/api/admin/orders", 401],
     [
