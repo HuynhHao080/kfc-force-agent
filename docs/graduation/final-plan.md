@@ -1,11 +1,17 @@
 # Kế hoạch hoàn thiện agent đến ngày bảo vệ
 
-Cập nhật ngày 22/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo vệ ngày 23/01/2027. Ba lớp semantic layer, context layer và rule engine được mô tả trong [kiến trúc](architecture.md#semantic-layer-context-layer-và-rule-engine). Một mục chỉ được đánh dấu `[x]` khi đã có bằng chứng; ghi kèm PR, commit hoặc file kết quả.
+Cập nhật ngày 23/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo vệ ngày 23/01/2027. Ba lớp semantic layer, context layer và rule engine được mô tả trong [kiến trúc](architecture.md#semantic-layer-context-layer-và-rule-engine). Một mục chỉ được đánh dấu `[x]` khi đã có bằng chứng; ghi kèm PR, commit hoặc file kết quả.
+
+## Quyết định ngày 23/12/2026: hoàn thiện Telegram
+
+- Meta vẫn chặn tin trả lời trên WhatsApp, nên người dùng chọn làm Telegram thành kênh đặt món trọn vẹn trong chat: [đặt món bằng câu nói hoặc nút](../superpowers/specs/2026-12-23-telegram-ordering-design.md) (PR #162), rồi [chạy bot trên AWS](../superpowers/specs/2026-12-23-telegram-aws-design.md). WhatsApp giữ nguyên code, token và cấu hình.
+- **Telegram là kênh demo chính, web chat trên AWS là kênh dự phòng.** Nhà mạng Việt Nam từng chặn Telegram năm 2025; người dùng xác nhận ngày 23/12 là hiện dùng bình thường. Vẫn thử lại bằng Wi-Fi của trường và 4G trước ngày bảo vệ.
+- Mốc dừng 10/01/2027: bot trên AWS chưa nghiệm thu xong thì demo bằng web chat, Telegram trình bày bằng video.
 
 ## Quyết định ngày 22/12/2026: làm rõ phần máy chủ kiểm AI
 
 - Phần khó của đề tài (AI chỉ đề xuất, server kiểm tra, khách bấm xác nhận) không nhìn thấy được khi demo. Người dùng chọn làm **tab Giám sát AI** trước, rồi đo **bộ thử phá AI**. Không thêm tính năng bán hàng. Việc cụ thể ở [phần G](#g-làm-rõ-phần-máy-chủ-kiểm-ai).
-- **Demo vẫn dùng web chat trên AWS.** Telegram (21/12) chỉ chạy local, không thay kênh demo.
+- **Demo vẫn dùng web chat trên AWS.** Lúc này Telegram (21/12) chỉ chạy local; xem quyết định ngày 23/12 ở trên.
 
 ## Quyết định ngày 20/12/2026: kênh demo là web chat
 
@@ -118,8 +124,11 @@ Báo cáo hệ thống cũ thiếu dữ liệu để đếm đơn phát sinh. C�
 - [x] G6. Mục 5.13, dàn ý 16 slide và [cảnh demo "máy chủ chặn AI"](defense-demo.md#cảnh-riêng-máy-chủ-chặn-ai): PR #151, merge 22/12.
 - [x] G7. Phát hành bản cuối lên AWS và diễn tập với Haiku theo issue #125. Đã phát hành `a59c17f` và diễn tập một lần ngày 22/12 (12/20 lượt gọi): ca đổi món, đơn nhận tại quán và thẻ trên bảng bếp đúng tiêu chí; cảnh "máy chủ chặn AI" đúng ở bước 1–4, bước 5 không ra tình huống mong muốn nên bỏ khi quay. Diễn tập chạy qua API, chưa bấm trên giao diện `/chat`. Chi tiết ở [hồ sơ AWS](aws-readiness.md).
 - [x] G8. Bổ sung Telegram vào trang `/privacy` và `docs/compliance.md`: PR #152, trang đã lên AWS 22/12. Trước khi mời người ngoài nhóm vẫn còn các việc ở [compliance.md](../compliance.md).
+- [ ] G9. Đặt món trọn vẹn trong Telegram bằng câu nói hoặc nút: PR #162. Test offline; chưa thử với bot thật.
+- [ ] G10. Bot Telegram trên AWS: cấu hình, đăng ký webhook và nút khi AI hết lượt đã code, test offline. Còn: merge, người dùng tạo bot mới và điền secret, phát hành (cần duyệt), nghiệm thu bằng điện thoại, diễn tập với Haiku tối đa 15 lượt gọi (cần duyệt).
+- [ ] G11. So số thao tác và thời gian đặt cùng một đơn trên Telegram và web, đưa vào báo cáo.
 
-## Việc người dùng cần tự làm (cập nhật 22/12)
+## Việc người dùng cần tự làm (cập nhật 23/12)
 
 Agent không làm được các việc dưới vì cần tài khoản, mật khẩu, điện thoại hoặc quyết định của người dùng.
 
@@ -133,6 +142,7 @@ Agent không làm được các việc dưới vì cần tài khoản, mật kh�
 - [x] Đăng nhập `/admin` trên AWS để đối chiếu đơn thử #D1C7E43D trên bảng bếp và chụp ảnh tab Giám sát AI (22/12). Đơn còn ở **Chờ chuẩn bị**, dùng tiếp khi quay cảnh bảng bếp hoặc huỷ.
 - [ ] Review ba PR đang chờ: #114, #138, #143. Bản AWS 22/12 không có ba PR này.
 - [ ] Thu hồi token bot Telegram của đợt thử 21/12 (@BotFather, lệnh `/revoke`).
+- [ ] Tạo bot mới cho AWS và điền `telegramBotToken`, `telegramAllowlist` vào `WhatsAppSecret` ([hướng dẫn](../telegram-channel.md#chạy-trên-aws)).
 
 **Trước ngày đóng băng 15/01:**
 - [ ] Sau G7: quay video demo **web chat trên AWS** theo [kịch bản](defense-demo.md) (mỗi lần quay dưới 0,3 USD tiền Haiku; trần trên AWS là 40 lượt gọi mỗi ngày, đủ khoảng một lần quay mỗi ngày).

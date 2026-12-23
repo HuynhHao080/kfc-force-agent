@@ -4,8 +4,8 @@ import { editCheckoutReview } from "./checkout-flow";
 import type { ConversationState, InboundMessage, OutboundMessage } from "./types";
 import type { ChannelCommercePort } from "./commerce";
 import type { TranscriptPort } from "./transcript";
-import { cancelCheckout, checkoutText, chooseFulfillment, chooseSavedContact, placeOrder, shareContact, startCheckout, useProfileName, type FlowContext, type FlowResult } from "./checkout-flow";
-import { browse } from "./browse-flow";
+import { cancelCheckout, checkoutText, chooseFulfillment, chooseSavedContact, placeOrder, saveContact, shareContact, startCheckout, useProfileName, type FlowContext, type FlowResult } from "./checkout-flow";
+import { AGENT_ERROR_WITH_BUTTONS, browse } from "./browse-flow";
 import { BUTTON, isBrowseAction, parseButton, proposalMessage, withCheckoutButton } from "./messages";
 import { gateKeyword, redactTurn } from "./compliance-gate";
 import {
@@ -146,16 +146,17 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
   async function agentTurn(state: ConversationState, input: { message: string; confirm?: boolean; confirmationId?: string }) {
     const { customerId: userId, channel } = state;
     const stopTyping = input.confirm ? () => undefined : showTyping(state.externalUserId);
+    const failed = { reply: channel === "telegram" ? AGENT_ERROR_WITH_BUTTONS : AGENT_ERROR_REPLY, outcome: "agent_error" as const };
     try {
       const result = await deps.agent.chat({ userId, ...input });
-      if (!result.reply.trim()) return { reply: AGENT_ERROR_REPLY, outcome: "agent_error" as const };
+      if (!result.reply.trim()) return failed;
       const flags = { declined: result.declined, unresolved: result.unresolved === true, channelRequest: result.channelRequest };
       if (result.pendingConfirmation) return { reply: proposalMessage(result.reply, result.pendingConfirmation), outcome: "replied" as const, ...flags };
       const cart = await deps.commerce.cart(userId);
       return { reply: cart ? withCheckoutButton(result.reply, channel) : { kind: "text" as const, text: result.reply }, outcome: "replied" as const, ...flags };
     } catch (error) {
       console.error("channel_agent_failed", error instanceof Error ? error.name : "unknown");
-      return { reply: AGENT_ERROR_REPLY, outcome: "agent_error" as const };
+      return failed;
     } finally {
       stopTyping();
     }
@@ -431,6 +432,7 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
             } else if (action.kind === "checkout") await apply(await startCheckout(context()));
             else if (action.kind === "cancelCheckout") await apply(cancelCheckout(channel));
             else if (action.kind === "savedContact") await apply(await chooseSavedContact(context(), action.choice));
+            else if (action.kind === "saveContact") await apply(await saveContact(context(), action.orderId));
             else if (action.kind === "fulfillment") await apply(await chooseFulfillment(context(), action.value));
             else if (action.kind === "profileName") await apply(await useProfileName(context()));
             else if (action.kind === "reviewEdit") await apply(await editCheckoutReview(context(), action.token, action.choice));

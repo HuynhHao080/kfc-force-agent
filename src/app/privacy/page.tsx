@@ -89,16 +89,11 @@ export default function PrivacyPage() {
             phía Telegram.
           </li>
           <li>
-            <strong>Amazon Web Services (AWS)</strong> chạy máy chủ cho WhatsApp và website demo tại vùng Singapore; dữ
-            liệu nằm trên ổ đĩa được mã hóa. Dịch vụ Amazon Bedrock chạy mô hình AI Claude (của Anthropic) để đọc tin nhắn đã được che dữ
+            <strong>Amazon Web Services (AWS)</strong> chạy máy chủ cho WhatsApp, bot Telegram và website demo tại vùng
+            Singapore; dữ liệu nằm trên ổ đĩa được mã hóa. Dịch vụ Amazon Bedrock chạy mô hình AI Claude (của Anthropic) để đọc tin nhắn đã được che dữ
             liệu nhạy cảm và soạn câu trả lời. Yêu cầu gửi tới mô hình có thể được xử lý ở vùng AWS khác ngoài Singapore.
           </li>
         </ul>
-        <p>
-          Riêng đợt thử qua Telegram, bản demo và dữ liệu của bạn nằm trên máy tính của một thành viên nhóm, không nằm trên
-          máy chủ AWS. Khi mô hình AI Claude được bật, tin nhắn đã che dữ liệu nhạy cảm vẫn được gửi tới Amazon Bedrock như
-          trên.
-        </p>
         <p>
           Mô hình AI chỉ đề xuất; giá và tổng tiền do máy chủ tính, và giỏ hàng chỉ thay đổi khi bạn bấm nút xác nhận.
         </p>
@@ -112,8 +107,8 @@ export default function PrivacyPage() {
           <li>Trên website demo chưa có lệnh xóa hay lịch xóa tự động: cuộc trò chuyện được giữ tới khi dự án kết thúc.</li>
           <li>Đơn thử nghiệm: tới khi dự án kết thúc; trên WhatsApp và Telegram, bạn xóa thông tin cá nhân trong đơn sớm hơn bằng lệnh bên dưới.</li>
           <li>
-            Khi dự án kết thúc, nhóm gỡ số WhatsApp và bot Telegram thử nghiệm, rồi xóa dữ liệu trên máy chủ và trên máy tính
-            đã chạy đợt thử Telegram.
+            Khi dự án kết thúc, nhóm gỡ số WhatsApp và bot Telegram thử nghiệm, rồi xóa dữ liệu của người tham gia trên máy
+            chủ.
           </li>
         </ul>
       </section>
@@ -144,11 +139,13 @@ export default function PrivacyPage() {
       <section aria-labelledby="security">
         <h2 id="security">Bảo vệ dữ liệu</h2>
         <ul>
-          <li>Trình duyệt và Meta kết nối tới bản demo qua HTTPS (Amazon CloudFront); máy chủ kiểm chữ ký của mọi tin nhắn Meta gửi tới.</li>
-          <li>Với Telegram, máy tính chạy đợt thử lấy tin nhắn từ Telegram qua HTTPS và chỉ xử lý tin có mã bí mật đi kèm.</li>
           <li>
-            Khóa truy cập WhatsApp và mật khẩu quản trị trên AWS nằm trong AWS Secrets Manager. Khóa của bot Telegram nằm trong
-            file cấu hình riêng trên máy chạy đợt thử. Không khóa nào nằm trong mã nguồn.
+            Trình duyệt, Meta và Telegram kết nối tới bản demo qua HTTPS (Amazon CloudFront). Máy chủ kiểm chữ ký của mọi tin
+            nhắn Meta gửi tới, và chỉ xử lý tin Telegram có mã bí mật đi kèm.
+          </li>
+          <li>
+            Khóa truy cập WhatsApp, khóa của bot Telegram và mật khẩu quản trị nằm trong AWS Secrets Manager. Không khóa nào
+            nằm trong mã nguồn.
           </li>
           <li>Chỉ thành viên nhóm có mật khẩu quản trị mới xem được đơn và cuộc trò chuyện.</li>
           <li>Mỗi người dùng WhatsApp hoặc Telegram bị giới hạn số lượt hỏi mô hình AI trong một khoảng thời gian.</li>
@@ -172,8 +169,7 @@ export default function PrivacyPage() {
           Telegram display name and chat ID, your messages (card numbers, bank accounts, ID numbers, passwords and one-time
           codes are masked before storage) and, for test orders, the recipient name, phone number and, for delivery only, an
           address. On Telegram we keep those delivery details for your next order only if you tap &ldquo;Lưu cho lần sau&rdquo;. Data is processed by Meta (WhatsApp) or Telegram, and by Amazon Web Services (servers in Singapore; Amazon
-          Bedrock runs the Claude AI model, possibly in other AWS regions). During the Telegram trial, the demo and its data
-          are on a team member&apos;s computer instead of the AWS servers. We do not sell data or use it for
+          Bedrock runs the Claude AI model, possibly in other AWS regions). We do not sell data or use it for
           advertising. {`WhatsApp and Telegram chat history is kept for at most ${RETENTION_DAYS} days after your last message;`} website
           chats have no automatic deletion yet and are kept until the project ends, when participant data is deleted. On
           WhatsApp or Telegram, send &ldquo;xóa dữ liệu&rdquo; to delete your data, &ldquo;dừng&rdquo; to stop messages, or

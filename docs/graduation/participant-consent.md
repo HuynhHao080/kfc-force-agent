@@ -37,17 +37,18 @@ Không đưa phiếu đã điền, họ tên, số điện thoại hay sổ ngư
 2. Tạo lại container để giá trị mới có hiệu lực, theo [kênh WhatsApp](../whatsapp-channel.md) mục secret. Đây là thao tác ghi trên AWS nên cần duyệt.
 3. Ghi ngày thêm vào sổ, rồi hẹn giờ thử với người tham gia. Báo trước rằng tin đầu tiên họ nhận là thông báo của Force Agent Demo về dữ liệu và cách dừng.
 
-Với Telegram, làm trên máy chạy thử, không cần thao tác AWS:
+Với Telegram, người ngoài nhóm chỉ dùng bot trên AWS. Bot thử trên máy chỉ dành cho thành viên nhóm, và ở đây dùng để lấy chat id:
 
-1. Nhờ người tham gia mở bot và bấm *Start* **sau khi** đã gửi phiếu. Lấy chat id của họ như bước 3 của mục *Chạy thử với bot thật* trong [kênh Telegram](../telegram-channel.md), đối chiếu tên hiển thị với phiếu.
-2. Thêm chat id vào `TELEGRAM_ALLOWLIST` trong `.env.local`, chạy lại task, rồi ghi ngày thêm vào sổ. Không gửi chat id qua chat.
+1. Nhờ người tham gia mở **bot thử trên máy** và bấm *Start* **sau khi** đã gửi phiếu. Lấy chat id của họ như bước 3 của mục *Chạy thử với bot thật* trong [kênh Telegram](../telegram-channel.md), đối chiếu tên hiển thị với phiếu. Chat id của một người giống nhau ở mọi bot.
+2. Thêm chat id vào `telegramAllowlist` của `WhatsAppSecret`, rồi [làm mới Telegram](../telegram-channel.md#chạy-trên-aws) (`telegram-refresh`). Đây là thao tác ghi trên AWS nên cần duyệt. Không gửi chat id qua chat.
+3. Ghi ngày thêm vào sổ, rồi gửi người tham gia đường dẫn của bot trên AWS.
 
 ### Khi người tham gia rút lại đồng ý
 
 Làm theo đúng thứ tự. Gỡ số hoặc chat id khỏi allowlist trước thì hệ thống bỏ qua mọi tin của họ, kể cả "xóa dữ liệu" (C-WA-10).
 
 1. Người tham gia gõ "xóa dữ liệu" trong kênh đã dùng (WhatsApp hoặc Telegram; dùng cả hai thì gõ ở cả hai) và bấm **Xóa dữ liệu**. Nếu họ còn đơn chưa xong, hoàn tất hoặc huỷ đơn đó trên bảng bếp rồi nhờ họ gõ lại.
-2. Gỡ số khỏi `testRecipientAllowlist` và tạo lại container; với Telegram, gỡ chat id khỏi `TELEGRAM_ALLOWLIST` và chạy lại task.
+2. Gỡ số khỏi `testRecipientAllowlist` và tạo lại container; với Telegram, gỡ chat id khỏi `telegramAllowlist` rồi làm mới Telegram.
 3. Xoá câu trả lời form, câu trả lời khảo sát và phiếu ghi quan sát của mã đó; ghi ngày xoá vào sổ.
 4. Không dùng đoạn trích hay ảnh chụp của người đó. Nếu số liệu tổng hợp chưa chốt thì loại người đó khỏi số liệu.
 
@@ -57,7 +58,7 @@ Giới hạn hiện tại: chưa có nút xoá dữ liệu phía nhân viên. N�
 
 "Kết thúc" là sau khi có kết quả bảo vệ (bảo vệ dự kiến 23/01/2027). Ghi ngày cụ thể vào phiếu trước khi gửi.
 
-1. Xoá dữ liệu của người tham gia trên máy chủ. Đây là thao tác xoá trên AWS, cần duyệt riêng. Nếu có đợt thử Telegram, xoá thư mục `LOCAL_DATA_DIR` của đợt đó trên máy chạy thử.
+1. Xoá dữ liệu của người tham gia trên máy chủ. Đây là thao tác xoá trên AWS, cần duyệt riêng. Trên máy của nhóm từng chạy bot thử, xoá thư mục `LOCAL_DATA_DIR` đã dùng.
 2. Gỡ số test hoặc xoá app trên Meta, xoá bot Telegram và thu hồi token (C-SEC-7).
 3. Xoá form, câu trả lời khảo sát, phiếu ghi quan sát và sổ người tham gia.
 4. Chỉ giữ số liệu tổng hợp và đoạn trích đã ẩn danh nằm trong báo cáo.
@@ -102,8 +103,7 @@ Nhóm **không** hỏi và không lưu số thẻ, số tài khoản ngân hàng
 
 - **Meta (WhatsApp)** chuyển tin nhắn. Meta có thể lưu tin nhắn ngoài Việt Nam theo điều khoản của Meta; nhóm không kiểm soát phần này.
 - **Telegram** chuyển tin nhắn nếu bạn dùng bot Telegram. Cuộc trò chuyện với bot được lưu trên máy chủ của Telegram, không mã hóa đầu cuối, theo chính sách của Telegram; nhóm không kiểm soát phần này.
-- **Máy tính của một thành viên nhóm** chạy bản demo và giữ dữ liệu của bạn nếu bạn thử qua Telegram.
-- **Amazon Web Services (AWS)** chạy máy chủ của bản demo cho WhatsApp tại Singapore, trên ổ đĩa được mã hóa. Amazon Bedrock chạy mô hình AI Claude (của Anthropic) để đọc tin nhắn đã che dữ liệu nhạy cảm và soạn câu trả lời; yêu cầu tới mô hình có thể được xử lý ở vùng AWS khác ngoài Singapore.
+- **Amazon Web Services (AWS)** chạy máy chủ của bản demo cho WhatsApp và Telegram tại Singapore, trên ổ đĩa được mã hóa. Amazon Bedrock chạy mô hình AI Claude (của Anthropic) để đọc tin nhắn đã che dữ liệu nhạy cảm và soạn câu trả lời; yêu cầu tới mô hình có thể được xử lý ở vùng AWS khác ngoài Singapore.
 - **Thành viên nhóm** đọc cuộc trò chuyện khi bạn gõ "gặp nhân viên", khi cần hỗ trợ, hoặc khi kiểm tra chất lượng thử nghiệm.
 
 Nhóm không bán dữ liệu, không dùng cho quảng cáo và không chia sẻ cho bên nào khác.
@@ -112,7 +112,7 @@ Nhóm không bán dữ liệu, không dùng cho quảng cáo và không chia s�
 
 - Tin nhắn và ngữ cảnh trò chuyện: tối đa 90 ngày kể từ tin nhắn cuối của bạn.
 - Thông tin nhận hàng bạn đã bấm "Lưu cho lần sau": xóa cùng lúc với tin nhắn, hoặc sớm hơn khi bạn bấm "Xóa thông tin đã lưu" ở bước chốt đơn.
-- Mọi dữ liệu còn lại của bạn trên máy chủ hoặc trên máy tính chạy đợt thử Telegram, phiếu này và câu trả lời khảo sát: xóa khi dự án kết thúc, dự kiến trước ngày [ngày xoá, sau buổi bảo vệ].
+- Mọi dữ liệu còn lại của bạn trên máy chủ, phiếu này và câu trả lời khảo sát: xóa khi dự án kết thúc, dự kiến trước ngày [ngày xoá, sau buổi bảo vệ].
 - Báo cáo khóa luận chỉ có số liệu tổng hợp, và đoạn trích hoặc ảnh chụp đã bỏ tên, số điện thoại và địa chỉ (chỉ khi bạn đồng ý ở ô A, B bên dưới). Báo cáo được lưu theo quy định của trường.
 
 #### Rủi ro, chi phí và lợi ích
@@ -143,7 +143,7 @@ Bắt buộc. Phiếu chỉ gửi được khi bạn đánh dấu cả 4 ô:
 
 1. ☐ Tôi từ 18 tuổi trở lên.
 2. ☐ Tôi đã đọc thông tin trên và trang Chính sách quyền riêng tư, và tự nguyện tham gia thử nghiệm.
-3. ☐ Tôi đồng ý để dữ liệu nêu trên được xử lý qua Meta (nếu tôi dùng WhatsApp) hoặc Telegram và máy tính của thành viên nhóm (nếu tôi dùng Telegram), và AWS (gồm Amazon Bedrock), có thể ở ngoài Việt Nam, để chạy thử nghiệm và đánh giá khóa luận.
+3. ☐ Tôi đồng ý để dữ liệu nêu trên được xử lý qua Meta (nếu tôi dùng WhatsApp) hoặc Telegram (nếu tôi dùng Telegram), và AWS (gồm Amazon Bedrock), có thể ở ngoài Việt Nam, để chạy thử nghiệm và đánh giá khóa luận.
 4. ☐ Tôi hiểu đây là bản thử: không thanh toán, không giao hàng thật, và không phải kênh của KFC Việt Nam.
 
 Tuỳ chọn. Chọn "Không" thì bạn vẫn tham gia bình thường:
@@ -170,11 +170,10 @@ Trạng thái ở cột cuối là hiện trạng ngày 15/12/2026. "Offline" ng
 | Chỉ thu tên, số, địa chỉ khi giao, ghi chú | Luồng chốt đơn có danh sách trường cố định | C-DP-2 | Offline |
 | Trên Telegram chỉ lưu thông tin nhận hàng khi người tham gia bấm nút | Nút "Lưu cho lần sau"; "Xóa thông tin đã lưu"; xoá cùng hội thoại | C-DP-2, C-DP-3, C-DP-5 | Offline |
 | Không lưu thẻ, tài khoản, CCCD, mật khẩu, OTP | Che trước khi lưu và trước AI | C-DP-4 | Offline |
-| Lưu tin nhắn tối đa 90 ngày | Lịch xoá trong tiến trình, `CHANNEL_PURGE_AUTO=1` | C-DP-5 | Offline; máy chạy thử Telegram phải tự bật biến này |
+| Lưu tin nhắn tối đa 90 ngày | Lịch xoá trong tiến trình, `CHANNEL_PURGE_AUTO=1` | C-DP-5 | Đang bật trên AWS, gồm cả Telegram; đã test offline |
 | "xóa dữ liệu", "dừng", "gặp nhân viên" | Compliance Gate | C-DP-3, C-WA-3, C-WA-6 | Offline |
 | Log che số điện thoại | `maskPhone()` | C-DP-6 | Offline |
 | Ổ đĩa mã hóa, máy chủ ở Singapore | EBS `Encrypted: true`, vùng `ap-southeast-1` | — | Có trong template, chưa triển khai |
-| Ổ đĩa của máy chạy thử Telegram được mã hóa | BitLocker hoặc Device encryption, bật bằng tay | C-TG-2 | Chưa kiểm |
 | Mật khẩu quản trị và khóa WhatsApp ngoài mã nguồn | Secrets Manager | — | Có trong template, chưa triển khai |
 | Xóa dữ liệu khi kết thúc dự án | Thủ công, theo Phần 1 | C-SEC-7 | Chưa tới lúc |
 

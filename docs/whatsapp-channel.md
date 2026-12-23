@@ -187,7 +187,7 @@ Stack tạo ba secret trong Secrets Manager, đều giữ lại khi xoá stack:
 |---|---|---|
 | `ChannelIdSecret` | 64 ký tự, dùng làm khoá băm mã khách `wa_…`. Phải giữ nguyên suốt đợt thử, nếu không khách thành người mới | AWS tự sinh |
 | `WhatsAppVerifySecret` | 64 ký tự, là `WHATSAPP_VERIFY_TOKEN` | AWS tự sinh; chủ dự án mở trong Secrets Manager để dán vào trang webhook của Meta |
-| `WhatsAppSecret` | JSON `accessToken`, `appSecret`, `phoneNumberId`, `graphVersion`, `testRecipientAllowlist` | Chủ dự án tự điền sau khi deploy, trong Secrets Manager. Không gửi qua chat, không đưa vào Git |
+| `WhatsAppSecret` | JSON `accessToken`, `appSecret`, `phoneNumberId`, `graphVersion`, `testRecipientAllowlist`; thêm `telegramBotToken`, `telegramAllowlist` nếu dùng [Telegram](telegram-channel.md#chạy-trên-aws) | Chủ dự án tự điền sau khi deploy, trong Secrets Manager. Không gửi qua chat, không đưa vào Git |
 
 Trường JSON còn trống thì WhatsApp tạm tắt: webhook trả 503, còn web vẫn chạy. Khi chạy release, `runtime-config.py` in ra `WhatsApp: configured`, hoặc liệt kê các trường còn thiếu. Lỗi định dạng chỉ nêu tên trường, không in giá trị.
 
