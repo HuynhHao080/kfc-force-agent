@@ -1,6 +1,6 @@
 # Thiết kế: đặt món trọn vẹn trong Telegram
 
-Ngày 23/12/2026. Trạng thái: người dùng đã duyệt hướng A trong chat; tài liệu này ghi lại chi tiết để làm PR 1.
+Ngày 23/12/2026. Trạng thái: người dùng đã duyệt hướng A trong chat. PR 1 đã code và test offline với Bot API giả; chưa thử với bot thật, chưa deploy.
 
 ## Mục đích
 
@@ -13,7 +13,7 @@ Meta đang chặn tin trả lời trên WhatsApp, nên Telegram thành kênh dem
 - Không thêm đường ghi giỏ hay tạo đơn mới. Nút chọn món cũng tạo *đề xuất* và chờ **Xác nhận thao tác** như AI.
 - Không gửi ảnh món (C-BR-6), không xưng là KFC (C-BR-1, C-BR-2, C-BR-7), không thanh toán.
 - Không xin vị trí: đổi toạ độ thành địa chỉ phải gửi vị trí của khách cho dịch vụ bản đồ bên ngoài.
-- Không đổi hành vi của WhatsApp và web chat.
+- Không đổi hành vi của WhatsApp và web chat, trừ một lỗi sửa chung ở quy tắc 9.
 - Không sửa giỏ bằng nút (bớt, xoá từng món): khách nhắn "bỏ 1 pepsi", AI xử lý.
 
 ## Các cách đã cân nhắc
@@ -68,7 +68,7 @@ Lệnh trong menu của bot: `/start`, `/menu`, `/giohang`, `/donhang`, `/trogiu
 6. **Số điện thoại chia sẻ** chỉ nhận khi là số của chính người gửi, là số Việt Nam và đang ở bước hỏi số. Ngoài ra không lưu. Số không vào log, lịch sử chat hay prompt.
 7. **Lưu thông tin nhận hàng** chỉ khi khách bấm *Lưu cho lần sau*. Lưu trong trạng thái hội thoại, nên bị xoá cùng "xóa dữ liệu" (C-DP-3) và lịch 90 ngày (C-DP-5). Trang quản trị không hiện.
 8. **"Đang nhập…"** chỉ hiện khi đã qua mọi cổng tuân thủ và đang chờ AI. Lỗi của tín hiệu này không ảnh hưởng lượt tin.
-9. Gõ "huỷ chốt đơn" có tác dụng như nút. Trước đây ở bước hỏi tên, câu này bị hiểu là tên người nhận.
+9. Gõ "huỷ chốt đơn" có tác dụng như nút. Trước đây ở bước hỏi tên, câu này bị hiểu là tên người nhận. Trên WhatsApp cũng vậy, khi đang có bước chốt đơn dở.
 
 ## Phần để người làm quyết
 

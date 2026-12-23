@@ -76,16 +76,16 @@ Telegram chỉ chạy local, trên máy của một thành viên nhóm, không d
 
 | Mã | Trên Telegram | Chứng minh |
 |---|---|---|
-| C-WA-1, C-WA-9 | Như WhatsApp: chỉ trả lời người đã nhắn trước, mọi tin qua Outbound Guard, tối đa 5 tin mỗi lượt; ESLint chặn import sender Telegram ở nơi khác | Guard dùng chung, test chung ở mục 6.1; `eslint.config.mjs` |
+| C-WA-1, C-WA-9 | Như WhatsApp: chỉ trả lời người đã nhắn trước, mọi tin qua Outbound Guard, tối đa 5 tin mỗi lượt; ESLint chặn import sender Telegram ở nơi khác. Sửa nội dung một tin cũ cũng qua Guard và tính là một tin. Hai tín hiệu không có chữ ("đang nhập…", gỡ nút của tin cũ) không qua bộ đếm, chỉ gửi trong lượt đã qua mọi cổng | Guard dùng chung, test chung ở mục 6.1; `eslint.config.mjs` |
 | C-WA-2, C-WA-10 | `TELEGRAM_ALLOWLIST` (chat id hoặc mã `tg_…`) rỗng thì không xử lý ai; người ngoài danh sách không được lưu, không gọi AI, không được trả lời. `TELEGRAM_INBOUND_OPEN=1` mở cho mọi người, cần người dùng duyệt | `scripts/test-telegram-checkout.cjs`: `not on the allowlist` |
-| C-WA-3 | Như WhatsApp | `scripts/test-telegram-checkout.cjs`: `C-WA-3 on Telegram` |
+| C-WA-3 | Như WhatsApp. Lệnh `/start` cũng mở lại như "bắt đầu"; nút trên tin cũ thì không | `scripts/test-telegram-checkout.cjs`: `C-WA-3 on Telegram`; `scripts/test-telegram-ordering.cjs`: test 15 |
 | C-WA-4 | Không áp dụng: Telegram không có cửa sổ 24 giờ | — |
 | C-WA-5 | Luôn chặn template: Telegram không có template | `scripts/test-telegram-channel.cjs`: test 07 |
 | C-WA-6 | Như WhatsApp | `scripts/test-telegram-checkout.cjs`: `C-WA-6 on Telegram` |
 | C-WA-7, C-DP-1, C-BR-3 | Tin đầu tiên là `TELEGRAM_GREETING_NOTICE`: nói tới tên Telegram và máy chủ của nhóm, không nói tới số điện thoại và AWS | `scripts/test-telegram-checkout.cjs`: `first message` |
 | C-AI, C-BR-2, C-BR-5, C-BR-7 | Cùng prompt, reply guard và câu "giá demo" | Test ở mục 6.2 và 6.4 |
-| C-DP-2 | Lưu chat id, tên hiển thị (họ và tên, tối đa 100 ký tự), tin nhắn và nút bấm. Không lưu `@username`. Số điện thoại luôn hỏi khi chốt đơn, không suy ra từ chat id. Tin trong nhóm và kênh bị bỏ qua, không lưu | `telegram/normalize.ts`; `scripts/test-telegram-checkout.cjs`: `checkout over Telegram` |
-| C-DP-3 | Như WhatsApp, xoá riêng từng kênh | `scripts/test-telegram-checkout.cjs`: `C-DP-3 on Telegram` (tên, chat id, số điện thoại và nội dung chat không còn trong file dữ liệu) |
+| C-DP-2 | Lưu chat id, tên hiển thị (họ và tên, tối đa 100 ký tự), tin nhắn và nút bấm. Không lưu `@username`. Số điện thoại luôn hỏi khi chốt đơn, không suy ra từ chat id; nút chia sẻ số chỉ nhận số Việt Nam của chính người gửi, và chỉ ở bước hỏi số. Tên, số, địa chỉ chỉ được giữ cho lần sau khi khách bấm "Lưu cho lần sau". Tin trong nhóm và kênh bị bỏ qua, không lưu | `telegram/normalize.ts`; `scripts/test-telegram-checkout.cjs`: `checkout over Telegram`; `scripts/test-telegram-ordering.cjs`: test 10, 12 |
+| C-DP-3 | Như WhatsApp, xoá riêng từng kênh | `scripts/test-telegram-checkout.cjs`: `C-DP-3 on Telegram` (tên, chat id, số điện thoại và nội dung chat không còn trong file dữ liệu); `scripts/test-telegram-ordering.cjs`: test 14 (thông tin nhận hàng đã lưu) |
 | C-DP-4 | Như WhatsApp | `scripts/test-telegram-checkout.cjs`: `C-DP-4 on Telegram` |
 | C-DP-5 | Lịch xoá gồm cả Telegram, nhưng **mặc định tắt trên máy local**: phải đặt `CHANNEL_PURGE_AUTO=1` trong `.env.local`. Lượt đầu chạy sau khi tiến trình web mở được 10 phút | `scripts/test-compliance.cjs`: `C-DP-5d`, `C-DP-5e` |
 | C-DP-6 | Log và trang admin chỉ có mã Telegram đã che | `maskExternalId()` trong log, `maskTelegramChatId()` ở trang admin; `scripts/test-staff-takeover.cjs`: test 07 (trang admin) |
