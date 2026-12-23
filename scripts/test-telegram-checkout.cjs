@@ -15,14 +15,20 @@ require("./register-typescript.cjs");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 
-// Fake Bot API: records sendMessage bodies and answered callback queries.
-const sent = [], acked = [];
+// Fake Bot API: records the messages a customer reads (sent or edited), answered callback queries, and apart from those the
+// signals without text ("typing…", buttons taken off an old message). Silence means neither messages nor signals.
+const sent = [], acked = [], signals = [];
 global.fetch = async (url, init) => {
   const body = JSON.parse(init.body);
   if (String(url).endsWith("/answerCallbackQuery")) {
     acked.push(body.callback_query_id);
     return new Response(JSON.stringify({ ok: true, result: true }), { status: 200, headers: { "content-type": "application/json" } });
   }
+  if (/\/(sendChatAction|editMessageReplyMarkup)$/.test(String(url))) {
+    signals.push(body);
+    return new Response(JSON.stringify({ ok: true, result: true }), { status: 200, headers: { "content-type": "application/json" } });
+  }
+  assert.match(String(url), /\/(sendMessage|editMessageText)$/);
   sent.push(body);
   return new Response(JSON.stringify({ ok: true, result: { message_id: sent.length } }), { status: 200, headers: { "content-type": "application/json" } });
 };
@@ -51,6 +57,7 @@ const tap = (chatId, data, label = "nút", name = "Vy") => ({
 });
 /** POSTs updates to the route with the secret header (an array: all are delivered before any is processed), then waits. */
 async function deliver(updates) {
+  signals.length = 0;
   for (const update of Array.isArray(updates) ? updates : [updates]) {
     const response = await route.POST(new Request("http://localhost/api/channels/telegram/webhook", {
       method: "POST", body: JSON.stringify(update), headers: { "x-telegram-bot-api-secret-token": "synthetic-secret" },
@@ -70,7 +77,7 @@ test("first message: greeting notice then a reply, to the same chat", async () =
   const out = await deliver(textUpdate(555000111, "cho 1 pepsi"));
   assert.equal(out[0].text, TELEGRAM_GREETING_NOTICE);
   assert.ok(out.length >= 2, "a reply follows the notice");
-  assert.ok(out.every((body) => body.chat_id === "555000111"), "every message goes to the customer's chat");
+  assert.ok([...out, ...signals].every((body) => body.chat_id === "555000111"), "every message and signal goes to the customer's chat");
   assert.ok(out.every((body) => body.parse_mode === undefined), "customer-visible text is never parsed as HTML/Markdown");
 });
 
@@ -123,7 +130,7 @@ test("same update_id delivered twice is processed once", async () => {
   const first = await deliver(update);
   assert.ok(button(first, "confirm:"), "the first delivery is answered");
   const again = await deliver(update);
-  assert.deepEqual(again, [], "a resent update (poller retry) gets no second reply");
+  assert.deepEqual([...again, ...signals], [], "a resent update (poller retry) gets no second reply");
 });
 
 // ---- docs/compliance.md 6.1b: the rules shared with WhatsApp, on Telegram, through the real webhook, worker and services ----
@@ -137,6 +144,7 @@ test("C-WA-3 on Telegram: after \"dừng\" one last message, then silence until 
   await deliver(textUpdate(chat, "Thêm 1 Pepsi"));
   assert.deepEqual((await deliver(textUpdate(chat, "dừng"))).map((body) => body.text), [notices.OPT_OUT_CONFIRM]);
   assert.deepEqual(await deliver(textUpdate(chat, "Thêm 1 Pepsi")), [], "no reply while opted out");
+  assert.deepEqual(signals, [], "not even a typing signal while opted out");
   await deliver(textUpdate(chat, "bắt đầu"));
   assert.ok(button(await deliver(textUpdate(chat, "Thêm 1 Pepsi")), "confirm:"), "the bot answers again");
 });
@@ -194,7 +202,7 @@ test("not on the allowlist: nothing stored, nothing sent", async () => {
   runtime = localTelegramRuntime(readTelegramConfig());
   try {
     const out = await deliver(textUpdate(555000222, "cho 2 gà rán"));
-    assert.deepEqual(out, []);
+    assert.deepEqual([...out, ...signals], []);
     assert.equal(await services.channelStateService.get("telegram", userOf(555000222)), null, "no conversation state");
   } finally {
     Object.assign(process.env, { TELEGRAM_INBOUND_OPEN: saved.open });

@@ -68,6 +68,10 @@ export interface ConversationState {
   checkout?: CheckoutDraft | null;
   /** Đơn vừa đặt từ nút "Đặt đơn": bấm lại cùng nút trả về đúng đơn này, không tạo đơn mới. */
   lastOrder?: { token: string; orderId: string; total: number; placedAt: string } | null;
+  /** Thông tin nhận hàng khách bấm "Lưu cho lần sau" (Telegram); xoá cùng hội thoại (C-DP-3, C-DP-5) hoặc khi khách bấm xoá. */
+  savedContact?: { customerName: string; phone: string; address?: string; savedAt: string };
+  /** Lượt bấm vừa xử lý: bấm đúp cùng nút trên cùng tin thì bỏ qua, không đè kết quả khách đang xem. */
+  lastTap?: { messageId: string; replyId: string; at: string };
   /** Ai tiếp quản / trả lại AI và lúc nào (giai đoạn 6); giữ 20 sự kiện gần nhất. */
   handoffEvents?: HandoffEvent[];
   /** Đã gửi thông báo dữ liệu và danh tính demo (GREETING_NOTICE) lúc nào (C-DP-1, C-BR-3, C-WA-7). */
@@ -120,7 +124,10 @@ export interface HandoffEvent {
  * địa chỉ (chỉ khi giao hàng) → xem lại và bấm "Đặt đơn".
  */
 export interface CheckoutDraft {
-  step: "fulfillment" | "name" | "phone" | "address" | "review";
+  /** contact: hỏi có dùng thông tin nhận hàng đã lưu không (Telegram). */
+  step: "fulfillment" | "contact" | "name" | "phone" | "address" | "review";
+  /** Khách đã trả lời bước contact: không hỏi lại trong lần chốt đơn này. */
+  contactAsked?: true;
   fulfillment?: "pickup" | "delivery";
   customerName?: string;
   phone?: string;

@@ -1,4 +1,4 @@
-import type { OutboundMessage } from "./types";
+import type { ChannelId, OutboundMessage } from "./types";
 
 /** Tiền VND theo cách hiển thị của web ("45.000 ₫"). */
 export const money = (value: number) =>
@@ -10,6 +10,14 @@ export const DEMO_PRICE_NOTE = "Giá demo, chưa thanh toán.";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REVIEW_CHOICES = ["menu", "back", "fulfillment", "name", "phone", "address"] as const;
 export type ReviewChoice = (typeof REVIEW_CHOICES)[number];
+const NAV_TARGETS = ["home", "menu", "cart", "orders", "help"] as const;
+export type NavTarget = (typeof NAV_TARGETS)[number];
+const SAVED_CONTACT_CHOICES = ["save", "use", "new", "forget"] as const;
+export type SavedContactChoice = (typeof SAVED_CONTACT_CHOICES)[number];
+/** Mã món, nhóm món, đơn trong id nút. */
+const RECORD_ID = /^[a-zA-Z0-9_-]{1,100}$/;
+/** Telegram giới hạn id nút 64 byte; mã quá dài thì bỏ nút đó, không bao giờ cắt mã. */
+export const fitsButtonId = (id: string) => Buffer.byteLength(id, "utf8") <= 64;
 
 /** Id của nút. Server chỉ tin id đã kiểm tra hình dạng; quyền thực thi vẫn do luồng xác nhận/checkout quyết định. */
 export const BUTTON = {
@@ -27,11 +35,32 @@ export const BUTTON = {
   keepData: "erase:keep",
   /** Khách nói bằng câu thường muốn ngừng nhận tin/gặp nhân viên: chọn lại bằng nút (C-WA-3, C-WA-6). */
   channel: (choice: ChannelChoice) => `channel:${choice}`,
+  /** Xem và chọn món bằng nút (Telegram, browse-flow.ts). */
+  nav: (to: NavTarget) => `nav:${to}`,
+  category: (id: string, page: number) => `cat:${id}:${page}`,
+  item: (id: string, quantity: number) => `item:${id}:${quantity}`,
+  reorder: (orderId: string) => `reorder:${orderId}`,
+  /** "Chọn món khác" trên thẻ món: bỏ đúng đề xuất của thẻ đó rồi mở lại thực đơn. */
+  other: (id: string) => `other:${id}`,
+  /** Thông tin nhận hàng khách cho lưu (Telegram, checkout-flow.ts). */
+  savedContact: (choice: SavedContactChoice) => `contact:${choice}`,
 } as const;
 
 export type ChannelChoice = "stop" | "human" | "continue";
 
+export type BrowseAction =
+  | { kind: "nav"; to: NavTarget }
+  | { kind: "category"; id: string; page: number }
+  | { kind: "item"; id: string; quantity: number }
+  | { kind: "reorder"; orderId: string }
+  | { kind: "other"; id: string };
+
+const BROWSE_KINDS: ReadonlySet<string> = new Set<BrowseAction["kind"]>(["nav", "category", "item", "reorder", "other"]);
+export const isBrowseAction = (action: ButtonAction): action is BrowseAction => BROWSE_KINDS.has(action.kind);
+
 export type ButtonAction =
+  | BrowseAction
+  | { kind: "savedContact"; choice: SavedContactChoice }
   | { kind: "erase"; token: string }
   | { kind: "keepData" }
   | { kind: "reviewEdit"; token: string; choice: ReviewChoice }
@@ -54,6 +83,21 @@ export function parseButton(replyId: string | undefined): ButtonAction | null {
     const choice = REVIEW_CHOICES.find((candidate) => candidate === selection);
     return UUID.test(token) && choice && extra === undefined ? { kind: "reviewEdit", token, choice } : null;
   }
+  if (kind === "cat" || kind === "item") {
+    const [id, amount, extra] = value.split(":");
+    if (!RECORD_ID.test(id) || !/^\d{1,3}$/.test(amount ?? "") || extra !== undefined) return null;
+    return kind === "cat" ? { kind: "category", id, page: Number(amount) } : { kind: "item", id, quantity: Number(amount) };
+  }
+  if (kind === "nav") {
+    const to = NAV_TARGETS.find((candidate) => candidate === value);
+    return to ? { kind: "nav", to } : null;
+  }
+  if (kind === "contact") {
+    const choice = SAVED_CONTACT_CHOICES.find((candidate) => candidate === value);
+    return choice ? { kind: "savedContact", choice } : null;
+  }
+  if (kind === "reorder" && RECORD_ID.test(value)) return { kind: "reorder", orderId: value };
+  if (kind === "other" && UUID.test(value)) return { kind: "other", id: value };
   if (kind === "confirm" && UUID.test(value)) return { kind: "confirm", id: value };
   if (kind === "skip" && UUID.test(value)) return { kind: "skip", id: value };
   if (kind === "order" && UUID.test(value)) return { kind: "order", token: value };
@@ -87,9 +131,11 @@ export function proposalMessage(reply: string, pending: { id: string; summary: s
   };
 }
 
-/** Câu trả lời kèm nút "Chốt đơn" khi giỏ có món và không có đề xuất đang chờ. */
-export function withCheckoutButton(text: string): OutboundMessage {
-  return { kind: "buttons", text, buttons: [{ id: BUTTON.checkout, title: "Chốt đơn" }] };
+/** Câu trả lời kèm nút "Chốt đơn" khi giỏ có món và không có đề xuất đang chờ; trên Telegram có thêm nút mở thực đơn. */
+export function withCheckoutButton(text: string, channel?: ChannelId): OutboundMessage {
+  const checkout = { id: BUTTON.checkout, title: "Chốt đơn" };
+  if (channel !== "telegram") return { kind: "buttons", text, buttons: [checkout] };
+  return { kind: "buttons", text, buttons: [checkout, { id: BUTTON.nav("menu"), title: "Thêm món" }], rows: [2] };
 }
 
 export const CANCEL_CHECKOUT_BUTTON = { id: BUTTON.cancelCheckout, title: "Huỷ chốt đơn" };
