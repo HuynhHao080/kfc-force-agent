@@ -128,9 +128,9 @@ Yêu cầu riêng của Telegram:
 
 **Câu xin phép dùng vị trí, phiên bản `vi-tri-2`** (đứng ngay trên nút gửi vị trí; sửa câu này thì phải đổi phiên bản trong code và ghi thêm vào đây):
 
-> Bấm “Gửi vị trí của tôi” để xem 3 quán gần bạn nhất. Vị trí là dữ liệu cá nhân nhạy cảm: mình chỉ dùng một lần để tính khoảng cách, không lưu và không gửi cho AI. Nút bị mờ hoặc bạn không muốn gửi thì chọn theo khu vực nhé.
+> Bấm “Gửi vị trí của tôi” để xem 3 quán gần bạn nhất. Vị trí là dữ liệu cá nhân nhạy cảm: mình chỉ dùng một lần để tính khoảng cách, không lưu và không gửi cho AI. Không gửi được hoặc không muốn gửi thì bạn chọn theo khu vực nhé.
 
-Bản `vi-tri-1` (chỉ dùng trên bot thử ở máy phát triển ngày 24/12/2026) khác câu cuối: "Không muốn gửi thì bạn chọn theo khu vực nhé." Bản 2 thêm trường hợp nút bị mờ trên Telegram Web.
+Bản `vi-tri-1` (chỉ dùng trên bot thử ở máy phát triển ngày 24/12/2026) khác câu cuối: "Không muốn gửi thì bạn chọn theo khu vực nhé." Bản 2 thêm trường hợp máy của khách không gửi được vị trí.
 
 Tin vị trí vẫn nằm trong cuộc trò chuyện Telegram của khách tới khi khách tự xoá; trang `/privacy` và phiếu đồng ý nói rõ điều này.
 

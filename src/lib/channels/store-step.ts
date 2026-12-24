@@ -70,14 +70,14 @@ export const askStore = (fulfillment: Fulfillment, note?: string): OutboundMessa
     ...(note ? [note] : []),
     fulfillment === "pickup" ? "Bạn muốn nhận ở quán nào?" : "Quán nào giao cho bạn?",
     `Bấm “${SHARE_LOCATION}” để xem 3 quán gần bạn nhất. Vị trí là dữ liệu cá nhân nhạy cảm: mình chỉ dùng một lần để tính khoảng cách, `
-      + "không lưu và không gửi cho AI. Nút bị mờ hoặc bạn không muốn gửi thì chọn theo khu vực nhé.",
+      + "không lưu và không gửi cho AI. Không gửi được hoặc không muốn gửi thì bạn chọn theo khu vực nhé.",
   ].join("\n"),
   buttons: [BY_AREA, CANCEL_CHECKOUT_BUTTON],
   requestLocation: SHARE_LOCATION,
 });
 
 /**
- * Khách gõ câu trên nút gửi vị trí thay vì bấm. Telegram Web hiện nút này nhưng làm mờ (thử ngày 24/12/2026).
+ * Khách gõ câu trên nút gửi vị trí thay vì bấm, ví dụ khi nút chưa bấm được (gặp trên Telegram Web ngày 24/12/2026).
  * Chỉ nhận khi cả tin là câu đó, để địa chỉ hay câu khác có chữ "vị trí" không bị hiểu nhầm.
  */
 const PERSON = "(?:minh|toi|em|anh|chi)";
