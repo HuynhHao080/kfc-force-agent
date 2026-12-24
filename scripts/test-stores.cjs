@@ -107,9 +107,10 @@ test("05 orderTerms: missing, hidden, paused, closed now, method off, changed", 
   await assert.rejects(() => stores.orderTerms(store.id, "pickup", crypto.randomUUID()), (error) => error.code === "STORE_CHANGED" && error.status === 409);
   const closedAllWeek = { scheduleEnabled: true, hours: store.hours.map((day) => ({ ...day, closed: true })) };
   let current = store;
-  for (const changes of [{ isActive: false }, { acceptingOrders: false }, closedAllWeek, { pickupEnabled: false }]) {
+  for (const [changes, reason] of [[{ isActive: false }, /không còn nhận đơn/], [{ acceptingOrders: false }, /ngoài giờ hoặc tạm ngừng/],
+    [closedAllWeek, /ngoài giờ hoặc tạm ngừng/], [{ pickupEnabled: false }, /tắt hình thức nhận món này/]]) {
     current = await stores.save(editOf(store, { revision: current.revision, ...changes }));
-    await assert.rejects(() => stores.orderTerms(store.id, "pickup", store.revision), unavailable, JSON.stringify(Object.keys(changes)));
+    await assert.rejects(() => stores.orderTerms(store.id, "pickup", store.revision), (error) => unavailable(error) && reason.test(error.message), String(reason));
   }
   assert.equal((await stores.orderTerms(store.id, "delivery", current.revision)).id, store.id, "only pickup is off");
 });
@@ -245,6 +246,7 @@ test("13 a hidden store with work in progress stays in the filter until that wor
   const order = await checkout.checkout(owner, input);
   await stores.save(editOf(store, { name: "Tên mới khi đã ẩn", isActive: false }));
   assert.deepEqual((await admin.kitchen()).stores, [{ id: store.id, name: store.name }], "the name on the ticket");
+  assert.equal((await admin.kitchen("delivery", "none")).stores.length, 1, "also while the board shows something else");
   for (const [from, to] of [["CONFIRMED", "PREPARING"], ["PREPARING", "READY"], ["READY", "COMPLETED"]]) await admin.transition(order.id, from, to);
   assert.deepEqual((await admin.kitchen()).stores, []);
 });

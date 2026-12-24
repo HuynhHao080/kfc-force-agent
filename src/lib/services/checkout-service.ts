@@ -73,7 +73,7 @@ export class CheckoutService {
       return this.checkoutUnlocked(userId, input);
     });
   }
-  /** Đơn không ghi quán thì vào điểm nhận món chung. Có ghi quán mà không kiểm được thì từ chối, không lặng lẽ bỏ qua. */
+  /** R-STORE-01: đơn không ghi quán thì vào điểm nhận món chung. Có ghi quán mà không kiểm được thì từ chối, không lặng lẽ bỏ qua. */
   private async storeTerms(input: CreateOrder) {
     if (input.storeId === undefined && input.storeRevision === undefined) return undefined;
     if (!this.stores)
