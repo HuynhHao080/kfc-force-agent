@@ -21,23 +21,27 @@ const { CartService } = require("../src/lib/services/cart-service.ts");
 const { CheckoutService } = require("../src/lib/services/checkout-service.ts");
 const { ShopService } = require("../src/lib/services/shop-service.ts");
 const { createOrderSchema } = require("../src/lib/validation/order.ts");
-const repositories = localRepositories();
-const menu = new MenuService(repositories.menuRepository);
-const carts = new CartService(repositories.cartRepository, menu);
-const shop = new ShopService(repositories.menuRepository);
-const stores = new StoreService(repositories.menuRepository);
+const { AdminService } = require("../src/lib/services/admin-service.ts");
+const { createMemoryRepositories } = require("../src/lib/db/repositories/implementations/mock-repository.ts");
+/** Toàn bộ dịch vụ trên một bộ dữ liệu. */
+function world(repositories) {
+  const menu = new MenuService(repositories.menuRepository), carts = new CartService(repositories.cartRepository, menu);
+  const shop = new ShopService(repositories.menuRepository), stores = new StoreService(repositories.menuRepository);
+  const checkoutWith = ({ promotions, storeService } = {}) => new CheckoutService(repositories.orderRepository, carts, menu, promotions, shop, storeService);
+  /** Khách mới có một món trong giỏ và nội dung đơn nhận tại quán; `store` là quán khách đã xem. */
+  async function buyer(store, changes = {}) {
+    const owner = "store-buyer-" + crypto.randomUUID(), item = (await menu.getAvailableMenuItems())[0];
+    const basket = await carts.addMenuItem(owner, item, 2);
+    return { owner, input: { cartId: basket.cart.id, cartSignature: basket.signature, customerName: "Khách Thử", phone: "0900000001",
+      fulfillment: "pickup", address: "", note: "", expectedTotal: basket.cart.subtotal, idempotencyKey: crypto.randomUUID(), confirm: true,
+      ...(store ? { storeId: store.id, storeRevision: store.revision } : {}), ...changes } };
+  }
+  return { repositories, carts, shop, stores, checkoutWith, buyer, checkout: checkoutWith({ storeService: stores }),
+    admin: new AdminService(repositories.orderRepository, repositories.menuRepository) };
+}
+const { repositories, carts, shop, stores, checkoutWith, buyer, checkout } = world(localRepositories());
 /** Bản sửa của một quán đã lưu: mọi trường nhập được, kèm mã và phiên bản đang có. */
 const editOf = ({ updatedAt, ...fields }, changes = {}) => { void updatedAt; return { ...fields, ...changes }; };
-const checkoutWith = ({ promotions, storeService } = {}) => new CheckoutService(repositories.orderRepository, carts, menu, promotions, shop, storeService);
-const checkout = checkoutWith({ storeService: stores });
-/** Khách mới có một món trong giỏ và nội dung đơn nhận tại quán; `store` là quán khách đã xem. */
-async function buyer(store, changes = {}) {
-  const owner = "store-buyer-" + crypto.randomUUID(), item = (await menu.getAvailableMenuItems())[0];
-  const basket = await carts.addMenuItem(owner, item, 2);
-  return { owner, input: { cartId: basket.cart.id, cartSignature: basket.signature, customerName: "Khách Thử", phone: "0900000001",
-    fulfillment: "pickup", address: "", note: "", expectedTotal: basket.cart.subtotal, idempotencyKey: crypto.randomUUID(), confirm: true,
-    ...(store ? { storeId: store.id, storeRevision: store.revision } : {}), ...changes } };
-}
 const noOrder = async (owner, reason) => {
   assert.equal((await repositories.orderRepository.getUserOrders(owner)).length, 0, reason);
   assert.equal((await carts.getCartView(owner)).items[0].quantity, 2, reason);
@@ -211,4 +215,36 @@ test("11 without a store the order is exactly as before", async () => {
   assert.equal(ok({ storeRevision: crypto.randomUUID() }), false, "revision without id");
   const both = createOrderSchema.parse({ ...input, storeId: crypto.randomUUID(), storeRevision: crypto.randomUUID() });
   assert.ok(both.storeId && both.storeRevision, "the fields survive parsing");
+});
+
+test("12 the kitchen board filters by store and by orders without one", async () => {
+  const { stores, buyer, checkout, admin } = world(createMemoryRepositories());
+  const place = async (store, changes) => { const { owner, input } = await buyer(store, changes); return checkout.checkout(owner, input); };
+  const plain = await place(null), before = await admin.kitchen();
+  assert.deepEqual([before.store, before.stores, before.cards.length], ["all", [], 1], "no store yet: the board looks as it did");
+  const b = await stores.save(storeInput({ name: "Quán demo B" })), a = await stores.save(storeInput());
+  const atA = await place(a), atB = await place(b);
+  const all = await admin.kitchen();
+  assert.deepEqual(all.stores, [{ id: a.id, name: a.name }, { id: b.id, name: b.name }]);
+  assert.equal(all.matchedActiveOrders, 3);
+  for (const [filter, order, store] of [[a.id, atA, { id: a.id, name: a.name }], [b.id, atB, { id: b.id, name: b.name }], ["none", plain, undefined]]) {
+    const board = await admin.kitchen("all", filter);
+    assert.deepEqual(board.cards.map((card) => card.id), [order.id], filter);
+    assert.deepEqual([board.store, board.matchedActiveOrders, board.counts.CONFIRMED, board.stores.length], [filter, 1, 1, 2]);
+    assert.deepEqual(board.cards[0].store, store);
+    assert.equal("store" in board.cards[0], !!store);
+  }
+  assert.equal((await admin.kitchen("delivery", a.id)).matchedActiveOrders, 0, "both filters apply");
+  assert.equal((await admin.kitchen("delivery", a.id)).stores.length, 2, "the list of stores does not depend on the filters");
+});
+
+test("13 a hidden store with work in progress stays in the filter until that work is done", async () => {
+  const { stores, buyer, checkout, admin } = world(createMemoryRepositories());
+  const store = await stores.save(storeInput());
+  const { owner, input } = await buyer(store);
+  const order = await checkout.checkout(owner, input);
+  await stores.save(editOf(store, { name: "Tên mới khi đã ẩn", isActive: false }));
+  assert.deepEqual((await admin.kitchen()).stores, [{ id: store.id, name: store.name }], "the name on the ticket");
+  for (const [from, to] of [["CONFIRMED", "PREPARING"], ["PREPARING", "READY"], ["READY", "COMPLETED"]]) await admin.transition(order.id, from, to);
+  assert.deepEqual((await admin.kitchen()).stores, []);
 });

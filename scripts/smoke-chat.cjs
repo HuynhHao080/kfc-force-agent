@@ -3145,7 +3145,7 @@ async function main() {
       assert.equal((await request("", "/api/admin/kitchen")).status, 401);
       assert.equal((await request(cancellationOwner, "/api/admin/kitchen")).status, 401);
       kitchenStaff = (await request("", "/api/admin/auth", "POST", { password: adminPassword })).cookie;
-      for (const query of ["fulfillment=drone", "unknown=true", "fulfillment=pickup&fulfillment=delivery"])
+      for (const query of ["fulfillment=drone", "unknown=true", "fulfillment=pickup&fulfillment=delivery", "store=unknown", "store=", "store=none&store=all"])
         assert.equal((await request(kitchenStaff, "/api/admin/kitchen?" + query)).status, 400);
       const response = await fetch(base + "/api/admin/kitchen", { headers: { Cookie: kitchenStaff } });
       assert.equal(response.status, 200);

@@ -2371,6 +2371,8 @@ dialog::backdrop {
 /* Kitchen dispatch: paper tickets, strong stage markers, no horizontal board scroll. */
 .kitchen-panel { margin-top: 28px; min-width: 0; }
 .kitchen-panel > .small { margin: 14px 0; line-height: 1.7; }
+.kitchen-filters { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.kitchen-filters > .kitchen-filter { flex: 1 1 200px; min-width: 0; }
 .kitchen-filter { display: grid; gap: 8px; max-width: 280px; margin: 20px 0; font-size: 12px; font-weight: 700; }
 .kitchen-filter select { width: 100%; min-height: 42px; border: 1px solid var(--line); border-radius: 10px; background: #fffdf9; padding: 9px; color: var(--ink); }
 .kitchen-preparation { margin: 20px 0; }
@@ -2394,6 +2396,7 @@ dialog::backdrop {
 .kitchen-ticket { background: #fffdf9; padding: 16px 12px; margin-top: 12px; border-radius: 10px; box-shadow: 0 3px 8px #392b1510; min-width: 0; overflow-wrap: anywhere; }
 .kitchen-ticket .section-heading { align-items: start; gap: 6px; flex-wrap: wrap; }
 .kitchen-ticket .section-heading > strong { letter-spacing: .04em; font-size: 14px; }
+.kitchen-ticket .kitchen-store { margin: 4px 0; font-size: 12px; font-weight: 700; overflow-wrap: anywhere; }
 .kitchen-ticket time { color: var(--muted); font-size: 10px; }
 .kitchen-ticket ul { padding: 14px 0; margin: 10px 0; border-top: 1px dashed var(--line); border-bottom: 1px dashed var(--line); list-style: none; display: grid; gap: 10px; }
 .kitchen-ticket li { display: grid; grid-template-columns: 25px minmax(0, 1fr); gap: 5px; font-size: 12px; line-height: 1.5; }
