@@ -26,6 +26,7 @@ import { CartRepository } from "../interfaces/cart-repository.interface";
 import { OrderRepository } from "../interfaces/order-repository.interface";
 import type { ChannelRepository } from "../interfaces/channel-repository.interface";
 import type { ChannelId, ComplianceEvent, ConversationState } from "@/lib/channels/types";
+import type { Store } from "@/lib/types/store";
 import { erasedOrder } from "@/lib/privacy/erasure";
 
 export class MockAccountRepository implements AccountRepository {
@@ -240,6 +241,15 @@ export class MockMenuRepository implements IMenuRepository {
     if ((this.shopSettings.get("main")?.revision ?? "default") !== expectedRevision)
       throw new DomainError("SHOP_CHANGED", "Cấu hình đã thay đổi. Hãy tải lại trước khi lưu.", 409);
     this.shopSettings.set("main", settings);
+  }
+  private stores = new Map<string, Store>();
+  async getStores() {
+    return [...this.stores.values()].map((store) => structuredClone(store));
+  }
+  async saveStore(store: Store, expectedRevision?: string) {
+    if (this.stores.get(store.id)?.revision !== expectedRevision)
+      throw new DomainError("STORE_CHANGED", "Thông tin quán đã thay đổi. Hãy tải lại trước khi lưu.", 409);
+    this.stores.set(store.id, structuredClone(store));
   }
   private promotions = new Map<
     string,
