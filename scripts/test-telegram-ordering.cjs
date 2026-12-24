@@ -659,6 +659,8 @@ test("25 a long cart: every line has its button, eight at a time", async () => {
   assert.equal(vy.find("Sau"), null);
   await vy.tap("Trước");
   assert.deepEqual(offered(), firstPage);
+  await vy.post([vy.press({ entry: vy.last(), button: { callback_data: "cart:9" } })]);
+  assert.deepEqual(offered(), names.slice(8), "an old page number opens the last page there is, never an empty one");
   assert.equal(vy.screen().messages.length, sent);
 
   await openPepsi(vy);
