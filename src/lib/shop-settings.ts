@@ -6,7 +6,8 @@ export function defaultShopSettings(): ShopSettings {
     scheduleEnabled: false, hours: Array.from({ length: 7 }, (_, day) => ({ day, closed: false, opensAt: "08:00", closesAt: "22:00" })),
     revision: "default", updatedAt: "2026-01-01T00:00:00.000Z" };
 }
-export function shopAvailability(settings: ShopSettings, now: number): ShopView["availability"] {
+type OpeningFields = Pick<ShopSettings, "acceptingOrders" | "pickupEnabled" | "deliveryEnabled" | "scheduleEnabled" | "hours">;
+export function shopAvailability(settings: OpeningFields, now: number): ShopView["availability"] {
   const local = new Date(now + 7 * 60 * 60 * 1000);
   const day = settings.hours.find(entry => entry.day === local.getUTCDay());
   const minute = local.getUTCHours() * 60 + local.getUTCMinutes();
