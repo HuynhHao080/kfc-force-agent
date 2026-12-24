@@ -37,6 +37,15 @@ Khi thêm hoặc sửa một luật:
 | R-ORDER-02 | Khách tự huỷ đơn qua chat (web và WhatsApp) chỉ khi đơn còn ở CONFIRMED, tức bếp chưa bắt đầu làm. Model không đề xuất được việc huỷ: server nhận câu "huỷ đơn", tìm đơn của đúng khách, đưa ra xác nhận có hạn 15 phút dùng chung nút "Xác nhận thao tác"; khách có nhiều đơn còn huỷ được thì phải nêu mã đơn. Khi bấm, đơn phải chưa đổi; repository chỉ ghi nếu đơn vẫn ở CONFIRMED, nên bếp chuyển sang PREPARING trước thì lệnh huỷ bị từ chối. Sự kiện huỷ ghi `actor: customer`. | `src/lib/agent/order-cancel.ts`; `proposeOrderCancel`, `confirmOrderCancel` (`agent-core.ts`); `CheckoutService.cancel`; `transitionOrder` của repository | `test-demo-scenarios.cjs` "B6: the customer cancels a CONFIRMED order…" |
 | R-GATE-01 | Thứ tự khoá luôn là khách → `SHOP_ORDER_GATE`; không gọi model khi đang giữ cổng cửa hàng. | `withUserLock` trong `agent-core.ts` và `checkout-service.ts` | `test-chat.cjs` "shop pause and checkout serialize at the acceptance gate without claiming a failed request key"; "quotes refresh catalog prices after model work and keep the model outside the shop gate" |
 
+## Quán demo
+
+Admin nhập quán ở tab Cửa hàng. Chưa có quán nào thì mọi đơn vào điểm nhận món chung như trước. Bước chọn quán trong chat chưa có, nên hiện khách chưa thấy các quán này.
+
+| Mã | Luật | Nơi kiểm tra | Test |
+|---|---|---|---|
+| R-STORE-01 | Đơn ghi quán thì máy chủ kiểm lại trong `SHOP_ORDER_GATE`, hai lần, tới ngay trước khi ghi đơn: quán còn bật, đang nhận đơn, có hình thức khách chọn và đúng phiên bản khách đã xem. Sai thì không tạo đơn và giữ giỏ. Lần gửi lại cùng khoá vẫn nhận đơn cũ, kể cả khi quán đã đóng. | `StoreService.orderTerms` (`src/lib/services/store-service.ts`), `storeTerms` (`src/lib/services/checkout-service.ts`) | `test-stores.cjs` 05, 08, 08b, 09, 10 |
+| R-STORE-02 | Tên, địa chỉ và số điện thoại quán trong đơn do máy chủ đọc và chụp lại lúc đặt; sửa hoặc ẩn quán sau đó không đổi đơn cũ. Đơn không có mã quán là đơn của điểm nhận món chung. | `OrderStoreSnapshot` (`src/lib/types/shop.ts`), `buildKitchenBoard` (`src/lib/kitchen-board.ts`) | `test-stores.cjs` 07, 11, 12, 13 |
+
 ## Câu trả lời của agent
 
 | Mã | Luật | Nơi kiểm tra | Test |
