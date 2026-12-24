@@ -1,6 +1,5 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Offline end-to-end tests: choosing a demo store inside Telegram. Synthetic stores, people and locations; no network. */
-require("./offline-network-guard.cjs");
-require("./register-typescript.cjs");
+const { calls, services, customer, captureLogs, onDisk } = require("./telegram-ordering-harness.cjs");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { defaultShopSettings, shopAvailability } = require("../src/lib/shop-settings.ts");
@@ -49,4 +48,32 @@ test("04 opening label: why a store takes no orders now", () => {
   const thursdayOnly = defaultShopSettings().hours.map((day) => ({ ...day, opensAt: "08:00", closesAt: "20:00", closed: day.day !== 4 }));
   assert.equal(label({ scheduleEnabled: true, hours: thursdayOnly }, Date.parse("2026-12-24T16:30:00.000Z")), "đang ngoài giờ (hôm nay 08:00–20:00)");
   assert.equal(label({ scheduleEnabled: true, hours: thursdayOnly }, Date.parse("2026-12-24T17:30:00.000Z")), "hôm nay nghỉ", "00:30 on Friday in Vietnam");
+});
+
+/** Easy to find wherever it might leak. */
+const HERE = { latitude: 10.123457, longitude: 106.765433 };
+const LEAK = /10[.,]12345|106[.,]76543/;
+const NOT_NEEDED = "Mình chỉ cần vị trí ở bước chọn quán, nên không dùng và không lưu vị trí bạn vừa gửi.";
+const history = async (who) => {
+  const session = await services.sessionService.getActiveSession(who.userId);
+  return session ? (await services.sessionService.getMessages(session.id)).map((entry) => entry.content) : [];
+};
+
+test("05 a location nobody asked for is not used and not kept", async () => {
+  const vy = customer(700000101);
+  await vy.say("/start");
+  const logs = await captureLogs(() => vy.location(HERE));
+  assert.equal(vy.last().text, NOT_NEEDED);
+  assert.deepEqual(calls.at(-1).reply_markup, { remove_keyboard: true }, "a keyboard left from an earlier checkout goes away");
+  assert.doesNotMatch(logs + onDisk() + JSON.stringify(calls), LEAK);
+});
+
+test("06 while staff hold the chat a location gets no answer; staff see that one was sent, never where", async () => {
+  const vy = customer(700000102);
+  await vy.say("/start");
+  await services.channelStaffService.takeOver(vy.userId, "admin", (await vy.state()).revision);
+  const logs = await captureLogs(() => vy.location(HERE));
+  assert.deepEqual(calls.filter((call) => call.method === "sendMessage"), []);
+  assert.deepEqual(await history(vy), ["[Khách gửi vị trí]"]);
+  assert.doesNotMatch(logs + onDisk(), LEAK);
 });

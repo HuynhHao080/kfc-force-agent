@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DomainError } from "@/lib/domain-error";
+import type { GeoPoint } from "@/lib/store-distance";
 import { proposalMessage } from "./messages";
 import type { ChannelCommercePort, ChannelQuote } from "./commerce";
 import { BUTTON, CANCEL_CHECKOUT_BUTTON, DEMO_PRICE_NOTE, EDIT_CART_BUTTON, fitsButtonId, money, withCheckoutButton } from "./messages";
@@ -229,6 +230,12 @@ export async function shareContact(ctx: FlowContext, phone: string | undefined):
   if (!local) return advance(ctx, draft, "Số này không phải số Việt Nam nên cửa hàng chưa dùng được.");
   const result = await advance(ctx, { ...draft, phone: local });
   return { ...result, replies: [...phoneReceived(ctx, local), ...result.replies] };
+}
+
+/** Vị trí khách gửi (Telegram). Ngoài bước chọn quán thì không dùng và không giữ lại. */
+export async function shareLocation(ctx: FlowContext, point: GeoPoint): Promise<FlowResult> {
+  void point;
+  return { replies: [{ kind: "text", text: "Mình chỉ cần vị trí ở bước chọn quán, nên không dùng và không lưu vị trí bạn vừa gửi.", removeKeyboard: true }] };
 }
 
 /** Nút của bước chốt đơn khi không có bản nháp còn hạn: mời bắt đầu lại. */

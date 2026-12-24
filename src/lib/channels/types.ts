@@ -2,6 +2,7 @@
  * Hợp đồng dữ liệu của kênh chat (issue #16). Không phụ thuộc kênh: adapter của từng kênh
  * chuyển tin của kênh sang InboundMessage và dịch OutboundMessage sang định dạng của kênh.
  */
+import type { GeoPoint } from "@/lib/store-distance";
 import type { AgentUsage } from "./rate-limit";
 
 export type ChannelId = "whatsapp" | "web" | "telegram";
@@ -17,14 +18,16 @@ export interface InboundMessage {
   receivedAt: string;
   /** Tên hiển thị WhatsApp, chỉ để gợi ý tên nhận đơn. */
   profileName?: string;
-  /** contact: khách bấm nút chia sẻ số điện thoại (chỉ Telegram). */
-  kind: "text" | "button_reply" | "list_reply" | "contact" | "unsupported";
+  /** contact, location: khách chia sẻ số điện thoại hoặc vị trí (chỉ Telegram). */
+  kind: "text" | "button_reply" | "list_reply" | "contact" | "location" | "unsupported";
   /** kind = text: nội dung; button_reply/list_reply: tiêu đề nút khách bấm (để ghi lịch sử). */
   text?: string;
   /** Id nút/dòng khi kind = button_reply | list_reply. */
   replyId?: string;
   /** kind = contact: số của chính người gửi. Không có khi khách gửi danh thiếp của người khác. Không ghi log, không ghi lịch sử. */
   phone?: string;
+  /** kind = location: chỉ có trong bộ nhớ khi xử lý lượt này. Không ghi log, không ghi lịch sử, không lưu, không gửi cho AI (R-STORE-04). */
+  location?: GeoPoint;
   /** Tin của bot chứa nút khách vừa bấm (Telegram): câu trả lời có thể thay nội dung tin đó. */
   sourceMessageId?: string;
 }
@@ -37,12 +40,13 @@ export interface InboundMessage {
  * - `edit`: thay nội dung tin có id này thay vì gửi tin mới;
  * - `rows`: số nút trên mỗi hàng, cộng lại bằng số nút (mặc định một nút mỗi hàng);
  * - `requestContact`: nhãn nút chia sẻ số điện thoại, hiện thành bàn phím thay cho nút trong tin;
+ * - `requestLocation`: nhãn nút gửi vị trí, hiện thành bàn phím như trên;
  * - `removeKeyboard`: gỡ bàn phím đó.
  */
 export type OutboundMessage =
   | { kind: "text"; text: string; edit?: string; removeKeyboard?: true }
   /** WhatsApp: tối đa 3 nút, tiêu đề ≤ 20 ký tự. */
-  | { kind: "buttons"; text: string; buttons: { id: string; title: string }[]; edit?: string; rows?: number[]; requestContact?: string }
+  | { kind: "buttons"; text: string; buttons: { id: string; title: string }[]; edit?: string; rows?: number[]; requestContact?: string; requestLocation?: string }
   | { kind: "list"; text: string; buttonLabel: string; rows: { id: string; title: string; description?: string }[]; edit?: string }
   /** Chỉ dùng ngoài cửa sổ 24 giờ; Outbound Guard chặn ở cấu hình mặc định (C-WA-5). */
   | { kind: "template"; name: string; language: string; params: string[] };
