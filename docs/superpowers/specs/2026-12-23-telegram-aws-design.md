@@ -1,6 +1,6 @@
 # Thiết kế: chạy bot Telegram trên AWS
 
-Ngày 23/12/2026. Trạng thái: người dùng đã duyệt, đã code và test offline (PR #163), chưa phát hành.
+Ngày 23/12/2026. Trạng thái: người dùng đã duyệt, đã code và test offline (PR #163), phát hành lên AWS cùng ngày ([hồ sơ AWS](../../graduation/aws-readiness.md#bot-telegram-trên-aws)).
 
 Đây là PR 2 của hướng đã chọn trong [thiết kế đặt món trong Telegram](2026-12-23-telegram-ordering-design.md). PR 1 (#162) phải vào `main` trước.
 
