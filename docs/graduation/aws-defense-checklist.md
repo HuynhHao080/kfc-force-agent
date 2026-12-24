@@ -1,8 +1,8 @@
 # Phiếu chuẩn bị quay demo AWS với Haiku
 
 Bảo vệ 23/01/2027. Phân vai dự kiến cho Hào ở cửa sổ khách và Vĩ ở bảng bếp, kiêm đối chiếu bản phát hành.
-Đây là cảnh ngắn HO-222 trong [issue #125](https://github.com/HuynhHao080/kfc-force-agent/issues/125).
-Kịch bản video đầy đủ và cảnh máy chủ chặn AI ở [dàn ý bảo vệ](defense-demo.md).
+Đây là phiếu nghiệm thu ca HO-222 trên **web dự phòng** trong [issue #125](https://github.com/HuynhHao080/kfc-force-agent/issues/125).
+Buổi bảo vệ dùng Telegram trên AWS làm kênh chính theo [dàn ý bảo vệ](defense-demo.md).
 
 ## Kiểm tra trước khi quay
 
@@ -42,25 +42,36 @@ if ($pepsi.Count -ne 1 -or $sevenUp.Count -ne 1 -or $pepsi[0].price -le 0 `
 }
 ```
 
-Lần kiểm ngày **23/12/2026** đi qua đủ các trang. Health trả `ok`, provider `bedrock`, trang khách và admin
+Lần kiểm ngày **24/12/2026 lúc 17:24 (giờ Việt Nam)** đi qua đủ các trang. Health trả `ok`, provider `bedrock`, trang khách và admin
 trả 200, API đơn quản trị trả 401 khi chưa đăng nhập. Nhận tại quán đang bật, Pepsi (Lon) và 7Up (Lon)
 cùng giá 20.000 ₫. Health chỉ cho biết provider, nên model, phiên bản và hạn mức cần kiểm ở phần dưới.
 
 ## Đối chiếu cùng Vĩ
 
-- Hồ sơ 22/12 ghi commit `a59c17f`, gói `2138d389…`, S3 VersionId `aUGLwI_V0H.YjqjRYgU_ZgcxAFYgX27b`,
-  stack `kfc-graduation-pilot` tại `ap-southeast-1` và profile model `global.anthropic.claude-haiku-4-5-20251001-v1:0`.
-  Lượt Haiku hôm đó qua API, kết quả nằm trong [hồ sơ phát hành](aws-readiness.md#đổi-sang-tài-khoản-của-vino-ngày-19122026).
-- Vĩ dùng tài khoản quản lý stack (đuôi `0407`) và hồ sơ lệnh phát hành để lấy SHA-256 đầy đủ và S3 VersionId.
-  Có thể xem lại kết quả lệnh qua [SSM GetCommandInvocation](https://docs.aws.amazon.com/cli/latest/reference/ssm/get-command-invocation.html).
-  Lệnh cũ báo thành công chỉ ghi nhận kết quả tại thời điểm phát hành.
-- Trong phiên quản trị host đã được phép, đối chiếu `sudo cat /etc/kfc/release-sha` với SHA-256 của gói,
-  rồi so `sudo docker inspect --format '{{.Image}} {{.State.Running}}' kfc-app` với ID từ
-  `sudo docker image inspect --format '{{.Id}}' kfc-force-agent:<SHA-256-gói>` và trạng thái `true`.
-  Ghi commit Git, SHA gói, VersionId và image ID theo các cột riêng. Bước đọc host vẫn chờ Vĩ.
-- Trước lượt quay, Vĩ đối chiếu `BEDROCK_MODEL_ID`, `BEDROCK_DAILY_REQUEST_LIMIT` của bản chạy và số lượt còn lại trong ngày UTC.
-  Một tin nhắn có thể sinh nhiều lượt gọi model. Chốt phạm vi lượt chạy với Vĩ trước khi gửi tin,
-  rồi ghi số lượt và model quan sát được sau khi quay.
+Lượt Haiku ngày 22/12 chạy qua API trên bản `a59c17f`. Bản mới nhất được ghi trong
+[hồ sơ phát hành ngày 24/12](aws-readiness.md#bot-telegram-trên-aws) dùng chung cho web và Telegram.
+
+| Thông tin trong hồ sơ ngày 24/12 | Giá trị |
+| --- | --- |
+| Commit Git | `db457c1` |
+| SHA-256 gói | `ea35afe96568deda92d4d9c4a20d77578d3fe744d39395ba020ae0e1a7496369` |
+| S3 VersionId | `FrPA9lUsSUJzRXqE64hMXPO4ZQBoX4z4` |
+| Đích | `kfc-graduation-pilot`, tài khoản đuôi `0407`, vùng `ap-southeast-1` |
+
+1. Vĩ kiểm tra hồ sơ của lần phát hành gần nhất. Nếu có bản mới, dùng **commit, SHA-256 đầy đủ và S3 VersionId của cùng lần phát hành**.
+   Có thể xem lại kết quả phát hành qua [SSM GetCommandInvocation](https://docs.aws.amazon.com/cli/latest/reference/ssm/get-command-invocation.html).
+2. Trong phiên quản trị host đã được phép, Vĩ chạy `sudo bash verify-pilot-release-125.sh SHA256_DAY_DU` với **SHA-256 từ hồ sơ**.
+   Cần thấy `/etc/kfc/release-sha` và gói trên host cùng SHA-256 đó, `kfc-app` đang chạy đúng image ID của tag
+   `kfc-force-agent:<SHA-256-gói>`. Bản chạy phải báo provider `bedrock`, vùng `ap-southeast-1` và model
+   `global.anthropic.claude-haiku-4-5-20251001-v1:0`. Ghi riêng SHA gói, VersionId và image ID.
+   Nếu chưa có script, so `sudo cat /etc/kfc/release-sha` và SHA do `sha256sum` tính từ gói trong
+   `/opt/kfc/artifacts` với SHA của hồ sơ. Đối chiếu `sudo docker inspect --format '{{.Image}} {{.State.Running}}' kfc-app`
+   với `sudo docker image inspect --format '{{.Id}}' kfc-force-agent:SHA256_DAY_DU` rồi kiểm cấu hình model đang chạy.
+3. Chốt với Vĩ số lượt còn lại trong ngày UTC và phạm vi cho buổi thử. Ca đề xuất dùng một phiên khách,
+   một tin đổi món và tối đa bốn lượt gọi model ở bản `db457c1`. Dừng nếu SHA hoặc model lệch, chưa có lượt được duyệt,
+   hoặc Vĩ chưa mở phiên bảng bếp. Ghi model và số lượt thật từ log sau khi thử.
+
+Hồ sơ đã ghi thông tin gói. Nhóm còn chờ Vĩ kiểm trực tiếp trên host và thử ca HO-222 trên giao diện web.
 
 ## Thứ tự quay ca HO-222
 
@@ -69,10 +80,9 @@ cùng giá 20.000 ₫. Health chỉ cho biết provider, nên model, phiên bả
    còn 2 Pepsi. Nếu đề xuất sai món hoặc sai số lượng, dừng trước nút xác nhận và ghi lỗi.
 3. Bấm **Xác nhận thao tác**. Quay giỏ còn đúng 2 7Up, đối chiếu tổng với giá vừa kiểm.
    Chốt đơn nhận tại quán bằng dữ liệu thử đã chốt trước và ghi mã đơn bên khách.
-4. Tìm cùng mã ở **Chờ chuẩn bị**, kiểm đúng một thẻ và đủ 2 7Up. Bấm **Mở chi tiết đơn** để đối chiếu tổng.
-   Chuyển **Đang chuẩn bị** rồi **Sẵn sàng nhận**, chờ phía khách hiện từng trạng thái. Nếu bảng bếp chậm,
-   chờ một nhịp đồng bộ hoặc bấm **Làm mới bảng bếp**. Nếu nút đặt đơn mất phản hồi, tra đơn theo phiên
-   và kiểm bảng bếp trước khi bấm lại.
+4. Tìm cùng mã ở **Chờ chuẩn bị** (`CONFIRMED`), kiểm đúng một thẻ và đủ 2 7Up. Bấm **Mở chi tiết đơn**
+   để đối chiếu tổng tiền. Đến đây là đủ cho ca #125. Nếu bảng bếp chậm, chờ một nhịp đồng bộ hoặc bấm
+   **Làm mới bảng bếp**. Nếu nút đặt đơn mất phản hồi, kiểm lịch sử đơn ở phiên khách và kiểm bảng bếp trước khi bấm lại.
 
 **Ghi vào hồ sơ nhóm sau khi quay.** Ngày giờ, commit, SHA gói, VersionId, image, model và số lượt gọi, mã đơn,
 ảnh thẻ đề xuất, giỏ trước và sau xác nhận, mã đơn khách và thẻ bếp. Che thông tin liên hệ và tài khoản trên ảnh.
