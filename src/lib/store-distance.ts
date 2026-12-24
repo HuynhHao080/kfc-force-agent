@@ -6,7 +6,7 @@ export interface GeoPoint { latitude: number; longitude: number }
 export type Fulfillment = "pickup" | "delivery";
 
 const EARTH_RADIUS_KM = 6371;
-const NEAREST_COUNT = 3;
+export const NEAREST_COUNT = 3;
 
 /** Đường chim bay (công thức haversine). */
 export function distanceKm(a: GeoPoint, b: GeoPoint): number {

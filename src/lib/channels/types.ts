@@ -113,6 +113,8 @@ export interface ComplianceEvent {
     | "HUMAN_REQUESTED" | "TAKEOVER" | "RELEASE"
     | "OUTBOUND_BLOCKED" | "OFF_TOPIC_DECLINED" | "SENSITIVE_DATA_REDACTED"
     | "RATE_LIMITED"
+    /** Khách gửi vị trí ở bước chọn quán, ngay sau câu xin phép (C-DP-9). detail = phiên bản câu đó, không bao giờ là toạ độ. */
+    | "LOCATION_CONSENT"
     /** Khách nói bằng câu thường muốn ngừng nhận tin/gặp nhân viên; đã hỏi lại bằng nút. detail = điều agent hiểu ("stop"/"human"). */
     | "CHANNEL_CHOICE_ASKED";
   detail?: string;

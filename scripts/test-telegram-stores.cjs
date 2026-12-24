@@ -395,3 +395,108 @@ test("20 WhatsApp never gets the store step", async () => {
   assert.equal(result.patch.checkout.step, "name");
   assert.equal(result.replies[0].requestLocation, undefined);
 });
+
+// ---- The three nearest stores, and a location that is not kept (R-STORE-04) ----
+/** Due north of HERE; the stores' own coordinates are on disk, so they must not look like the customer's. */
+const near = (name, latitude, changes = {}) => storeInput(name, { latitude, longitude: 106.7654, ...changes });
+const events = async (who) => (await services.channelStateService.events("telegram", who.userId)).filter((entry) => entry.type === "LOCATION_CONSENT");
+
+test("21 a location shows the nearest stores; only those taking orders have a button", async () => {
+  const { "Quán demo B": b } = await openStores(near("Quán demo C", 10.17, outsideHours()), near("Quán demo A", 10.134), near("Quán demo D", 10.3), near("Quán demo B", 10.145));
+  const vy = customer(700000121);
+  await checkout(vy);
+  await vy.location(HERE);
+  const [received, list] = calls.filter((call) => call.method === "sendMessage");
+  assert.equal(received.text, "Đã nhận vị trí. Mình tính xong khoảng cách và không giữ lại.");
+  assert.deepEqual(received.reply_markup, { remove_keyboard: true });
+  assert.match(list.text, new RegExp(["^3 quán gần bạn nhất, tính theo đường chim bay:", "1\\. Quán demo A · khoảng 1,2 km · đang mở", "\\s+Số 1 đường Quán demo A", "2\\. Quán demo B · khoảng 2,4 km · đang mở",
+    "\\s+Số 1 đường Quán demo B", "3\\. Quán demo C · khoảng 5,2 km · đang ngoài giờ \\(hôm nay \\d\\d:00–\\d\\d:00\\)", "\\s+Số 1 đường Quán demo C$"].join("\\n")));
+  assert.deepEqual(vy.labels(), ["Quán demo A", "Quán demo B", ACTION.areas, ACTION.cancel]);
+  await vy.tap("Quán demo B");
+  await nameAndPhone(vy);
+  await vy.tap("Đặt đơn");
+  assert.equal((await vy.orders())[0].store.id, b.id);
+
+  // All three nearest closed: the nearest open one is added, and the message says so.
+  await openStores(near("Quán demo A", 10.134, outsideHours()), near("Quán demo B", 10.145, outsideHours()), near("Quán demo C", 10.17, outsideHours()), near("Quán demo D", 10.3));
+  const an = customer(700000221);
+  await checkout(an);
+  await an.location(HERE);
+  assert.match(an.last().text, /^3 quán gần bạn nhất chưa nhận đơn, nên mình thêm quán gần nhất đang nhận đơn[^]*4\. Quán demo D · khoảng 19,6 km · đang mở/);
+  assert.deepEqual(an.labels(), ["Quán demo D", ACTION.areas, ACTION.cancel]);
+  await an.tap(ACTION.areas);
+  assert.match(an.last().text, /^Các quán ở Khu A:/);
+  // A second location is fine too: the step is still open.
+  await an.location({ latitude: 10.3, longitude: 106.765433 });
+  assert.match(an.last().text, /1\. Quán demo D · dưới 0,1 km · đang mở/);
+
+  await openStores(near("Quán demo A", 10.134), near("Quán demo B", 10.145));
+  const chi = customer(700000321);
+  await checkout(chi);
+  await chi.location(HERE);
+  assert.match(chi.last().text, /^2 quán gần bạn nhất/);
+});
+
+test("22 consent: recorded once per location, with the version of the sentence the customer saw", async () => {
+  await openStores(near("Quán demo A", 10.134), near("Quán demo B", 10.145));
+  const { askStore, LOCATION_CONSENT_VERSION } = require("../src/lib/channels/store-step.ts");
+  // Changing this sentence means changing the version, so that each record keeps pointing at the words that were shown.
+  assert.deepEqual([LOCATION_CONSENT_VERSION, askStore("pickup").text.split("\n").at(-1)], ["vi-tri-1",
+    "Bấm “Gửi vị trí của tôi” để xem 3 quán gần bạn nhất. Vị trí là dữ liệu cá nhân nhạy cảm: mình chỉ dùng một lần để tính khoảng cách, không lưu và không gửi cho AI. Không muốn gửi thì bạn chọn theo khu vực nhé."]);
+  const vy = customer(700000122);
+  await checkout(vy);
+  assert.deepEqual(await events(vy), [], "seeing the question is not consent");
+  await vy.location(HERE);
+  const [consent, ...more] = await events(vy);
+  assert.deepEqual([consent.detail, consent.customerId, more], ["vi-tri-1", vy.userId, []]);
+  assert.ok(Date.parse(consent.at));
+  assert.doesNotMatch(JSON.stringify(consent), LEAK);
+  const an = customer(700000222);
+  await checkout(an);
+  await an.say(ACTION.areas);
+  await an.tap("Quán demo A");
+  await an.location(HERE);
+  assert.deepEqual(await events(an), [], "choosing by area, or a location that is not used");
+});
+
+test("23 the location is nowhere: not on disk, in logs, in the chat state or in what the AI is given", async () => {
+  await openStores(near("Quán demo A", 10.134), near("Quán demo B", 10.145), near("Quán demo C", 10.17));
+  const { hooks } = require("./telegram-ordering-harness.cjs");
+  const given = [];
+  hooks.onAgentCall = (request) => given.push(request);
+  const vy = customer(700000123);
+  await checkout(vy);
+  let labels = [];
+  const trace = [];
+  const logs = await captureLogs(async () => {
+    await vy.location(HERE);
+    labels = vy.last().text.match(/(?:khoảng|dưới) [\d,]+ km/g);
+    trace.push(onDisk(), JSON.stringify(await vy.state()));
+    await vy.tap("Quán demo B");
+    await nameAndPhone(vy, "0900000123");
+    await vy.tap("Đặt đơn");
+    await vy.tap("Lưu cho lần sau");
+    await vy.say("cho mình hỏi món nào không cay");
+    trace.push(onDisk(), JSON.stringify(await vy.state()));
+  });
+  assert.equal(labels.length, 3);
+  assert.equal(given.length, 1, "the AI was asked once, after the order");
+  assert.equal((await vy.orders()).length, 1);
+  const everything = [logs, ...trace, JSON.stringify(given), JSON.stringify(await vy.orders()), (await history(vy)).join("\n")].join("\n");
+  assert.ok(everything.includes("0900000123"), "the search does look where the order is stored");
+  assert.doesNotMatch(everything, LEAK);
+  for (const label of labels) assert.ok(!everything.includes(label), `${label} was kept: three distances are enough to find the customer again`);
+});
+
+test("24 a location sent at another step changes nothing and the step goes on", async () => {
+  await openStores(near("Quán demo A", 10.134), near("Quán demo B", 10.145));
+  const vy = customer(700000124);
+  await checkout(vy);
+  await vy.say(ACTION.areas);
+  await vy.tap("Quán demo A");
+  await vy.tap("Dùng tên này");
+  await vy.location(HERE);
+  assert.ok(sentTexts().includes(NOT_NEEDED));
+  assert.deepEqual(vy.keys(), ["Gửi số điện thoại của tôi", ACTION.cancel], "the phone key is still there");
+  assert.equal((await vy.state()).checkout.step, "phone");
+});

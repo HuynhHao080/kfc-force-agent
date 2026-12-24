@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { normalizeVietnamese } from "@/lib/menu-search";
-import { accepts, offers, openingLabel, type Fulfillment } from "@/lib/store-distance";
+import { accepts, distanceLabel, nearestStores, NEAREST_COUNT, offers, openingLabel, type Fulfillment, type GeoPoint } from "@/lib/store-distance";
 import type { Store, StoreView } from "@/lib/types/store";
 import { buttonGrid, paged, type Button } from "./button-grid";
 import type { FlowContext } from "./checkout-flow";
@@ -58,6 +58,9 @@ export async function decideStore(ctx: FlowContext, draft: CheckoutDraft & { ful
   return chosen ? { kind: "store", store: chosen.store, several: true } : { kind: "ask", note: whyNot(views, storeId, fulfillment) };
 }
 
+/** Phiên bản của câu xin phép dưới đây, ghi cùng sự kiện `LOCATION_CONSENT`. Sửa câu thì phải đổi phiên bản (C-DP-9). */
+export const LOCATION_CONSENT_VERSION = "vi-tri-1";
+
 /** Câu hỏi quán, kèm lời xin phép dùng vị trí đứng ngay cạnh nút gửi vị trí. */
 export const askStore = (fulfillment: Fulfillment, note?: string): OutboundMessage => ({
   kind: "buttons",
@@ -103,6 +106,17 @@ export function areaList(views: StoreView[], fulfillment: Fulfillment, page: num
     ...pickButtons(shown, fulfillment), moves,
     areas.length > 1 ? [{ id: BUTTON.storeAreas(0), title: "Chọn khu vực khác" }] : [], [CANCEL_CHECKOUT_BUTTON],
   ]);
+}
+
+/** Các quán gần khách nhất. Toạ độ và khoảng cách chỉ nằm trong tin gửi cho khách, không được ghi lại. */
+export function nearestList(views: StoreView[], point: GeoPoint, fulfillment: Fulfillment): OutboundMessage {
+  const nearest = nearestStores(views, point, fulfillment);
+  return buttonGrid([
+    nearest.length > NEAREST_COUNT
+      ? `${NEAREST_COUNT} quán gần bạn nhất chưa nhận đơn, nên mình thêm quán gần nhất đang nhận đơn. Khoảng cách tính theo đường chim bay:`
+      : `${nearest.length} quán gần bạn nhất, tính theo đường chim bay:`,
+    ...nearest.map(({ view, km }, index) => `${index + 1}. ${storeLine(view, distanceLabel(km))}`),
+  ].join("\n"), [...pickButtons(nearest.map(({ view }) => view), fulfillment), [BY_AREA, CANCEL_CHECKOUT_BUTTON]]);
 }
 
 const storeLine = (view: StoreView, detail?: string) =>

@@ -6,7 +6,7 @@ import { proposalMessage } from "./messages";
 import type { ChannelCommercePort, ChannelQuote } from "./commerce";
 import { BUTTON, CANCEL_CHECKOUT_BUTTON, DEMO_PRICE_NOTE, EDIT_CART_BUTTON, fitsButtonId, money, withCheckoutButton } from "./messages";
 import type { CheckoutDraft, ConversationState, OutboundMessage } from "./types";
-import { activeStores, areaList, askStore, BY_AREA, decideStore } from "./store-step";
+import { activeStores, areaList, askStore, BY_AREA, decideStore, LOCATION_CONSENT_VERSION, nearestList } from "./store-step";
 import { vietnamPhoneFromWaId } from "./whatsapp/identity";
 import type { ReviewChoice, SavedContactChoice } from "./messages";
 import { normalizeVietnamese } from "@/lib/menu-search";
@@ -30,6 +30,8 @@ export interface FlowResult {
   replies: OutboundMessage[];
   /** Thay đổi cần ghi vào trạng thái hội thoại (undefined = không đổi). */
   patch?: Partial<Pick<ConversationState, "checkout" | "lastOrder" | "savedContact">>;
+  /** Sự kiện tuân thủ cần ghi cùng lượt này. */
+  event?: { type: "LOCATION_CONSENT"; detail: string };
 }
 
 const text = (value: string): OutboundMessage => ({ kind: "text", text: value });
@@ -299,10 +301,26 @@ export async function browseStores(ctx: FlowContext, page: number, key?: string)
   return locationKeyboard ? { patch: { checkout: { ...rest, fulfillment } }, replies: [closeLocationKeyboard("Bạn chọn quán theo khu vực nhé."), list] } : { replies: [list] };
 }
 
-/** Vị trí khách gửi (Telegram). Ngoài bước chọn quán thì không dùng và không giữ lại. */
+/**
+ * Vị trí khách gửi (Telegram): tính khoảng cách một lần rồi bỏ. `point` không được đi vào `patch`, `event` hay log (R-STORE-04).
+ * Ngoài bước chọn quán thì không dùng; đang chốt đơn thì hỏi lại bước đang dở.
+ */
 export async function shareLocation(ctx: FlowContext, point: GeoPoint): Promise<FlowResult> {
-  void point;
-  return { replies: [{ kind: "text", text: "Mình chỉ cần vị trí ở bước chọn quán, nên không dùng và không lưu vị trí bạn vừa gửi.", removeKeyboard: true }] };
+  const draft = activeCheckout(ctx.state, ctx.now?.());
+  if (draft?.step !== "store" || !draft.fulfillment) {
+    const unused = closeLocationKeyboard("Mình chỉ cần vị trí ở bước chọn quán, nên không dùng và không lưu vị trí bạn vừa gửi.");
+    const current = draft ? await advance(ctx, draft) : undefined;
+    return { ...current, replies: [unused, ...(current?.replies ?? [])] };
+  }
+  const { fulfillment } = draft, checkout: CheckoutDraft = { ...draft, locationKeyboard: undefined };
+  const received = closeLocationKeyboard("Đã nhận vị trí. Mình tính xong khoảng cách và không giữ lại.");
+  const event = { type: "LOCATION_CONSENT" as const, detail: LOCATION_CONSENT_VERSION };
+  // Mọi quán vừa đóng, hoặc chỉ còn một quán: không còn gì để chọn, đi tiếp như khi vào bước này.
+  if ((await decideStore(ctx, { ...draft, fulfillment })).kind !== "ask") {
+    const next = await advance(ctx, checkout);
+    return { ...next, event, replies: [received, ...next.replies] };
+  }
+  return { patch: { checkout }, event, replies: [received, nearestList(await activeStores(ctx), point, fulfillment)] };
 }
 
 /** Nút của bước chốt đơn khi không có bản nháp còn hạn: mời bắt đầu lại. */

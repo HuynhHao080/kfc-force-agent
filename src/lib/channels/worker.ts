@@ -384,6 +384,7 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
         const apply = async (result: FlowResult) => {
           const patch = result.patch;
           if (patch) state = await deps.states.update(first.channel, userId, () => patch);
+          if (result.event) await event(result.event.type, result.event.detail);
           replies.push(...result.replies);
           outcome = outcome === "agent_error" ? outcome : "checkout";
         };
