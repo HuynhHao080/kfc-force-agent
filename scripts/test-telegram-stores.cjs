@@ -633,9 +633,11 @@ const { asksAboutStores } = require("../src/lib/store-question.ts");
 
 test("29 which sentences ask about stores", () => {
   for (const text of ["quán nào gần mình", "Có mấy cửa hàng?", "địa chỉ quán ở đâu", "quan nao gan day", "chi nhánh nào đang mở", "cửa hàng KFC nào gần đây", "cho mình xem các quán với",
-    "bên bạn có bao nhiêu chi nhánh vậy", "gần mình có quán không ạ", "quán ở đâu", "quán đang mở không", "danh sách cửa hàng", "cho mình hỏi shop ở đâu vậy", "bây giờ quán nào mở"]) assert.equal(asksAboutStores(text), true, text);
+    "bên bạn có bao nhiêu chi nhánh vậy", "gần mình có quán không ạ", "quán ở đâu", "quán đang mở không", "danh sách cửa hàng", "cho mình hỏi shop ở đâu vậy", "bây giờ quán nào mở",
+    "quán nào ở quận 1", "có chi nhánh ở Biên Hòa không", "cửa hàng ở Thủ Đức ở đâu", "mình ở quận 1, quán nào gần", "quán ở khu công nghiệp Mẫu có mở không", "nhà hàng nào gần đây", "KFC nào gần đây",
+    "quán mở cửa mấy giờ", "mấy giờ cửa hàng đóng cửa", "cho mình hỏi giờ mở cửa hôm nay", "mở cửa đến mấy giờ vậy"]) assert.equal(asksAboutStores(text), true, text);
   for (const text of ["món nào gần giống burger tôm", "cho mình 2 pepsi", "giao tới cửa hàng của mình ở 12 đường Thử Nghiệm", "quán có gà cay không", "quán có món nào ngon", "quận nào gần đây",
-    "quán có mã giảm giá nào", "quán mở cửa mấy giờ", "quán", "chào quán", "Cửa hàng gần chợ, 12 đường Thử Nghiệm", "mình ở gần quán", "quán nào có burger tôm", "shop có giao hàng không", "xem mã giảm giá của quán", ""]) assert.equal(asksAboutStores(text), false, text);
+    "quán có mã giảm giá nào", "quán nào gần đây có burger tôm", "quán ở Biên Hòa có bán pepsi không", "tại quán có phí gì không", "KFC có món gì", "mấy giờ đơn của mình xong", "mở giỏ hàng", "nhận tại quán được không", "quán", "chào quán", "Cửa hàng gần chợ, 12 đường Thử Nghiệm", "mình ở gần quán", "quán nào có burger tôm", "shop có giao hàng không", "xem mã giảm giá của quán", ""]) assert.equal(asksAboutStores(text), false, text);
 });
 
 test("30 a question about stores is answered from the list, without the AI, and never becomes a name or an address", async () => {
@@ -677,6 +679,20 @@ test("30 a question about stores is answered from the list, without the AI, and 
   await vy.say("có mấy cửa hàng");
   assert.equal(vy.last().text.split("\n- ").length - 1, 11);
   assert.match(vy.last().text, /\n- và 2 quán khác\n/);
+});
+
+test("30b an open store with a schedule also says until when; a question naming a place never leads to the real KFC stores", async () => {
+  const allDay = { scheduleEnabled: true, hours: hours("00:00", "23:59") };
+  await openStores(storeInput("Quán demo A", allDay), storeInput("Quán demo B"));
+  const vy = customer(700000430);
+  await vy.say("/start");
+  const agent = countAgentCalls();
+  for (const question of ["quán mở cửa mấy giờ", "cửa hàng ở Thủ Đức ở đâu"]) {
+    await vy.say(question);
+    assert.match(vy.last().text, /\n- Quán demo A, Số 1 đường Quán demo A: đang mở \(hôm nay 00:00–23:59\)\n- Quán demo B, Số 1 đường Quán demo B: đang mở\n/, question);
+    assert.doesNotMatch(vy.last().text, /kfcvietnam/);
+  }
+  assert.equal(agent.calls, 0);
 });
 
 test("31 without stores the question goes to the AI as before", async () => {

@@ -106,7 +106,7 @@ Bước này chỉ có khi admin đã bật ít nhất một quán. Khách bấm
 | Nhiều quán | Hỏi quán. *Gửi vị trí của tôi*: ba quán gần nhất. *Chọn theo khu vực*: danh sách khu vực, rồi quán |
 | Mọi quán đang đóng | Báo giờ mở của từng quán, giữ giỏ, không xin vị trí |
 | Khách quen đã bấm *Lưu cho lần sau* | Dùng lại quán lần trước; quán đó không nhận đơn thì nói lý do và hỏi lại |
-| Khách hỏi "quán nào gần đây", "có mấy cửa hàng" | Máy chủ liệt kê các quán demo, không gọi AI. Câu kèm tên khu vực hoặc tên món vẫn do AI trả lời |
+| Khách hỏi "quán nào gần đây", "cửa hàng ở quận 1 ở đâu", "quán mở cửa mấy giờ" | Máy chủ liệt kê các quán demo kèm tình trạng và giờ hôm nay, không gọi AI. Câu có tên món vẫn do AI trả lời. Câu viết quá khác mẫu có thể vẫn tới AI, và AI chỉ biết trang nhà hàng KFC thật |
 
 - Quán đang đóng vẫn hiện trong danh sách kèm lý do, nhưng không có nút.
 - Khoảng cách tính theo đường chim bay. Bot không dùng dịch vụ bản đồ và không lưu vị trí (C-DP-9).
