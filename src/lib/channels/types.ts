@@ -126,21 +126,25 @@ export interface HandoffEvent {
 }
 
 /**
- * Các bước chốt đơn: hình thức nhận → tên → số điện thoại (bỏ qua nếu số WhatsApp là số Việt Nam) →
+ * Các bước chốt đơn: hình thức nhận → quán (Telegram, khi có từ hai quán) → tên → số điện thoại (bỏ qua nếu số WhatsApp là số Việt Nam) →
  * địa chỉ (chỉ khi giao hàng) → xem lại và bấm "Đặt đơn".
  */
 export interface CheckoutDraft {
   /** contact: hỏi có dùng thông tin nhận hàng đã lưu không (Telegram). */
-  step: "fulfillment" | "contact" | "name" | "phone" | "address" | "review";
+  step: "fulfillment" | "store" | "contact" | "name" | "phone" | "address" | "review";
   /** Khách đã trả lời bước contact: không hỏi lại trong lần chốt đơn này. */
   contactAsked?: true;
   fulfillment?: "pickup" | "delivery";
+  /** Quán khách chọn (R-STORE-03). Không có khi chưa bật quán nào. Vị trí của khách không bao giờ nằm ở đây. */
+  storeId?: string;
+  /** Bàn phím gửi vị trí đang ở trên màn hình của khách; rời bước chọn quán thì phải gỡ. */
+  locationKeyboard?: true;
   customerName?: string;
   phone?: string;
   address?: string;
   /** Mã giảm giá khách nhắn ở bước xem lại đơn (B4); server kiểm lại mỗi lần báo giá và khi đặt đơn. */
   promotionCode?: string;
   /** Có ở bước review: khoá idempotency của đơn và dữ liệu giỏ/tổng tiền khách đã xem. */
-  review?: { token: string; cartId: string; cartSignature: string; expectedTotal: number; shopRevision: string; promotionRevision?: string };
+  review?: { token: string; cartId: string; cartSignature: string; expectedTotal: number; shopRevision: string; promotionRevision?: string; storeRevision?: string };
   startedAt: string;
 }

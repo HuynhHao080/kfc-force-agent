@@ -40,10 +40,10 @@ export function nearestStores(views: StoreView[], point: GeoPoint, fulfillment: 
   return open ? [...nearest, open] : nearest;
 }
 
-/** Tình trạng quán lúc `now`, theo giờ Việt Nam. */
-export function openingLabel({ store, availability }: StoreView, now: number): string {
+/** Tình trạng quán theo giờ Việt Nam, tại đúng lúc máy chủ xét `availability`. */
+export function openingLabel({ store, availability }: StoreView): string {
   if (availability.open) return "đang mở";
   if (!store.acceptingOrders) return "tạm ngừng nhận đơn";
-  const today = hoursToday(store, now);
+  const today = hoursToday(store, Date.parse(availability.checkedAt));
   return !today || today.closed ? "hôm nay nghỉ" : `đang ngoài giờ (hôm nay ${today.opensAt}–${today.closesAt})`;
 }

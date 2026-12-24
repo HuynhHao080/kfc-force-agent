@@ -1,0 +1,112 @@
+import { createHash } from "node:crypto";
+import { normalizeVietnamese } from "@/lib/menu-search";
+import { accepts, offers, openingLabel, type Fulfillment } from "@/lib/store-distance";
+import type { Store, StoreView } from "@/lib/types/store";
+import { buttonGrid, paged, type Button } from "./button-grid";
+import type { FlowContext } from "./checkout-flow";
+import { BUTTON, CANCEL_CHECKOUT_BUTTON } from "./messages";
+import type { CheckoutDraft, OutboundMessage } from "./types";
+
+/**
+ * Bước chọn quán khi chốt đơn trên Telegram (R-STORE-03): máy chủ xếp và kiểm quán, khách là người chọn, AI không tham gia.
+ * Chưa bật quán nào thì không có bước này.
+ */
+
+export const SHARE_LOCATION = "Gửi vị trí của tôi";
+export const BY_AREA: Button = { id: BUTTON.storeAreas(0), title: "Chọn theo khu vực" };
+/** Số quán tối đa kể tên khi báo mọi quán đang đóng. */
+const LISTED = 10;
+
+export type StoreDecision =
+  /** Chưa bật quán nào, hoặc kênh khác Telegram: đơn vào điểm nhận món chung. */
+  | { kind: "general" }
+  /** `several`: khách có quán khác để đổi. */
+  | { kind: "store"; store: Store; several: boolean }
+  | { kind: "ask"; note?: string }
+  | { kind: "no_method"; message: string }
+  | { kind: "all_closed"; message: string };
+
+export const activeStores = async (ctx: FlowContext): Promise<StoreView[]> =>
+  ctx.state.channel === "telegram" ? (await ctx.commerce.stores?.()) ?? [] : [];
+
+const methodName = (fulfillment: Fulfillment) => (fulfillment === "pickup" ? "nhận tại quán" : "giao hàng");
+
+/** Vì sao quán đã chọn không dùng được nữa. Quán đang ẩn không có trong danh sách nên không nêu tên. */
+function whyNot(views: StoreView[], id: string, fulfillment: Fulfillment): string {
+  const view = views.find(({ store }) => store.id === id);
+  if (!view) return "Quán bạn chọn không còn nhận đơn.";
+  return offers(view, fulfillment) ? `${view.store.name} ${openingLabel(view)}.` : `${view.store.name} đang tắt hình thức ${methodName(fulfillment)}.`;
+}
+
+/** Đơn này thuộc quán nào, hay phải hỏi khách. Đọc lại tình trạng quán ở mỗi bước chốt đơn. */
+export async function decideStore(ctx: FlowContext, draft: CheckoutDraft & { fulfillment: Fulfillment }): Promise<StoreDecision> {
+  const { fulfillment, storeId } = draft;
+  const views = await activeStores(ctx);
+  if (!views.length) return { kind: "general" };
+  const offered = views.filter((view) => offers(view, fulfillment));
+  if (!offered.length) return { kind: "no_method", message: `Các quán đang tắt hình thức ${methodName(fulfillment)}. Bạn chọn cách khác nhé.` };
+  const open = offered.filter((view) => accepts(view, fulfillment));
+  if (!open.length) return { kind: "all_closed", message: [
+    "Hiện chưa có quán nào nhận đơn:",
+    ...offered.slice(0, LISTED).map((view) => `- ${view.store.name}: ${openingLabel(view)}`),
+    ...(offered.length > LISTED ? [`- và ${offered.length - LISTED} quán khác`] : []),
+    "Giỏ hàng vẫn giữ nguyên; bạn chốt đơn lại khi quán mở cửa nhé.",
+  ].join("\n") };
+  if (offered.length === 1) return { kind: "store", store: open[0].store, several: false };
+  if (!storeId) return { kind: "ask" };
+  const chosen = open.find(({ store }) => store.id === storeId);
+  return chosen ? { kind: "store", store: chosen.store, several: true } : { kind: "ask", note: whyNot(views, storeId, fulfillment) };
+}
+
+/** Câu hỏi quán, kèm lời xin phép dùng vị trí đứng ngay cạnh nút gửi vị trí. */
+export const askStore = (fulfillment: Fulfillment, note?: string): OutboundMessage => ({
+  kind: "buttons",
+  text: [
+    ...(note ? [note] : []),
+    fulfillment === "pickup" ? "Bạn muốn nhận ở quán nào?" : "Quán nào giao cho bạn?",
+    `Bấm “${SHARE_LOCATION}” để xem 3 quán gần bạn nhất. Vị trí là dữ liệu cá nhân nhạy cảm: mình chỉ dùng một lần để tính khoảng cách, `
+      + "không lưu và không gửi cho AI. Không muốn gửi thì bạn chọn theo khu vực nhé.",
+  ].join("\n"),
+  buttons: [BY_AREA, CANCEL_CHECKOUT_BUTTON],
+  requestLocation: SHARE_LOCATION,
+});
+
+/** Khoá của khu vực trong id nút: theo tên, không theo thứ tự, nên nút cũ không bao giờ mở nhầm khu vực khác. */
+export const areaKey = (area: string) => createHash("sha256").update(normalizeVietnamese(area)).digest("hex").slice(0, 12);
+
+function areasOf(views: StoreView[]) {
+  const areas = new Map<string, { key: string; name: string; views: StoreView[] }>();
+  for (const view of views) {
+    const key = areaKey(view.store.area), known = areas.get(key);
+    if (known) known.views.push(view);
+    else areas.set(key, { key, name: view.store.area, views: [view] });
+  }
+  return [...areas.values()];
+}
+
+/** Danh sách khu vực, hoặc các quán của khu vực `key`. Chỉ có một khu vực thì vào thẳng các quán; khu vực không còn thì về danh sách. */
+export function areaList(views: StoreView[], fulfillment: Fulfillment, page: number, key?: string): OutboundMessage {
+  const areas = areasOf(views.filter((view) => offers(view, fulfillment)));
+  const area = areas.length === 1 ? areas[0] : areas.find((entry) => entry.key === key);
+  if (!area) {
+    const { shown, label, moves } = paged(areas, key ? 0 : page, BUTTON.storeAreas);
+    return buttonGrid(`${key ? "Khu vực này không còn. " : ""}Bạn chọn khu vực nhé${label}.`, [
+      ...shown.map((entry) => [{ id: BUTTON.storeArea(entry.key, 0), title: `${entry.name} (${entry.views.length} quán)` }]), moves, [CANCEL_CHECKOUT_BUTTON],
+    ]);
+  }
+  const { shown, label, moves } = paged(area.views, page, (to) => BUTTON.storeArea(area.key, to));
+  return buttonGrid([
+    `Các quán ở ${area.name}${label}:`,
+    ...shown.map((view) => `• ${storeLine(view)}`),
+    ...(area.views.some((view) => accepts(view, fulfillment)) ? [] : ["Khu vực này chưa có quán nào đang nhận đơn."]),
+  ].join("\n"), [
+    ...pickButtons(shown, fulfillment), moves,
+    areas.length > 1 ? [{ id: BUTTON.storeAreas(0), title: "Chọn khu vực khác" }] : [], [CANCEL_CHECKOUT_BUTTON],
+  ]);
+}
+
+const storeLine = (view: StoreView, detail?: string) =>
+  `${[view.store.name, ...(detail ? [detail] : []), openingLabel(view)].join(" · ")}\n   ${view.store.address}`;
+/** Chỉ quán đang nhận đơn mới có nút. */
+const pickButtons = (views: StoreView[], fulfillment: Fulfillment): Button[][] =>
+  views.filter((view) => accepts(view, fulfillment)).map(({ store }) => [{ id: BUTTON.store(store.id), title: store.name }]);

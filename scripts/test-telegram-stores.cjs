@@ -38,7 +38,7 @@ test("03 nearest: three by distance, plus the nearest open one when all three ar
 });
 
 test("04 opening label: why a store takes no orders now", () => {
-  const label = (changes, now = NOON) => distance.openingLabel(view("A", 10, changes, now), now);
+  const label = (changes, now = NOON) => distance.openingLabel(view("A", 10, changes, now));
   assert.equal(label({}), "đang mở");
   assert.equal(label({ scheduleEnabled: true, hours: hours("08:00", "20:00") }), "đang mở");
   assert.equal(label({ scheduleEnabled: true, hours: hours("13:00", "20:00") }), "đang ngoài giờ (hôm nay 13:00–20:00)");
@@ -76,4 +76,322 @@ test("06 while staff hold the chat a location gets no answer; staff see that one
   assert.deepEqual(calls.filter((call) => call.method === "sendMessage"), []);
   assert.deepEqual(await history(vy), ["[Khách gửi vị trí]"]);
   assert.doesNotMatch(logs + onDisk(), LEAK);
+});
+
+// ---- Choosing by area, then ordering (R-STORE-03) ----
+const storeInput = (name, changes = {}) => ({ name, area: "Khu A", address: `Số 1 đường ${name}`, phone: "", latitude: 10.95, longitude: 106.82, acceptingOrders: true,
+  pickupEnabled: true, deliveryEnabled: true, scheduleEnabled: false, hours: hours("08:00", "22:00"), isActive: true, ...changes });
+async function edit(id, changes) {
+  const { updatedAt, ...fields } = (await services.storeService.list()).find(({ store }) => store.id === id).store;
+  void updatedAt;
+  return services.storeService.save({ ...fields, ...changes });
+}
+/** Exactly these stores are active from now on; returned by name. */
+async function openStores(...inputs) {
+  for (const { store } of await services.storeService.active()) await edit(store.id, { isActive: false });
+  const saved = {};
+  for (const input of inputs) saved[input.name] = await services.storeService.save(input);
+  return saved;
+}
+/** Opening hours that do not include this moment, whatever time the test runs at. */
+const outsideHours = () => {
+  const afternoon = new Date(Date.now() + 7 * 3600000).getUTCHours() >= 12;
+  return { scheduleEnabled: true, hours: afternoon ? hours("01:00", "02:00") : hours("13:00", "14:00") };
+};
+const ACTION = { location: "Gửi vị trí của tôi", areas: "Chọn theo khu vực", cancel: "Huỷ chốt đơn" };
+const ASK_PICKUP = "Bạn muốn nhận ở quán nào?", ASK_DELIVERY = "Quán nào giao cho bạn?";
+/** One Pepsi in the cart, straight from the server, then checkout up to the chosen way of receiving it. */
+async function checkout(who, how = "Nhận tại quán") {
+  const pepsi = (await services.menuService.getMenuItems()).find((entry) => entry.name === "Pepsi (Lon)");
+  if (!(await who.cart()).length) await services.cartService.addMenuItem(who.userId, pepsi, 1);
+  await who.say("/giohang");
+  await who.tap("Chốt đơn");
+  return who.tap(how);
+}
+async function nameAndPhone(who, phone = "0900000101") {
+  await who.tap("Dùng tên này");
+  return who.say(phone);
+}
+/** Money is written with a no-break space before the sign. */
+const plain = (value) => value.replace(/\u00a0/g, " ");
+const sentTexts = () => calls.filter((call) => call.method === "sendMessage" || call.method === "editMessageText").map((call) => plain(call.text));
+const askedForLocation = (who) => who.screen().messages.some((entry) => entry.text.includes("Gửi vị trí của tôi")) || calls.some((call) => JSON.stringify(call).includes("request_location"));
+
+test("07 no active store: the pickup flow is word for word what it was", async () => {
+  await openStores();
+  const vy = customer(700000107);
+  const seen = [(await checkout(vy)).text, (await vy.tap("Dùng tên này")).text];
+  await vy.say("0900000107");
+  assert.deepEqual([...seen, ...sentTexts()], [
+    "Tên người nhận: Vy\nBấm “Dùng tên này” hoặc nhắn tên khác.",
+    "Bạn nhắn số điện thoại Việt Nam để cửa hàng liên hệ khi cần nhé (ví dụ 0901234567).",
+    "Đã nhận số 0900000107.",
+    ["Bạn kiểm tra lại đơn nhé:", "- 1 × Pepsi (Lon): 20.000 ₫", "Tạm tính: 20.000 ₫", "Tổng: 20.000 ₫ (thanh toán khi nhận món)", "Giá demo, chưa thanh toán.",
+      "Nhận tại quán", "Người nhận: Vy · 0900000107", "Bấm “Đặt đơn” để gửi đơn tới cửa hàng.", "Bạn có thể bấm “Sửa thông tin” nếu cần thay đổi.",
+      "Có mã giảm giá? Nhắn “mã” kèm mã của bạn, hoặc “xem mã” để xem mã đang chạy."].join("\n"),
+  ]);
+  assert.deepEqual(vy.labels(), ["Đặt đơn", "Sửa thông tin", "Huỷ chốt đơn"]);
+  await vy.tap("Đặt đơn");
+  const [order] = await vy.orders();
+  assert.equal(order.store.id, undefined, "the general pickup point");
+});
+
+test("08 one store: no question, and the review says where to go", async () => {
+  const { "Quán demo A": a } = await openStores(storeInput("Quán demo A"), storeInput("Quán demo B", { pickupEnabled: false }));
+  const vy = customer(700000108);
+  assert.match((await checkout(vy)).text, /^Tên người nhận: Vy/);
+  await nameAndPhone(vy);
+  assert.match(vy.last().text, /\nNhận tại: Quán demo A, Số 1 đường Quán demo A\n/);
+  assert.deepEqual(vy.labels(), ["Đặt đơn", "Sửa thông tin", "Huỷ chốt đơn"], "nothing to change to");
+  await vy.tap("Đặt đơn");
+  assert.equal((await vy.orders())[0].store.id, a.id);
+});
+
+test("09 several stores: area, store, then the order belongs to the store the customer chose", async () => {
+  const { "Quán demo C": c } = await openStores(storeInput("Quán demo A"), storeInput("Quán demo B", { area: "Khu B" }), storeInput("Quán demo C", { area: "Khu B" }));
+  const vy = customer(700000109);
+  await checkout(vy);
+  assert.equal(vy.last().text, `${ASK_PICKUP}\nBấm “Gửi vị trí của tôi” để xem 3 quán gần bạn nhất. Vị trí là dữ liệu cá nhân nhạy cảm: mình chỉ dùng một lần để tính khoảng cách, không lưu và không gửi cho AI. Không muốn gửi thì bạn chọn theo khu vực nhé.`);
+  assert.deepEqual(vy.screen().keyboard, [[{ text: ACTION.location, request_location: true }], [{ text: ACTION.areas }], [{ text: ACTION.cancel }]]);
+  await vy.say(ACTION.areas);
+  assert.equal(vy.keys(), null, "the location keyboard goes away");
+  assert.deepEqual(vy.labels(), ["Khu A (1 quán)", "Khu B (2 quán)", ACTION.cancel]);
+  const list = vy.last().id;
+  await vy.tap("Khu B (2 quán)");
+  assert.match(vy.last().text, /Quán demo B · đang mở\n\s*Số 1 đường Quán demo B\n.*Quán demo C · đang mở/);
+  assert.deepEqual(vy.labels(), ["Quán demo B", "Quán demo C", "Chọn khu vực khác", ACTION.cancel]);
+  await vy.tap("Chọn khu vực khác");
+  await vy.tap("Khu B (2 quán)");
+  await vy.tap("Quán demo C");
+  assert.equal(vy.last().id, list, "browsing stores stays in one message");
+  assert.match(vy.last().text, /^Đã chọn Quán demo C\.\nTên người nhận: Vy/);
+  await nameAndPhone(vy);
+  assert.match(vy.last().text, /\nNhận tại: Quán demo C, Số 1 đường Quán demo C\n/);
+  assert.deepEqual(vy.labels(), ["Đặt đơn", "Đổi quán", "Sửa thông tin", ACTION.cancel]);
+  await vy.tap("Đặt đơn");
+  const [order] = await vy.orders();
+  assert.deepEqual([order.store.id, order.store.name, order.store.address], [c.id, "Quán demo C", "Số 1 đường Quán demo C"]);
+});
+
+test("10 delivery asks which store delivers; the fee does not change", async () => {
+  const { "Quán demo B": b } = await openStores(storeInput("Quán demo A"), storeInput("Quán demo B"));
+  const vy = customer(700000110);
+  await checkout(vy, "Giao hàng");
+  assert.ok(vy.last().text.startsWith(ASK_DELIVERY));
+  await vy.say(ACTION.areas);
+  await vy.tap("Quán demo B");
+  await nameAndPhone(vy);
+  await vy.say("12 đường Thử Nghiệm, phường Demo");
+  assert.match(plain(vy.last().text), /Phí giao: 15\.000 ₫\nTổng: 35\.000 ₫/);
+  assert.match(vy.last().text, /\nQuán giao: Quán demo B\nGiao tới: 12 đường Thử Nghiệm, phường Demo\n/);
+  await vy.tap("Đặt đơn");
+  const [order] = await vy.orders();
+  assert.deepEqual([order.store.id, order.total], [b.id, 35000]);
+});
+
+test("11 store lists: one area opens directly, long lists have pages, closed stores show why and have no button", async () => {
+  await openStores(...Array.from({ length: 9 }, (_, index) => storeInput(`Quán số ${index + 1}`, index === 1 ? outsideHours() : index === 2 ? { acceptingOrders: false } : {})));
+  const vy = customer(700000111);
+  await checkout(vy);
+  await vy.say(ACTION.areas);
+  assert.match(vy.last().text, /Khu A \(trang 1\/2\)/);
+  assert.match(vy.last().text, /Quán số 2 · đang ngoài giờ \(hôm nay \d\d:00–\d\d:00\)/);
+  assert.match(vy.last().text, /Quán số 3 · tạm ngừng nhận đơn/);
+  assert.deepEqual(vy.labels(), ["Quán số 1", "Quán số 4", "Quán số 5", "Quán số 6", "Quán số 7", "Quán số 8", "Sau", ACTION.cancel], "one area: nothing else to choose");
+  await vy.tap("Sau");
+  assert.deepEqual(vy.labels(), ["Quán số 9", "Trước", ACTION.cancel]);
+  // An area where nobody takes orders still explains itself and leads back.
+  await openStores(storeInput("Quán demo A", outsideHours()), storeInput("Quán demo B", { area: "Khu B" }));
+  const an = customer(700000211);
+  await checkout(an);
+  await an.say(ACTION.areas);
+  await an.tap("Khu A (1 quán)");
+  assert.match(an.last().text, /chưa có quán nào đang nhận đơn/);
+  assert.deepEqual(an.labels(), ["Chọn khu vực khác", ACTION.cancel]);
+});
+
+test("12 an area renamed while the customer is choosing never opens another area", async () => {
+  const { "Quán demo A": a } = await openStores(storeInput("Quán demo A"), storeInput("Quán demo B", { area: "Khu B" }));
+  const vy = customer(700000112);
+  await checkout(vy);
+  await vy.say(ACTION.areas);
+  const old = vy.find("Khu A (1 quán)");
+  await edit(a.id, { area: "Khu C" });
+  await vy.post([vy.press(old)]);
+  assert.match(vy.last().text, /khu vực/i);
+  assert.deepEqual(vy.labels(), ["Khu B (1 quán)", "Khu C (1 quán)", ACTION.cancel]);
+  for (const data of ["store-areas:999", "store-area:000000000000:0", "store-area:xyz:0", "store-area:000000000000", "store:khong_co", "store-areas:-1"]) {
+    await vy.post([vy.press({ entry: vy.last(), button: { callback_data: data } })]);
+    assert.ok(vy.last().text.length > 5, data);
+    assert.equal((await vy.state()).checkout.storeId, undefined, data);
+  }
+});
+
+test("13 nobody can take the order: said before any location is asked for, and the cart stays", async () => {
+  await openStores(storeInput("Quán demo A", outsideHours()), storeInput("Quán demo B", { acceptingOrders: false }));
+  const vy = customer(700000113);
+  await checkout(vy);
+  assert.match(vy.last().text, /Quán demo A: đang ngoài giờ \(hôm nay \d\d:00–\d\d:00\)/);
+  assert.match(vy.last().text, /Quán demo B: tạm ngừng nhận đơn/);
+  assert.equal((await vy.state()).checkout, null);
+  assert.deepEqual(await vy.cart(), ["1 × Pepsi (Lon)"]);
+  assert.equal(askedForLocation(vy), false);
+
+  await openStores(storeInput("Quán demo A", { pickupEnabled: false }), storeInput("Quán demo B", { pickupEnabled: false }));
+  const an = customer(700000213);
+  await checkout(an);
+  assert.match(an.last().text, /đang tắt hình thức nhận tại quán[^]*nhận món thế nào/);
+  assert.equal(askedForLocation(an), false);
+
+  await openStores(storeInput("Quán demo A"), storeInput("Quán demo B"));
+  const { updatedAt, ...settings } = (await services.shopService.view()).settings;
+  void updatedAt;
+  const closed = await services.shopService.save({ ...settings, acceptingOrders: false });
+  const chi = customer(700000313);
+  await checkout(chi);
+  assert.match(chi.last().text, /tạm ngừng nhận đơn/);
+  assert.equal(askedForLocation(chi), false);
+  assert.deepEqual(await chi.cart(), ["1 × Pepsi (Lon)"]);
+  await services.shopService.save({ ...settings, revision: closed.revision ?? closed.settings.revision });
+});
+
+/** To the review with this store chosen by area. */
+async function reviewAt(who, name, phone) {
+  await checkout(who);
+  await who.say(ACTION.areas);
+  await who.tap(name);
+  return nameAndPhone(who, phone);
+}
+
+test("14 the store closes after the review: no order, choose again, nothing to type again", async () => {
+  const { "Quán demo A": a, "Quán demo B": b } = await openStores(storeInput("Quán demo A"), storeInput("Quán demo B"));
+  const vy = customer(700000114);
+  await reviewAt(vy, "Quán demo A", "0900000114");
+  await edit(a.id, outsideHours());
+  await vy.tap("Đặt đơn");
+  assert.deepEqual(await vy.orders(), []);
+  assert.match(vy.last().text, new RegExp(`Quán demo A đang ngoài giờ[^]*${ASK_PICKUP.replace("?", "\\?")}`));
+  const { checkout: draft } = await vy.state();
+  assert.deepEqual([draft.step, draft.customerName, draft.phone, draft.storeId], ["store", "Vy", "0900000114", undefined]);
+  assert.deepEqual(await vy.cart(), ["1 × Pepsi (Lon)"]);
+  await vy.say(ACTION.areas);
+  assert.deepEqual(vy.labels(), ["Quán demo B", ACTION.cancel]);
+  await vy.tap("Quán demo B");
+  assert.match(vy.last().text, /Nhận tại: Quán demo B/, "straight back to the review");
+  await vy.tap("Đặt đơn");
+  assert.equal((await vy.orders())[0].store.id, b.id);
+});
+
+test("15 the store's address changes after the review: the customer sees the new one before ordering", async () => {
+  const { "Quán demo A": a } = await openStores(storeInput("Quán demo A"), storeInput("Quán demo B"));
+  const vy = customer(700000115);
+  await reviewAt(vy, "Quán demo A");
+  await edit(a.id, { address: "Số 99 đường Mới" });
+  await vy.tap("Đặt đơn");
+  assert.deepEqual(await vy.orders(), []);
+  assert.match(vy.last().text, /Thông tin quán vừa thay đổi[^]*Nhận tại: Quán demo A, Số 99 đường Mới/);
+  await vy.tap("Đặt đơn");
+  assert.equal((await vy.orders())[0].store.address, "Số 99 đường Mới");
+});
+
+test("16 a double tap on Đặt đơn makes one order, even when the store closes in between", async () => {
+  const { "Quán demo A": a } = await openStores(storeInput("Quán demo A"), storeInput("Quán demo B"));
+  const vy = customer(700000116);
+  await reviewAt(vy, "Quán demo A");
+  const order = vy.press(vy.find("Đặt đơn"));
+  await vy.post([order, order]);
+  await edit(a.id, { isActive: false });
+  await vy.post([order]);
+  assert.equal((await vy.orders()).length, 1);
+  assert.match(vy.last().text, /đã được đặt rồi/);
+});
+
+test("17 changing the store or the way of receiving keeps everything else", async () => {
+  await openStores(storeInput("Quán demo A"), storeInput("Quán demo B"), storeInput("Quán demo C", { deliveryEnabled: false }));
+  const vy = customer(700000117);
+  await reviewAt(vy, "Quán demo A", "0900000117");
+  await vy.tap("Đổi quán");
+  assert.ok(vy.last().text.startsWith(ASK_PICKUP));
+  assert.deepEqual(vy.keys(), [ACTION.location, ACTION.areas, ACTION.cancel]);
+  await vy.say(ACTION.areas);
+  await vy.tap("Quán demo B");
+  assert.match(vy.last().text, /Nhận tại: Quán demo B[^]*Người nhận: Vy · 0900000117/);
+  // B also delivers: only the address is missing.
+  await vy.tap("Sửa thông tin");
+  await vy.tap("Đổi cách nhận");
+  await vy.tap("Giao hàng");
+  assert.match(vy.last().text, /địa chỉ giao hàng/);
+  await vy.say("12 đường Thử Nghiệm, phường Demo");
+  assert.match(vy.last().text, /Quán giao: Quán demo B/);
+  // C does not deliver: the store is asked again, with the reason.
+  await vy.tap("Sửa thông tin");
+  await vy.tap("Đổi cách nhận");
+  await vy.tap("Nhận tại quán");
+  await vy.tap("Đổi quán");
+  await vy.say(ACTION.areas);
+  await vy.tap("Quán demo C");
+  await vy.tap("Sửa thông tin");
+  await vy.tap("Đổi cách nhận");
+  await vy.tap("Giao hàng");
+  assert.match(vy.last().text, new RegExp(`Quán demo C đang tắt hình thức[^]*${ASK_DELIVERY.replace("?", "\\?")}`));
+});
+
+test("18 the location keyboard never outlives the step", async () => {
+  const { "Quán demo A": a, "Quán demo B": b } = await openStores(storeInput("Quán demo A"), storeInput("Quán demo B"));
+  const vy = customer(700000118);
+  const gone = (why) => { assert.equal(vy.keys(), null, why); };
+  await checkout(vy);
+  await vy.say(ACTION.areas);
+  // Checkout is started again, so the keyboard is back while the older list is still on screen.
+  const picks = ["Quán demo A", ACTION.cancel].map((label) => vy.press(vy.find(label)));
+  for (const [index, pick] of picks.entries()) {
+    await vy.say("/giohang");
+    await vy.tap("Chốt đơn");
+    if ((await vy.state()).checkout.step !== "store") { await vy.tap(ACTION.cancel); await checkout(vy); }
+    assert.ok(vy.keys(), "asked again");
+    await vy.post([pick]);
+    gone(`older button ${index}`);
+  }
+  await checkout(vy);
+  await vy.say(ACTION.cancel);
+  gone("cancelled on the keyboard");
+  assert.deepEqual(await vy.cart(), ["1 × Pepsi (Lon)"]);
+  await checkout(vy);
+  await edit(a.id, { acceptingOrders: false });
+  await edit(b.id, { acceptingOrders: false });
+  await vy.say("/giohang");
+  await vy.tap("Chốt đơn");
+  assert.match(vy.last().text, /tạm ngừng nhận đơn/);
+  gone("every store closed");
+  await edit(a.id, { acceptingOrders: true });
+  await edit(b.id, { acceptingOrders: true });
+  await checkout(vy);
+  await services.channelStateService.update("telegram", vy.userId, (state) => ({ checkout: { ...state.checkout, startedAt: new Date(Date.now() - 31 * 60000).toISOString() } }));
+  await vy.say(ACTION.areas);
+  gone("the checkout had expired");
+  assert.ok(vy.find("Chốt đơn"));
+});
+
+test("19 a store button from an older list does not change an order in progress", async () => {
+  await openStores(storeInput("Quán demo A"), storeInput("Quán demo B"));
+  const vy = customer(700000119);
+  await checkout(vy);
+  await vy.say(ACTION.areas);
+  const pickB = vy.press(vy.find("Quán demo B"));
+  await vy.tap("Quán demo A");
+  await vy.post([pickB]);
+  assert.match(vy.last().text, /Đổi quán[^]*Tên người nhận/);
+  await nameAndPhone(vy);
+  assert.match(vy.last().text, /Nhận tại: Quán demo A/);
+});
+
+test("20 WhatsApp never gets the store step", async () => {
+  await openStores(storeInput("Quán demo A"), storeInput("Quán demo B"));
+  const { chooseFulfillment } = require("../src/lib/channels/checkout-flow.ts");
+  const { servicesCommercePort } = require("../src/lib/channels/commerce.ts");
+  const commerce = { ...servicesCommercePort(), stores: async () => assert.fail("stores are not read for WhatsApp") };
+  const result = await chooseFulfillment({ userId: "wa_synthetic", commerce,
+    state: { channel: "whatsapp", externalUserId: "84900000120", profileName: "Vy", checkout: { step: "fulfillment", startedAt: new Date().toISOString() } } }, "pickup");
+  assert.equal(result.patch.checkout.step, "name");
+  assert.equal(result.replies[0].requestLocation, undefined);
 });

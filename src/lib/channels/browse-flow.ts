@@ -1,4 +1,5 @@
 import { orderStatusLabels } from "@/lib/order-workflow";
+import { buttonGrid as buttons, paged, type Button } from "./button-grid";
 import { orderCode } from "./checkout-flow";
 import type { ChannelBrowsePort, ChannelCommercePort, ProposalResult } from "./commerce";
 import { BUTTON, DEMO_PRICE_NOTE, fitsButtonId, money, proposalMessage, type BrowseAction } from "./messages";
@@ -14,28 +15,12 @@ export interface BrowseContext {
   commerce: ChannelCommercePort & { browse: ChannelBrowsePort };
 }
 
-const PAGE_SIZE = 8;
 const QUICK_QUANTITIES = [1, 2, 3, 4, 5];
 /** Số nút "Giữ n" trên thẻ bớt món: các số ngay dưới số đang có, nên bấm vài lần là tới được mọi số. */
 const KEEP_CHOICES = 4;
 const ORDERS_SHOWN = 3;
 
-type Button = { id: string; title: string };
-const buttons = (text: string, rows: Button[][]): OutboundMessage => {
-  const filled = rows.filter((row) => row.length);
-  return { kind: "buttons", text, buttons: filled.flat(), rows: filled.map((row) => row.length) };
-};
 const pairs = (list: Button[]): Button[][] => list.flatMap((_, index) => (index % 2 ? [] : [list.slice(index, index + 2)]));
-/** Một trang của danh sách dài, kèm nút sang trang; số trang từ nút cũ được đưa về trang cuối còn có. */
-function paged<T>(list: T[], page: number, idOf: (page: number) => string) {
-  const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE)), current = Math.min(page, pages - 1);
-  const move = (to: number, title: string): Button[] => (to >= 0 && to < pages ? [{ id: idOf(to), title }] : []);
-  return {
-    shown: list.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE),
-    label: pages > 1 ? ` (trang ${current + 1}/${pages})` : "",
-    moves: [...move(current - 1, "Trước"), ...move(current + 1, "Sau")],
-  };
-}
 
 const MENU: Button = { id: BUTTON.nav("menu"), title: "Xem thực đơn" };
 const CART: Button = { id: BUTTON.nav("cart"), title: "Giỏ hàng" };

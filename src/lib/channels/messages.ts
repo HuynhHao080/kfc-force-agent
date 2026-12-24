@@ -8,7 +8,7 @@ export const money = (value: number) =>
 export const DEMO_PRICE_NOTE = "Giá demo, chưa thanh toán.";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const REVIEW_CHOICES = ["menu", "back", "fulfillment", "name", "phone", "address"] as const;
+const REVIEW_CHOICES = ["menu", "back", "fulfillment", "store", "name", "phone", "address"] as const;
 export type ReviewChoice = (typeof REVIEW_CHOICES)[number];
 const NAV_TARGETS = ["home", "menu", "cart", "orders", "help"] as const;
 export type NavTarget = (typeof NAV_TARGETS)[number];
@@ -16,6 +16,9 @@ const SAVED_CONTACT_CHOICES = ["use", "new", "forget"] as const;
 export type SavedContactChoice = (typeof SAVED_CONTACT_CHOICES)[number];
 /** Mã món, nhóm món, đơn trong id nút. */
 const RECORD_ID = /^[a-zA-Z0-9_-]{1,100}$/;
+/** Khoá của khu vực trong id nút (`areaKey`, store-step.ts). */
+const AREA_KEY = /^[0-9a-f]{12}$/;
+const PAGE = /^\d{1,3}$/;
 /** Telegram giới hạn id nút 64 byte; mã quá dài thì bỏ nút đó, không bao giờ cắt mã. */
 export const fitsButtonId = (id: string) => Buffer.byteLength(id, "utf8") <= 64;
 
@@ -52,6 +55,10 @@ export const BUTTON = {
   savedContact: (choice: SavedContactChoice) => `contact:${choice}`,
   /** "Lưu cho lần sau": mang mã của đơn trong lời mời, để nút cũ không lưu nhầm thông tin của đơn đặt sau đó. */
   saveContact: (orderId: string) => `contact:save:${orderId}`,
+  /** Chọn quán khi chốt đơn (Telegram, store-step.ts). */
+  store: (id: string) => `store:${id}`,
+  storeAreas: (page: number) => `store-areas:${page}`,
+  storeArea: (key: string, page: number) => `store-area:${key}:${page}`,
 } as const;
 
 export type ChannelChoice = "stop" | "human" | "continue";
@@ -72,6 +79,9 @@ export type ButtonAction =
   | BrowseAction
   | { kind: "savedContact"; choice: SavedContactChoice }
   | { kind: "saveContact"; orderId: string }
+  | { kind: "store"; id: string }
+  | { kind: "storeAreas"; page: number }
+  | { kind: "storeArea"; key: string; page: number }
   | { kind: "erase"; token: string }
   | { kind: "keepData" }
   | { kind: "reviewEdit"; token: string; choice: ReviewChoice }
@@ -110,6 +120,12 @@ export function parseButton(replyId: string | undefined): ButtonAction | null {
     if (RECORD_ID.test(orderId)) return { kind: "saveContact", orderId };
     const choice = SAVED_CONTACT_CHOICES.find((candidate) => candidate === value);
     return choice ? { kind: "savedContact", choice } : null;
+  }
+  if (kind === "store" && UUID.test(value)) return { kind: "store", id: value };
+  if (kind === "store-areas" && PAGE.test(value)) return { kind: "storeAreas", page: Number(value) };
+  if (kind === "store-area") {
+    const [key, page, extra] = value.split(":");
+    return AREA_KEY.test(key) && PAGE.test(page ?? "") && extra === undefined ? { kind: "storeArea", key, page: Number(page) } : null;
   }
   if (kind === "reorder" && RECORD_ID.test(value)) return { kind: "reorder", orderId: value };
   if (kind === "again" && RECORD_ID.test(value)) return { kind: "reorder", orderId: value, fromNotice: true };
