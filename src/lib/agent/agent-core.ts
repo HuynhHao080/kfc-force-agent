@@ -63,6 +63,7 @@ import { foldChanges, walkChanges } from "./tool-agent/cart-changes";
 import { partOfNamedItem, resolveBySaidVariant, resolveItemId, similarItems, variantMismatch } from "./tool-agent/item-ids";
 import type { CartChange, ToolAgentDeps } from "./tool-agent/tools";
 import { alternativesFor, soldOutNotice, unavailableItems } from "@/lib/sold-out";
+import type { MenuItem } from "@/lib/types/menu";
 import { officialAnswer } from "./official-answer";
 import { chatProducts } from "./chat-products";
 import { productFollowup } from "./product-followup";
@@ -1337,37 +1338,61 @@ async function storePendingProposal(
   return pendingConfirmation;
 }
 
+/** Đề xuất khách tạo bằng nút trong kênh chat, và tổng giỏ nếu khách xác nhận; hoặc lý do server từ chối. */
+type ButtonProposal = { pending: PendingConfirmation; cartTotal: number } | { refused: string };
+
+/** Lượt bấm mới luôn thay đề xuất đang chờ, kể cả khi bị từ chối, để không còn đề xuất nào mà khách không thấy nút. */
+async function refuseButton(userId: string, sessionId: string, refused: string): Promise<ButtonProposal> {
+  await storePendingProposal(sessionId, userId, []);
+  return { refused };
+}
+
+/** Phần chung sau khi biết khách bấm gì; người gọi đang giữ SHOP_ORDER_GATE. */
+async function storeButtonProposal(userId: string, sessionId: string, actions: ProposedAction[], menu: MenuItem[]): Promise<ButtonProposal> {
+  const execution = await executeProposedActions(actions, { userId, sessionId, confirmed: false });
+  const rejected = execution.find((step) => step.decision !== "REQUIRE_CONFIRMATION");
+  if (rejected) return refuseButton(userId, sessionId, rejected.reason);
+  const cart = (await services.cartService.getCartView(userId))?.items ?? [];
+  const cartTotal = projectedCartTotal(actions, cart, menu);
+  if (cartTotal === null) return refuseButton(userId, sessionId, "Mỗi món tối đa 100 phần. Bạn hãy kiểm tra số lượng trong giỏ rồi thử lại.");
+  // Bớt món luôn được phép, kể cả khi giỏ đang vượt ngân sách (R-BUDGET-01).
+  const budgetVnd = await toolTurnBudget(userId, sessionId, "");
+  const budget = budgetVnd === null ? null : budgetIncreaseCheck(budgetVnd, actions, cart, menu);
+  if (budget?.violation) return refuseButton(userId, sessionId, budget.violation);
+  const pending = await storePendingProposal(sessionId, userId, actions, { budgetVnd: budget?.raises ? budgetVnd : null });
+  return pending ? { pending, cartTotal } : { refused: "Bạn chưa chọn món nào." };
+}
+
 /**
  * Món khách tự chọn bằng nút trong kênh chat. Cùng luật và cùng nút xác nhận với đề xuất của AI (R-CART-01…04,
- * R-SOLDOUT-01, R-BUDGET-01): chỉ lưu đề xuất, không đổi giỏ, không gọi model. Lượt chọn mới luôn thay đề xuất đang chờ,
- * kể cả khi bị từ chối, để không còn đề xuất nào mà khách không thấy nút.
+ * R-SOLDOUT-01, R-BUDGET-01): chỉ lưu đề xuất, không đổi giỏ, không gọi model.
  */
 export async function proposeMenuItems(
   userId: string,
   sessionId: string,
   items: { itemId: string; quantity: number }[],
-): Promise<{ pending: PendingConfirmation; cartTotal: number } | { refused: string }> {
+): Promise<ButtonProposal> {
   return withUserLock(SHOP_ORDER_GATE, async () => {
-    const refuse = async (refused: string) => {
-      await storePendingProposal(sessionId, userId, []);
-      return { refused };
-    };
     const menu = await services.menuService.getMenuItems();
     const unavailable = unavailableItems(items.map((item) => item.itemId), menu);
-    if (unavailable.length) return refuse(soldOutNotice(unavailable, menu, "", "Giỏ hàng vẫn giữ nguyên."));
-    const actions = items.map((item): ProposedAction => (
-      { id: randomUUID(), type: "ADD_TO_CART", parameters: { ...item }, requiresConfirmation: true }));
-    const execution = await executeProposedActions(actions, { userId, sessionId, confirmed: false });
-    const rejected = execution.find((step) => step.decision !== "REQUIRE_CONFIRMATION");
-    if (rejected) return refuse(rejected.reason);
-    const cart = (await services.cartService.getCartView(userId))?.items ?? [];
-    const cartTotal = projectedCartTotal(actions, cart, menu);
-    if (cartTotal === null) return refuse("Mỗi món tối đa 100 phần. Bạn hãy kiểm tra số lượng trong giỏ rồi thử lại.");
-    const budgetVnd = await toolTurnBudget(userId, sessionId, "");
-    const violation = taskBudgetViolation(budgetVnd, actions, cart, menu);
-    if (violation) return refuse(violation);
-    const pending = await storePendingProposal(sessionId, userId, actions, { budgetVnd });
-    return pending ? { pending, cartTotal } : { refused: "Bạn chưa chọn món nào." };
+    if (unavailable.length) return refuseButton(userId, sessionId, soldOutNotice(unavailable, menu, "", "Giỏ hàng vẫn giữ nguyên."));
+    return storeButtonProposal(userId, sessionId, items.map((item): ProposedAction => (
+      { id: randomUUID(), type: "ADD_TO_CART", parameters: { ...item }, requiresConfirmation: true })), menu);
+  });
+}
+
+/**
+ * Khách bớt một dòng trong giỏ bằng nút: giữ lại `keep` phần, 0 là bỏ cả dòng. Nút này chỉ làm giỏ nhỏ đi: dòng đã mất, là của
+ * giỏ khác, hoặc không còn nhiều hơn `keep` (nút của thẻ cũ) thì từ chối thay vì đoán.
+ */
+export async function proposeCartReduction(userId: string, sessionId: string, lineId: string, keep: number): Promise<ButtonProposal> {
+  return withUserLock(SHOP_ORDER_GATE, async () => {
+    const line = (await services.cartService.getCartView(userId))?.items.find((entry) => entry.id === lineId);
+    if (!line || keep >= line.quantity) return refuseButton(userId, sessionId, "Giỏ hàng đã thay đổi. Bạn mở lại giỏ để xem nhé.");
+    const action: ProposedAction = keep
+      ? { id: randomUUID(), type: "UPDATE_CART", parameters: { itemId: lineId, quantity: keep }, requiresConfirmation: true }
+      : { id: randomUUID(), type: "REMOVE_FROM_CART", parameters: { itemId: lineId }, requiresConfirmation: true };
+    return storeButtonProposal(userId, sessionId, [action], await services.menuService.getMenuItems());
   });
 }
 

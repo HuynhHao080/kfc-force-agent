@@ -156,7 +156,11 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
       const flags = { declined: result.declined, unresolved: result.unresolved === true, channelRequest: result.channelRequest };
       if (result.pendingConfirmation) return { reply: proposalMessage(result.reply, result.pendingConfirmation), outcome: "replied" as const, ...flags };
       const cart = await deps.commerce.cart(userId);
-      return { reply: cart ? withCheckoutButton(result.reply, channel) : { kind: "text" as const, text: result.reply }, outcome: "replied" as const, ...flags };
+      // Khách vừa bấm xác nhận bỏ món cuối cùng: câu trả lời thay tin có nút, nên phải còn lối đi tiếp.
+      const emptied: OutboundMessage = channel === "telegram" && input.confirm
+        ? { kind: "buttons", text: result.reply, buttons: [{ id: BUTTON.nav("menu"), title: "Xem thực đơn" }] }
+        : { kind: "text", text: result.reply };
+      return { reply: cart ? withCheckoutButton(result.reply, channel) : emptied, outcome: "replied" as const, ...flags };
     } catch (error) {
       console.error("channel_agent_failed", error instanceof Error ? error.name : "unknown");
       return failed;
@@ -193,10 +197,13 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
         // Một bộ gửi cho cả lượt: tối đa 5 tin (C-WA-9). Trả false nếu tin không tới được khách.
         const turnGuard = guard.turn();
         // Telegram: lượt chỉ gồm một lần bấm nút thì câu trả lời thay nội dung tin chứa nút đó; các trường hợp khác chỉ gỡ nút,
-        // để khách không bấm lại nút đã dùng. "Đặt đơn" giữ bản xem lại làm biên nhận.
+        // để khách không bấm lại nút đã dùng. "Đặt đơn" giữ bản xem lại làm biên nhận; "Đặt lại đơn này" giữ tin báo hoàn tất.
         const tapped = [...messages].reverse().find((message) => message.kind === "button_reply" && message.sourceMessageId);
-        const tapInPlace = tapped !== undefined && messages.length === 1 && !["order", undefined].includes(parseButton(tapped.replyId)?.kind);
-        if (tapInPlace && state.lastTap?.messageId === tapped.sourceMessageId && state.lastTap?.replyId === tapped.replyId
+        const tappedAction = parseButton(tapped?.replyId);
+        // "Đặt đơn" có chống trùng riêng theo mã của bản xem lại, nên không qua bộ lọc bấm đúp này.
+        const singleTap = tapped !== undefined && messages.length === 1 && tappedAction !== null && tappedAction.kind !== "order";
+        const tapInPlace = singleTap && !(tappedAction.kind === "reorder" && tappedAction.fromNotice);
+        if (singleTap && state.lastTap?.messageId === tapped.sourceMessageId && state.lastTap?.replyId === tapped.replyId
           && now().getTime() - Date.parse(state.lastTap!.at) < DOUBLE_TAP_MS) return "ignored";
         let tapAnswered = false;
         const answerTap = async (list: OutboundMessage[]): Promise<OutboundMessage[]> => {
@@ -210,7 +217,7 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
         };
         const deliver = async (messagesOut: OutboundMessage[], options?: SendOptions): Promise<boolean> => {
           const delivered = await deliverAll(await answerTap(messagesOut), options);
-          if (delivered && tapInPlace && messagesOut.length)
+          if (delivered && singleTap && messagesOut.length)
             await change(() => ({ lastTap: { messageId: tapped.sourceMessageId!, replyId: tapped.replyId!, at: now().toISOString() } }));
           return delivered;
         };

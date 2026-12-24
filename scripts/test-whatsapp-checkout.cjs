@@ -414,6 +414,7 @@ test("11 the kitchen marks an item sold out: a waiting proposal names it; 'Chố
     assert.match(textOf(start).normalize("NFC"), soldOutLine(inCart.name.normalize("NFC")));
     assert.equal(button(start, "order:"), undefined, "no 'Đặt đơn' for this cart");
     assert.equal(button(start, BUTTON.pickup), undefined, "no fulfillment question either");
+    assert.equal(button(start, "nav:"), undefined, "WhatsApp has no cart screen to open");
     assert.equal((await services.channelStateService.get("whatsapp", userOf(buyer))).checkout, null);
 
     // 3. Back on sale, the customer reaches the review; it goes out again before "Đặt đơn" is pressed.

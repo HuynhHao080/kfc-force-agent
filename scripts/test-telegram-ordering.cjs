@@ -167,7 +167,7 @@ test("03 picking an item is a proposal: the cart changes only on Xác nhận tha
   await vy.tap("Xác nhận thao tác");
   assert.deepEqual(await vy.cart(), ["2 × Pepsi (Lon)"]);
   assert.match(vy.last().text, /40\.000/);
-  assert.deepEqual(vy.labels(), ["Chốt đơn", "Thêm món"]);
+  assert.deepEqual(vy.labels(), ["Chốt đơn", "Thêm món", "Bỏ món"]);
   assert.equal(vy.find("Xác nhận thao tác"), null, "no used confirm button stays on screen");
   assert.equal(agentCalls, 0, "ordering with buttons never calls the AI");
 });
@@ -534,4 +534,228 @@ test("20 asking for discount codes: listed at any point, while the order in prog
   assert.equal(order.discount, 5000);
   assert.equal(order.promotion.code, "BOT5K");
   assert.deepEqual([order.customerName, order.phone, order.shippingAddress.address], ["Vy", "0900000155", "34 Trần Văn Thử, phường Demo, quận 3"]);
+});
+
+/** Items straight into the cart, as if added earlier. */
+async function fill(who, lines) {
+  const menu = await services.menuService.getMenuItems();
+  for (const [name, quantity] of lines) await services.cartService.addMenuItem(who.userId, menu.find((entry) => entry.name === name), quantity);
+}
+/** Staff mark one item sold out while `run` is going on. */
+async function whileSoldOut(name, run) {
+  const { menuService } = services, saved = { getMenuItems: menuService.getMenuItems, getMenuItemById: menuService.getMenuItemById };
+  const off = (entry) => (entry?.name === name ? { ...entry, isAvailable: false } : entry);
+  menuService.getMenuItems = async () => (await saved.getMenuItems.call(menuService)).map(off);
+  menuService.getMenuItemById = async (id) => off(await saved.getMenuItemById.call(menuService, id));
+  try { await run(); } finally { Object.assign(menuService, saved); }
+}
+
+test("21 a cart line goes by button: a proposal first, no AI, no dead end", async () => {
+  const vy = customer(700000031);
+  agentCalls = 0;
+  await fill(vy, [["Burger Tôm", 1], ["Pepsi (Lon)", 1]]);
+  await vy.say("/giohang");
+  assert.deepEqual(vy.labels(), ["Chốt đơn", "Thêm món", "Bỏ Burger Tôm", "Bỏ Pepsi (Lon)"]);
+  const sent = vy.screen().messages.length;
+  await vy.tap("Bỏ Pepsi (Lon)");
+  assert.match(vy.last().text, /Xoá Pepsi \(Lon\) khỏi giỏ hàng/);
+  assert.match(vy.last().text, /Giỏ sau khi đổi: 45\.000/);
+  assert.match(vy.last().text, /Giá demo, chưa thanh toán/);
+  assert.deepEqual(vy.labels(), ["Xác nhận thao tác", "Bỏ qua"]);
+  assert.deepEqual(await vy.cart(), ["1 × Burger Tôm", "1 × Pepsi (Lon)"], "only a proposal so far");
+  await vy.tap("Bỏ qua");
+  assert.deepEqual(await vy.cart(), ["1 × Burger Tôm", "1 × Pepsi (Lon)"]);
+  assert.deepEqual(vy.labels(), ["Chốt đơn", "Thêm món", "Bỏ món"], "the way back to the cart");
+  await vy.tap("Bỏ món");
+  await vy.tap("Bỏ Pepsi (Lon)");
+  await vy.tap("Xác nhận thao tác");
+  assert.deepEqual(await vy.cart(), ["1 × Burger Tôm"]);
+  assert.match(vy.last().text, /45\.000/);
+  await vy.tap("Bỏ món");
+  await vy.tap("Bỏ Burger Tôm");
+  assert.match(vy.last().text, /Giỏ sau khi đổi: 0/);
+  await vy.tap("Xác nhận thao tác");
+  assert.deepEqual(await vy.cart(), []);
+  assert.deepEqual(vy.labels(), ["Xem thực đơn"], "an empty cart still leads somewhere");
+  assert.equal(vy.screen().messages.length, sent, "all of it in one message");
+  assert.equal(agentCalls, 0);
+});
+
+test("22 several of one item: drop them all or keep some, never more than there are", async () => {
+  const vy = customer(700000032);
+  await fill(vy, [["Pepsi (Lon)", 3]]);
+  await vy.say("/giohang");
+  await vy.tap("Bỏ Pepsi (Lon)");
+  assert.match(vy.last().text, /Giỏ đang có 3 × Pepsi \(Lon\)/);
+  assert.deepEqual(vy.labels(), ["• Bỏ hết •", "Giữ 1", "Giữ 2", "Xác nhận thao tác", "Bỏ qua"]);
+  const keepTwo = vy.press(vy.find("Giữ 2"));
+  await vy.tap("Giữ 1");
+  assert.match(vy.last().text, /Đổi Pepsi \(Lon\) thành 1 phần: 20\.000/);
+  assert.match(vy.last().text, /Giỏ sau khi đổi: 20\.000/);
+  assert.deepEqual(vy.labels(), ["Bỏ hết", "• Giữ 1 •", "Giữ 2", "Xác nhận thao tác", "Bỏ qua"]);
+  assert.deepEqual(await vy.cart(), ["3 × Pepsi (Lon)"]);
+  await vy.tap("Xác nhận thao tác");
+  assert.deepEqual(await vy.cart(), ["1 × Pepsi (Lon)"]);
+  await vy.post([keepTwo]);
+  assert.match(vy.last().text, /Giỏ hàng đã thay đổi/, "“Giữ 2” of the earlier card must not raise 1 to 2");
+  assert.equal(vy.find("Xác nhận thao tác"), null);
+  assert.deepEqual(await vy.cart(), ["1 × Pepsi (Lon)"]);
+});
+
+test("23 old, foreign or forged line buttons propose nothing", async () => {
+  const vy = customer(700000033), thief = customer(700000043);
+  await fill(vy, [["Burger Tôm", 1], ["Pepsi (Lon)", 2]]);
+  await vy.say("/giohang");
+  const drop = vy.find("Bỏ Pepsi (Lon)"), lineId = drop.button.callback_data.split(":")[1];
+  await thief.say("/start");
+  await thief.post([thief.press({ entry: thief.last(), button: drop.button })]);
+  assert.equal(thief.find("Xác nhận thao tác"), null, "another customer's line");
+  assert.deepEqual(await vy.cart(), ["1 × Burger Tôm", "2 × Pepsi (Lon)"]);
+  for (const data of [`line:${lineId}:2`, `line:${lineId}:99`, `line:${lineId}:-1`, `line:${lineId}`, "line:khong_co:0", "cart:x", "cart:-1"]) {
+    await vy.post([vy.press({ entry: vy.last(), button: { callback_data: data } })]);
+    assert.ok(vy.last().text.length > 5, data);
+    assert.equal(vy.find("Xác nhận thao tác"), null, data);
+  }
+  await vy.say("/giohang");
+  await vy.tap("Bỏ Pepsi (Lon)");
+  await vy.tap("Xác nhận thao tác");
+  await vy.post([vy.press({ entry: vy.last(), button: drop.button })]);
+  assert.match(vy.last().text, /Giỏ hàng đã thay đổi/, "the line is already gone");
+  assert.equal(vy.find("Xác nhận thao tác"), null);
+  assert.deepEqual(await vy.cart(), ["1 × Burger Tôm"]);
+});
+
+test("24 an item sold out in the cart is named, goes by button, and the order continues", async () => {
+  const vy = customer(700000034);
+  agentCalls = 0;
+  await fill(vy, [["Burger Tôm", 1], ["Pepsi (Lon)", 1]]);
+  await whileSoldOut("Pepsi (Lon)", async () => {
+    await vy.say("/giohang");
+    assert.match(vy.last().text, /chưa đặt được: .*Pepsi \(Lon\)/);
+    await vy.tap("Chốt đơn");
+    assert.match(vy.last().text, /chưa đặt được: .*Pepsi \(Lon\)/);
+    assert.deepEqual(vy.labels(), ["Bỏ món"], "a customer who only uses buttons is not stuck here");
+    await vy.tap("Bỏ món");
+    await vy.tap("Bỏ Pepsi (Lon)");
+    await vy.tap("Xác nhận thao tác");
+    assert.deepEqual(await vy.cart(), ["1 × Burger Tôm"]);
+    await vy.tap("Chốt đơn");
+    assert.match(vy.last().text, /nhận món thế nào/);
+  });
+  assert.equal(agentCalls, 0);
+});
+
+test("25 a long cart: every line has its button, eight at a time", async () => {
+  const vy = customer(700000035);
+  const names = [...new Set((await services.menuService.getAvailableMenuItems()).map((entry) => entry.name))].slice(0, 10);
+  await fill(vy, names.map((name) => [name, 1]));
+  await vy.say("/giohang");
+  const sent = vy.screen().messages.length, offered = () => vy.labels().filter((label) => /^Bỏ /.test(label)).map((label) => label.slice(3));
+  const firstPage = offered();
+  assert.equal(firstPage.length, 8);
+  await vy.tap("Sau");
+  assert.deepEqual([...firstPage, ...offered()], names);
+  for (const name of names) assert.ok(vy.last().text.includes(name), "the text always lists the whole cart");
+  assert.equal(vy.find("Sau"), null);
+  await vy.tap("Trước");
+  assert.deepEqual(offered(), firstPage);
+  await vy.post([vy.press({ entry: vy.last(), button: { callback_data: "cart:9" } })]);
+  assert.deepEqual(offered(), names.slice(8), "an old page number opens the last page there is, never an empty one");
+  assert.equal(vy.screen().messages.length, sent);
+
+  await openPepsi(vy);
+  await vy.say("/giohang");
+  const reminders = () => vy.screen().messages.filter((entry) => /đề xuất đang chờ, giỏ chưa đổi/.test(entry.text)).length;
+  assert.equal(reminders(), 1);
+  await vy.tap("Sau");
+  assert.equal(reminders(), 1, "turning a page does not repeat the reminder");
+});
+
+test("25b a reduction is allowed even while the cart is over the stated budget", async () => {
+  const vy = customer(700000045);
+  await vy.say("/start");
+  await openPepsi(vy);
+  await vy.tap("Bỏ qua");
+  await fill(vy, [["Pepsi (Lon)", 5]]);
+  const session = await services.sessionService.getActiveSession(vy.userId);
+  const saved = await services.sessionService.getConversationContext(session.id);
+  await services.sessionService.saveConversationContext({ sessionId: session.id, updatedAt: new Date().toISOString(), context: { ...saved?.context,
+    shoppingTask: { id: "11111111-1111-4111-8111-111111111111", maxCartTotalVnd: 50_000, selection: [], status: "planning", updatedAt: new Date().toISOString() } } });
+  await vy.say("/giohang");
+  await vy.tap("Bỏ Pepsi (Lon)");
+  await vy.tap("Giữ 4");
+  assert.match(vy.last().text, /Giỏ sau khi đổi: 80\.000/, "still over 50.000, but it goes down");
+  await vy.tap("Xác nhận thao tác");
+  assert.deepEqual(await vy.cart(), ["4 × Pepsi (Lon)"]);
+});
+
+test("25c many of one item: the numbers just below are offered, so “one less” is one tap", async () => {
+  const vy = customer(700000055);
+  await fill(vy, [["Pepsi (Lon)", 10]]);
+  await vy.say("/giohang");
+  await vy.tap("Bỏ Pepsi (Lon)");
+  assert.deepEqual(vy.labels(), ["• Bỏ hết •", "Giữ 6", "Giữ 7", "Giữ 8", "Giữ 9", "Xác nhận thao tác", "Bỏ qua"]);
+});
+
+test("25d taking an item out during the review: the old total cannot be ordered", async () => {
+  const id = 700000065, vy = customer(id);
+  await fill(vy, [["Burger Tôm", 1], ["Pepsi (Lon)", 1]]);
+  await vy.say("/giohang");
+  await vy.tap("Chốt đơn");
+  await vy.tap("Nhận tại quán");
+  await vy.tap("Dùng tên này");
+  await vy.contact({ phone_number: "84900000165", first_name: "Vy", user_id: id });
+  assert.match(vy.last().text, /Tổng: 65\.000/);
+  const oldOrder = vy.find("Đặt đơn");
+  await vy.say("/giohang");
+  await vy.tap("Bỏ Pepsi (Lon)");
+  await vy.post([vy.press(oldOrder)]);
+  assert.equal((await vy.orders()).length, 0, "a waiting reduction is settled first");
+  await vy.tap("Xác nhận thao tác");
+  await vy.post([vy.press(oldOrder)]);
+  assert.equal((await vy.orders()).length, 0, "the reviewed total is no longer the cart's");
+  assert.match(vy.last().text, /Tổng: 45\.000/);
+  await vy.tap("Đặt đơn");
+  assert.deepEqual((await vy.orders()).map((order) => order.total), [45_000]);
+});
+
+test("26 the completed notice offers the same order again: six taps, and the notice stays", async () => {
+  const id = 700000036, vy = customer(id);
+  await addPepsi(vy);
+  const order = await orderWithSharedPhone(vy, id);
+  await vy.tap("Lưu cho lần sau");
+  await finish(vy, order.id);
+  const notify = (status) => runtime.notifyOrder({ id: order.id, userId: vy.userId, status, fulfillment: "pickup" });
+  assert.equal(await notify("READY"), "sent");
+  assert.deepEqual(vy.labels(), [], "nothing to press while the order is still going on");
+  assert.equal(await notify("COMPLETED"), "sent");
+  const notice = vy.last();
+  assert.match(notice.text, /đã hoàn tất/);
+  assert.deepEqual(vy.labels(), ["Đặt lại đơn này"]);
+  agentCalls = 0;
+  let taps = 1;
+  const again = vy.press(vy.find("Đặt lại đơn này"));
+  await vy.post([again, again]);
+  assert.match(notice.text, /đã hoàn tất/, "the notice is not replaced by the card");
+  assert.deepEqual(notice.inline, [], "its button is used up");
+  assert.equal(vy.screen().messages.filter((entry) => /theo giá hiện tại/.test(entry.text)).length, 1, "a double tap makes one card");
+  for (const label of ["Xác nhận thao tác", "Chốt đơn", "Nhận tại quán", "Dùng thông tin này", "Đặt đơn"]) { taps++; await vy.tap(label); }
+  assert.equal((await vy.orders()).length, 2);
+  assert.equal(taps, 6);
+  assert.equal(agentCalls, 0);
+
+  const thief = customer(700000046);
+  await thief.say("/start");
+  await thief.post([thief.press({ entry: thief.last(), button: { callback_data: again.callback_query.data } })]);
+  assert.match(thief.last().text, /Không tìm thấy đơn/);
+});
+
+test("27 only Telegram gets the reorder button: WhatsApp has no ordering by buttons", async () => {
+  const { orderStatusMessage } = require("../src/lib/channels/order-notifications.ts");
+  const done = { id: "order_00000000-0000-4000-8000-000000000001", userId: "x", status: "COMPLETED", fulfillment: "pickup" };
+  assert.deepEqual(orderStatusMessage(done, "whatsapp"), { kind: "text", text: "Đơn #00000001 đã hoàn tất. Cảm ơn bạn đã đặt món!" });
+  assert.equal(orderStatusMessage(done, "telegram").kind, "buttons");
+  assert.equal(orderStatusMessage({ ...done, status: "CANCELLED" }, "telegram").kind, "text", "a cancelled order is not offered again");
+  const long = orderStatusMessage({ ...done, id: "order_" + "x".repeat(80) }, "telegram");
+  assert.equal(long.kind, "text", "an id too long for a button leaves the button out, it is never cut");
 });

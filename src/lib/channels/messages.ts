@@ -40,6 +40,12 @@ export const BUTTON = {
   category: (id: string, page: number) => `cat:${id}:${page}`,
   item: (id: string, quantity: number) => `item:${id}:${quantity}`,
   reorder: (orderId: string) => `reorder:${orderId}`,
+  /** "Đặt lại đơn này" trong tin báo đơn hoàn tất: như `reorder`, nhưng tin báo đó được giữ lại. */
+  again: (orderId: string) => `again:${orderId}`,
+  /** Một trang nút "Bỏ …" của giỏ. */
+  cart: (page: number) => `cart:${page}`,
+  /** Bớt một dòng trong giỏ: `keep` là số phần giữ lại, 0 là bỏ hết. */
+  line: (id: string, keep: number) => `line:${id}:${keep}`,
   /** "Chọn món khác" trên thẻ món: bỏ đúng đề xuất của thẻ đó rồi mở lại thực đơn. */
   other: (id: string) => `other:${id}`,
   /** Thông tin nhận hàng khách cho lưu (Telegram, checkout-flow.ts). */
@@ -54,10 +60,12 @@ export type BrowseAction =
   | { kind: "nav"; to: NavTarget }
   | { kind: "category"; id: string; page: number }
   | { kind: "item"; id: string; quantity: number }
-  | { kind: "reorder"; orderId: string }
+  | { kind: "cart"; page: number }
+  | { kind: "line"; id: string; keep: number }
+  | { kind: "reorder"; orderId: string; fromNotice?: true }
   | { kind: "other"; id: string };
 
-const BROWSE_KINDS: ReadonlySet<string> = new Set<BrowseAction["kind"]>(["nav", "category", "item", "reorder", "other"]);
+const BROWSE_KINDS: ReadonlySet<string> = new Set<BrowseAction["kind"]>(["nav", "category", "item", "cart", "line", "reorder", "other"]);
 export const isBrowseAction = (action: ButtonAction): action is BrowseAction => BROWSE_KINDS.has(action.kind);
 
 export type ButtonAction =
@@ -86,11 +94,13 @@ export function parseButton(replyId: string | undefined): ButtonAction | null {
     const choice = REVIEW_CHOICES.find((candidate) => candidate === selection);
     return UUID.test(token) && choice && extra === undefined ? { kind: "reviewEdit", token, choice } : null;
   }
-  if (kind === "cat" || kind === "item") {
+  if (kind === "cat" || kind === "item" || kind === "line") {
     const [id, amount, extra] = value.split(":");
     if (!RECORD_ID.test(id) || !/^\d{1,3}$/.test(amount ?? "") || extra !== undefined) return null;
-    return kind === "cat" ? { kind: "category", id, page: Number(amount) } : { kind: "item", id, quantity: Number(amount) };
+    if (kind === "cat") return { kind: "category", id, page: Number(amount) };
+    return kind === "item" ? { kind: "item", id, quantity: Number(amount) } : { kind: "line", id, keep: Number(amount) };
   }
+  if (kind === "cart" && /^\d{1,3}$/.test(value)) return { kind: "cart", page: Number(value) };
   if (kind === "nav") {
     const to = NAV_TARGETS.find((candidate) => candidate === value);
     return to ? { kind: "nav", to } : null;
@@ -102,6 +112,7 @@ export function parseButton(replyId: string | undefined): ButtonAction | null {
     return choice ? { kind: "savedContact", choice } : null;
   }
   if (kind === "reorder" && RECORD_ID.test(value)) return { kind: "reorder", orderId: value };
+  if (kind === "again" && RECORD_ID.test(value)) return { kind: "reorder", orderId: value, fromNotice: true };
   if (kind === "other" && UUID.test(value)) return { kind: "other", id: value };
   if (kind === "confirm" && UUID.test(value)) return { kind: "confirm", id: value };
   if (kind === "skip" && UUID.test(value)) return { kind: "skip", id: value };
@@ -136,11 +147,14 @@ export function proposalMessage(reply: string, pending: { id: string; summary: s
   };
 }
 
-/** Câu trả lời kèm nút "Chốt đơn" khi giỏ có món và không có đề xuất đang chờ; trên Telegram có thêm nút mở thực đơn. */
+/** Mở giỏ, nơi mỗi món có nút "Bỏ …" (Telegram, browse-flow.ts). */
+export const EDIT_CART_BUTTON = { id: BUTTON.nav("cart"), title: "Bỏ món" };
+
+/** Câu trả lời kèm nút "Chốt đơn" khi giỏ có món và không có đề xuất đang chờ; trên Telegram có thêm nút thêm món và bỏ món. */
 export function withCheckoutButton(text: string, channel?: ChannelId): OutboundMessage {
   const checkout = { id: BUTTON.checkout, title: "Chốt đơn" };
   if (channel !== "telegram") return { kind: "buttons", text, buttons: [checkout] };
-  return { kind: "buttons", text, buttons: [checkout, { id: BUTTON.nav("menu"), title: "Thêm món" }], rows: [2] };
+  return { kind: "buttons", text, buttons: [checkout, { id: BUTTON.nav("menu"), title: "Thêm món" }, EDIT_CART_BUTTON], rows: [3] };
 }
 
 export const CANCEL_CHECKOUT_BUTTON = { id: BUTTON.cancelCheckout, title: "Huỷ chốt đơn" };

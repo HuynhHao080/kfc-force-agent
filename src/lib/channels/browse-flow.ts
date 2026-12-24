@@ -1,11 +1,11 @@
 import { orderStatusLabels } from "@/lib/order-workflow";
 import { orderCode } from "./checkout-flow";
 import type { ChannelBrowsePort, ChannelCommercePort, ProposalResult } from "./commerce";
-import { BUTTON, DEMO_PRICE_NOTE, fitsButtonId, money, proposalMessage, withCheckoutButton, type BrowseAction } from "./messages";
+import { BUTTON, DEMO_PRICE_NOTE, fitsButtonId, money, proposalMessage, type BrowseAction } from "./messages";
 import type { ChannelId, OutboundMessage } from "./types";
 
 /**
- * Xem thực đơn, giỏ, đơn và chọn món bằng nút (Telegram). Không gọi AI và không đổi giỏ: chọn món chỉ tạo đề xuất chờ
+ * Xem thực đơn, giỏ, đơn, chọn món và bớt món bằng nút (Telegram). Không gọi AI và không đổi giỏ: mỗi lần bấm chỉ tạo đề xuất chờ
  * "Xác nhận thao tác", cùng luồng với đề xuất của AI. Tên, giá, tình trạng món luôn đọc lại từ server; nút chỉ mang mã.
  */
 export interface BrowseContext {
@@ -16,6 +16,8 @@ export interface BrowseContext {
 
 const PAGE_SIZE = 8;
 const QUICK_QUANTITIES = [1, 2, 3, 4, 5];
+/** Số nút "Giữ n" trên thẻ bớt món: các số ngay dưới số đang có, nên bấm vài lần là tới được mọi số. */
+const KEEP_CHOICES = 4;
 const ORDERS_SHOWN = 3;
 
 type Button = { id: string; title: string };
@@ -24,6 +26,16 @@ const buttons = (text: string, rows: Button[][]): OutboundMessage => {
   return { kind: "buttons", text, buttons: filled.flat(), rows: filled.map((row) => row.length) };
 };
 const pairs = (list: Button[]): Button[][] => list.flatMap((_, index) => (index % 2 ? [] : [list.slice(index, index + 2)]));
+/** Một trang của danh sách dài, kèm nút sang trang; số trang từ nút cũ được đưa về trang cuối còn có. */
+function paged<T>(list: T[], page: number, idOf: (page: number) => string) {
+  const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE)), current = Math.min(page, pages - 1);
+  const move = (to: number, title: string): Button[] => (to >= 0 && to < pages ? [{ id: idOf(to), title }] : []);
+  return {
+    shown: list.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE),
+    label: pages > 1 ? ` (trang ${current + 1}/${pages})` : "",
+    moves: [...move(current - 1, "Trước"), ...move(current + 1, "Sau")],
+  };
+}
 
 const MENU: Button = { id: BUTTON.nav("menu"), title: "Xem thực đơn" };
 const CART: Button = { id: BUTTON.nav("cart"), title: "Giỏ hàng" };
@@ -34,7 +46,7 @@ const HOME_TEXT = "Bạn muốn đặt món gì? Cứ nhắn như nói chuyện,
 const HELP_TEXT = [
   "Cách dùng:",
   "• Gọi món: nhắn như nói chuyện, ví dụ “1 burger gà zinger và 2 pepsi lon”, hoặc bấm “Xem thực đơn”.",
-  "• Đổi giỏ: nhắn “bỏ 1 pepsi” hoặc “đổi pepsi lon sang 7up lon”.",
+  "• Bớt món: bấm “Giỏ hàng” rồi “Bỏ …”, hoặc nhắn “bỏ 1 pepsi”. Đổi món: nhắn “đổi pepsi lon sang 7up lon”.",
   "• Giỏ chỉ thay đổi khi bạn bấm “Xác nhận thao tác”.",
   "• Gõ “gặp nhân viên” để nói chuyện với người thật, “dừng” để ngừng nhận tin, “xóa dữ liệu” để xóa thông tin của bạn.",
 ].join("\n");
@@ -63,13 +75,10 @@ async function categories(ctx: BrowseContext, lead = "Bạn muốn xem nhóm mó
 async function category(ctx: BrowseContext, id: string, page: number): Promise<OutboundMessage[]> {
   const found = (await ctx.commerce.browse.menu()).find((entry) => entry.id === id);
   if (!found) return categories(ctx, "Nhóm món này không còn. Bạn chọn nhóm khác nhé.");
-  const items = found.items.filter((item) => fitsButtonId(BUTTON.item(item.id, 1)));
-  const pages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
-  const current = Math.min(page, pages - 1);
-  const move = (to: number, title: string): Button[] => (to >= 0 && to < pages ? [{ id: BUTTON.category(id, to), title }] : []);
-  return [buttons(`${found.name}${pages > 1 ? ` (trang ${current + 1}/${pages})` : ""}\n${DEMO_PRICE_NOTE}`, [
-    ...items.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE).map((item) => [{ id: BUTTON.item(item.id, 1), title: `${item.name} · ${money(item.price)}` }]),
-    [...move(current - 1, "Trước"), ...move(current + 1, "Sau")],
+  const { shown, label, moves } = paged(found.items.filter((item) => fitsButtonId(BUTTON.item(item.id, 1))), page, (to) => BUTTON.category(id, to));
+  return [buttons(`${found.name}${label}\n${DEMO_PRICE_NOTE}`, [
+    ...shown.map((item) => [{ id: BUTTON.item(item.id, 1), title: `${item.name} · ${money(item.price)}` }]),
+    moves,
     [CATEGORIES],
   ])];
 }
@@ -77,12 +86,14 @@ async function category(ctx: BrowseContext, id: string, page: number): Promise<O
 /** Bị từ chối (hết món, quá số lượng, vượt ngân sách…): nói đúng lý do của server và cho xem tiếp. */
 const refusal = (reason: string): OutboundMessage[] => [buttons(reason, [[MENU, CART]])];
 
-function proposalCard(result: Extract<ProposalResult, { pending: unknown }>, lead: string[], quantityRow: Button[]): OutboundMessage {
+/** Thẻ của một đề xuất vừa lưu; `reducing` khi khách đang bớt món nên không mời "Chọn món khác". */
+function proposalCard(result: Extract<ProposalResult, { pending: unknown }>, lead: string[], choices: Button[][], reducing = false): OutboundMessage {
   const { pending, cartTotal } = result;
-  return buttons([...lead, ...pending.summary, `Giỏ sau khi thêm: ${money(cartTotal)}`, DEMO_PRICE_NOTE].join("\n"), [
-    quantityRow,
+  const skip: Button = { id: BUTTON.skip(pending.id), title: "Bỏ qua" };
+  return buttons([...lead, ...pending.summary, `${reducing ? "Giỏ sau khi đổi" : "Giỏ sau khi thêm"}: ${money(cartTotal)}`, DEMO_PRICE_NOTE].join("\n"), [
+    ...choices,
     [{ id: BUTTON.confirm(pending.id), title: "Xác nhận thao tác" }],
-    [{ id: BUTTON.other(pending.id), title: "Chọn món khác" }, { id: BUTTON.skip(pending.id), title: "Bỏ qua" }],
+    reducing ? [skip] : [{ id: BUTTON.other(pending.id), title: "Chọn món khác" }, skip],
   ]);
 }
 
@@ -91,20 +102,41 @@ async function item(ctx: BrowseContext, id: string, quantity: number): Promise<O
   if ("refused" in result) return refusal(result.refused);
   const chosen = (await ctx.commerce.browse.menu()).flatMap((entry) => entry.items).find((entry) => entry.id === id);
   return [proposalCard(result, chosen?.description ? [chosen.description] : [],
-    QUICK_QUANTITIES.map((value) => ({ id: BUTTON.item(id, value), title: value === quantity ? `• ${value} •` : String(value) })))];
+    [QUICK_QUANTITIES.map((value) => ({ id: BUTTON.item(id, value), title: value === quantity ? `• ${value} •` : String(value) }))])];
 }
 
-async function cart(ctx: BrowseContext): Promise<OutboundMessage[]> {
-  const [view, pending] = await Promise.all([ctx.commerce.cart(ctx.userId), ctx.commerce.pendingConfirmation(ctx.userId)]);
-  const waiting = pending ? [proposalMessage("Bạn còn một đề xuất đang chờ, giỏ chưa đổi:", pending)] : [];
+/** `page` chỉ có khi khách sang trang trong giỏ đang mở: không nhắc lại đề xuất đang chờ ở mỗi lần bấm. */
+async function cart(ctx: BrowseContext, page?: number): Promise<OutboundMessage[]> {
+  const [view, pending, soldOut] = await Promise.all([
+    ctx.commerce.cart(ctx.userId), ctx.commerce.pendingConfirmation(ctx.userId), ctx.commerce.soldOut?.(ctx.userId),
+  ]);
+  const waiting = pending && page === undefined ? [proposalMessage("Bạn còn một đề xuất đang chờ, giỏ chưa đổi:", pending)] : [];
   if (!view) return [buttons("Giỏ hàng đang trống.", [[MENU]]), ...waiting];
-  return [withCheckoutButton([
+  const { shown, label, moves } = paged(view.lines.filter((line) => fitsButtonId(BUTTON.line(line.id, 0))), page ?? 0, BUTTON.cart);
+  return [buttons([
     "Giỏ hàng của bạn:",
     ...view.lines.map((line) => `- ${line.quantity} × ${line.name}: ${money(line.unitPrice * line.quantity)}`),
     `Tạm tính: ${money(view.subtotal)}`,
     DEMO_PRICE_NOTE,
-    "Muốn đổi thì nhắn, ví dụ “bỏ 1 pepsi”.",
-  ].join("\n"), ctx.channel), ...waiting];
+    soldOut ?? `Bấm “Bỏ …” để bớt món${label}, hoặc nhắn, ví dụ “đổi pepsi lon sang 7up lon”.`,
+  ].join("\n"), [
+    [{ id: BUTTON.checkout, title: "Chốt đơn" }, { id: BUTTON.nav("menu"), title: "Thêm món" }],
+    ...shown.map((line) => [{ id: BUTTON.line(line.id, 0), title: `Bỏ ${line.name}` }]),
+    moves,
+  ]), ...waiting];
+}
+
+/** Bớt một món trong giỏ: như lúc thêm, đây chỉ là đề xuất, giỏ đổi khi khách bấm "Xác nhận thao tác". */
+async function line(ctx: BrowseContext, id: string, keep: number): Promise<OutboundMessage[]> {
+  const inCart = (await ctx.commerce.cart(ctx.userId))?.lines.find((entry) => entry.id === id);
+  const result = await ctx.commerce.browse.reduce(ctx.userId, id, keep);
+  if ("refused" in result) return refusal(result.refused);
+  if (!inCart || inCart.quantity === 1) return [proposalCard(result, [], [], true)];
+  const choice = (value: number, title: string): Button => ({ id: BUTTON.line(id, value), title: value === keep ? `• ${title} •` : title });
+  const most = inCart.quantity - 1, least = Math.max(1, most - KEEP_CHOICES + 1);
+  const kept = Array.from({ length: most - least + 1 }, (_, index) => least + index);
+  return [proposalCard(result, [`Giỏ đang có ${inCart.quantity} × ${inCart.name}.`],
+    [[choice(0, "Bỏ hết")], kept.map((value) => choice(value, `Giữ ${value}`))], true)];
 }
 
 async function orders(ctx: BrowseContext): Promise<OutboundMessage[]> {
@@ -129,6 +161,8 @@ export async function browse(ctx: BrowseContext, action: BrowseAction): Promise<
   switch (action.kind) {
     case "category": return category(ctx, action.id, action.page);
     case "item": return item(ctx, action.id, action.quantity);
+    case "cart": return cart(ctx, action.page);
+    case "line": return line(ctx, action.id, action.keep);
     case "reorder": return reorder(ctx, action.orderId);
     case "other":
       await ctx.commerce.skipProposal(ctx.userId, action.id);

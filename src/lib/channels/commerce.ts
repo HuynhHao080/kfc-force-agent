@@ -28,11 +28,13 @@ export interface ChannelQuote {
 /** Đề xuất vừa lưu và tổng giỏ nếu khách xác nhận, hoặc lý do server từ chối (câu cho khách). */
 export type ProposalResult = { pending: PendingConfirmation; cartTotal: number } | { refused: string };
 
-/** Xem và chọn món bằng nút (Telegram). Chỉ đọc, trừ `propose`/`reorder`: hai hàm này lưu đề xuất chờ xác nhận, không đổi giỏ. */
+/** Xem và chọn món bằng nút (Telegram). Chỉ đọc, trừ `propose`/`reduce`/`reorder`: ba hàm này lưu đề xuất chờ xác nhận, không đổi giỏ. */
 export interface ChannelBrowsePort {
   /** Nhóm món còn món bán được, theo thứ tự của cửa hàng. */
   menu(): Promise<{ id: string; name: string; items: { id: string; name: string; price: number; description?: string }[] }[]>;
   propose(userId: string, items: { itemId: string; quantity: number }[]): Promise<ProposalResult>;
+  /** Bớt một dòng trong giỏ còn `keep` phần, 0 là bỏ cả dòng. */
+  reduce(userId: string, lineId: string, keep: number): Promise<ProposalResult>;
   /** Đơn của chính khách, mới nhất trước. */
   orders(userId: string, limit: number): Promise<{ id: string; status: OrderStatus; total: number; items: { name: string; quantity: number }[] }[]>;
   reorder(userId: string, orderId: string): Promise<ProposalResult>;
@@ -46,7 +48,7 @@ export interface ChannelBrowsePort {
  */
 export interface ChannelCommercePort {
   /** Giỏ hiện tại; null khi trống. */
-  cart(userId: string): Promise<{ lines: ChannelCartLine[]; subtotal: number } | null>;
+  cart(userId: string): Promise<{ lines: (ChannelCartLine & { id: string })[]; subtotal: number } | null>;
   /** Lời báo cho khách khi giỏ có món vừa hết hoặc đã ngừng bán (theo menu lúc này); undefined khi không có. */
   soldOut?(userId: string): Promise<string | undefined>;
   /** Mã giảm giá đang chạy, để trả lời khi khách hỏi giữa lúc chốt đơn. Chỉ đọc. */
@@ -111,6 +113,10 @@ export function servicesCommercePort(): ChannelCommercePort & { browse: ChannelB
       });
     },
     propose,
+    async reduce(userId, lineId, keep) {
+      const { proposeCartReduction } = await import("@/lib/agent/agent-core");
+      return proposeCartReduction(userId, await sessionIdOf(userId), lineId, keep);
+    },
     async orders(userId, limit) {
       const { orderService } = await load();
       const latest = [...await orderService.getUserOrders(userId)].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit);
@@ -142,7 +148,7 @@ export function servicesCommercePort(): ChannelCommercePort & { browse: ChannelB
       const view = await (await load()).cartService.getCartView(userId);
       if (!view?.items.length) return null;
       return {
-        lines: view.items.map((line) => ({ name: line.nameSnapshot, quantity: line.quantity, unitPrice: line.unitPrice })),
+        lines: view.items.map((line) => ({ id: line.id, name: line.nameSnapshot, quantity: line.quantity, unitPrice: line.unitPrice })),
         subtotal: view.cart.subtotal,
       };
     },
