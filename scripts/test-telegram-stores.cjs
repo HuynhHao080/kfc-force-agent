@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Offline end-to-end tests: choosing a demo store inside Telegram. Synthetic stores, people and locations; no network. */
-const { calls, services, customer, captureLogs, onDisk } = require("./telegram-ordering-harness.cjs");
+const { calls, services, runtime, customer, finish, captureLogs, onDisk } = require("./telegram-ordering-harness.cjs");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { defaultShopSettings, shopAvailability } = require("../src/lib/shop-settings.ts");
@@ -499,4 +499,117 @@ test("24 a location sent at another step changes nothing and the step goes on", 
   assert.ok(sentTexts().includes(NOT_NEEDED));
   assert.deepEqual(vy.keys(), ["Gửi số điện thoại của tôi", ACTION.cancel], "the phone key is still there");
   assert.equal((await vy.state()).checkout.step, "phone");
+});
+
+// ---- Returning customers ----
+/** A finished order at `name` with the details saved, as a returning customer has; the completed notice is on screen. */
+async function returning(who, name, phone, { save = true } = {}) {
+  await reviewAt(who, name, phone);
+  await who.tap("Đặt đơn");
+  if (save) await who.tap("Lưu cho lần sau");
+  const [order] = await who.orders();
+  await finish(who, order.id);
+  await runtime.notifyOrder({ id: order.id, userId: who.userId, status: "COMPLETED", fulfillment: "pickup" });
+  return order;
+}
+
+test("25 a returning customer orders again at the same store in six taps, without typing", async () => {
+  const { "Quán demo B": b } = await openStores(storeInput("Quán demo A"), storeInput("Quán demo B"));
+  const vy = customer(700000125);
+  const first = await returning(vy, "Quán demo B", "0900000125");
+  assert.equal((await vy.state()).savedContact.storeId, b.id);
+  let taps = 0;
+  for (const label of ["Đặt lại đơn này", "Xác nhận thao tác", "Chốt đơn", "Nhận tại quán", "Dùng thông tin này", "Đặt đơn"]) {
+    if (label === "Dùng thông tin này") assert.equal(vy.last().text, "Dùng lại thông tin nhận hàng đã lưu?\nVy · 0900000125\nNhận tại: Quán demo B");
+    await vy.tap(label);
+    taps++;
+  }
+  assert.equal(taps, 6);
+  const second = (await vy.orders()).find((order) => order.id !== first.id);
+  assert.deepEqual([second.store.id, second.phone], [b.id, "0900000125"]);
+  assert.equal(vy.find("Lưu cho lần sau"), null, "nothing new to save");
+});
+
+test("26 the saved store cannot take the order: asked again, with the reason", async () => {
+  const { "Quán demo A": saved, "Quán demo C": c } = await openStores(storeInput("Quán demo A"), storeInput("Quán demo B"), storeInput("Quán demo C"));
+  const vy = customer(700000126);
+  await returning(vy, "Quán demo A", "0900000126");
+  const askedAgain = async (changes, reason, how) => {
+    await edit(saved.id, changes);
+    await checkout(vy, how);
+    assert.match(vy.last().text, reason);
+    assert.ok(vy.keys()?.includes(ACTION.location));
+    await vy.say(ACTION.cancel);
+  };
+  await askedAgain(outsideHours(), /^Lần trước bạn chọn Quán demo A: đang ngoài giờ \(hôm nay/);
+  await askedAgain({ scheduleEnabled: false, deliveryEnabled: false }, /^Lần trước bạn chọn Quán demo A: đang tắt hình thức giao hàng\.\nQuán nào giao cho bạn\?/, "Giao hàng");
+  await askedAgain({ isActive: false }, /^Quán lần trước của bạn không còn nhận đơn\.\nBạn muốn nhận ở quán nào\?/);
+  // One store left: nothing to ask, but six quick taps must not end at another store unnoticed.
+  await edit(c.id, { isActive: false });
+  await checkout(vy);
+  assert.equal(vy.last().text, "Quán lần trước của bạn không còn nhận đơn.\nDùng lại thông tin nhận hàng đã lưu?\nVy · 0900000126\nNhận tại: Quán demo B");
+  await vy.tap(ACTION.cancel);
+  await edit(saved.id, { isActive: true });
+  await checkout(vy);
+  assert.equal(vy.last().text, "Dùng lại thông tin nhận hàng đã lưu?\nVy · 0900000126\nNhận tại: Quán demo A");
+});
+
+test("27 other details or forgetting them also asks for the store again; a store just chosen stays", async () => {
+  const { "Quán demo A": a } = await openStores(storeInput("Quán demo A"), storeInput("Quán demo B"));
+  const vy = customer(700000127);
+  await returning(vy, "Quán demo A", "0900000127");
+  for (const choice of ["Nhập thông tin khác", "Xóa thông tin đã lưu"]) {
+    await checkout(vy);
+    await vy.tap(choice);
+    assert.ok(vy.last().text.includes(ASK_PICKUP), choice);
+    await vy.say(ACTION.cancel);
+  }
+  assert.equal((await vy.state()).savedContact, undefined);
+
+  const an = customer(700000227);
+  await returning(an, "Quán demo A", "0900000227");
+  await edit(a.id, outsideHours());
+  await openStores();
+  await openStores(storeInput("Quán demo C"), storeInput("Quán demo D"));
+  await checkout(an);
+  await an.say(ACTION.areas);
+  await an.tap("Quán demo C");
+  assert.match(an.last().text, /Dùng lại thông tin nhận hàng đã lưu\?\nVy · 0900000227\nNhận tại: Quán demo C/);
+  await an.tap("Nhập thông tin khác");
+  assert.match(an.last().text, /Tên người nhận/, "C was chosen a moment ago");
+  assert.equal(an.keys(), null);
+});
+
+test("28 details saved before stores existed still work, and a different store is offered to be saved", async () => {
+  await openStores();
+  const vy = customer(700000128);
+  await checkout(vy);
+  await nameAndPhone(vy, "0900000128");
+  await vy.tap("Đặt đơn");
+  await vy.tap("Lưu cho lần sau");
+  assert.equal((await vy.state()).savedContact.storeId, undefined);
+  const { "Quán demo A": a, "Quán demo B": b } = await openStores(storeInput("Quán demo A"), storeInput("Quán demo B"));
+  const again = async (name) => {
+    await checkout(vy);
+    if (vy.keys()) { await vy.say(ACTION.areas); await vy.tap(name); }
+    await vy.tap("Dùng thông tin này");
+    await vy.tap("Đặt đơn");
+  };
+  await again("Quán demo A");
+  assert.equal(vy.last().text.split("?")[0], "Lưu tên, số điện thoại và quán cho lần đặt sau");
+  await vy.tap("Lưu cho lần sau");
+  assert.equal((await vy.state()).savedContact.storeId, a.id);
+  await checkout(vy, "Giao hàng");
+  assert.match(vy.last().text, /\nQuán giao: Quán demo A$/);
+  await vy.tap("Dùng thông tin này");
+  await vy.say("12 đường Thử Nghiệm, phường Demo");
+  await vy.tap("Đổi quán");
+  assert.ok(vy.keys(), "changing the store asks, even though a store is saved");
+  await vy.say(ACTION.areas);
+  await vy.tap("Quán demo B");
+  await vy.tap("Đặt đơn");
+  assert.equal(vy.last().text.split("?")[0], "Lưu tên, số điện thoại, địa chỉ và quán cho lần đặt sau");
+  await vy.tap("Lưu cho lần sau");
+  const { savedContact } = await vy.state();
+  assert.deepEqual([savedContact.storeId, savedContact.address], [b.id, "12 đường Thử Nghiệm, phường Demo"]);
 });

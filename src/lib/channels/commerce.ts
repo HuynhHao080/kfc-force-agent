@@ -41,8 +41,8 @@ export interface ChannelBrowsePort {
   /** Đơn của chính khách, mới nhất trước. */
   orders(userId: string, limit: number): Promise<{ id: string; status: OrderStatus; total: number; items: { name: string; quantity: number }[] }[]>;
   reorder(userId: string, orderId: string): Promise<ProposalResult>;
-  /** Thông tin nhận hàng của một đơn, chỉ khi đơn là của khách này. */
-  orderContact(userId: string, orderId: string): Promise<{ customerName: string; phone: string; address?: string } | null>;
+  /** Thông tin nhận hàng và quán của một đơn, chỉ khi đơn là của khách này. */
+  orderContact(userId: string, orderId: string): Promise<{ customerName: string; phone: string; address?: string; storeId?: string } | null>;
 }
 
 /**
@@ -144,7 +144,7 @@ export function servicesCommercePort(): ChannelCommercePort & { browse: ChannelB
       const order = await (await load()).orderService.getOrderById(orderId);
       if (!order || order.userId !== userId || !order.customerName || !order.phone) return null;
       const address = order.fulfillment === "delivery" && typeof order.shippingAddress?.address === "string" ? order.shippingAddress.address.trim() : "";
-      return { customerName: order.customerName, phone: order.phone, ...(address ? { address } : {}) };
+      return { customerName: order.customerName, phone: order.phone, ...(address ? { address } : {}), ...(order.store?.id ? { storeId: order.store.id } : {}) };
     },
   };
   return {

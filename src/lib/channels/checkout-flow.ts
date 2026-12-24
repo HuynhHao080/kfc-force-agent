@@ -127,7 +127,7 @@ function quoteRefused(ctx: FlowContext, draft: CheckoutDraft, error: unknown, no
 
 /** Hỏi bước còn thiếu hoặc gửi bản xem lại theo báo giá mới nhất. */
 async function nextStep(ctx: FlowContext, draft: CheckoutDraft, note?: string): Promise<FlowResult> {
-  const prefix = note ? note + "\n" : "";
+  let prefix = note ? note + "\n" : "";
   if (draft.step === "phone" && !draft.phone) {
     return {
       patch: { checkout: draft },
@@ -141,7 +141,8 @@ async function nextStep(ctx: FlowContext, draft: CheckoutDraft, note?: string): 
     ])] };
   }
   const { fulfillment } = draft;
-  const decision = await decideStore(ctx, { ...draft, fulfillment });
+  const saved = !draft.contactAsked && !draft.customerName && !draft.phone ? ctx.state.savedContact : undefined;
+  const decision = await decideStore(ctx, { ...draft, fulfillment }, saved?.storeId);
   if (decision.kind === "no_method") return advance(ctx, { ...draft, fulfillment: undefined, address: undefined }, prefix + decision.message);
   if (decision.kind === "all_closed") return { patch: { checkout: null }, replies: [withCheckoutButton(prefix + decision.message, ctx.state.channel)] };
   if (decision.kind === "ask") {
@@ -154,13 +155,15 @@ async function nextStep(ctx: FlowContext, draft: CheckoutDraft, note?: string): 
     const next: CheckoutDraft = { ...draft, step: "store", storeId: undefined, review: undefined, locationKeyboard: true };
     return { patch: { checkout: next }, replies: [askStore(fulfillment, [note, decision.note].filter(Boolean).join("\n"))] };
   }
-  draft = { ...draft, storeId: decision.kind === "store" ? decision.store.id : undefined };
-  const saved = ctx.state.savedContact;
-  if (saved && !draft.contactAsked && !draft.customerName && !draft.phone) {
-    const address = draft.fulfillment === "delivery" ? saved.address : undefined;
+  const store = decision.kind === "store" ? decision.store : undefined;
+  if (decision.kind === "store" && decision.note) prefix += decision.note + "\n";
+  draft = { ...draft, storeId: store?.id };
+  if (saved) {
+    const address = fulfillment === "delivery" ? saved.address : undefined;
+    const place = store ? `\n${fulfillment === "delivery" ? "Quán giao" : "Nhận tại"}: ${store.name}` : "";
     return {
       patch: { checkout: { ...draft, step: "contact", review: undefined } },
-      replies: [ask(`${prefix}Dùng lại thông tin nhận hàng đã lưu?\n${saved.customerName} · ${saved.phone}${address ? `\n${address}` : ""}`, [
+      replies: [ask(`${prefix}Dùng lại thông tin nhận hàng đã lưu?\n${saved.customerName} · ${saved.phone}${address ? `\n${address}` : ""}${place}`, [
         { id: BUTTON.savedContact("use"), title: "Dùng thông tin này" },
         { id: BUTTON.savedContact("new"), title: "Nhập thông tin khác" },
         { id: BUTTON.savedContact("forget"), title: "Xóa thông tin đã lưu" },
@@ -237,9 +240,10 @@ export async function saveContact(ctx: FlowContext, orderId: string): Promise<Fl
   // Đơn nhận tại quán không có địa chỉ: chỉ giữ địa chỉ đã lưu khi vẫn là người đó, không ghép với tên hay số khác.
   const samePerson = saved?.customerName === contact.customerName && saved?.phone === contact.phone;
   const address = contact.address ?? (samePerson ? saved?.address : undefined);
+  const storeId = contact.storeId ?? (samePerson ? saved?.storeId : undefined);
   const savedAt = (ctx.now ?? (() => new Date()))().toISOString();
   return {
-    patch: { savedContact: { customerName: contact.customerName, phone: contact.phone, ...(address ? { address } : {}), savedAt } },
+    patch: { savedContact: { customerName: contact.customerName, phone: contact.phone, ...(address ? { address } : {}), ...(storeId ? { storeId } : {}), savedAt } },
     replies: [text(`Đã lưu thông tin nhận hàng của đơn ${orderCode(orderId)}. Lần sau bạn bấm “Dùng thông tin này” khi chốt đơn; ở bước đó cũng có nút xóa.`)],
   };
 }
@@ -253,8 +257,10 @@ export async function chooseSavedContact(ctx: FlowContext, choice: SavedContactC
   const next: CheckoutDraft = { ...draft, contactAsked: true };
   if (choice === "use")
     return advance(ctx, { ...next, customerName: saved.customerName, phone: saved.phone, ...(draft.fulfillment === "delivery" && saved.address ? { address: saved.address } : {}) });
-  if (choice === "new") return advance(ctx, next);
-  const result = await advance(ctx, next, "Đã xóa thông tin nhận hàng đã lưu.");
+  // Quán đang dùng là quán đã lưu thì hỏi lại cả quán; quán khách vừa tự chọn cho đơn này thì giữ.
+  const fresh: CheckoutDraft = { ...next, storeId: draft.storeId === saved.storeId ? undefined : draft.storeId };
+  if (choice === "new") return advance(ctx, fresh);
+  const result = await advance(ctx, fresh, "Đã xóa thông tin nhận hàng đã lưu.");
   return { ...result, patch: { ...result.patch, savedContact: undefined } };
 }
 
@@ -429,11 +435,12 @@ function offerToSave(ctx: FlowContext, draft: CheckoutDraft, orderId: string): O
   if (ctx.state.channel !== "telegram" || !fitsButtonId(BUTTON.saveContact(orderId))) return [];
   const saved = ctx.state.savedContact;
   const same = saved?.customerName === draft.customerName && saved?.phone === draft.phone
-    && (draft.fulfillment === "pickup" || saved?.address === draft.address);
+    && (draft.fulfillment === "pickup" || saved?.address === draft.address) && (!draft.storeId || saved?.storeId === draft.storeId);
   if (same) return [];
+  const kept = ["tên", "số điện thoại", ...(draft.fulfillment === "delivery" ? ["địa chỉ"] : []), ...(draft.storeId ? ["quán"] : [])];
   return [{
     kind: "buttons",
-    text: `Lưu tên, số điện thoại${draft.fulfillment === "delivery" ? " và địa chỉ" : ""} cho lần đặt sau? Thông tin được giữ tối đa 90 ngày kể từ tin nhắn cuối của bạn, và xóa được bất cứ lúc nào.`,
+    text: `Lưu ${kept.length > 2 ? `${kept.slice(0, -1).join(", ")} và ${kept.at(-1)}` : kept.join(", ")} cho lần đặt sau? Thông tin được giữ tối đa 90 ngày kể từ tin nhắn cuối của bạn, và xóa được bất cứ lúc nào.`,
     buttons: [{ id: BUTTON.saveContact(orderId), title: "Lưu cho lần sau" }],
   }];
 }

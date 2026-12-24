@@ -20,8 +20,8 @@ const LISTED = 10;
 export type StoreDecision =
   /** Chưa bật quán nào, hoặc kênh khác Telegram: đơn vào điểm nhận món chung. */
   | { kind: "general" }
-  /** `several`: khách có quán khác để đổi. */
-  | { kind: "store"; store: Store; several: boolean }
+  /** `several`: khách có quán khác để đổi. `note`: đơn chuyển sang quán này vì quán khách muốn không nhận đơn. */
+  | { kind: "store"; store: Store; several: boolean; note?: string }
   | { kind: "ask"; note?: string }
   | { kind: "no_method"; message: string }
   | { kind: "all_closed"; message: string };
@@ -31,16 +31,20 @@ export const activeStores = async (ctx: FlowContext): Promise<StoreView[]> =>
 
 const methodName = (fulfillment: Fulfillment) => (fulfillment === "pickup" ? "nhận tại quán" : "giao hàng");
 
-/** Vì sao quán đã chọn không dùng được nữa. Quán đang ẩn không có trong danh sách nên không nêu tên. */
-function whyNot(views: StoreView[], id: string, fulfillment: Fulfillment): string {
+/** Vì sao quán khách muốn không dùng được. Quán đang ẩn không có trong danh sách nên không nêu tên. */
+function whyNot(views: StoreView[], id: string, fulfillment: Fulfillment, remembered: boolean): string {
   const view = views.find(({ store }) => store.id === id);
-  if (!view) return "Quán bạn chọn không còn nhận đơn.";
-  return offers(view, fulfillment) ? `${view.store.name} ${openingLabel(view)}.` : `${view.store.name} đang tắt hình thức ${methodName(fulfillment)}.`;
+  if (!view) return `${remembered ? "Quán lần trước của bạn" : "Quán bạn chọn"} không còn nhận đơn.`;
+  const reason = offers(view, fulfillment) ? openingLabel(view) : `đang tắt hình thức ${methodName(fulfillment)}`;
+  return remembered ? `Lần trước bạn chọn ${view.store.name}: ${reason}.` : `${view.store.name} ${reason}.`;
 }
 
-/** Đơn này thuộc quán nào, hay phải hỏi khách. Đọc lại tình trạng quán ở mỗi bước chốt đơn. */
-export async function decideStore(ctx: FlowContext, draft: CheckoutDraft & { fulfillment: Fulfillment }): Promise<StoreDecision> {
-  const { fulfillment, storeId } = draft;
+/**
+ * Đơn này thuộc quán nào, hay phải hỏi khách. Đọc lại tình trạng quán ở mỗi bước chốt đơn.
+ * `remembered`: quán trong thông tin đã lưu, chỉ dùng khi khách chưa chọn quán cho đơn này.
+ */
+export async function decideStore(ctx: FlowContext, draft: CheckoutDraft & { fulfillment: Fulfillment }, remembered?: string): Promise<StoreDecision> {
+  const { fulfillment } = draft, wanted = draft.storeId ?? remembered;
   const views = await activeStores(ctx);
   if (!views.length) return { kind: "general" };
   const offered = views.filter((view) => offers(view, fulfillment));
@@ -52,10 +56,10 @@ export async function decideStore(ctx: FlowContext, draft: CheckoutDraft & { ful
     ...(offered.length > LISTED ? [`- và ${offered.length - LISTED} quán khác`] : []),
     "Giỏ hàng vẫn giữ nguyên; bạn chốt đơn lại khi quán mở cửa nhé.",
   ].join("\n") };
-  if (offered.length === 1) return { kind: "store", store: open[0].store, several: false };
-  if (!storeId) return { kind: "ask" };
-  const chosen = open.find(({ store }) => store.id === storeId);
-  return chosen ? { kind: "store", store: chosen.store, several: true } : { kind: "ask", note: whyNot(views, storeId, fulfillment) };
+  const several = offered.length > 1, found = open.find(({ store }) => store.id === wanted);
+  if (found) return { kind: "store", store: found.store, several };
+  const note = wanted ? whyNot(views, wanted, fulfillment, !draft.storeId) : undefined;
+  return several ? { kind: "ask", note } : { kind: "store", store: open[0].store, several, note };
 }
 
 /** Phiên bản của câu xin phép dưới đây, ghi cùng sự kiện `LOCATION_CONSENT`. Sửa câu thì phải đổi phiên bản (C-DP-9). */
