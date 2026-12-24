@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { normalizeVietnamese } from "@/lib/menu-search";
 import { accepts, distanceLabel, nearestStores, NEAREST_COUNT, offers, openingLabel, type Fulfillment, type GeoPoint } from "@/lib/store-distance";
+import { storeLines } from "@/lib/store-question";
 import type { Store, StoreView } from "@/lib/types/store";
 import { buttonGrid, paged, type Button } from "./button-grid";
 import type { FlowContext } from "./checkout-flow";
@@ -14,8 +15,6 @@ import type { CheckoutDraft, OutboundMessage } from "./types";
 
 export const SHARE_LOCATION = "Gửi vị trí của tôi";
 export const BY_AREA: Button = { id: BUTTON.storeAreas(0), title: "Chọn theo khu vực" };
-/** Số quán tối đa kể tên khi báo mọi quán đang đóng. */
-const LISTED = 10;
 
 export type StoreDecision =
   /** Chưa bật quán nào, hoặc kênh khác Telegram: đơn vào điểm nhận món chung. */
@@ -52,8 +51,7 @@ export async function decideStore(ctx: FlowContext, draft: CheckoutDraft & { ful
   const open = offered.filter((view) => accepts(view, fulfillment));
   if (!open.length) return { kind: "all_closed", message: [
     "Hiện chưa có quán nào nhận đơn:",
-    ...offered.slice(0, LISTED).map((view) => `- ${view.store.name}: ${openingLabel(view)}`),
-    ...(offered.length > LISTED ? [`- và ${offered.length - LISTED} quán khác`] : []),
+    ...storeLines(offered, (view) => `${view.store.name}: ${openingLabel(view)}`),
     "Giỏ hàng vẫn giữ nguyên; bạn chốt đơn lại khi quán mở cửa nhé.",
   ].join("\n") };
   const several = offered.length > 1, found = open.find(({ store }) => store.id === wanted);

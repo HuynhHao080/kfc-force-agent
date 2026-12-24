@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Offline end-to-end tests: choosing a demo store inside Telegram. Synthetic stores, people and locations; no network. */
-const { calls, services, runtime, customer, finish, captureLogs, onDisk } = require("./telegram-ordering-harness.cjs");
+const { hooks, calls, services, runtime, customer, finish, captureLogs, onDisk } = require("./telegram-ordering-harness.cjs");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { defaultShopSettings, shopAvailability } = require("../src/lib/shop-settings.ts");
@@ -461,7 +461,7 @@ test("22 consent: recorded once per location, with the version of the sentence t
 
 test("23 the location is nowhere: not on disk, in logs, in the chat state or in what the AI is given", async () => {
   await openStores(near("Quán demo A", 10.134), near("Quán demo B", 10.145), near("Quán demo C", 10.17));
-  const { hooks } = require("./telegram-ordering-harness.cjs");
+
   const given = [];
   hooks.onAgentCall = (request) => given.push(request);
   const vy = customer(700000123);
@@ -612,4 +612,96 @@ test("28 details saved before stores existed still work, and a different store i
   await vy.tap("Lưu cho lần sau");
   const { savedContact } = await vy.state();
   assert.deepEqual([savedContact.storeId, savedContact.address], [b.id, "12 đường Thử Nghiệm, phường Demo"]);
+});
+
+// ---- Typed store names and questions about stores ----
+/** Counts the questions given to the AI from here on; each test starts its own count. */
+const countAgentCalls = () => { const count = { calls: 0 }; hooks.onAgentCall = () => { count.calls++; }; return count; };
+const { asksAboutStores } = require("../src/lib/store-question.ts");
+
+test("29 which sentences ask about stores", () => {
+  for (const text of ["quán nào gần mình", "Có mấy cửa hàng?", "địa chỉ quán ở đâu", "quan nao gan day", "chi nhánh nào đang mở", "cửa hàng KFC nào gần đây", "cho mình xem các quán với",
+    "bên bạn có bao nhiêu chi nhánh vậy", "gần mình có quán không ạ", "quán ở đâu", "quán đang mở không", "danh sách cửa hàng", "cho mình hỏi shop ở đâu vậy", "bây giờ quán nào mở"]) assert.equal(asksAboutStores(text), true, text);
+  for (const text of ["món nào gần giống burger tôm", "cho mình 2 pepsi", "giao tới cửa hàng của mình ở 12 đường Thử Nghiệm", "quán có gà cay không", "quán có món nào ngon", "quận nào gần đây",
+    "quán có mã giảm giá nào", "quán mở cửa mấy giờ", "quán", "chào quán", "Cửa hàng gần chợ, 12 đường Thử Nghiệm", "mình ở gần quán", "quán nào có burger tôm", "shop có giao hàng không", "xem mã giảm giá của quán", ""]) assert.equal(asksAboutStores(text), false, text);
+});
+
+test("30 a question about stores is answered from the list, without the AI, and never becomes a name or an address", async () => {
+  await openStores(storeInput("Quán demo A"), storeInput("Quán demo B", outsideHours()));
+  const vy = customer(700000130);
+  const agent = countAgentCalls();
+  await vy.say("/start");
+  await vy.say("quán nào gần mình");
+  assert.match(vy.last().text, /^Đây là các quán demo của khoá luận, không phải cửa hàng KFC:\n- Quán demo A, Số 1 đường Quán demo A: đang mở\n- Quán demo B, Số 1 đường Quán demo B: đang ngoài giờ \(hôm nay \d\d:\d\d–\d\d:\d\d\)\n/);
+  assert.deepEqual(vy.labels(), ["Xem thực đơn"], "nothing in the cart yet");
+  await checkout(vy);
+  await vy.say("có mấy cửa hàng");
+  assert.match(vy.last().text, /^Đây là các quán demo[^]*Bạn muốn nhận ở quán nào\?/);
+  assert.ok(vy.keys(), "still choosing");
+  await vy.say(ACTION.areas);
+  await vy.tap("Quán demo A");
+  await vy.say("địa chỉ quán ở đâu");
+  assert.match(vy.last().text, /^Đây là các quán demo[^]*Tên người nhận: Vy/);
+  assert.equal((await vy.state()).checkout.customerName, undefined);
+  await nameAndPhone(vy);
+  await vy.say("quán nào đang mở");
+  assert.match(vy.last().text, /^Đây là các quán demo[^]*Bạn kiểm tra lại đơn nhé/);
+  await vy.tap(ACTION.cancel);
+  assert.equal(agent.calls, 0);
+
+  const an = customer(700000230);
+  await checkout(an, "Giao hàng");
+  await an.say(ACTION.areas);
+  await an.tap("Quán demo A");
+  await nameAndPhone(an);
+  await an.say("Cửa hàng gần chợ, 12 đường Thử Nghiệm");
+  assert.match(an.last().text, /Giao tới: Cửa hàng gần chợ, 12 đường Thử Nghiệm/);
+  await an.tap("Sửa thông tin");
+  await an.tap("Đổi địa chỉ giao");
+  await an.say("chi nhánh nào ở đâu");
+  assert.match(an.last().text, /Giao tới: chi nhánh nào ở đâu/, "at the address step every text is an address");
+
+  await openStores(...Array.from({ length: 12 }, (_, index) => storeInput(`Quán số ${index + 10}`)));
+  await vy.say("có mấy cửa hàng");
+  assert.equal(vy.last().text.split("\n- ").length - 1, 11);
+  assert.match(vy.last().text, /\n- và 2 quán khác\n/);
+});
+
+test("31 without stores the question goes to the AI as before", async () => {
+  await openStores();
+  const vy = customer(700000131);
+  await vy.say("/start");
+  const agent = countAgentCalls();
+  await vy.say("quán nào gần mình");
+  assert.equal(agent.calls, 1);
+  await vy.say(ACTION.areas);
+  assert.equal(agent.calls, 2, "the words on the key mean nothing special either");
+  const { checkoutText } = require("../src/lib/channels/checkout-flow.ts");
+  await openStores(storeInput("Quán demo A"), storeInput("Quán demo B"));
+  const { servicesCommercePort } = require("../src/lib/channels/commerce.ts");
+  const ctx = { userId: "wa_synthetic", commerce: servicesCommercePort(), state: { channel: "whatsapp", externalUserId: "84900000131" } };
+  assert.equal(await checkoutText(ctx, "quán nào gần mình"), null, "WhatsApp");
+});
+
+test("32 typing a store or an area at the store step works like pressing it", async () => {
+  await openStores(storeInput("Quán demo Bến Thử"), storeInput("Quán demo B", { area: "Phường Mới" }), storeInput("Quán demo C", { area: "Phường Mới", ...outsideHours() }));
+  const vy = customer(700000132);
+  await checkout(vy);
+  const agent = countAgentCalls();
+  await vy.say("phuong moi");
+  assert.equal(vy.keys(), null);
+  assert.match(vy.last().text, /^Các quán ở Phường Mới:/);
+  await vy.say("quán demo c");
+  assert.match(vy.last().text, /^Quán demo C đang ngoài giờ[^]*Bạn muốn nhận ở quán nào\?/);
+  assert.ok(vy.keys());
+  await vy.say("quan demo ben thu");
+  assert.equal(vy.keys(), null);
+  assert.match(vy.last().text, /^Tên người nhận: Vy/);
+  assert.ok(sentTexts().includes("Đã chọn Quán demo Bến Thử."));
+  assert.equal(agent.calls, 0);
+  const an = customer(700000232);
+  await checkout(an);
+  await an.say("cho mình thêm 1 pepsi");
+  assert.equal(agent.calls, 1, "anything else still reaches the AI");
+  assert.equal((await an.state()).checkout.step, "store");
 });

@@ -6,12 +6,13 @@ import { proposalMessage } from "./messages";
 import type { ChannelCommercePort, ChannelQuote } from "./commerce";
 import { BUTTON, CANCEL_CHECKOUT_BUTTON, DEMO_PRICE_NOTE, EDIT_CART_BUTTON, fitsButtonId, money, withCheckoutButton } from "./messages";
 import type { CheckoutDraft, ConversationState, OutboundMessage } from "./types";
-import { activeStores, areaList, askStore, BY_AREA, decideStore, LOCATION_CONSENT_VERSION, nearestList } from "./store-step";
+import { activeStores, areaKey, areaList, askStore, BY_AREA, decideStore, LOCATION_CONSENT_VERSION, nearestList } from "./store-step";
 import { vietnamPhoneFromWaId } from "./whatsapp/identity";
 import type { ReviewChoice, SavedContactChoice } from "./messages";
 import { normalizeVietnamese } from "@/lib/menu-search";
 import { asksAboutPromotions, promotionCodeMention, removePromotionMention } from "@/lib/promotions/promotion-mention";
 import { promotionListText } from "@/lib/promotions/promotion-list";
+import { asksAboutStores, storeAnswer } from "@/lib/store-question";
 
 /** Bản nháp chốt đơn bỏ dở quá lâu thì hết hạn; tin chữ sau đó lại đi tới agent. */
 export const CHECKOUT_TTL_MS = 30 * 60 * 1000;
@@ -376,6 +377,21 @@ export async function editCheckoutReview(ctx: FlowContext, token: string, choice
   return advance(ctx, { ...draft, [EDITABLE_FIELD[choice]]: undefined, review: undefined, step: choice });
 }
 
+/** Gõ đúng tên quán hoặc tên khu vực ở bước chọn quán có tác dụng như bấm nút; chữ khác vẫn đi tới agent. */
+async function typedStore(ctx: FlowContext, value: string): Promise<FlowResult | null> {
+  const views = await activeStores(ctx), typed = normalizeVietnamese(value);
+  const named = views.find(({ store }) => normalizeVietnamese(store.name) === typed);
+  if (named) return chooseStore(ctx, named.store.id);
+  return views.some(({ store }) => normalizeVietnamese(store.area) === typed) ? browseStores(ctx, 0, areaKey(value)) : null;
+}
+
+/** Trả lời về các quán khi khách chưa chốt đơn, kèm nút cho việc làm tiếp theo. */
+async function storesOutsideCheckout(ctx: FlowContext, answer: string): Promise<OutboundMessage> {
+  const message = `${answer}\nBạn chọn quán ở bước chốt đơn nhé.`;
+  return (await ctx.commerce.cart(ctx.userId)) ? withCheckoutButton(message, ctx.state.channel)
+    : { kind: "buttons", text: message, buttons: [{ id: BUTTON.nav("menu"), title: "Xem thực đơn" }] };
+}
+
 /**
  * Tin chữ trong lúc chốt đơn: chỉ các bước tên, số điện thoại, địa chỉ nhận chữ. Bước khác trả null để
  * tin đi tới agent như bình thường (khách vẫn sửa giỏ được; giỏ đổi thì nút "Đặt đơn" cũ bị từ chối).
@@ -388,6 +404,15 @@ export async function checkoutText(ctx: FlowContext, value: string): Promise<Flo
   // Phím "Chọn theo khu vực" nằm trên bàn phím của Telegram nên tới đây dưới dạng chữ.
   if (normalizeVietnamese(value) === normalizeVietnamese(BY_AREA.title) && (await activeStores(ctx)).length)
     return draft ? browseStores(ctx, 0) : { patch: { checkout: null }, replies: [closeLocationKeyboard("Phiên chốt đơn đã hết hạn."), withCheckoutButton("Bấm “Chốt đơn” để bắt đầu lại nhé.", ctx.state.channel)] };
+  if (draft?.step === "store") {
+    const typed = await typedStore(ctx, value);
+    if (typed) return typed;
+  }
+  // Hỏi có quán nào, ở đâu: máy chủ trả lời từ danh sách quán rồi hỏi lại bước đang dở. Ở bước địa chỉ thì mọi chữ là địa chỉ.
+  if (draft?.step !== "address" && asksAboutStores(value)) {
+    const views = await activeStores(ctx);
+    if (views.length) return draft ? advance(ctx, draft, storeAnswer(views)) : { replies: [await storesOutsideCheckout(ctx, storeAnswer(views))] };
+  }
   if (!draft) return null;
   // "mã KFC20" khi đang được hỏi tên/số điện thoại/địa chỉ là mã giảm giá, không phải câu trả lời cho bước đó.
   const earlyCode = draft.step !== "review" ? promotionCodeMention(value) : null;
