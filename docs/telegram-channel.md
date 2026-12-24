@@ -109,6 +109,7 @@ Bước này chỉ có khi admin đã bật ít nhất một quán. Khách bấm
 | Khách hỏi "quán nào gần đây", "cửa hàng ở quận 1 ở đâu", "quán mở cửa mấy giờ" | Máy chủ liệt kê các quán demo kèm tình trạng và giờ hôm nay, không gọi AI. Câu có tên món vẫn do AI trả lời. Câu viết quá khác mẫu có thể vẫn tới AI, và AI chỉ biết trang nhà hàng KFC thật |
 
 - Quán đang đóng vẫn hiện trong danh sách kèm lý do, nhưng không có nút.
+- **Telegram Web:** nút *Gửi vị trí của tôi* hiện nhưng bị mờ, không bấm được (thử ngày 24/12/2026). Khách chọn theo khu vực. Khách gõ "gửi vị trí của tôi" thì máy chủ chỉ cách bấm, không gọi AI.
 - Khoảng cách tính theo đường chim bay. Bot không dùng dịch vụ bản đồ và không lưu vị trí (C-DP-9).
 - Mọi quán dùng chung thực đơn, tình trạng hết món, phí giao và mức đơn tối thiểu. Điểm nhận món chung đang tạm ngừng hoặc ngoài giờ thì mọi quán cũng ngừng nhận đơn.
 - Bản xem lại có nút *Đổi quán*. Tin báo đơn sẵn sàng ghi tên và địa chỉ quán.

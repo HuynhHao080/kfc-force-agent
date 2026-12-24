@@ -126,9 +126,11 @@ Yêu cầu riêng của Telegram:
 | C-DP-8 | MUST NOT | Không đưa dữ liệu thật của người tham gia vào repo, fixture, test, báo cáo | Fixture dùng số giả; secret scan quét số điện thoại VN | `C-DP-8` | **Đạt** | Fixture dùng dải giả `+84900000xxx`; `scripts/team-check.cjs` chặn số di động Việt Nam thật trong diff (test trong `scripts/test-team-guard.cjs`) |
 | C-DP-9 | MUST | Vị trí khách gửi là dữ liệu cá nhân nhạy cảm (Nghị định 356/2025, Điều 4 khoản 1 điểm h). Chỉ xin ở bước chọn quán trên Telegram; nói trước rằng đây là dữ liệu nhạy cảm và dùng làm gì (Điều 6 khoản 4); luôn có cách chọn quán không cần vị trí; dùng một lần rồi bỏ; ghi lại ai đồng ý, lúc nào, với câu nào (Điều 6 khoản 1, 2) | Khách tự bấm nút của Telegram, không có gì bật sẵn (Điều 6 khoản 3). Toạ độ chỉ ở trong bộ nhớ khi xử lý lượt đó; ghi sự kiện `LOCATION_CONSENT` với phiên bản câu xin phép, không ghi toạ độ hay khoảng cách | `C-DP-9` | **Một phần** | `askStore`, `LOCATION_CONSENT_VERSION` (`src/lib/channels/store-step.ts`), `shareLocation` (`src/lib/channels/checkout-flow.ts`), `src/lib/store-distance.ts`; `scripts/test-telegram-stores.cjs`: test 05, 06, 22, 23, 24 (toạ độ và khoảng cách không có trong file dữ liệu, log, lịch sử, trạng thái chat hay yêu cầu gửi AI). Còn thiếu: nhóm duyệt câu xin phép, thử với bot thật |
 
-**Câu xin phép dùng vị trí, phiên bản `vi-tri-1`** (đứng ngay trên nút gửi vị trí; sửa câu này thì phải đổi phiên bản trong code và ghi thêm vào đây):
+**Câu xin phép dùng vị trí, phiên bản `vi-tri-2`** (đứng ngay trên nút gửi vị trí; sửa câu này thì phải đổi phiên bản trong code và ghi thêm vào đây):
 
-> Bấm “Gửi vị trí của tôi” để xem 3 quán gần bạn nhất. Vị trí là dữ liệu cá nhân nhạy cảm: mình chỉ dùng một lần để tính khoảng cách, không lưu và không gửi cho AI. Không muốn gửi thì bạn chọn theo khu vực nhé.
+> Bấm “Gửi vị trí của tôi” để xem 3 quán gần bạn nhất. Vị trí là dữ liệu cá nhân nhạy cảm: mình chỉ dùng một lần để tính khoảng cách, không lưu và không gửi cho AI. Nút bị mờ hoặc bạn không muốn gửi thì chọn theo khu vực nhé.
+
+Bản `vi-tri-1` (chỉ dùng trên bot thử ở máy phát triển ngày 24/12/2026) khác câu cuối: "Không muốn gửi thì bạn chọn theo khu vực nhé." Bản 2 thêm trường hợp nút bị mờ trên Telegram Web.
 
 Tin vị trí vẫn nằm trong cuộc trò chuyện Telegram của khách tới khi khách tự xoá; trang `/privacy` và phiếu đồng ý nói rõ điều này.
 

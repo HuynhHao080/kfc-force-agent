@@ -6,7 +6,7 @@ import { proposalMessage } from "./messages";
 import type { ChannelCommercePort, ChannelQuote } from "./commerce";
 import { BUTTON, CANCEL_CHECKOUT_BUTTON, DEMO_PRICE_NOTE, EDIT_CART_BUTTON, fitsButtonId, money, withCheckoutButton } from "./messages";
 import type { CheckoutDraft, ConversationState, OutboundMessage } from "./types";
-import { activeStores, areaKey, areaList, askStore, BY_AREA, decideStore, LOCATION_CONSENT_VERSION, nearestList } from "./store-step";
+import { activeStores, areaKey, areaList, askStore, asksToShareLocation, BY_AREA, decideStore, LOCATION_CONSENT_VERSION, nearestList, SHARE_LOCATION } from "./store-step";
 import { vietnamPhoneFromWaId } from "./whatsapp/identity";
 import type { ReviewChoice, SavedContactChoice } from "./messages";
 import { normalizeVietnamese } from "@/lib/menu-search";
@@ -404,6 +404,12 @@ export async function checkoutText(ctx: FlowContext, value: string): Promise<Flo
   // Phím "Chọn theo khu vực" nằm trên bàn phím của Telegram nên tới đây dưới dạng chữ.
   if (normalizeVietnamese(value) === normalizeVietnamese(BY_AREA.title) && (await activeStores(ctx)).length)
     return draft ? browseStores(ctx, 0) : { patch: { checkout: null }, replies: [closeLocationKeyboard("Phiên chốt đơn đã hết hạn."), withCheckoutButton("Bấm “Chốt đơn” để bắt đầu lại nhé.", ctx.state.channel)] };
+  // Gõ câu trên nút gửi vị trí: chỉ Telegram gửi được vị trí, nên chỉ cách bấm. Không gọi AI, không thành tên hay địa chỉ.
+  if (asksToShareLocation(value) && (await activeStores(ctx)).length) {
+    const later = "Mình chỉ cần vị trí ở bước chọn quán.";
+    if (!draft) return { replies: [await storesOutsideCheckout(ctx, later)] };
+    return advance(ctx, draft, draft.step === "store" ? `Vị trí chỉ gửi được bằng nút “${SHARE_LOCATION}”, gõ chữ thì mình không nhận được.` : later);
+  }
   if (draft?.step === "store") {
     const typed = await typedStore(ctx, value);
     if (typed) return typed;
