@@ -9,6 +9,7 @@ Kênh chat thứ hai, thêm ngày 21/12/2026. Từ ngày 23/12 bot chạy trên 
 | Gửi tin qua Bot API (chữ, nút inline), thử lại có giới hạn, không ghi log token | Đã code, đã test với Bot API giả |
 | Cổng `/api/channels/telegram/webhook`: kiểm header secret, hàng đợi local, chống trùng `update_id` | Đã code, đã test offline |
 | Lệnh `/start`, `/menu`, `/giohang`, `/donhang`, `/trogiup`; xem thực đơn, giỏ, đơn và chọn món bằng nút; sửa tin tại chỗ, "đang nhập…", chia sẻ số điện thoại, đặt lại đơn, lưu thông tin nhận hàng ([thiết kế](superpowers/specs/2026-12-23-telegram-ordering-design.md)) | Đã code, đã test end-to-end local với Bot API giả (`npm run test:telegram-ordering`), chạy trên AWS từ ngày 23/12. Phần đã bấm thử trên Telegram thật: [bảng bên dưới](#đã-thử-với-bot-thật) |
+| Bỏ món trong giỏ bằng nút; nút *Đặt lại đơn này* trong tin báo đơn hoàn tất (thêm ngày 24/12) | Đã code, đã test end-to-end local với Bot API giả (`npm run test:telegram-ordering`, test 21–27). **Chưa phát hành lên AWS**, chưa thử với bot thật |
 | Worker, agent, nút xác nhận, chốt đơn → đơn CONFIRMED trên kitchen board, bấm đúp chỉ tạo một đơn | Đã code, đã test end-to-end local (AI mock, Bot API giả) |
 | Báo trạng thái đơn khi admin chuyển trạng thái | Đã thử tay với bot thật trên máy: đơn nhận tại quán ngày 21/12, đơn giao hàng ngày 23/12. `npm run test:smoke` kiểm tra từ API quản trị đến Bot API giả: gửi đúng thứ tự khi có phản hồi chậm và chỉ gửi một lần khi nhân viên gửi lại yêu cầu chuyển trạng thái. |
 | Nhân viên tiếp quản (tab "Hội thoại" có cả khách Telegram, ghi kênh và chat id đã che) | Service đã test offline; route admin và giao diện **chưa có test tự động**; đã thử tay với bot thật |
@@ -78,11 +79,13 @@ Khách nhắn như nói chuyện (AI xử lý) hoặc chỉ bấm nút; hai các
 | `/start`, `/trogiup` | Lời mời hoặc hướng dẫn, nút *Xem thực đơn*, *Giỏ hàng*; đã có đơn thì thêm *Đơn của tôi*, *Đặt lại đơn gần nhất* | Không |
 | *Xem thực đơn* → nhóm món → món | Danh sách 8 món mỗi trang, rồi thẻ món với số lượng 1–5 | Không |
 | *Xác nhận thao tác* | Máy chủ kiểm lại rồi mới đổi giỏ | Không |
+| *Giỏ hàng* hoặc *Bỏ món* → *Bỏ …* | Thẻ bớt món. Món có nhiều phần thì chọn *Bỏ hết* hoặc giữ lại mấy phần | Không |
 | `/donhang`, *Đặt lại* | Ba đơn gần nhất; đặt lại là đề xuất mới theo giá hiện tại | Không |
+| *Đặt lại đơn này* trong tin báo đơn hoàn tất | Như *Đặt lại*, trong một tin mới | Không |
 | Nhắn "cho mình 2 pepsi lon" | "Đang nhập…", rồi đề xuất kèm nút | Có |
 
-- **Chọn món bằng nút cũng chỉ là đề xuất.** Cùng luật với đề xuất của AI: món còn bán, tối đa 100 phần mỗi món, ngân sách khách đã nêu. Đề xuất mới thay đề xuất đang chờ.
-- **Tin được bấm đổi nội dung tại chỗ,** nên không còn nút cũ để bấm nhầm. Riêng *Đặt đơn* giữ bản xem lại làm biên nhận, chỉ gỡ nút. Telegram không cho sửa tin thì bot gửi tin mới.
+- **Chọn hay bỏ món bằng nút cũng chỉ là đề xuất.** Cùng luật với đề xuất của AI: món còn bán, tối đa 100 phần mỗi món, ngân sách khách đã nêu. Bớt món thì luôn được, kể cả món vừa hết hay giỏ đang vượt ngân sách. Đề xuất mới thay đề xuất đang chờ.
+- **Tin được bấm đổi nội dung tại chỗ,** nên không còn nút cũ để bấm nhầm. Riêng *Đặt đơn* giữ bản xem lại làm biên nhận và *Đặt lại đơn này* giữ tin báo hoàn tất, chỉ gỡ nút. Telegram không cho sửa tin thì bot gửi tin mới.
 - **Hỏi mã giảm giá** ("xem mã", "có mã giảm giá không"): server liệt kê mã đang chạy và cách nhập, không gọi AI. Hỏi giữa lúc chốt đơn thì bot trả lời rồi hỏi lại đúng bước đang dở.
 - **Bấm đúp** cùng một nút trên cùng một tin trong 10 giây chỉ tính một lần.
 - **Thông tin nhận hàng** chỉ được giữ cho lần sau khi khách bấm *Lưu cho lần sau*; khách xoá được ở bước chốt đơn hoặc bằng "xóa dữ liệu".

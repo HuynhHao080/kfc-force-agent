@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { DomainError } from "@/lib/domain-error";
 import { proposalMessage } from "./messages";
 import type { ChannelCommercePort, ChannelQuote } from "./commerce";
-import { BUTTON, CANCEL_CHECKOUT_BUTTON, DEMO_PRICE_NOTE, fitsButtonId, money, withCheckoutButton } from "./messages";
+import { BUTTON, CANCEL_CHECKOUT_BUTTON, DEMO_PRICE_NOTE, EDIT_CART_BUTTON, fitsButtonId, money, withCheckoutButton } from "./messages";
 import type { CheckoutDraft, ConversationState, OutboundMessage } from "./types";
 import { vietnamPhoneFromWaId } from "./whatsapp/identity";
 import type { ReviewChoice, SavedContactChoice } from "./messages";
@@ -81,6 +81,12 @@ function reviewText(draft: CheckoutDraft, quote: ChannelQuote): string {
   ].join("\n");
 }
 
+/** Giỏ có món vừa hết: dừng chốt đơn. Trên Telegram kèm nút mở giỏ để bỏ món đó, vì khách có thể chỉ dùng nút hoặc AI đang hết lượt. */
+const soldOutInCart = (ctx: FlowContext, notice: string): FlowResult => ({
+  patch: { checkout: null },
+  replies: [ctx.state.channel === "telegram" ? { kind: "buttons", text: notice, buttons: [EDIT_CART_BUTTON] } : text(notice)],
+});
+
 const appliedNote = (code: string) => `Đã áp mã ${code}, bạn kiểm tra lại tổng tiền nhé.`;
 
 /** Chuyển sang bước còn thiếu hoặc gửi bản xem lại theo báo giá mới nhất. */
@@ -142,7 +148,7 @@ async function advance(ctx: FlowContext, draft: CheckoutDraft, note?: string): P
     if (error.code === "EMPTY_CART") return { patch: { checkout: null }, replies: [text("Giỏ hàng đang trống. Bạn chọn món trước rồi chốt đơn nhé.")] };
     // Giỏ có món vừa hết: dừng chốt đơn và nói món nào (lời báo đã nêu món và việc khách cần làm). Không đưa nút
     // "Đặt đơn" cho giỏ này, nếu không khách bấm, bị từ chối rồi lại thấy đúng bước xem lại đó.
-    if (error.code === "ITEM_UNAVAILABLE") return { patch: { checkout: null }, replies: [text(error.message)] };
+    if (error.code === "ITEM_UNAVAILABLE") return soldOutInCart(ctx, error.message);
     // Cửa hàng đóng, tắt hình thức này hoặc chưa đủ tiền tối thiểu: cho chọn lại hình thức nhận.
     return advance(ctx, { ...draft, fulfillment: undefined, address: undefined }, prefix + error.message);
   }
@@ -178,7 +184,7 @@ export async function startCheckout(ctx: FlowContext): Promise<FlowResult> {
   if (!(await ctx.commerce.cart(ctx.userId))) return { replies: [text("Giỏ hàng đang trống. Bạn chọn món trước rồi chốt đơn nhé.")] };
   // Báo món vừa hết ngay khi khách bấm "Chốt đơn", trước khi hỏi hình thức nhận, tên, số điện thoại.
   const soldOut = await ctx.commerce.soldOut?.(ctx.userId);
-  if (soldOut) return { patch: { checkout: null }, replies: [text(soldOut)] };
+  if (soldOut) return soldOutInCart(ctx, soldOut);
   const now = (ctx.now ?? (() => new Date()))();
   return advance(ctx, activeCheckout(ctx.state, now) ?? { step: "fulfillment", startedAt: now.toISOString() });
 }

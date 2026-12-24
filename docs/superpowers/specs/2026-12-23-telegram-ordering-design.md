@@ -14,7 +14,7 @@ Meta đang chặn tin trả lời trên WhatsApp, nên Telegram thành kênh dem
 - Không gửi ảnh món (C-BR-6), không xưng là KFC (C-BR-1, C-BR-2, C-BR-7), không thanh toán.
 - Không xin vị trí: đổi toạ độ thành địa chỉ phải gửi vị trí của khách cho dịch vụ bản đồ bên ngoài.
 - Không đổi hành vi của WhatsApp và web chat, trừ một lỗi sửa chung ở quy tắc 9.
-- Không sửa giỏ bằng nút (bớt, xoá từng món): khách nhắn "bỏ 1 pepsi", AI xử lý.
+- Không sửa giỏ bằng nút (bớt, xoá từng món): khách nhắn "bỏ 1 pepsi", AI xử lý. **Đã đổi ngày 24/12,** xem [phần bổ sung](#bổ-sung-ngày-2412-bỏ-món-và-đặt-lại-nhanh).
 
 ## Các cách đã cân nhắc
 
@@ -69,6 +69,34 @@ Lệnh trong menu của bot: `/start`, `/menu`, `/giohang`, `/donhang`, `/trogiu
 7. **Lưu thông tin nhận hàng** chỉ khi khách bấm *Lưu cho lần sau*. Lưu trong trạng thái hội thoại, nên bị xoá cùng "xóa dữ liệu" (C-DP-3) và lịch 90 ngày (C-DP-5). Trang quản trị không hiện.
 8. **"Đang nhập…"** chỉ hiện khi đã qua mọi cổng tuân thủ và đang chờ AI. Lỗi của tín hiệu này không ảnh hưởng lượt tin.
 9. Gõ "huỷ chốt đơn" có tác dụng như nút. Trước đây ở bước hỏi tên, câu này bị hiểu là tên người nhận. Trên WhatsApp cũng vậy, khi đang có bước chốt đơn dở.
+
+## Bổ sung ngày 24/12: bỏ món và đặt lại nhanh
+
+**Vì sao đổi.** Đặt thử trọn đơn trên bot AWS cho thấy hai chỗ vướng:
+
+- Muốn bỏ món, khách chỉ có cách nhắn cho AI. Câu này tốn lượt gọi model, và khi AI hết lượt trong ngày thì khách không bỏ được món. Giỏ có món vừa hết cũng kẹt như vậy ở bước chốt đơn.
+- Đặt lại đơn cũ cần 8 thao tác, vì khách phải gọi `/start` hoặc `/donhang` trước.
+
+```text
+Khách  [Giỏ hàng]
+Bot    Giỏ hàng của bạn: 3 × Pepsi (Lon) … Tạm tính: 60.000 ₫
+       [Chốt đơn] [Thêm món]
+       [Bỏ Pepsi (Lon)]                             (mỗi món một nút, 8 món một trang)
+Khách  [Bỏ Pepsi (Lon)]
+Bot    Giỏ đang có 3 × Pepsi (Lon). … Giỏ sau khi đổi: 0 ₫
+       [• Bỏ hết •] [Giữ 1] [Giữ 2]                 (món chỉ có 1 phần thì không có hàng này)
+       [Xác nhận thao tác]
+       [Bỏ qua]
+```
+
+10. **Bớt món bằng nút là một đề xuất** như quy tắc 1, và chỉ làm giỏ nhỏ đi. Dòng không còn trong giỏ, dòng của giỏ khác, hoặc số giữ lại không nhỏ hơn số đang có thì bị từ chối; khách được mời mở lại giỏ.
+11. **Bớt món luôn được phép,** kể cả khi món đã hết hoặc giỏ đang vượt ngân sách (R-BUDGET-01).
+12. **Giỏ có món vừa hết:** tin báo ở bước chốt đơn kèm nút *Bỏ món*.
+13. **Tin báo đơn hoàn tất có nút *Đặt lại đơn này*.** Bấm nút thì áp dụng quy tắc 3 trong một tin mới; tin báo được giữ lại, chỉ gỡ nút. Đặt lại cả đơn còn 6 thao tác khi khách đã lưu thông tin nhận hàng.
+
+**Vẫn không làm:** không tăng số lượng ngay trong giỏ (khách chọn lại món đó trong thực đơn), không đổi WhatsApp và web chat.
+
+**Giới hạn:** giỏ đang có món thì *Đặt lại đơn này* bị từ chối như quy tắc 3, và nút trong tin báo đã gỡ; khách đặt lại từ `/donhang`.
 
 ## Phần để người làm quyết
 
