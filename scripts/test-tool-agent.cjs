@@ -3173,3 +3173,74 @@ test("121 the reply seen on AWS is sent back once with the right sums; the corre
   assert.doesNotMatch(result.reply.normalize("NFC"), /25k|2 món/);
   assert.equal(result.requiresConfirmation, false);
 });
+
+// Review of #173 (Hào, 23/12): zero was read on one side of "còn dư" only, and "lấy 2 món" added up every list in the reply.
+const spent = { ...shrimpCart, budgetVnd: 45000, activeBudgetVnd: 45000 };                              // 45.000 − 45.000 = 0 ₫ left
+
+test("122 R-REPLY-01: nothing left is an amount too, before and after \"còn dư\"", () => {
+  for (const reply of ["Tổng giỏ 45.000 ₫ còn dư 0 ₫.", "Giỏ 45.000 ₫, bạn còn dư 0đ.", "Bạn có 0 ₫ còn dư.", "Bạn có 0đ còn lại.", "Bạn có 0k còn dư.", "Bạn còn dư 0k."]) {
+    const right = checkReply(reply, spent);
+    assert.equal(right.ok, true, `${reply}\n→ ${right.problems.join(" ")}`);
+    const wrong = checkReply(reply, shrimpCart);
+    assert.deepEqual(wrong.codes, ["R-REPLY-01"], `${reply} with 25.000 ₫ left → ${wrong.problems.join(" ")}`);
+    assert.match(wrong.problems.join(" "), /còn dư theo ngân sách khách và giá thực đơn là 25\.000 ₫/);
+  }
+});
+
+test("123 R-REPLY-01: an amount written without a space (\"10.000đ\") is checked like \"10.000 ₫\"", () => {
+  const cases = [
+    ["Burger Tôm giá 45.000đ nhé.", "Burger Tôm giá 10.000đ nhé."],
+    ["- Burger Tôm: 45.000đ", "- Burger Tôm: 40.000đ"],
+    ["Burger Tôm 45.000vnđ, Pepsi (Tiêu Chuẩn) 13.000VND.", "Burger Tôm 45.000vnđ, Pepsi (Tiêu Chuẩn) 10.000VND."],
+    ["- Burger Tôm: 45.000đ\n- Pepsi (Tiêu Chuẩn): 13.000đ\nTổng: 58.000đ", "- Burger Tôm: 45.000đ\n- Pepsi (Tiêu Chuẩn): 13.000đ\nTổng: 50.000đ"],
+    ["Bạn còn dư 25.000đ.", "Bạn còn dư 20.000đ."],
+    ["Bạn có 25.000đồng còn dư.", "Bạn có 20.000đồng còn dư."],
+  ];
+  for (const [right, wrong] of cases) {
+    const allowed = checkReply(right, shrimpCart);
+    assert.equal(allowed.ok, true, `${right}\n→ ${allowed.problems.join(" ")}`);
+    const blocked = checkReply(wrong, shrimpCart);
+    assert.deepEqual(blocked.codes, ["R-REPLY-01"], `${wrong} → ${blocked.problems.join(" ")}`);
+  }
+  assert.deepEqual(checkClarification("Bạn muốn món khoảng 40.000đ không?", { catalog: shrimpCart.catalog }).codes, ["R-REPLY-06"], "a clarifying question states no amount");
+  // The space is only for reading: a reply of the longest allowed length is not pushed over the limit by it.
+  const longest = "Burger Tôm: 45.000đ. ".repeat(80).slice(0, 1500).trimEnd();
+  assert.doesNotMatch(checkReply(longest, shrimpCart).problems.join(" "), /dài quá/);
+});
+
+test("124 R-REPLY-01: \"take 2 of these\" is added up over the list it points to, not over every list in the reply", () => {
+  const rice = "- Cơm trắng: 12.000 ₫", offer = "Bạn có thể lấy 2 món từ danh sách trên, tổng không quá 25k.";
+  const twoSides = "- Khoai Tây Nghiền (Vừa): 13.000 ₫\n- 1 Bắp Cải Trộn (Vừa): 13.000 ₫";
+  const riceInCart = { ...shrimpCart, budgetVnd: 82000, activeBudgetVnd: 82000, cartItems: ["Burger Tôm", "Cơm trắng"], cartTotal: 57000 };
+  for (const [reply, evidence = shrimpCart] of [
+    [`${SIDES}\n\n${offer}\n\nMón khác:\n${rice}`],
+    [`${SIDES}\n${offer}\n${rice}`],
+    [`${SIDES}\n- Hoặc lấy 2 món từ danh sách trên (tổng ≤ 25k)\n\nMón khác:\n${rice}`],                         // the offer is a bullet itself
+    [`${rice}\nCòn đây là các món kèm, bạn xem nhé.\n${SIDES}\n${offer}`],                                        // the cheaper list comes first
+    [`${rice}\n- Pepsi (Tiêu Chuẩn): 13.000 ₫\nHoặc bạn lấy 2 món (tổng ≤ 25k):\n${twoSides}`],                   // the colon points down
+    [`Bạn lấy được 2 món (tổng ≤ 25k) nhé.\n${SIDES}`],                                                          // the only list is below
+    [`${SIDES}\nBạn có thể lấy 2 món sau khi xác nhận, tổng không quá 25k.`],                                     // "sau" is a time here: the only list is above
+    // What is in the cart is not on offer, whether it is listed apart or in the same list.
+    [`Giỏ của bạn:\n- 1 × Burger Tôm: 45.000 ₫\nBạn lấy thêm 2 món nữa (tổng ≤ 25k) nhé.\n${SIDES}`],
+    [`Giỏ của bạn:\n- Burger Tôm: 45.000 ₫\n${rice}\nBạn thêm được:\n${SIDES}\n${offer}`, riceInCart],
+    [`- Pepsi (Tiêu Chuẩn) 13.000 ₫ + Khoai Tây Nghiền (Vừa) 13.000 ₫\n- 1 Bắp Cải Trộn (Vừa): 13.000 ₫\n${offer}`], // two items on one line
+  ]) {
+    const result = checkReply(reply, evidence);
+    assert.deepEqual(result.codes, ["R-REPLY-01"], `${reply}\n→ ${result.problems.join(" ")}`);
+    assert.match(result.problems.join(" "), /26\.000 ₫.*25\.000 ₫/);
+  }
+  for (const reply of [
+    // A blank line or a heading does not end a list.
+    `Nước:\n- Pepsi (Tiêu Chuẩn): 13.000 ₫\n\nMón kèm:\n- Khoai Tây Nghiền (Vừa): 13.000 ₫\n${rice}\n\n${offer}`,
+    `${rice}\n\nMón kèm\n${SIDES}\n\n${offer}`,
+    `${rice}\nMón kèm dưới 15k:\n${SIDES}\n\n${offer}`,
+    // The list it points to fits; the other one does not matter.
+    `${SIDES}\nBạn lấy được 2 món dưới đây, tổng 25k nhé.\n${rice}\n- Pepsi (Tiêu Chuẩn): 13.000 ₫`,
+    `${rice}\n- Pepsi (Tiêu Chuẩn): 13.000 ₫\n${offer}\nMón khác:\n${twoSides}`,
+    `${rice}\nCòn đây là các món kèm, bạn xem nhé.\n${SIDES}\nBạn lấy 2 món từ hai danh sách trên, tổng 25k nhé.`,   // both lists
+    `Giỏ của bạn:\n- 1 × Burger Tôm: 45.000 ₫\nBạn lấy thêm 2 món nữa được nhé.\n${rice}\n- Pepsi (Tiêu Chuẩn): 13.000 ₫`,
+  ]) {
+    const result = checkReply(reply, shrimpCart);
+    assert.equal(result.ok, true, `${reply}\n→ ${result.problems.join(" ")}`);
+  }
+});
