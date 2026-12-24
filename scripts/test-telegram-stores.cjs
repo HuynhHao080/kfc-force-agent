@@ -705,3 +705,57 @@ test("32 typing a store or an area at the store step works like pressing it", as
   assert.equal(agent.calls, 1, "anything else still reaches the AI");
   assert.equal((await an.state()).checkout.step, "store");
 });
+
+// ---- "Ready" notice ----
+/** Staff move an order in the admin page: the real route, with only the login replaced. Returns once the customer's notice has been handled. */
+async function staffMove(orderId, expectedStatus, nextStatus) {
+  const session = require("../src/lib/server/admin-session.ts"), signedIn = session.adminAuthenticated;
+  const { withUserLock } = require("../src/lib/server/user-lock.ts");
+  session.adminAuthenticated = async () => true;
+  try {
+    const response = await require("../src/app/api/admin/orders/route.ts").PATCH(new Request("http://localhost/api/admin/orders", {
+      method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ orderId, expectedStatus, nextStatus }),
+    }));
+    assert.equal(response.status, 200);
+  } finally {
+    session.adminAuthenticated = signedIn;
+  }
+  await withUserLock(`order-notification:${orderId}`, async () => undefined);
+}
+/** Made and handed over: "ready" for pickup, "on its way" for delivery. */
+const handOverNotice = async (who, status = "READY") => {
+  const [order] = await who.orders();
+  await staffMove(order.id, "CONFIRMED", "PREPARING");
+  await staffMove(order.id, "PREPARING", status);
+  return who.last().text.replace(/#[0-9A-F]{8}/, "#MA");
+};
+
+test("33 the ready notice says which store to go to", async () => {
+  const { "Quán demo B": b } = await openStores(storeInput("Quán demo A"), storeInput("Quán demo B"));
+  const vy = customer(700000133);
+  await reviewAt(vy, "Quán demo B");
+  await vy.tap("Đặt đơn");
+  await edit(b.id, { address: "Số 9 đường Vừa Đổi" });
+  assert.equal(await handOverNotice(vy), "Đơn #MA đã sẵn sàng, mời bạn đến Quán demo B, Số 1 đường Quán demo B để nhận món.", "the address the customer agreed to");
+
+  const an = customer(700000233);
+  await checkout(an, "Giao hàng");
+  await an.say(ACTION.areas);
+  await an.tap("Quán demo A");
+  await nameAndPhone(an);
+  await an.say("12 đường Thử Nghiệm, Phường Mẫu");
+  await an.tap("Đặt đơn");
+  assert.equal(await handOverNotice(an, "DELIVERING"), "Đơn #MA đang được giao tới bạn.");
+
+  await openStores();
+  const binh = customer(700000333);
+  await checkout(binh);
+  await nameAndPhone(binh);
+  await binh.tap("Đặt đơn");
+  assert.equal(await handOverNotice(binh), "Đơn #MA đã sẵn sàng, mời bạn đến quầy nhận món.", "no stores: as before");
+
+  const { orderStatusMessage } = require("../src/lib/channels/order-notifications.ts");
+  const order = { id: "order_x", userId: "wa_x", status: "READY", fulfillment: "pickup", store: { name: "Quán demo A", address: "Số 1" } };
+  assert.match(orderStatusMessage(order).text, /mời bạn đến quầy nhận món\.$/, "WhatsApp: unchanged");
+  assert.match(orderStatusMessage({ ...order, fulfillment: "delivery" }, "telegram").text, /đã sẵn sàng và sắp được giao\.$/);
+});
