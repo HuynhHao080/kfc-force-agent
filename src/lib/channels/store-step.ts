@@ -61,7 +61,7 @@ export async function decideStore(ctx: FlowContext, draft: CheckoutDraft & { ful
 }
 
 /** Phiên bản của câu xin phép dưới đây, ghi cùng sự kiện `LOCATION_CONSENT`. Sửa câu thì phải đổi phiên bản (C-DP-9). */
-export const LOCATION_CONSENT_VERSION = "vi-tri-1";
+export const LOCATION_CONSENT_VERSION = "vi-tri-2";
 
 /** Câu hỏi quán, kèm lời xin phép dùng vị trí đứng ngay cạnh nút gửi vị trí. */
 export const askStore = (fulfillment: Fulfillment, note?: string): OutboundMessage => ({
@@ -70,11 +70,19 @@ export const askStore = (fulfillment: Fulfillment, note?: string): OutboundMessa
     ...(note ? [note] : []),
     fulfillment === "pickup" ? "Bạn muốn nhận ở quán nào?" : "Quán nào giao cho bạn?",
     `Bấm “${SHARE_LOCATION}” để xem 3 quán gần bạn nhất. Vị trí là dữ liệu cá nhân nhạy cảm: mình chỉ dùng một lần để tính khoảng cách, `
-      + "không lưu và không gửi cho AI. Không muốn gửi thì bạn chọn theo khu vực nhé.",
+      + "không lưu và không gửi cho AI. Nút bị mờ hoặc bạn không muốn gửi thì chọn theo khu vực nhé.",
   ].join("\n"),
   buttons: [BY_AREA, CANCEL_CHECKOUT_BUTTON],
   requestLocation: SHARE_LOCATION,
 });
+
+/**
+ * Khách gõ câu trên nút gửi vị trí thay vì bấm. Telegram Web hiện nút này nhưng làm mờ (thử ngày 24/12/2026).
+ * Chỉ nhận khi cả tin là câu đó, để địa chỉ hay câu khác có chữ "vị trí" không bị hiểu nhầm.
+ */
+const PERSON = "(?:minh|toi|em|anh|chi)";
+const LOCATION_REQUEST = new RegExp(`^(?:(?:cho )?${PERSON} )?(?:muon )?(?:gui|chia se) (?:vi tri|dinh vi)(?: (?:cua )?${PERSON})?(?: (?:nhe|nha|di|a))?$`);
+export const asksToShareLocation = (value: string) => LOCATION_REQUEST.test(normalizeVietnamese(value));
 
 /** Khoá của khu vực trong id nút: theo tên, không theo thứ tự, nên nút cũ không bao giờ mở nhầm khu vực khác. */
 export const areaKey = (area: string) => createHash("sha256").update(normalizeVietnamese(area)).digest("hex").slice(0, 12);

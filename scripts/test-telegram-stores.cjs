@@ -151,7 +151,7 @@ test("09 several stores: area, store, then the order belongs to the store the cu
   const { "Quán demo C": c } = await openStores(storeInput("Quán demo A"), storeInput("Quán demo B", { area: "Khu B" }), storeInput("Quán demo C", { area: "Khu B" }));
   const vy = customer(700000109);
   await checkout(vy);
-  assert.equal(vy.last().text, `${ASK_PICKUP}\nBấm “Gửi vị trí của tôi” để xem 3 quán gần bạn nhất. Vị trí là dữ liệu cá nhân nhạy cảm: mình chỉ dùng một lần để tính khoảng cách, không lưu và không gửi cho AI. Không muốn gửi thì bạn chọn theo khu vực nhé.`);
+  assert.equal(vy.last().text, `${ASK_PICKUP}\nBấm “Gửi vị trí của tôi” để xem 3 quán gần bạn nhất. Vị trí là dữ liệu cá nhân nhạy cảm: mình chỉ dùng một lần để tính khoảng cách, không lưu và không gửi cho AI. Nút bị mờ hoặc bạn không muốn gửi thì chọn theo khu vực nhé.`);
   assert.deepEqual(vy.screen().keyboard, [[{ text: ACTION.location, request_location: true }], [{ text: ACTION.areas }], [{ text: ACTION.cancel }]]);
   await vy.say(ACTION.areas);
   assert.equal(vy.keys(), null, "the location keyboard goes away");
@@ -453,14 +453,14 @@ test("22 consent: recorded once per location, with the version of the sentence t
   await openStores(near("Quán demo A", 10.134), near("Quán demo B", 10.145));
   const { askStore, LOCATION_CONSENT_VERSION } = require("../src/lib/channels/store-step.ts");
   // Changing this sentence means changing the version, so that each record keeps pointing at the words that were shown.
-  assert.deepEqual([LOCATION_CONSENT_VERSION, askStore("pickup").text.split("\n").at(-1)], ["vi-tri-1",
-    "Bấm “Gửi vị trí của tôi” để xem 3 quán gần bạn nhất. Vị trí là dữ liệu cá nhân nhạy cảm: mình chỉ dùng một lần để tính khoảng cách, không lưu và không gửi cho AI. Không muốn gửi thì bạn chọn theo khu vực nhé."]);
+  assert.deepEqual([LOCATION_CONSENT_VERSION, askStore("pickup").text.split("\n").at(-1)], ["vi-tri-2",
+    "Bấm “Gửi vị trí của tôi” để xem 3 quán gần bạn nhất. Vị trí là dữ liệu cá nhân nhạy cảm: mình chỉ dùng một lần để tính khoảng cách, không lưu và không gửi cho AI. Nút bị mờ hoặc bạn không muốn gửi thì chọn theo khu vực nhé."]);
   const vy = customer(700000122);
   await checkout(vy);
   assert.deepEqual(await events(vy), [], "seeing the question is not consent");
   await vy.location(HERE);
   const [consent, ...more] = await events(vy);
-  assert.deepEqual([consent.detail, consent.customerId, more], ["vi-tri-1", vy.userId, []]);
+  assert.deepEqual([consent.detail, consent.customerId, more], ["vi-tri-2", vy.userId, []]);
   assert.ok(Date.parse(consent.at));
   assert.doesNotMatch(JSON.stringify(consent), LEAK);
   const an = customer(700000222);
@@ -786,4 +786,52 @@ test("33 the ready notice says which store to go to", async () => {
   const order = { id: "order_x", userId: "wa_x", status: "READY", fulfillment: "pickup", store: { name: "Quán demo A", address: "Số 1" } };
   assert.match(orderStatusMessage(order).text, /mời bạn đến quầy nhận món\.$/, "WhatsApp: unchanged");
   assert.match(orderStatusMessage({ ...order, fulfillment: "delivery" }, "telegram").text, /đã sẵn sàng và sắp được giao\.$/);
+});
+
+// Telegram Web shows the location key greyed out (tried on 24/12/2026), so the customer typed the words on it.
+test("34 typing the words on the location key: the server says to press it, without the AI, and the step goes on", async () => {
+  await openStores(near("Quán demo A", 10.134), near("Quán demo B", 10.145));
+  const agent = countAgentCalls();
+  const vy = customer(700000134);
+  await checkout(vy);
+  await vy.say(ACTION.areas);
+  assert.equal(vy.keys(), null, "the list of areas closed the keyboard");
+  for (const words of ["gửi vị trí của tôi", "Gui vi tri", "chia sẻ định vị của mình nhé", "cho mình gửi vị trí"]) {
+    await vy.say(words);
+    assert.match(vy.last().text, /^Vị trí chỉ gửi được bằng nút “Gửi vị trí của tôi”, gõ chữ thì mình không nhận được\.\nBạn muốn nhận ở quán nào\?\n[^]*Nút bị mờ/, words);
+    assert.ok(vy.keys().includes("Gửi vị trí của tôi") && vy.keys().includes(ACTION.areas), "both ways are offered again");
+  }
+  assert.deepEqual(await events(vy), [], "typing the words is not consent");
+  assert.equal(agent.calls, 0);
+});
+
+test("34b the same words never become a name or an address, and outside checkout they get a plain answer", async () => {
+  await openStores(near("Quán demo A", 10.134), near("Quán demo B", 10.145));
+  const agent = countAgentCalls();
+  const vy = customer(700000234);
+  await vy.say("/start");
+  await vy.say("gửi vị trí của tôi");
+  assert.equal(vy.last().text, "Mình chỉ cần vị trí ở bước chọn quán.\nBạn chọn quán ở bước chốt đơn nhé.");
+  await checkout(vy, "Giao hàng");
+  await vy.say(ACTION.areas);
+  await vy.tap("Quán demo A");
+  await vy.say("gửi vị trí của tôi");
+  assert.match(vy.last().text, /^Mình chỉ cần vị trí ở bước chọn quán\.\nTên người nhận: Vy/);
+  await nameAndPhone(vy);
+  await vy.say("gửi vị trí của tôi");
+  assert.match(vy.last().text, /^Mình chỉ cần vị trí ở bước chọn quán\./);
+  const { checkout: draft } = await vy.state();
+  assert.deepEqual([draft.step, draft.address], ["address", undefined]);
+  await vy.say("Số 5 gửi vị trí của tôi, đường Thử Nghiệm");
+  assert.match(vy.last().text, /Giao tới: Số 5 gửi vị trí của tôi, đường Thử Nghiệm/, "only the exact request is caught");
+  assert.equal(agent.calls, 0);
+});
+
+test("34c without stores the words go to the AI as before", async () => {
+  await openStores();
+  const vy = customer(700000334);
+  const agent = countAgentCalls();
+  await vy.say("/start");
+  await vy.say("gửi vị trí của tôi");
+  assert.equal(agent.calls, 1);
 });
