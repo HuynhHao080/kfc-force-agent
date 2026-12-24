@@ -4,7 +4,7 @@ Bản nháp để sinh viên biên tập lại theo lời của mình. Những c
 
 ## 1.1 Đặt vấn đề
 
-Đặt món ăn nhanh hiện nay thường đi qua ứng dụng hoặc website: khách cài ứng dụng, tạo tài khoản, lướt thực đơn qua nhiều màn hình rồi mới đặt được. Nhắn tin là cách giao tiếp quen thuộc hơn với nhiều người, nên một hướng tự nhiên là cho khách đặt món ngay trong ứng dụng chat họ đang dùng, ví dụ WhatsApp.
+Đặt món ăn nhanh hiện nay thường đi qua ứng dụng hoặc website: khách cài ứng dụng, tạo tài khoản, lướt thực đơn qua nhiều màn hình rồi mới đặt được. Nhắn tin là cách giao tiếp quen thuộc hơn với nhiều người, nên một hướng tự nhiên là cho khách đặt món ngay trong ứng dụng chat họ đang dùng, ví dụ WhatsApp hoặc Telegram.
 
 Model ngôn ngữ lớn (LLM) hiện đủ khả năng hiểu câu tiếng Việt tự nhiên như "cho mình 2 miếng gà với 1 pepsi lon, à đổi pepsi sang 7up". Nhưng nếu để model trực tiếp ghi giỏ hàng và tạo đơn, hệ thống gặp ba rủi ro:
 
@@ -16,7 +16,7 @@ Bài toán của đề tài vì vậy gồm hai phần: làm cho việc đặt m
 
 ## 1.2 Mục tiêu
 
-- Xây dựng hệ thống đặt món qua chat bằng tiếng Việt, kênh chính là WhatsApp, kèm trang quản trị và bảng bếp cho nhân viên.
+- Xây dựng hệ thống đặt món qua ứng dụng nhắn tin bằng tiếng Việt, kèm trang quản trị và bảng bếp cho nhân viên.
 - Thiết kế agent theo nguyên tắc **model chỉ đề xuất, server quyết định**: model không có quyền ghi giỏ hay tạo đơn; mọi thay đổi phải qua luật server và nút xác nhận của khách.
 - Đánh giá định lượng thiết kế đó trên bộ câu chưa từng dùng để sửa hệ thống, và so với cách làm "User → LLM → Order" (model ghi thẳng giỏ và đơn).
 - Triển khai thử trên AWS và giữ khả năng tái lập: kiểm thử chạy được trên máy không cần tài khoản cloud.
@@ -27,16 +27,18 @@ Bài toán của đề tài vì vậy gồm hai phần: làm cho việc đặt m
 2. Thiết kế "model đề xuất, server quyết định" có giảm lỗi giao dịch, thay đổi giỏ khi chưa xác nhận và đơn trái phép so với cách "User → LLM → Order" không?
 3. Đổi lại, hệ thống chậm hơn và tốn hơn bao nhiêu?
 
+Chương 5 trả lời thêm ba câu hỏi: model nhỏ chạy trên máy cá nhân, khách cố tình lừa AI, và số thao tác đặt món trong Telegram so với trên web.
+
 ## 1.4 Đối tượng và phạm vi
 
-**Đối tượng:** khách đặt món qua WhatsApp (và web chat dùng để thử), nhân viên cửa hàng xử lý đơn trên trang quản trị.
+**Đối tượng:** khách đặt món qua ứng dụng nhắn tin (WhatsApp, Telegram) và web chat, nhân viên cửa hàng xử lý đơn trên trang quản trị.
 
 **Trong phạm vi:**
 
 - Thực đơn món gà rán và đồ uống dựng từ dữ liệu công khai, giá dùng cho demo.
 - Hội thoại tiếng Việt: gọi món, hỏi giá, đổi món, đổi số lượng, bỏ món, nêu ngân sách, dùng mã giảm giá, huỷ đơn khi bếp chưa làm, gặp nhân viên.
 - Đặt đơn nhận tại quán hoặc giao hàng, bảng bếp, máy trạng thái đơn.
-- Tuân thủ cơ bản cho kênh WhatsApp: chỉ trả lời số đã đồng ý, thông báo quyền riêng tư, lệnh dừng và xoá dữ liệu.
+- Tuân thủ cơ bản cho kênh nhắn tin: chỉ trả lời người đã đồng ý, thông báo quyền riêng tư, lệnh dừng và xoá dữ liệu.
 
 **Ngoài phạm vi:** thanh toán trực tuyến, nối với hệ thống bán hàng (POS) thật, nhiều chi nhánh, nhiều nhân viên có phân quyền chi tiết, chịu tải lớn. Đề tài **không huấn luyện hay tinh chỉnh model**: agent dùng nguyên bản model huấn luyện sẵn Claude Haiku 4.5 qua Amazon Bedrock.
 
@@ -51,11 +53,11 @@ Hệ thống dùng tên hiển thị "Force Agent Demo" và không đại diện
 
 ## 1.6 Kết quả chính
 
-Trên bộ câu giữ riêng v7, hệ thống đạt 23/24 ca và có 0/29 lượt đổi giỏ khi khách chưa xác nhận; cách "User → LLM → Order" đổi giỏ khi chưa xác nhận ở 16/29 lượt. Đổi lại, hệ thống chậm hơn khoảng 3 lần (trung vị 3,7 giây so với 1,1 giây). Hệ thống đã chạy trên AWS và qua nghiệm thu đường web ngày 19/12/2026. Ngày 20/12, kênh WhatsApp nhận được tin thật và agent trả lời đúng, nhưng Meta chặn tin trả lời (lỗi 131031 "Business Account locked") vì trang quản lý tài sản doanh nghiệp bị hạn chế tự động từ 07/12/2026; nhóm không kháng nghị bằng giấy tờ tuỳ thân và dùng web chat trên AWS làm kênh demo. Chi tiết ở chương 5 và 6.
+Trên bộ câu giữ riêng v7, hệ thống đạt 23/24 ca và có 0/29 lượt đổi giỏ khi khách chưa xác nhận; cách "User → LLM → Order" đổi giỏ khi chưa xác nhận ở 16/29 lượt. Đổi lại, hệ thống chậm hơn khoảng 3 lần (trung vị 3,7 giây so với 1,1 giây). Hệ thống đã chạy trên AWS và qua nghiệm thu đường web ngày 19/12/2026. Ngày 20/12, kênh WhatsApp nhận được tin thật và agent trả lời đúng, nhưng Meta chặn tin trả lời (lỗi 131031 "Business Account locked") vì trang quản lý tài sản doanh nghiệp bị hạn chế tự động từ 07/12/2026; nhóm không kháng nghị bằng giấy tờ tuỳ thân. Nhóm thêm kênh Telegram trên cùng stack; ngày 24/12, một đơn nhận tại quán đi trọn trên bot Telegram thật. Khi bảo vệ, bot Telegram là kênh demo và web chat là kênh dự phòng. Chi tiết ở chương 5 và 6.
 
 ## 1.7 Cấu trúc báo cáo
 
-- **Chương 2** trình bày cơ sở kỹ thuật: model ngôn ngữ và tool use, các cơ chế giữ nhất quán dữ liệu, nền tảng web và kênh WhatsApp.
+- **Chương 2** trình bày cơ sở kỹ thuật: model ngôn ngữ và tool use, các cơ chế giữ nhất quán dữ liệu, nền tảng web, WhatsApp và Telegram.
 - **Chương 3** phân tích yêu cầu và thiết kế hệ thống.
 - **Chương 4** mô tả cách cài đặt và triển khai.
 - **Chương 5** trình bày phương pháp và kết quả đánh giá.

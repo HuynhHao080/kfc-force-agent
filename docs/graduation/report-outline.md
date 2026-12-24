@@ -4,7 +4,7 @@
 
 ## Tóm tắt gợi ý
 
-Đề tài xây dựng hệ thống đặt món tiếng Việt qua chat, kênh chính là WhatsApp, kèm trang quản trị và bảng bếp. Agent dùng nguyên bản model huấn luyện sẵn (Claude Haiku 4.5 trên Amazon Bedrock), không huấn luyện lại; model chỉ đề xuất thay đổi giỏ qua tool, server kiểm 25 luật và chỉ ghi khi khách bấm xác nhận. Trên bộ câu giữ riêng v7, hệ thống đạt 23/24 ca và có 0/29 lượt đổi giỏ khi chưa xác nhận, trong khi cách "User → LLM → Order" đổi giỏ khi chưa xác nhận ở 16/29 lượt; đổi lại hệ thống chậm hơn khoảng 3 lần. Triển khai local phục vụ tái lập; bản trên AWS (một máy EC2 sau CloudFront) đã nghiệm thu đường web ngày 19/12/2026, kênh WhatsApp nhận tin thật và agent trả lời đúng nhưng Meta chặn tin trả lời (lỗi 131031) nên demo dùng web chat.
+Đề tài xây dựng hệ thống đặt món tiếng Việt qua ứng dụng nhắn tin (Telegram và WhatsApp), kèm trang quản trị và bảng bếp. Agent dùng nguyên bản model huấn luyện sẵn (Claude Haiku 4.5 trên Amazon Bedrock), không huấn luyện lại; model chỉ đề xuất thay đổi giỏ qua tool, server kiểm 25 luật và chỉ ghi khi khách bấm xác nhận. Trên bộ câu giữ riêng v7, hệ thống đạt 23/24 ca và có 0/29 lượt đổi giỏ khi chưa xác nhận, trong khi cách "User → LLM → Order" đổi giỏ khi chưa xác nhận ở 16/29 lượt; đổi lại hệ thống chậm hơn khoảng 3 lần. Triển khai local phục vụ tái lập; bản trên AWS (một máy EC2 sau CloudFront) đã nghiệm thu đường web ngày 19/12/2026, kênh WhatsApp nhận tin thật và agent trả lời đúng nhưng Meta chặn tin trả lời (lỗi 131031), nên demo dùng bot Telegram trên cùng stack, nơi một đơn đã đi trọn ngày 24/12/2026.
 
 Cập nhật số liệu từ report ở lần chạy cuối. Phân biệt parser offline, test nghiệp vụ và đánh giá LLM (Haiku 4.5, đo ngày 18/12/2026).
 
@@ -32,7 +32,7 @@ Mô tả nguồn giá server, UUID/hạn/signature, thu hồi phiên và expecte
 
 Bản nháp: [chương 4](report-implementation.md). Trình bày phân hệ khách, account, chat, giỏ, checkout, quản trị, báo cáo, persistence. Chọn đoạn mã ngắn minh hoạ ranh giới quyền/commit thay vì chép nguyên file. Ảnh phải từ bản chạy thật và không lộ credential/contact thật.
 
-Với Bedrock, mô tả adapter đã cài. Haiku 4.5 đã chạy thật trong các lượt đo có duyệt (xem chương 5); test và CI vẫn dùng mock. Bản trên AWS chưa nghiệm thu bằng đơn đặt từ điện thoại thật, nên không ghi "đã triển khai" cho kênh WhatsApp.
+Với Bedrock, mô tả adapter đã cài. Haiku 4.5 đã chạy thật trong các lượt đo có duyệt (xem chương 5); test và CI vẫn dùng mock. Kênh Telegram trên AWS đã có một đơn đi trọn bằng Telegram thật (24/12). WhatsApp chưa có đơn nào như vậy, nên không ghi "đã triển khai" cho kênh đó.
 
 ## Chương 5 — Kiểm thử và đánh giá
 
