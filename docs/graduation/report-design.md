@@ -11,7 +11,7 @@ Chương này trả lời câu hỏi "hệ thống cần làm gì và được t
 1. **Đặt món còn nhiều bước.** Khách thường phải cài ứng dụng, tạo tài khoản và lướt thực đơn. Hệ thống cho khách đặt món ngay trong ứng dụng nhắn tin (WhatsApp, Telegram); web dùng để thử, dự phòng và quản trị.
 2. **AI có thể đặt sai đơn.** Model ngôn ngữ có thể hiểu thiếu hoặc hiểu sai: nhầm món, sai giá, tự ghi giỏ khi khách chưa đồng ý. Đề tài tách **đề xuất** khỏi **thực thi**: model chỉ đề xuất; server kiểm tra theo luật và chỉ ghi khi khách bấm xác nhận.
 
-Đầu ra là một đơn ở trạng thái `CONFIRMED` trên bảng bếp. Ngoài phạm vi: thanh toán trực tuyến, nối với POS thật, nhiều chi nhánh, nhiều nhân viên có phân quyền chi tiết.
+Đầu ra là một đơn ở trạng thái `CONFIRMED` trên bảng bếp. Ngoài phạm vi: thanh toán trực tuyến, nối với POS thật, thực đơn, tồn kho và phân quyền riêng cho từng chi nhánh, nhiều nhân viên có phân quyền chi tiết.
 
 ## 3.2 Tác nhân
 

@@ -75,7 +75,7 @@ Hiện có một tài khoản quản trị vận hành local, chưa phải hệ 
 - Khoá theo khách là trong tiến trình. Chuyển trạng thái đơn có compare-and-set; mọi thao tác giỏ chưa có cơ chế phân tán đầy đủ.
 - Guest/customer session tối đa 30 ngày; staff tối đa 8 giờ và mất sau restart.
 - Giới hạn đăng nhập là 10 lần/phút cho từng vai trò trên toàn tiến trình, chưa phải rate limiter phân tán/per-IP.
-- Chưa có xác thực email, email recovery, thanh toán, POS/bếp, định vị, upload ảnh hoặc nhiều nhân viên.
+- Chưa có xác thực email, email recovery, thanh toán, POS/bếp, định vị trên web (Telegram có bước chọn quán theo vị trí từ 24/12), upload ảnh hoặc nhiều nhân viên.
 - Adapter cloud có mã nguồn chưa đồng nghĩa đã được nghiệm thu trên AWS thật.
 
 ## FR27 — Sổ địa chỉ giao hàng

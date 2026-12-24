@@ -15,15 +15,18 @@ export interface OrderStatusUpdate {
   userId: string;
   status: string;
   fulfillment?: "pickup" | "delivery";
+  /** Quán khách đã chọn, theo bản chụp trong đơn. Không có khi đơn vào điểm nhận món chung. */
+  store?: { name: string; address: string };
   /** Lý do huỷ admin nhập (hiển thị cho khách). */
   cancellationReason?: string;
 }
 
 export function orderStatusMessage(order: OrderStatusUpdate, channel: ChatAppChannel = "whatsapp"): OutboundMessage | null {
   const code = orderCode(order.id);
+  const place = channel === "telegram" && order.store ? `${order.store.name}, ${order.store.address} để` : "quầy";
   const text = {
     PREPARING: `Đơn ${code} đang được chuẩn bị.`,
-    READY: order.fulfillment === "delivery" ? `Đơn ${code} đã sẵn sàng và sắp được giao.` : `Đơn ${code} đã sẵn sàng, mời bạn đến quầy nhận món.`,
+    READY: order.fulfillment === "delivery" ? `Đơn ${code} đã sẵn sàng và sắp được giao.` : `Đơn ${code} đã sẵn sàng, mời bạn đến ${place} nhận món.`,
     DELIVERING: `Đơn ${code} đang được giao tới bạn.`,
     COMPLETED: `Đơn ${code} đã hoàn tất. Cảm ơn bạn đã đặt món!`,
     CANCELLED: `Đơn ${code} đã bị huỷ${order.cancellationReason ? `: ${order.cancellationReason}` : "."}`,

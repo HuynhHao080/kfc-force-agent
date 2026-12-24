@@ -4,7 +4,7 @@ import { editCheckoutReview } from "./checkout-flow";
 import type { ConversationState, InboundMessage, OutboundMessage } from "./types";
 import type { ChannelCommercePort } from "./commerce";
 import type { TranscriptPort } from "./transcript";
-import { cancelCheckout, checkoutText, chooseFulfillment, chooseSavedContact, placeOrder, saveContact, shareContact, startCheckout, useProfileName, type FlowContext, type FlowResult } from "./checkout-flow";
+import { browseStores, cancelCheckout, checkoutText, chooseFulfillment, chooseStore, chooseSavedContact, placeOrder, saveContact, shareContact, shareLocation, startCheckout, useProfileName, type FlowContext, type FlowResult } from "./checkout-flow";
 import { AGENT_ERROR_WITH_BUTTONS, browse } from "./browse-flow";
 import { BUTTON, isBrowseAction, parseButton, proposalMessage, withCheckoutButton } from "./messages";
 import { gateKeyword, redactTurn } from "./compliance-gate";
@@ -210,7 +210,7 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
           if (!tapped?.sourceMessageId || tapAnswered || !list.length) return list;
           tapAnswered = true;
           const [first, ...rest] = list;
-          const newMessageOnly = first.kind === "template" || (first.kind === "text" && first.removeKeyboard) || (first.kind === "buttons" && first.requestContact);
+          const newMessageOnly = first.kind === "template" || (first.kind === "text" && first.removeKeyboard) || (first.kind === "buttons" && (first.requestContact || first.requestLocation));
           if (tapInPlace && !notices.length && !newMessageOnly) return [{ ...first, edit: tapped.sourceMessageId } as OutboundMessage, ...rest];
           await deps.sender.clearButtons?.(state.externalUserId, tapped.sourceMessageId).catch(() => undefined);
           return list;
@@ -251,7 +251,8 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
         const transcribe = async (text: string) => {
           const pressed = turnMessages.filter((message) => message.kind !== "text").map((message) =>
             message.kind === "unsupported" ? "[Khách gửi nội dung chưa hỗ trợ: ảnh, sticker…]"
-              : message.kind === "contact" ? "[Khách bấm nút chia sẻ số điện thoại]" : `[Khách bấm nút: ${message.text ?? message.replyId}]`);
+              : message.kind === "contact" ? "[Khách bấm nút chia sẻ số điện thoại]"
+              : message.kind === "location" ? `[Khách gửi vị trí${state.checkout?.step === "store" ? " để chọn quán" : ""}]` : `[Khách bấm nút: ${message.text ?? message.replyId}]`);
           const content = [text, ...pressed].filter(Boolean).join("\n");
           if (content) await deps.transcript?.append(userId, { role: "user", content });
         };
@@ -383,6 +384,7 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
         const apply = async (result: FlowResult) => {
           const patch = result.patch;
           if (patch) state = await deps.states.update(first.channel, userId, () => patch);
+          if (result.event) await event(result.event.type, result.event.detail);
           replies.push(...result.replies);
           outcome = outcome === "agent_error" ? outcome : "checkout";
         };
@@ -458,16 +460,21 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
               replies.push(...(port ? await browse({ userId, channel, commerce: { ...deps.commerce, browse: port } }, action) : [STALE_BUTTON_REPLY]));
               outcome = "replied";
             } else if (action.kind === "checkout") await apply(await startCheckout(context()));
-            else if (action.kind === "cancelCheckout") await apply(cancelCheckout(channel));
+            else if (action.kind === "cancelCheckout") await apply(cancelCheckout(channel, state.checkout?.locationKeyboard));
             else if (action.kind === "savedContact") await apply(await chooseSavedContact(context(), action.choice));
             else if (action.kind === "saveContact") await apply(await saveContact(context(), action.orderId));
             else if (action.kind === "fulfillment") await apply(await chooseFulfillment(context(), action.value));
+            else if (action.kind === "store") await apply(await chooseStore(context(), action.id));
+            else if (action.kind === "storeAreas") await apply(await browseStores(context(), action.page));
+            else if (action.kind === "storeArea") await apply(await browseStores(context(), action.page, action.key));
             else if (action.kind === "profileName") await apply(await useProfileName(context()));
             else if (action.kind === "reviewEdit") await apply(await editCheckoutReview(context(), action.token, action.choice));
             else if (action.kind === "order") await apply(await placeOrder(context(), action.token));
           }
           const contact = [...turnMessages].reverse().find((message) => message.kind === "contact");
           if (contact) await apply(await shareContact(context(), contact.phone));
+          const point = [...turnMessages].reverse().find((message) => message.kind === "location")?.location;
+          if (point) await apply(await shareLocation(context(), point));
           if (replies.length === notices.length && turnMessages.some((message) => message.kind === "unsupported")) {
             replies.push(UNSUPPORTED_REPLY);
             outcome = "unsupported";

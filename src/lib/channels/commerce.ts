@@ -1,6 +1,7 @@
 import type { PendingConfirmation } from "@/lib/agent/confirmation";
 import type { OrderStatus } from "@/lib/types/order";
 import type { Promotion } from "@/lib/types/promotion";
+import type { StoreView } from "@/lib/types/store";
 import { DomainError } from "@/lib/domain-error";
 import { channelOfCustomerId } from "./channel-ids";
 
@@ -23,6 +24,8 @@ export interface ChannelQuote {
   total: number;
   /** Revision điều kiện cửa hàng khách đã xem; checkout từ chối nếu cửa hàng đổi điều kiện sau đó. */
   shopRevision: string;
+  /** Quán của đơn, đọc từ server; `revision` gửi kèm khi đặt đơn để checkout kiểm lại. */
+  store?: { id: string; name: string; address: string; revision: string };
 }
 
 /** Đề xuất vừa lưu và tổng giỏ nếu khách xác nhận, hoặc lý do server từ chối (câu cho khách). */
@@ -38,8 +41,8 @@ export interface ChannelBrowsePort {
   /** Đơn của chính khách, mới nhất trước. */
   orders(userId: string, limit: number): Promise<{ id: string; status: OrderStatus; total: number; items: { name: string; quantity: number }[] }[]>;
   reorder(userId: string, orderId: string): Promise<ProposalResult>;
-  /** Thông tin nhận hàng của một đơn, chỉ khi đơn là của khách này. */
-  orderContact(userId: string, orderId: string): Promise<{ customerName: string; phone: string; address?: string } | null>;
+  /** Thông tin nhận hàng và quán của một đơn, chỉ khi đơn là của khách này. */
+  orderContact(userId: string, orderId: string): Promise<{ customerName: string; phone: string; address?: string; storeId?: string } | null>;
 }
 
 /**
@@ -53,16 +56,18 @@ export interface ChannelCommercePort {
   soldOut?(userId: string): Promise<string | undefined>;
   /** Mã giảm giá đang chạy, để trả lời khi khách hỏi giữa lúc chốt đơn. Chỉ đọc. */
   runningPromotions?(): Promise<Promotion[]>;
+  /** Các quán demo đang bật kèm tình trạng lúc này. Chỉ đọc; không có hoặc rỗng thì không hỏi quán. */
+  stores?(): Promise<StoreView[]>;
   pendingConfirmation(userId: string): Promise<PendingConfirmation | null>;
   /** Như DELETE /api/chat: chỉ bỏ đúng đề xuất khách đang thấy. */
   skipProposal(userId: string, confirmationId: string): Promise<"skipped" | "changed" | "none">;
   /** Ném DomainError khi giỏ trống, có món vừa hết (ITEM_UNAVAILABLE), cửa hàng đóng hoặc chưa đủ tiền tối thiểu. */
-  /** Ném DomainError mã PROMOTION_* khi mã không dùng được (hết hạn, chưa đạt tối thiểu…); giỏ và đơn không đổi. */
-  quote(userId: string, fulfillment: "pickup" | "delivery", promotionCode?: string): Promise<ChannelQuote>;
+  /** Ném DomainError mã PROMOTION_* khi mã không dùng được (hết hạn, chưa đạt tối thiểu…), STORE_UNAVAILABLE khi quán không nhận đơn; giỏ và đơn không đổi. */
+  quote(userId: string, fulfillment: "pickup" | "delivery", promotionCode?: string, storeId?: string): Promise<ChannelQuote>;
   placeOrder(userId: string, input: {
     cartId: string; cartSignature: string; customerName: string; phone: string;
     fulfillment: "pickup" | "delivery"; address: string; idempotencyKey: string; expectedTotal: number; shopRevision: string;
-    promotionCode?: string; promotionRevision?: string;
+    promotionCode?: string; promotionRevision?: string; storeId?: string; storeRevision?: string;
   }): Promise<{ orderId: string; total: number; status: string }>;
   /** false khi chạy chế độ chuyển khách sang website KFC (không nhận đơn xuống bếp). */
   orderingEnabled(): boolean;
@@ -139,7 +144,7 @@ export function servicesCommercePort(): ChannelCommercePort & { browse: ChannelB
       const order = await (await load()).orderService.getOrderById(orderId);
       if (!order || order.userId !== userId || !order.customerName || !order.phone) return null;
       const address = order.fulfillment === "delivery" && typeof order.shippingAddress?.address === "string" ? order.shippingAddress.address.trim() : "";
-      return { customerName: order.customerName, phone: order.phone, ...(address ? { address } : {}) };
+      return { customerName: order.customerName, phone: order.phone, ...(address ? { address } : {}), ...(order.store?.id ? { storeId: order.store.id } : {}) };
     },
   };
   return {
@@ -159,6 +164,9 @@ export function servicesCommercePort(): ChannelCommercePort & { browse: ChannelB
     async runningPromotions() {
       return (await load()).promotionService.running();
     },
+    async stores() {
+      return (await load()).storeService.active();
+    },
     pendingConfirmation: pendingOf,
     async skipProposal(userId, confirmationId) {
       const pending = await pendingOf(userId);
@@ -168,7 +176,7 @@ export function servicesCommercePort(): ChannelCommercePort & { browse: ChannelB
       await invalidateProposal(userId);
       return "skipped";
     },
-    async quote(userId, fulfillment, promotionCode) {
+    async quote(userId, fulfillment, promotionCode, storeId) {
       const services = await load();
       const { CartDomainError } = await import("@/lib/services/cart-service");
       const view = await services.cartService.getCartView(userId);
@@ -180,6 +188,7 @@ export function servicesCommercePort(): ChannelCommercePort & { browse: ChannelB
       const shop = await services.shopService.view();
       const terms = await services.shopService.checkoutTerms(fulfillment, view.cart.subtotal, shop.settings.revision);
       const deliveryFee = fulfillment === "delivery" ? terms.deliveryFee : 0;
+      const store = storeId ? await services.storeService.orderTerms(storeId, fulfillment) : undefined;
       // Cùng phép tính với checkout: giảm trên tạm tính, không trừ vào phí giao.
       const promotion = promotionCode ? await services.promotionService.evaluate(promotionCode, view.cart.subtotal) : undefined;
       const discount = promotion?.discount ?? 0;
@@ -193,6 +202,7 @@ export function servicesCommercePort(): ChannelCommercePort & { browse: ChannelB
         deliveryFee,
         total: view.cart.subtotal - discount + deliveryFee,
         shopRevision: terms.revision,
+        ...(store ? { store: { id: store.id, name: store.name, address: store.address, revision: store.revision } } : {}),
       };
     },
     async placeOrder(userId, input) {

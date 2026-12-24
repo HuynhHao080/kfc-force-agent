@@ -435,3 +435,33 @@ test("23 the poller never silences a bot that runs on a webhook", () => {
     fs.rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+test("24 normalize: a location, a venue and a live location carry two checked numbers and nothing else", () => {
+  const { normalizeUpdate } = require("../src/lib/channels/telegram/normalize.ts");
+  const read = (fields) => normalizeUpdate(privateMessage(fields)).message;
+  const location = { latitude: 10.95, longitude: 106.82 };
+  for (const fields of [{ location }, { location: { ...location, horizontal_accuracy: 12.5 } }, { location: { ...location, live_period: 900, heading: 90 } },
+    { location, venue: { location, title: "Quán cà phê", address: "Số 1" } }]) {
+    const message = read(fields);
+    assert.equal(message.kind, "location");
+    assert.deepEqual(message.location, location);
+    assert.doesNotMatch(JSON.stringify(message), /cà phê|Số 1|heading|accuracy/);
+  }
+  for (const bad of [{}, "x", null, { latitude: 10.95 }, { latitude: "10.95", longitude: 106.82 }, { latitude: 90.1, longitude: 0 }, { latitude: 0, longitude: -180.1 }, { latitude: NaN, longitude: 1 }]) {
+    const message = read({ location: bad });
+    assert.equal(message.kind, "unsupported", JSON.stringify(bad));
+    assert.equal(message.location, undefined);
+  }
+  const { message, ...update } = privateMessage({ location });
+  assert.equal(normalizeUpdate({ ...update, edited_message: message }).message, null, "a live location that moves is ignored");
+});
+
+test("25 sender: the location keyboard keeps the other choices as text keys", () => {
+  const { toBotApiRequests } = require("../src/lib/channels/telegram/sender.ts");
+  const requests = toBotApiRequests("1", { kind: "buttons", text: "Quán nào?", requestLocation: "Gửi vị trí của tôi",
+    buttons: [{ id: "store-areas:0", title: "Chọn theo khu vực" }, { id: "checkout:cancel", title: "Huỷ chốt đơn" }] });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].method, "sendMessage");
+  assert.deepEqual(requests[0].body.reply_markup, { keyboard: [[{ text: "Gửi vị trí của tôi", request_location: true }], [{ text: "Chọn theo khu vực" }], [{ text: "Huỷ chốt đơn" }]],
+    resize_keyboard: true, one_time_keyboard: true });
+});

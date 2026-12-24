@@ -92,17 +92,18 @@ Không có mua bán thật: không thanh toán, không giao món, không ai gọ
 - Nếu bạn dùng WhatsApp: số WhatsApp và tên hiển thị WhatsApp.
 - Nếu bạn dùng Telegram: tên hiển thị và mã cuộc trò chuyện Telegram (chat ID). Bot không tự biết số điện thoại của bạn; bot chỉ nhận số khi bạn nhắn số hoặc bấm nút chia sẻ số lúc chốt đơn.
 - Nội dung tin nhắn và các nút bạn bấm.
-- Đơn thử nghiệm: món, số lượng, tổng tiền tham khảo, tên người nhận, số điện thoại, ghi chú, và địa chỉ nếu bạn chọn giao hàng.
-- Trên Telegram, chỉ khi bạn bấm "Lưu cho lần sau": tên người nhận, số điện thoại và địa chỉ của đơn vừa đặt, để điền sẵn cho lần chốt đơn sau.
+- Đơn thử nghiệm: món, số lượng, tổng tiền tham khảo, quán demo bạn chọn, tên người nhận, số điện thoại, ghi chú, và địa chỉ nếu bạn chọn giao hàng.
+- Trên Telegram, chỉ khi bạn bấm "Lưu cho lần sau": tên người nhận, số điện thoại, địa chỉ và quán của đơn vừa đặt, để điền sẵn cho lần chốt đơn sau.
+- Trên Telegram, chỉ khi bạn bấm "Gửi vị trí của tôi" ở bước chọn quán: vị trí của bạn lúc đó. Đây là dữ liệu cá nhân nhạy cảm. Hệ thống chỉ dùng một lần để tính khoảng cách tới các quán demo rồi bỏ, không lưu và không gửi cho AI; hệ thống chỉ ghi lại rằng bạn đã gửi và gửi lúc nào. Không muốn gửi thì bạn chọn quán theo khu vực.
 - Câu trả lời khảo sát và ghi chú quan sát của thành viên nhóm (thời gian làm, hoàn thành nhiệm vụ hay không, nhận xét), gắn với mã người tham gia (ví dụ P3), không gắn với tên.
 - Phiếu này: họ tên, số WhatsApp hoặc tên hiển thị Telegram, và thời điểm bạn gửi phiếu.
 
-Nhóm **không** hỏi và không lưu số thẻ, số tài khoản ngân hàng, số CCCD, mật khẩu hay mã OTP. Nếu bạn lỡ gửi, hệ thống che phần đó trước khi lưu và trước khi chuyển cho AI. Nhóm cũng không thu email, ngày sinh hay vị trí của bạn.
+Nhóm **không** hỏi và không lưu số thẻ, số tài khoản ngân hàng, số CCCD, mật khẩu hay mã OTP. Nếu bạn lỡ gửi, hệ thống che phần đó trước khi lưu và trước khi chuyển cho AI. Nhóm cũng không thu email hay ngày sinh của bạn.
 
 #### Ai xử lý dữ liệu và ở đâu
 
 - **Meta (WhatsApp)** chuyển tin nhắn. Meta có thể lưu tin nhắn ngoài Việt Nam theo điều khoản của Meta; nhóm không kiểm soát phần này.
-- **Telegram** chuyển tin nhắn nếu bạn dùng bot Telegram. Cuộc trò chuyện với bot được lưu trên máy chủ của Telegram, không mã hóa đầu cuối, theo chính sách của Telegram; nhóm không kiểm soát phần này.
+- **Telegram** chuyển tin nhắn nếu bạn dùng bot Telegram. Cuộc trò chuyện với bot được lưu trên máy chủ của Telegram, không mã hóa đầu cuối, theo chính sách của Telegram; nhóm không kiểm soát phần này. Tin vị trí bạn gửi cũng nằm trong cuộc trò chuyện này tới khi bạn tự xóa.
 - **Amazon Web Services (AWS)** chạy máy chủ của bản demo cho WhatsApp và Telegram tại Singapore, trên ổ đĩa được mã hóa. Amazon Bedrock chạy mô hình AI Claude (của Anthropic) để đọc tin nhắn đã che dữ liệu nhạy cảm và soạn câu trả lời; yêu cầu tới mô hình có thể được xử lý ở vùng AWS khác ngoài Singapore.
 - **Thành viên nhóm** đọc cuộc trò chuyện khi bạn gõ "gặp nhân viên", khi cần hỗ trợ, hoặc khi kiểm tra chất lượng thử nghiệm.
 
@@ -161,7 +162,7 @@ Thông tin của bạn:
 
 ## Phần 3. Phiếu hứa gì và hệ thống làm gì
 
-Trạng thái ở cột cuối là hiện trạng ngày 15/12/2026. "Offline" nghĩa là đã có code và test chạy local, chưa chạy trên AWS. Các dòng ghi "Telegram" được thêm ngày 22/12/2026; bảng đối chiếu đầy đủ ở [tuân thủ, mục 6.1b](../compliance.md).
+Trạng thái ở cột cuối là hiện trạng ngày 15/12/2026. "Offline" nghĩa là đã có code và test chạy local, chưa chạy trên AWS. Các dòng ghi "Telegram" được thêm ngày 22/12/2026, dòng về vị trí thêm ngày 24/12/2026; bảng đối chiếu đầy đủ ở [tuân thủ, mục 6.1b](../compliance.md).
 
 | Phiếu hứa | Cơ chế | Mã | Trạng thái |
 |---|---|---|---|
@@ -169,6 +170,7 @@ Trạng thái ở cột cuối là hiện trạng ngày 15/12/2026. "Offline" ng
 | Thông báo dữ liệu ở tin đầu | `GREETING_NOTICE`; Telegram: `TELEGRAM_GREETING_NOTICE` | C-DP-1 | Offline; Telegram đã thử với bot thật (AI mock) |
 | Chỉ thu tên, số, địa chỉ khi giao, ghi chú | Luồng chốt đơn có danh sách trường cố định | C-DP-2 | Offline |
 | Trên Telegram chỉ lưu thông tin nhận hàng khi người tham gia bấm nút | Nút "Lưu cho lần sau"; "Xóa thông tin đã lưu"; xoá cùng hội thoại | C-DP-2, C-DP-3, C-DP-5 | Offline |
+| Trên Telegram, vị trí chỉ dùng một lần khi người tham gia bấm nút gửi | Tính khoảng cách trong bộ nhớ rồi bỏ; chỉ ghi sự kiện đồng ý `LOCATION_CONSENT` | C-DP-9 | Offline, chưa phát hành |
 | Không lưu thẻ, tài khoản, CCCD, mật khẩu, OTP | Che trước khi lưu và trước AI | C-DP-4 | Offline |
 | Lưu tin nhắn tối đa 90 ngày | Lịch xoá trong tiến trình, `CHANNEL_PURGE_AUTO=1` | C-DP-5 | Đang bật trên AWS, gồm cả Telegram; đã test offline |
 | "xóa dữ liệu", "dừng", "gặp nhân viên" | Compliance Gate | C-DP-3, C-WA-3, C-WA-6 | Offline |

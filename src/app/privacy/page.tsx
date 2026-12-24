@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   description: "Force Agent Demo thu thập dữ liệu gì, dùng để làm gì, lưu bao lâu và cách bạn xóa dữ liệu của mình.",
 };
 
-const UPDATED = "23/12/2026";
+const UPDATED = "24/12/2026";
 
 export default function PrivacyPage() {
   return (
@@ -47,9 +47,10 @@ export default function PrivacyPage() {
               <tr><td>Nếu bạn dùng WhatsApp: số WhatsApp và tên hiển thị WhatsApp</td><td>Trả lời bạn và báo trạng thái đơn thử nghiệm</td></tr>
               <tr><td>Nếu bạn dùng Telegram: tên hiển thị và mã cuộc trò chuyện Telegram (chat ID). Bot không tự biết số điện thoại của bạn; bot chỉ nhận số khi bạn nhắn số hoặc bấm nút chia sẻ số lúc chốt đơn</td><td>Trả lời bạn và báo trạng thái đơn thử nghiệm</td></tr>
               <tr><td>Nội dung tin nhắn và các nút bạn bấm</td><td>Hiểu bạn muốn đặt món gì, đề xuất giỏ hàng để bạn xác nhận</td></tr>
-              <tr><td>Giỏ hàng và đơn thử nghiệm: món, số lượng, tổng tiền tham khảo</td><td>Đưa đơn lên bảng bếp của bản demo</td></tr>
+              <tr><td>Giỏ hàng và đơn thử nghiệm: món, số lượng, tổng tiền tham khảo, quán demo bạn chọn</td><td>Đưa đơn lên bảng bếp của bản demo</td></tr>
               <tr><td>Tên người nhận, số điện thoại, địa chỉ (chỉ khi bạn chọn giao hàng), ghi chú đơn</td><td>Hoàn tất bước chốt đơn thử nghiệm</td></tr>
-              <tr><td>Trên Telegram, chỉ khi bạn bấm &ldquo;Lưu cho lần sau&rdquo;: tên người nhận, số điện thoại và địa chỉ của đơn vừa đặt</td><td>Điền sẵn khi bạn chốt đơn lần sau</td></tr>
+              <tr><td>Trên Telegram, chỉ khi bạn bấm &ldquo;Lưu cho lần sau&rdquo;: tên người nhận, số điện thoại, địa chỉ và quán của đơn vừa đặt</td><td>Điền sẵn khi bạn chốt đơn lần sau</td></tr>
+              <tr><td>Trên Telegram, chỉ khi bạn bấm &ldquo;Gửi vị trí của tôi&rdquo; ở bước chọn quán: vị trí của bạn lúc đó. Đây là dữ liệu cá nhân nhạy cảm; không muốn gửi thì bạn chọn quán theo khu vực</td><td>Tìm các quán demo gần bạn: chỉ dùng một lần để tính khoảng cách rồi bỏ, không lưu và không gửi cho mô hình AI. Hệ thống chỉ ghi lại rằng bạn đã gửi và gửi lúc nào</td></tr>
               <tr><td>Nhật ký kỹ thuật, trong đó số điện thoại (ví dụ +84******123) và mã Telegram đã được che</td><td>Phát hiện lỗi và kiểm tra hệ thống tuân thủ quy định; nhật ký không ghi nội dung tin nhắn</td></tr>
               <tr><td>Trên website demo: một cookie phiên</td><td>Giữ giỏ hàng và cuộc trò chuyện của bạn; không có cookie quảng cáo hay theo dõi</td></tr>
             </tbody>
@@ -58,7 +59,7 @@ export default function PrivacyPage() {
         <p>
           Chúng tôi <strong>không</strong> hỏi và không lưu số thẻ, số tài khoản ngân hàng, số CCCD, mật khẩu hay mã OTP.
           Nếu bạn lỡ gửi, hệ thống che phần đó trước khi lưu và trước khi chuyển cho mô hình AI. Chúng tôi cũng không thu
-          email, ngày sinh hay vị trí của bạn.
+          email hay ngày sinh của bạn.
         </p>
       </section>
 
@@ -86,7 +87,7 @@ export default function PrivacyPage() {
           <li>
             <strong>Telegram</strong> chuyển tin nhắn nếu bạn dùng bot Telegram. Cuộc trò chuyện với bot được lưu trên
             máy chủ của Telegram, không mã hóa đầu cuối, theo chính sách của Telegram; nhóm không kiểm soát việc lưu trữ
-            phía Telegram.
+            phía Telegram. Tin vị trí bạn gửi cũng nằm trong cuộc trò chuyện này tới khi bạn tự xóa tin vị trí đó.
           </li>
           <li>
             <strong>Amazon Web Services (AWS)</strong> chạy máy chủ cho WhatsApp, bot Telegram và website demo tại vùng
@@ -168,7 +169,7 @@ export default function PrivacyPage() {
           only adults (18+) who gave written consent can use it. We collect your WhatsApp number and display name, or your
           Telegram display name and chat ID, your messages (card numbers, bank accounts, ID numbers, passwords and one-time
           codes are masked before storage) and, for test orders, the recipient name, phone number and, for delivery only, an
-          address. On Telegram we keep those delivery details for your next order only if you tap &ldquo;Lưu cho lần sau&rdquo;. Data is processed by Meta (WhatsApp) or Telegram, and by Amazon Web Services (servers in Singapore; Amazon
+          address. On Telegram we keep those delivery details for your next order only if you tap &ldquo;Lưu cho lần sau&rdquo;. If you tap &ldquo;Gửi vị trí của tôi&rdquo; while choosing a store on Telegram, we use your location once to work out distances; we do not store it or send it to the AI model, but the location message stays in your Telegram chat until you delete it. Data is processed by Meta (WhatsApp) or Telegram, and by Amazon Web Services (servers in Singapore; Amazon
           Bedrock runs the Claude AI model, possibly in other AWS regions). We do not sell data or use it for
           advertising. {`WhatsApp and Telegram chat history is kept for at most ${RETENTION_DAYS} days after your last message;`} website
           chats have no automatic deletion yet and are kept until the project ends, when participant data is deleted. On

@@ -10,6 +10,7 @@ Kênh chat thứ hai, thêm ngày 21/12/2026. Từ ngày 23/12 bot chạy trên 
 | Cổng `/api/channels/telegram/webhook`: kiểm header secret, hàng đợi local, chống trùng `update_id` | Đã code, đã test offline |
 | Lệnh `/start`, `/menu`, `/giohang`, `/donhang`, `/trogiup`; xem thực đơn, giỏ, đơn và chọn món bằng nút; sửa tin tại chỗ, "đang nhập…", chia sẻ số điện thoại, đặt lại đơn, lưu thông tin nhận hàng ([thiết kế](superpowers/specs/2026-12-23-telegram-ordering-design.md)) | Đã code, đã test end-to-end local với Bot API giả (`npm run test:telegram-ordering`), chạy trên AWS từ ngày 23/12. Phần đã bấm thử trên Telegram thật: [bảng bên dưới](#đã-thử-với-bot-thật) |
 | Bỏ món trong giỏ bằng nút; nút *Đặt lại đơn này* trong tin báo đơn hoàn tất (thêm ngày 24/12) | Đã code, đã test end-to-end local với Bot API giả (`npm run test:telegram-ordering`, test 21–27). **Chưa phát hành lên AWS**, chưa thử với bot thật |
+| Chọn quán demo khi chốt đơn: nút gửi vị trí, chọn theo khu vực, đổi quán, nhớ quán của khách quen, hỏi về các quán (thêm ngày 24/12, [thiết kế](superpowers/specs/2026-12-24-telegram-store-picker-design.md)) | Đã code, đã test end-to-end local với Bot API giả (`npm run test:telegram-stores`). **Chưa phát hành lên AWS**, chưa thử với bot thật. Chưa biết Telegram Web và bản máy tính có hiện nút gửi vị trí không; không có thì khách chọn theo khu vực |
 | Worker, agent, nút xác nhận, chốt đơn → đơn CONFIRMED trên kitchen board, bấm đúp chỉ tạo một đơn | Đã code, đã test end-to-end local (AI mock, Bot API giả) |
 | Báo trạng thái đơn khi admin chuyển trạng thái | Đã thử tay với bot thật: trên máy (đơn nhận tại quán 21/12, đơn giao hàng 23/12) và trên AWS (đơn nhận tại quán 24/12). `npm run test:smoke` kiểm tra từ API quản trị đến Bot API giả: gửi đúng thứ tự khi có phản hồi chậm và chỉ gửi một lần khi nhân viên gửi lại yêu cầu chuyển trạng thái. |
 | Nhân viên tiếp quản (tab "Hội thoại" có cả khách Telegram, ghi kênh và chat id đã che) | Service đã test offline; route admin và giao diện **chưa có test tự động**; đã thử tay với bot thật |
@@ -67,6 +68,7 @@ Telegram ← getUpdates (poller local) → POST /api/channels/telegram/webhook (
    - nhóm, siêu nhóm, kênh, tin sửa (`edited_message`) bị bỏ qua: không lưu, không gọi agent, không trả lời;
    - lệnh (`/start`, `/menu`…) thành lượt bấm nút tương ứng, không gọi AI; lệnh lạ trả hướng dẫn;
    - số điện thoại chia sẻ bằng nút chỉ được nhận khi là số của chính người gửi;
+   - vị trí chỉ được dùng ở bước chọn quán, một lần, rồi bỏ (C-DP-9);
    - ảnh, sticker, giọng nói… thành `unsupported`, bot trả câu hướng dẫn nhắn bằng chữ.
 5. Lượt bấm nút được trả lời `answerCallbackQuery` ngay để Telegram tắt vòng xoay trên nút. Mã chống trùng là `tg:<update_id>`, nên update gửi lại (poller thử lại) chỉ được xử lý một lần.
 6. Từ hàng đợi trở đi dùng đúng pipeline của WhatsApp (worker, Compliance Gate, agent với `platform: "telegram"`, Outbound Guard).
@@ -93,6 +95,28 @@ Khách nhắn như nói chuyện (AI xử lý) hoặc chỉ bấm nút; hai các
 - **So với đặt trên web:** số thao tác cho cùng một đơn ở [chương 5 mục 5.14](graduation/report-evaluation.md#514-đặt-món-trong-telegram-so-với-trên-web).
 - **Thông tin nhận hàng** chỉ được giữ cho lần sau khi khách bấm *Lưu cho lần sau*; khách xoá được ở bước chốt đơn hoặc bằng "xóa dữ liệu".
 
+## Chọn quán
+
+Bước này chỉ có khi admin đã bật ít nhất một quán. Khách bấm *Chốt đơn*, chọn cách nhận, rồi:
+
+| Tình huống | Bot làm gì |
+|---|---|
+| Chưa bật quán nào | Không hỏi quán, đơn vào điểm nhận món chung như trước |
+| Chỉ một quán có cách nhận đó | Dùng luôn quán này, ghi tên và địa chỉ ở bản xem lại |
+| Nhiều quán | Hỏi quán. *Gửi vị trí của tôi*: ba quán gần nhất. *Chọn theo khu vực*: danh sách khu vực, rồi quán |
+| Mọi quán đang đóng | Báo giờ mở của từng quán, giữ giỏ, không xin vị trí |
+| Khách quen đã bấm *Lưu cho lần sau* | Dùng lại quán lần trước; quán đó không nhận đơn thì nói lý do và hỏi lại |
+| Khách hỏi "quán nào gần đây", "cửa hàng ở quận 1 ở đâu", "quán mở cửa mấy giờ" | Máy chủ liệt kê các quán demo kèm tình trạng và giờ hôm nay, không gọi AI. Câu có tên món vẫn do AI trả lời. Câu viết quá khác mẫu có thể vẫn tới AI, và AI chỉ biết trang nhà hàng KFC thật |
+
+- Quán đang đóng vẫn hiện trong danh sách kèm lý do, nhưng không có nút.
+- Khoảng cách tính theo đường chim bay. Bot không dùng dịch vụ bản đồ và không lưu vị trí (C-DP-9).
+- Mọi quán dùng chung thực đơn, tình trạng hết món, phí giao và mức đơn tối thiểu. Điểm nhận món chung đang tạm ngừng hoặc ngoài giờ thì mọi quán cũng ngừng nhận đơn.
+- Bản xem lại có nút *Đổi quán*. Tin báo đơn sẵn sàng ghi tên và địa chỉ quán.
+
+**Nhập quán:** trang admin → tab *Cửa hàng* → phần *Các quán* → *Thêm quán*. Toạ độ dán từ Google Maps theo dạng `10.95, 106.82`. Dùng địa điểm công cộng và tên quán demo; không nhập nhà riêng hay địa chỉ cửa hàng KFC thật, vì bot nói với khách đây là quán demo của khoá luận (C-BR-7).
+
+**Tắt tính năng:** ẩn hết quán. Bước chọn quán biến mất ngay, không cần phát hành lại; đơn đang chốt dở chuyển về điểm nhận món chung.
+
 ## Biến môi trường
 
 | Biến | Ý nghĩa |
@@ -116,7 +140,7 @@ Khách nhắn như nói chuyện (AI xử lý) hoặc chỉ bấm nút; hai các
 | Loại cuộc trò chuyện | Một khách một số | Chỉ cuộc trò chuyện riêng; nhóm và kênh bị bỏ qua |
 | Thông báo đầu tiên | `GREETING_NOTICE` | `TELEGRAM_GREETING_NOTICE` (nói về tên Telegram thay vì số điện thoại; cần duyệt trong PR) |
 | Nút | Tối đa 3 nút hoặc danh sách 10 dòng | Nút inline, một hoặc nhiều nút mỗi hàng, tối đa 40. `callback_data` 1–64 byte: id dài hơn thì báo lỗi, không cắt. |
-| Lệnh, thực đơn bằng nút, đặt lại, lưu thông tin nhận hàng | Không có | Có |
+| Lệnh, thực đơn bằng nút, đặt lại, lưu thông tin nhận hàng, chọn quán | Không có | Có |
 | Định dạng | Chữ thường | Không đặt `parse_mode`: chữ của khách và agent không bao giờ bị hiểu thành HTML/Markdown |
 
 Các quy tắc còn lại giống WhatsApp:

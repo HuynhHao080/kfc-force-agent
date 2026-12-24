@@ -73,9 +73,12 @@ export function toBotApiRequests(chatId: string, message: OutboundMessage): BotA
   // Nội dung dài hơn một tin: gửi trước thành tin chữ, bàn phím đi kèm câu dẫn ngắn.
   const lead = body.length > TELEGRAM_LIMITS.text ? toBotApiRequests(chatId, { kind: "text", text: body }) : [];
   const prompt = lead.length ? CHOICE_PROMPT : body;
-  if (message.kind === "buttons" && message.requestContact) {
-    // Telegram chỉ cho xin số bằng bàn phím, không kèm được nút trong tin: các nút còn lại thành phím chữ.
-    const keyboard = [[{ text: message.requestContact, request_contact: true }], ...buttons.map(({ title }) => [{ text: title }])];
+  const share = message.kind !== "buttons" ? null
+    : message.requestContact ? { text: message.requestContact, request_contact: true }
+      : message.requestLocation ? { text: message.requestLocation, request_location: true } : null;
+  if (share) {
+    // Telegram chỉ cho xin số điện thoại hay vị trí bằng bàn phím, không kèm được nút trong tin: các nút còn lại thành phím chữ.
+    const keyboard = [[share], ...buttons.map(({ title }) => [{ text: title }])];
     return [...lead, request(chatId, prompt, undefined, { keyboard, resize_keyboard: true, one_time_keyboard: true })];
   }
   const inline = layout(buttons.map(({ id, title }) => ({ text: title, callback_data: id })), message.kind === "buttons" ? message.rows : undefined);

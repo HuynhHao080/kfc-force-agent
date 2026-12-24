@@ -1,3 +1,4 @@
+import type { GeoPoint } from "@/lib/store-distance";
 import type { InboundMessage } from "../types";
 import { isTelegramChatId } from "./identity";
 
@@ -37,6 +38,14 @@ function profileName(from: Json): string | undefined {
   return name || undefined;
 }
 
+/** Toạ độ hợp lệ; các trường khác (độ chính xác, hướng đi, tên địa điểm) bị bỏ ngay ở đây. */
+function geoPoint(value: unknown): GeoPoint | null {
+  if (!isRecord(value)) return null;
+  const { latitude, longitude } = value;
+  const within = (part: unknown, limit: number): part is number => typeof part === "number" && Math.abs(part) <= limit;
+  return within(latitude, 90) && within(longitude, 180) ? { latitude, longitude } : null;
+}
+
 /** `message_id` của một tin: số nguyên dương. */
 function messageId(value: unknown): string | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? String(value) : undefined;
@@ -56,7 +65,8 @@ function buttonLabel(message: unknown, data: string): string | undefined {
  * (`callback_query`). Tin sửa, bài đăng kênh, tin nhóm hay update sai cấu trúc bị bỏ qua (message null), không ném lỗi.
  * Lệnh (`/menu`) thành lượt bấm nút điều hướng; lệnh lạ mở hướng dẫn. Tham số sau lệnh bị bỏ.
  * Danh thiếp thành kind "contact"; số điện thoại chỉ được giữ khi là số của chính người gửi.
- * Loại tin chưa hỗ trợ (ảnh, sticker, giọng nói, vị trí…) thành kind "unsupported" để worker trả lời lịch sự.
+ * Vị trí, địa điểm chọn trên bản đồ và điểm đầu của vị trí trực tiếp thành kind "location".
+ * Loại tin chưa hỗ trợ (ảnh, sticker, giọng nói…) thành kind "unsupported" để worker trả lời lịch sự.
  */
 export function normalizeUpdate(update: unknown): NormalizedUpdate {
   if (!isRecord(update) || typeof update.update_id !== "number" || !Number.isSafeInteger(update.update_id) || update.update_id < 0) return NOTHING;
@@ -111,6 +121,8 @@ export function normalizeUpdate(update: unknown): NormalizedUpdate {
     const phone = own ? text(contact.phone_number, 20) : undefined;
     return { message: { ...base, kind: "contact", ...(phone ? { phone } : {}) }, callbackQueryId: null };
   }
+  const location = geoPoint(raw.location);
+  if (location) return { message: { ...base, kind: "location", location }, callbackQueryId: null };
   if (typeof raw.text === "string") return { message: { ...base, kind: "text", text: raw.text.slice(0, MAX_TELEGRAM_TEXT) }, callbackQueryId: null };
   return { message: { ...base, kind: "unsupported" }, callbackQueryId: null };
 }

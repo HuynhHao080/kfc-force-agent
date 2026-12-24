@@ -12,7 +12,7 @@ Meta đang chặn tin trả lời trên WhatsApp, nên Telegram thành kênh dem
 - Không đổi prompt, công cụ, luật hay câu trả lời của AI. Số đo ở chương 5 vẫn dùng được.
 - Không thêm đường ghi giỏ hay tạo đơn mới. Nút chọn món cũng tạo *đề xuất* và chờ **Xác nhận thao tác** như AI.
 - Không gửi ảnh món (C-BR-6), không xưng là KFC (C-BR-1, C-BR-2, C-BR-7), không thanh toán.
-- Không xin vị trí: đổi toạ độ thành địa chỉ phải gửi vị trí của khách cho dịch vụ bản đồ bên ngoài.
+- Không xin vị trí: đổi toạ độ thành địa chỉ phải gửi vị trí của khách cho dịch vụ bản đồ bên ngoài. **Đã đổi ngày 24/12:** bot xin vị trí ở bước chọn quán và tự tính khoảng cách, không dùng dịch vụ ngoài; xem [thiết kế chọn quán](2026-12-24-telegram-store-picker-design.md).
 - Không đổi hành vi của WhatsApp và web chat, trừ một lỗi sửa chung ở quy tắc 9.
 - Không sửa giỏ bằng nút (bớt, xoá từng món): khách nhắn "bỏ 1 pepsi", AI xử lý. **Đã đổi ngày 24/12,** xem [phần bổ sung](#bổ-sung-ngày-2412-bỏ-món-và-đặt-lại-nhanh).
 

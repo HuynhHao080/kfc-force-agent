@@ -39,12 +39,14 @@ Khi thêm hoặc sửa một luật:
 
 ## Quán demo
 
-Admin nhập quán ở tab Cửa hàng. Chưa có quán nào thì mọi đơn vào điểm nhận món chung như trước. Bước chọn quán trong chat chưa có, nên hiện khách chưa thấy các quán này.
+Admin nhập quán ở tab Cửa hàng. Chưa có quán nào thì mọi đơn vào điểm nhận món chung như trước. Khách chọn quán khi chốt đơn trên Telegram; WhatsApp và web chưa có bước này nên đơn từ hai kênh đó vẫn vào điểm nhận món chung.
 
 | Mã | Luật | Nơi kiểm tra | Test |
 |---|---|---|---|
 | R-STORE-01 | Đơn ghi quán thì máy chủ kiểm lại trong `SHOP_ORDER_GATE`, hai lần, tới ngay trước khi ghi đơn: quán còn bật, đang nhận đơn, có hình thức khách chọn và đúng phiên bản khách đã xem. Sai thì không tạo đơn và giữ giỏ. Lần gửi lại cùng khoá vẫn nhận đơn cũ, kể cả khi quán đã đóng. | `StoreService.orderTerms` (`src/lib/services/store-service.ts`), `storeTerms` (`src/lib/services/checkout-service.ts`) | `test-stores.cjs` 05, 08, 08b, 09, 10 |
 | R-STORE-02 | Tên, địa chỉ và số điện thoại quán trong đơn do máy chủ đọc và chụp lại lúc đặt; sửa hoặc ẩn quán sau đó không đổi đơn cũ. Đơn không có mã quán là đơn của điểm nhận món chung. | `OrderStoreSnapshot` (`src/lib/types/shop.ts`), `buildKitchenBoard` (`src/lib/kitchen-board.ts`) | `test-stores.cjs` 07, 11, 12, 13 |
+| R-STORE-03 | Khách là người chọn quán. Máy chủ chỉ đưa ra quán đang bật, có hình thức khách chọn, và chỉ gắn nút cho quán đang nhận đơn; AI không chọn quán. Chỉ có một quán thì dùng luôn và ghi rõ ở bản xem lại. Quán đóng, ẩn hoặc đổi thông tin trước khi đặt thì khách chọn hoặc xem lại, giỏ và thông tin nhận giữ nguyên. Mọi quán đóng thì báo trước khi xin vị trí. | `decideStore`, `areaList`, `nearestList` (`src/lib/channels/store-step.ts`), `asksAboutStores` (`src/lib/store-question.ts`) | `test-telegram-stores.cjs` 07–20, 25–32 |
+| R-STORE-04 | Vị trí khách gửi chỉ dùng một lần để xếp quán theo khoảng cách đường chim bay rồi bỏ. Không ghi toạ độ hay khoảng cách vào đĩa, log, lịch sử, sự kiện hay yêu cầu gửi AI. Gửi ngoài bước chọn quán thì không dùng. | `shareLocation` (`src/lib/channels/checkout-flow.ts`), `nearestStores` (`src/lib/store-distance.ts`); [C-DP-9](compliance.md) | `test-telegram-stores.cjs` 01–06, 21–24 |
 
 ## Câu trả lời của agent
 

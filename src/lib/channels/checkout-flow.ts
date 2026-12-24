@@ -1,14 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { DomainError } from "@/lib/domain-error";
+import { accepts, type GeoPoint } from "@/lib/store-distance";
+import { buttonGrid } from "./button-grid";
 import { proposalMessage } from "./messages";
 import type { ChannelCommercePort, ChannelQuote } from "./commerce";
 import { BUTTON, CANCEL_CHECKOUT_BUTTON, DEMO_PRICE_NOTE, EDIT_CART_BUTTON, fitsButtonId, money, withCheckoutButton } from "./messages";
 import type { CheckoutDraft, ConversationState, OutboundMessage } from "./types";
+import { activeStores, areaKey, areaList, askStore, BY_AREA, decideStore, LOCATION_CONSENT_VERSION, nearestList } from "./store-step";
 import { vietnamPhoneFromWaId } from "./whatsapp/identity";
 import type { ReviewChoice, SavedContactChoice } from "./messages";
 import { normalizeVietnamese } from "@/lib/menu-search";
 import { asksAboutPromotions, promotionCodeMention, removePromotionMention } from "@/lib/promotions/promotion-mention";
 import { promotionListText } from "@/lib/promotions/promotion-list";
+import { asksAboutStores, storeAnswer } from "@/lib/store-question";
 
 /** Bản nháp chốt đơn bỏ dở quá lâu thì hết hạn; tin chữ sau đó lại đi tới agent. */
 export const CHECKOUT_TTL_MS = 30 * 60 * 1000;
@@ -27,6 +31,8 @@ export interface FlowResult {
   replies: OutboundMessage[];
   /** Thay đổi cần ghi vào trạng thái hội thoại (undefined = không đổi). */
   patch?: Partial<Pick<ConversationState, "checkout" | "lastOrder" | "savedContact">>;
+  /** Sự kiện tuân thủ cần ghi cùng lượt này. */
+  event?: { type: "LOCATION_CONSENT"; detail: string };
 }
 
 const text = (value: string): OutboundMessage => ({ kind: "text", text: value });
@@ -73,7 +79,8 @@ function reviewText(draft: CheckoutDraft, quote: ChannelQuote): string {
     ...(draft.fulfillment === "delivery" ? [`Phí giao: ${money(quote.deliveryFee)}`] : []),
     `Tổng: ${money(quote.total)} (thanh toán khi nhận món)`,
     DEMO_PRICE_NOTE,
-    draft.fulfillment === "delivery" ? `Giao tới: ${draft.address}` : "Nhận tại quán",
+    ...(quote.store && draft.fulfillment === "delivery" ? [`Quán giao: ${quote.store.name}`] : []),
+    draft.fulfillment === "delivery" ? `Giao tới: ${draft.address}` : quote.store ? `Nhận tại: ${quote.store.name}, ${quote.store.address}` : "Nhận tại quán",
     `Người nhận: ${draft.customerName} · ${draft.phone}`,
     "Bấm “Đặt đơn” để gửi đơn tới cửa hàng.",
     "Bạn có thể bấm “Sửa thông tin” nếu cần thay đổi.",
@@ -89,9 +96,39 @@ const soldOutInCart = (ctx: FlowContext, notice: string): FlowResult => ({
 
 const appliedNote = (code: string) => `Đã áp mã ${code}, bạn kiểm tra lại tổng tiền nhé.`;
 
-/** Chuyển sang bước còn thiếu hoặc gửi bản xem lại theo báo giá mới nhất. */
-async function advance(ctx: FlowContext, draft: CheckoutDraft, note?: string): Promise<FlowResult> {
+/** Gỡ bàn phím gửi vị trí: Telegram chỉ gỡ bằng một tin mới, nên tin này đi trước câu trả lời. */
+const closeLocationKeyboard = (value: string): OutboundMessage => ({ kind: "text", text: value, removeKeyboard: true });
+
+/** Chuyển sang bước còn thiếu; rời bước chọn quán thì gỡ bàn phím gửi vị trí nếu nó còn trên màn hình. */
+async function advance(ctx: FlowContext, { locationKeyboard, ...draft }: CheckoutDraft, note?: string): Promise<FlowResult> {
+  const result = await nextStep(ctx, draft, note);
+  if (!locationKeyboard || result.patch?.checkout?.locationKeyboard) return result;
+  return { ...result, replies: [closeLocationKeyboard("Đã đóng bước gửi vị trí."), ...result.replies] };
+}
+
+/** Cửa hàng từ chối báo giá: nói lý do và đưa khách về đúng bước có thể sửa. */
+function quoteRefused(ctx: FlowContext, draft: CheckoutDraft, error: unknown, note?: string): FlowResult | Promise<FlowResult> {
+  if (!(error instanceof DomainError)) throw error;
   const prefix = note ? note + "\n" : "";
+  // Mã không dùng được: nói lý do của server và báo giá lại không có mã; giỏ và thông tin nhận giữ nguyên.
+  // Mã vừa gõ bị từ chối thì bỏ luôn câu "Đã áp mã", nếu không một tin nói cả hai điều trái nhau.
+  if (error.code.startsWith("PROMOTION_") && draft.promotionCode) {
+    const kept = note === appliedNote(draft.promotionCode) ? "" : prefix;
+    return advance(ctx, { ...draft, promotionCode: undefined, review: undefined }, `${kept}Mã ${draft.promotionCode} chưa dùng được: ${error.message}`);
+  }
+  if (error.code === "EMPTY_CART") return { patch: { checkout: null }, replies: [text("Giỏ hàng đang trống. Bạn chọn món trước rồi chốt đơn nhé.")] };
+  // Giỏ có món vừa hết: dừng chốt đơn và nói món nào (lời báo đã nêu món và việc khách cần làm). Không đưa nút
+  // "Đặt đơn" cho giỏ này, nếu không khách bấm, bị từ chối rồi lại thấy đúng bước xem lại đó.
+  if (error.code === "ITEM_UNAVAILABLE") return soldOutInCart(ctx, error.message);
+  // Quán vừa đóng hoặc bị ẩn: chỉ hỏi lại quán.
+  if (error.code === "STORE_UNAVAILABLE") return advance(ctx, { ...draft, storeId: undefined, review: undefined }, prefix + error.message);
+  // Cửa hàng đóng, tắt hình thức này hoặc chưa đủ tiền tối thiểu: cho chọn lại hình thức nhận.
+  return advance(ctx, { ...draft, fulfillment: undefined, address: undefined }, prefix + error.message);
+}
+
+/** Hỏi bước còn thiếu hoặc gửi bản xem lại theo báo giá mới nhất. */
+async function nextStep(ctx: FlowContext, draft: CheckoutDraft, note?: string): Promise<FlowResult> {
+  let prefix = note ? note + "\n" : "";
   if (draft.step === "phone" && !draft.phone) {
     return {
       patch: { checkout: draft },
@@ -104,12 +141,30 @@ async function advance(ctx: FlowContext, draft: CheckoutDraft, note?: string): P
       { id: BUTTON.pickup, title: "Nhận tại quán" }, { id: BUTTON.delivery, title: "Giao hàng" },
     ])] };
   }
-  const saved = ctx.state.savedContact;
-  if (saved && !draft.contactAsked && !draft.customerName && !draft.phone) {
-    const address = draft.fulfillment === "delivery" ? saved.address : undefined;
+  const { fulfillment } = draft;
+  const saved = !draft.contactAsked && !draft.customerName && !draft.phone ? ctx.state.savedContact : undefined;
+  const decision = await decideStore(ctx, { ...draft, fulfillment }, saved?.storeId);
+  if (decision.kind === "no_method") return advance(ctx, { ...draft, fulfillment: undefined, address: undefined }, prefix + decision.message);
+  if (decision.kind === "all_closed") return { patch: { checkout: null }, replies: [withCheckoutButton(prefix + decision.message, ctx.state.channel)] };
+  if (decision.kind === "ask") {
+    // Cửa hàng chung đang đóng, chưa đủ tiền hay có món hết thì báo ngay, không xin vị trí của khách rồi mới từ chối.
+    try {
+      await ctx.commerce.quote(ctx.userId, fulfillment);
+    } catch (error) {
+      return quoteRefused(ctx, draft, error, note);
+    }
+    const next: CheckoutDraft = { ...draft, step: "store", storeId: undefined, review: undefined, locationKeyboard: true };
+    return { patch: { checkout: next }, replies: [askStore(fulfillment, [note, decision.note].filter(Boolean).join("\n"))] };
+  }
+  const store = decision.kind === "store" ? decision.store : undefined;
+  if (decision.kind === "store" && decision.note) prefix += decision.note + "\n";
+  draft = { ...draft, storeId: store?.id };
+  if (saved) {
+    const address = fulfillment === "delivery" ? saved.address : undefined;
+    const place = store ? `\n${fulfillment === "delivery" ? "Quán giao" : "Nhận tại"}: ${store.name}` : "";
     return {
       patch: { checkout: { ...draft, step: "contact", review: undefined } },
-      replies: [ask(`${prefix}Dùng lại thông tin nhận hàng đã lưu?\n${saved.customerName} · ${saved.phone}${address ? `\n${address}` : ""}`, [
+      replies: [ask(`${prefix}Dùng lại thông tin nhận hàng đã lưu?\n${saved.customerName} · ${saved.phone}${address ? `\n${address}` : ""}${place}`, [
         { id: BUTTON.savedContact("use"), title: "Dùng thông tin này" },
         { id: BUTTON.savedContact("new"), title: "Nhập thông tin khác" },
         { id: BUTTON.savedContact("forget"), title: "Xóa thông tin đã lưu" },
@@ -136,37 +191,26 @@ async function advance(ctx: FlowContext, draft: CheckoutDraft, note?: string): P
   }
   let quote: ChannelQuote;
   try {
-    quote = await ctx.commerce.quote(ctx.userId, draft.fulfillment, draft.promotionCode);
+    quote = await ctx.commerce.quote(ctx.userId, fulfillment, draft.promotionCode, draft.storeId);
   } catch (error) {
-    if (!(error instanceof DomainError)) throw error;
-    // Mã không dùng được: nói lý do của server và báo giá lại không có mã; giỏ và thông tin nhận giữ nguyên.
-    // Mã vừa gõ bị từ chối thì bỏ luôn câu "Đã áp mã", nếu không một tin nói cả hai điều trái nhau.
-    if (error.code.startsWith("PROMOTION_") && draft.promotionCode) {
-      const kept = note === appliedNote(draft.promotionCode) ? "" : prefix;
-      return advance(ctx, { ...draft, promotionCode: undefined, review: undefined }, `${kept}Mã ${draft.promotionCode} chưa dùng được: ${error.message}`);
-    }
-    if (error.code === "EMPTY_CART") return { patch: { checkout: null }, replies: [text("Giỏ hàng đang trống. Bạn chọn món trước rồi chốt đơn nhé.")] };
-    // Giỏ có món vừa hết: dừng chốt đơn và nói món nào (lời báo đã nêu món và việc khách cần làm). Không đưa nút
-    // "Đặt đơn" cho giỏ này, nếu không khách bấm, bị từ chối rồi lại thấy đúng bước xem lại đó.
-    if (error.code === "ITEM_UNAVAILABLE") return soldOutInCart(ctx, error.message);
-    // Cửa hàng đóng, tắt hình thức này hoặc chưa đủ tiền tối thiểu: cho chọn lại hình thức nhận.
-    return advance(ctx, { ...draft, fulfillment: undefined, address: undefined }, prefix + error.message);
+    return quoteRefused(ctx, draft, error, note);
   }
   const previous = draft.step === "review" ? draft.review : undefined;
   // Re-sending the same review must keep its button usable, even after a tap on a previous review.
   const unchanged = previous?.cartId === quote.cartId && previous.cartSignature === quote.cartSignature
     && previous.expectedTotal === quote.total && previous.shopRevision === quote.shopRevision
-    && previous.promotionRevision === quote.promotion?.revision;
+    && previous.promotionRevision === quote.promotion?.revision && previous.storeRevision === quote.store?.revision;
   const review = unchanged ? previous
     : { token: randomUUID(), cartId: quote.cartId, cartSignature: quote.cartSignature, expectedTotal: quote.total, shopRevision: quote.shopRevision,
-      ...(quote.promotion ? { promotionRevision: quote.promotion.revision } : {}) };
+      ...(quote.promotion ? { promotionRevision: quote.promotion.revision } : {}), ...(quote.store ? { storeRevision: quote.store.revision } : {}) };
   const next: CheckoutDraft = { ...draft, step: "review", review };
+  const order = { id: BUTTON.order(review.token), title: "Đặt đơn" }, edit = { id: BUTTON.reviewEdit(review.token, "menu"), title: "Sửa thông tin" };
+  const body = prefix + reviewText(next, quote);
   return {
     ...(unchanged ? {} : { patch: { checkout: next } }),
-    replies: [ask(prefix + reviewText(next, quote), [
-      { id: BUTTON.order(review.token), title: "Đặt đơn" },
-      { id: BUTTON.reviewEdit(review.token, "menu"), title: "Sửa thông tin" },
-    ])],
+    replies: [decision.kind === "store" && decision.several
+      ? buttonGrid(body, [[order, { id: BUTTON.reviewEdit(review.token, "store"), title: "Đổi quán" }], [edit, CANCEL_CHECKOUT_BUTTON]])
+      : ask(body, [order, edit])],
   };
 }
 
@@ -197,9 +241,10 @@ export async function saveContact(ctx: FlowContext, orderId: string): Promise<Fl
   // Đơn nhận tại quán không có địa chỉ: chỉ giữ địa chỉ đã lưu khi vẫn là người đó, không ghép với tên hay số khác.
   const samePerson = saved?.customerName === contact.customerName && saved?.phone === contact.phone;
   const address = contact.address ?? (samePerson ? saved?.address : undefined);
+  const storeId = contact.storeId ?? (samePerson ? saved?.storeId : undefined);
   const savedAt = (ctx.now ?? (() => new Date()))().toISOString();
   return {
-    patch: { savedContact: { customerName: contact.customerName, phone: contact.phone, ...(address ? { address } : {}), savedAt } },
+    patch: { savedContact: { customerName: contact.customerName, phone: contact.phone, ...(address ? { address } : {}), ...(storeId ? { storeId } : {}), savedAt } },
     replies: [text(`Đã lưu thông tin nhận hàng của đơn ${orderCode(orderId)}. Lần sau bạn bấm “Dùng thông tin này” khi chốt đơn; ở bước đó cũng có nút xóa.`)],
   };
 }
@@ -213,8 +258,10 @@ export async function chooseSavedContact(ctx: FlowContext, choice: SavedContactC
   const next: CheckoutDraft = { ...draft, contactAsked: true };
   if (choice === "use")
     return advance(ctx, { ...next, customerName: saved.customerName, phone: saved.phone, ...(draft.fulfillment === "delivery" && saved.address ? { address: saved.address } : {}) });
-  if (choice === "new") return advance(ctx, next);
-  const result = await advance(ctx, next, "Đã xóa thông tin nhận hàng đã lưu.");
+  // Quán đang dùng là quán đã lưu thì hỏi lại cả quán; quán khách vừa tự chọn cho đơn này thì giữ.
+  const fresh: CheckoutDraft = { ...next, storeId: draft.storeId === saved.storeId ? undefined : draft.storeId };
+  if (choice === "new") return advance(ctx, fresh);
+  const result = await advance(ctx, fresh, "Đã xóa thông tin nhận hàng đã lưu.");
   return { ...result, patch: { ...result.patch, savedContact: undefined } };
 }
 
@@ -229,6 +276,58 @@ export async function shareContact(ctx: FlowContext, phone: string | undefined):
   if (!local) return advance(ctx, draft, "Số này không phải số Việt Nam nên cửa hàng chưa dùng được.");
   const result = await advance(ctx, { ...draft, phone: local });
   return { ...result, replies: [...phoneReceived(ctx, local), ...result.replies] };
+}
+
+/** Nút hay chữ của bước chọn quán khi đơn đang ở bước khác: giữ nguyên quán, nói cách đổi. */
+const notChoosing = (ctx: FlowContext, draft: CheckoutDraft) =>
+  advance(ctx, draft, draft.storeId ? "Đơn này đã có quán. Muốn đổi, bạn bấm “Đổi quán” ở bước xem lại đơn nhé." : undefined);
+
+/** Khách bấm nút của một quán. */
+export async function chooseStore(ctx: FlowContext, id: string): Promise<FlowResult> {
+  const draft = activeCheckout(ctx.state, ctx.now?.());
+  if (!draft) return restart();
+  const { fulfillment, locationKeyboard, ...rest } = draft;
+  if (draft.step !== "store" || !fulfillment) return notChoosing(ctx, draft);
+  const view = (await activeStores(ctx)).find(({ store }) => store.id === id);
+  // Quán vừa đóng, bị ẩn hoặc tắt hình thức này: bước chọn quán nói lý do và hỏi lại.
+  if (!view || !accepts(view, fulfillment)) return advance(ctx, { ...draft, storeId: id });
+  const chosen = `Đã chọn ${view.store.name}.`;
+  const result = await advance(ctx, { ...rest, fulfillment, storeId: id }, locationKeyboard ? undefined : chosen);
+  return locationKeyboard ? { ...result, replies: [closeLocationKeyboard(chosen), ...result.replies] } : result;
+}
+
+/** Khách xem quán theo khu vực; `key` là khu vực đã chọn. */
+export async function browseStores(ctx: FlowContext, page: number, key?: string): Promise<FlowResult> {
+  const draft = activeCheckout(ctx.state, ctx.now?.());
+  if (!draft) return restart();
+  const { fulfillment, locationKeyboard, ...rest } = draft;
+  if (draft.step !== "store" || !fulfillment) return notChoosing(ctx, draft);
+  // Mọi quán vừa đóng, hoặc chỉ còn một quán: không còn gì để chọn, đi tiếp như khi vào bước này.
+  if ((await decideStore(ctx, { ...draft, fulfillment })).kind !== "ask") return advance(ctx, draft);
+  const list = areaList(await activeStores(ctx), fulfillment, page, key);
+  return locationKeyboard ? { patch: { checkout: { ...rest, fulfillment } }, replies: [closeLocationKeyboard("Bạn chọn quán theo khu vực nhé."), list] } : { replies: [list] };
+}
+
+/**
+ * Vị trí khách gửi (Telegram): tính khoảng cách một lần rồi bỏ. `point` không được đi vào `patch`, `event` hay log (R-STORE-04).
+ * Ngoài bước chọn quán thì không dùng; đang chốt đơn thì hỏi lại bước đang dở.
+ */
+export async function shareLocation(ctx: FlowContext, point: GeoPoint): Promise<FlowResult> {
+  const draft = activeCheckout(ctx.state, ctx.now?.());
+  if (draft?.step !== "store" || !draft.fulfillment) {
+    const unused = closeLocationKeyboard("Mình chỉ cần vị trí ở bước chọn quán, nên không dùng và không lưu vị trí bạn vừa gửi.");
+    const current = draft ? await advance(ctx, draft) : undefined;
+    return { ...current, replies: [unused, ...(current?.replies ?? [])] };
+  }
+  const { fulfillment } = draft, checkout: CheckoutDraft = { ...draft, locationKeyboard: undefined };
+  const received = closeLocationKeyboard("Đã nhận vị trí. Mình tính xong khoảng cách và không giữ lại.");
+  const event = { type: "LOCATION_CONSENT" as const, detail: LOCATION_CONSENT_VERSION };
+  // Mọi quán vừa đóng, hoặc chỉ còn một quán: không còn gì để chọn, đi tiếp như khi vào bước này.
+  if ((await decideStore(ctx, { ...draft, fulfillment })).kind !== "ask") {
+    const next = await advance(ctx, checkout);
+    return { ...next, event, replies: [received, ...next.replies] };
+  }
+  return { patch: { checkout }, event, replies: [received, nearestList(await activeStores(ctx), point, fulfillment)] };
 }
 
 /** Nút của bước chốt đơn khi không có bản nháp còn hạn: mời bắt đầu lại. */
@@ -249,7 +348,7 @@ export async function useProfileName(ctx: FlowContext): Promise<FlowResult> {
   return advance(ctx, { ...draft, customerName: name });
 }
 
-const EDITABLE_FIELD = { name: "customerName", phone: "phone", address: "address", fulfillment: "fulfillment" } as const;
+const EDITABLE_FIELD = { name: "customerName", phone: "phone", address: "address", fulfillment: "fulfillment", store: "storeId" } as const;
 
 /** Các lựa chọn sửa chỉ áp dụng cho bản xem lại hiện tại của người gửi. */
 export async function editCheckoutReview(ctx: FlowContext, token: string, choice: ReviewChoice): Promise<FlowResult> {
@@ -278,6 +377,21 @@ export async function editCheckoutReview(ctx: FlowContext, token: string, choice
   return advance(ctx, { ...draft, [EDITABLE_FIELD[choice]]: undefined, review: undefined, step: choice });
 }
 
+/** Gõ đúng tên quán hoặc tên khu vực ở bước chọn quán có tác dụng như bấm nút; chữ khác vẫn đi tới agent. */
+async function typedStore(ctx: FlowContext, value: string): Promise<FlowResult | null> {
+  const views = await activeStores(ctx), typed = normalizeVietnamese(value);
+  const named = views.find(({ store }) => normalizeVietnamese(store.name) === typed);
+  if (named) return chooseStore(ctx, named.store.id);
+  return views.some(({ store }) => normalizeVietnamese(store.area) === typed) ? browseStores(ctx, 0, areaKey(value)) : null;
+}
+
+/** Trả lời về các quán khi khách chưa chốt đơn, kèm nút cho việc làm tiếp theo. */
+async function storesOutsideCheckout(ctx: FlowContext, answer: string): Promise<OutboundMessage> {
+  const message = `${answer}\nBạn chọn quán ở bước chốt đơn nhé.`;
+  return (await ctx.commerce.cart(ctx.userId)) ? withCheckoutButton(message, ctx.state.channel)
+    : { kind: "buttons", text: message, buttons: [{ id: BUTTON.nav("menu"), title: "Xem thực đơn" }] };
+}
+
 /**
  * Tin chữ trong lúc chốt đơn: chỉ các bước tên, số điện thoại, địa chỉ nhận chữ. Bước khác trả null để
  * tin đi tới agent như bình thường (khách vẫn sửa giỏ được; giỏ đổi thì nút "Đặt đơn" cũ bị từ chối).
@@ -287,6 +401,18 @@ export async function checkoutText(ctx: FlowContext, value: string): Promise<Flo
   // Gõ "huỷ chốt đơn" (hoặc bấm phím này trên bàn phím chia sẻ số) có tác dụng như nút, không thành tên người nhận.
   if (normalizeVietnamese(value) === normalizeVietnamese(CANCEL_CHECKOUT_BUTTON.title) && (draft || ctx.state.channel === "telegram"))
     return cancelCheckout(ctx.state.channel, true);
+  // Phím "Chọn theo khu vực" nằm trên bàn phím của Telegram nên tới đây dưới dạng chữ.
+  if (normalizeVietnamese(value) === normalizeVietnamese(BY_AREA.title) && (await activeStores(ctx)).length)
+    return draft ? browseStores(ctx, 0) : { patch: { checkout: null }, replies: [closeLocationKeyboard("Phiên chốt đơn đã hết hạn."), withCheckoutButton("Bấm “Chốt đơn” để bắt đầu lại nhé.", ctx.state.channel)] };
+  if (draft?.step === "store") {
+    const typed = await typedStore(ctx, value);
+    if (typed) return typed;
+  }
+  // Hỏi có quán nào, ở đâu: máy chủ trả lời từ danh sách quán rồi hỏi lại bước đang dở. Ở bước địa chỉ thì mọi chữ là địa chỉ.
+  if (draft?.step !== "address" && asksAboutStores(value)) {
+    const views = await activeStores(ctx);
+    if (views.length) return draft ? advance(ctx, draft, storeAnswer(views)) : { replies: [await storesOutsideCheckout(ctx, storeAnswer(views))] };
+  }
   if (!draft) return null;
   // "mã KFC20" khi đang được hỏi tên/số điện thoại/địa chỉ là mã giảm giá, không phải câu trả lời cho bước đó.
   const earlyCode = draft.step !== "review" ? promotionCodeMention(value) : null;
@@ -334,11 +460,12 @@ function offerToSave(ctx: FlowContext, draft: CheckoutDraft, orderId: string): O
   if (ctx.state.channel !== "telegram" || !fitsButtonId(BUTTON.saveContact(orderId))) return [];
   const saved = ctx.state.savedContact;
   const same = saved?.customerName === draft.customerName && saved?.phone === draft.phone
-    && (draft.fulfillment === "pickup" || saved?.address === draft.address);
+    && (draft.fulfillment === "pickup" || saved?.address === draft.address) && (!draft.storeId || saved?.storeId === draft.storeId);
   if (same) return [];
+  const kept = ["tên", "số điện thoại", ...(draft.fulfillment === "delivery" ? ["địa chỉ"] : []), ...(draft.storeId ? ["quán"] : [])];
   return [{
     kind: "buttons",
-    text: `Lưu tên, số điện thoại${draft.fulfillment === "delivery" ? " và địa chỉ" : ""} cho lần đặt sau? Thông tin được giữ tối đa 90 ngày kể từ tin nhắn cuối của bạn, và xóa được bất cứ lúc nào.`,
+    text: `Lưu ${kept.length > 2 ? `${kept.slice(0, -1).join(", ")} và ${kept.at(-1)}` : kept.join(", ")} cho lần đặt sau? Thông tin được giữ tối đa 90 ngày kể từ tin nhắn cuối của bạn, và xóa được bất cứ lúc nào.`,
     buttons: [{ id: BUTTON.saveContact(orderId), title: "Lưu cho lần sau" }],
   }];
 }
@@ -365,6 +492,7 @@ export async function placeOrder(ctx: FlowContext, token: string): Promise<FlowR
       idempotencyKey: token, expectedTotal: draft.review.expectedTotal, shopRevision: draft.review.shopRevision,
       ...(draft.promotionCode && draft.review.promotionRevision
         ? { promotionCode: draft.promotionCode, promotionRevision: draft.review.promotionRevision } : {}),
+      ...(draft.storeId && draft.review.storeRevision ? { storeId: draft.storeId, storeRevision: draft.review.storeRevision } : {}),
     });
     const placedAt = (ctx.now ?? (() => new Date()))().toISOString();
     return {
@@ -376,9 +504,11 @@ export async function placeOrder(ctx: FlowContext, token: string): Promise<FlowR
     };
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
+    // Quán vừa đóng hoặc bị ẩn: chọn quán khác; giỏ, tên, số điện thoại và địa chỉ giữ nguyên.
+    if (error.code === "STORE_UNAVAILABLE") return advance(ctx, { ...draft, storeId: undefined, review: undefined }, error.message);
     // Giỏ, giá, món hoặc điều kiện cửa hàng đã đổi: cho khách xem lại với số liệu mới, không đặt theo số liệu cũ.
     if (["CART_CHANGED", "PRICE_CHANGED", "ITEM_UNAVAILABLE", "SHOP_CHANGED", "SHOP_CLOSED", "MINIMUM_ORDER", "EMPTY_CART",
-      "PROMOTION_CHANGED", "PROMOTION_UNAVAILABLE", "PROMOTION_MINIMUM"].includes(error.code))
+      "PROMOTION_CHANGED", "PROMOTION_UNAVAILABLE", "PROMOTION_MINIMUM", "STORE_CHANGED"].includes(error.code))
       return advance(ctx, { ...draft, review: undefined }, error.message);
     return { replies: [text(error.message)] };
   }
