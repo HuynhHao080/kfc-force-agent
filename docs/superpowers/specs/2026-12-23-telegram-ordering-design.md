@@ -1,6 +1,6 @@
 # Thiết kế: đặt món trọn vẹn trong Telegram
 
-Ngày 23/12/2026. Trạng thái: người dùng đã duyệt hướng A trong chat. PR 1 đã code và test offline với Bot API giả; chưa thử với bot thật, chưa deploy.
+Ngày 23/12/2026. Trạng thái: người dùng đã duyệt hướng A trong chat. PR 1 (#162) đã code, test offline với Bot API giả và phát hành lên AWS cùng ngày. Phần đã thử với bot thật: [kênh Telegram](../../telegram-channel.md#đã-thử-với-bot-thật).
 
 ## Mục đích
 

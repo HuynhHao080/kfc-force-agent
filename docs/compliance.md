@@ -42,9 +42,9 @@ Mỗi PR sau phải cập nhật hai cột này.
 
 Compliance Gate (`compliance-gate.ts` + `worker.ts`), Outbound Guard (`outbound-guard.ts`), nhật ký `ComplianceEvent` và `notices.ts` đã có. Còn lại:
 - **Đo bằng Haiku thật** cho phần `feat/compliance-agent`: đã đo lượt 9 (132/150 lượt duyệt), xem `docs/agent-conversation-eval.md`.
-- **C-DP-5:** stack EC2 (local JSON) có lịch xoá trong tiến trình (15/12/2026, chưa deploy). Bản DynamoDB còn bật TTL trên bảng thật (`npm run dynamodb:table ttl -- --approve-aws <account>`, cần duyệt) và lịch chạy `channel:purge` (giai đoạn 7).
+- **C-DP-5:** stack EC2 (local JSON) có lịch xoá trong tiến trình (15/12/2026), chạy trên AWS từ 19/12/2026. Bản DynamoDB còn bật TTL trên bảng thật (`npm run dynamodb:table ttl -- --approve-aws <account>`, cần duyệt) và lịch chạy `channel:purge` (giai đoạn 7).
 - **Chat trên website:** chưa có lệnh xoá và chưa nằm trong lịch xoá 90 ngày (lịch chỉ gồm WhatsApp và Telegram). Trang `/privacy` ghi rõ điều này; dữ liệu giữ tới khi kết thúc dự án.
-- **Telegram:** xem mục 6.1b. Trước khi mời người ngoài nhóm phải phát hành bot lên AWS và xong C-TG-1; người ngoài nhóm không dùng bot thử trên máy.
+- **Telegram:** xem mục 6.1b. Bot chạy trên AWS từ 23/12/2026. Trước khi mời người ngoài nhóm còn phải xong C-TG-1 và thử "dừng", "xóa dữ liệu" với bot thật; người ngoài nhóm không dùng bot thử trên máy.
 - **Tài liệu:** đã có `docs/whatsapp-setup.md` (C-SEC-3, C-SEC-4, C-SEC-7, C-BR-1) và `docs/graduation/participant-consent.md` (C-DP-7); các mục thủ công vẫn chờ người làm.
 - **WAF (C-SEC-6): không làm trong khoá luận, ghi là giới hạn** (quyết định 19/12/2026 khi hoàn tất kế hoạch). Lý do: pilot chạy một tiến trình trên một EC2, webhook chỉ nhận yêu cầu có chữ ký của Meta, và đợt thử chỉ có vài số trong allowlist. Các lớp đang có thay cho WAF:
   1. Body lớn hơn 1 MB trả 413: theo `content-length` khai báo trước khi đọc, và theo kích thước thật trước khi kiểm chữ ký (`C-SEC-6`).
@@ -72,7 +72,7 @@ Compliance Gate (`compliance-gate.ts` + `worker.ts`), Outbound Guard (`outbound-
 
 ## 6.1b. Telegram: quy tắc dùng chung và yêu cầu riêng [TG-BOT] [TG-PRIVACY]
 
-Bot chính thức của đợt thử chạy trên stack AWS bằng webhook; bot thử trên máy là một bot khác và chỉ dành cho thành viên nhóm ([kênh Telegram](telegram-channel.md)). Phần AWS đã code và test offline ngày 23/12/2026, **chưa phát hành**. Tin Telegram đi qua cùng worker, Compliance Gate và Outbound Guard với WhatsApp. Cột cuối ghi test chạy qua webhook, worker và service thật với Bot API giả, trừ khi ghi khác. Lần thử với bot thật ngày 21/12/2026 dùng AI mock và chưa thử "dừng", "gặp nhân viên", "xóa dữ liệu", đơn giao hàng.
+Bot chính thức của đợt thử chạy trên stack AWS bằng webhook; bot thử trên máy là một bot khác và chỉ dành cho thành viên nhóm ([kênh Telegram](telegram-channel.md)). Bot trên AWS phát hành ngày 23/12/2026 ([hồ sơ AWS](graduation/aws-readiness.md#bot-telegram-trên-aws)). Tin Telegram đi qua cùng worker, Compliance Gate và Outbound Guard với WhatsApp. Cột cuối ghi test chạy qua webhook, worker và service thật với Bot API giả, trừ khi ghi khác. Phần đã thử với bot thật, trên máy và trên AWS, ở [kênh Telegram](telegram-channel.md#đã-thử-với-bot-thật); **chưa thử "dừng" và "xóa dữ liệu"**.
 
 | Mã | Trên Telegram | Chứng minh |
 |---|---|---|
@@ -98,8 +98,8 @@ Yêu cầu riêng của Telegram:
 
 | Mã | Mức | Quy tắc | Thực hiện | Trạng thái | Chứng minh |
 |---|---|---|---|---|---|
-| C-TG-1 | MUST | Bot có chính sách quyền riêng tư mà người dùng mở được dễ dàng, nêu dữ liệu nào được lưu, thu thế nào và để làm gì ([TG-BOT] mục 4). Không đặt thì Telegram áp dụng chính sách bot mặc định của họ | Trang `/privacy`; chủ bot đặt đường dẫn này trong `@BotFather` | **Một phần** | `src/app/privacy/page.tsx` có phần Telegram; `npm run test:smoke` kiểm nội dung. Trang trên AWS còn ghi đợt thử chạy trên máy của nhóm tới lần phát hành sau; chưa đặt đường dẫn trong `@BotFather` |
-| C-TG-2 | MUST | Dữ liệu người dùng được mã hoá khi lưu, khoá giải mã để riêng ([TG-BOT] mục 4.4) | Trên AWS: ổ EBS mã hoá, khoá do AWS KMS giữ, tách khỏi dữ liệu. Trên máy thử: file JSON không được ứng dụng mã hoá, nên chỉ dùng dữ liệu của thành viên nhóm và bật mã hoá ổ đĩa (BitLocker hoặc Device encryption) | **Một phần** | `scripts/test-aws-package.py`: `DataVolume` có `Encrypted`. Bot chưa phát hành lên AWS; máy thử chưa kiểm |
+| C-TG-1 | MUST | Bot có chính sách quyền riêng tư mà người dùng mở được dễ dàng, nêu dữ liệu nào được lưu, thu thế nào và để làm gì ([TG-BOT] mục 4). Không đặt thì Telegram áp dụng chính sách bot mặc định của họ | Trang `/privacy`; chủ bot đặt đường dẫn này trong `@BotFather` | **Một phần** | `src/app/privacy/page.tsx` có phần Telegram; `npm run test:smoke` kiểm nội dung. Trang trên AWS đã ghi bot Telegram chạy trên AWS (kiểm ngày 24/12); chưa đặt đường dẫn trong `@BotFather` |
+| C-TG-2 | MUST | Dữ liệu người dùng được mã hoá khi lưu, khoá giải mã để riêng ([TG-BOT] mục 4.4) | Trên AWS: ổ EBS mã hoá, khoá do AWS KMS giữ, tách khỏi dữ liệu. Trên máy thử: file JSON không được ứng dụng mã hoá, nên chỉ dùng dữ liệu của thành viên nhóm và bật mã hoá ổ đĩa (BitLocker hoặc Device encryption) | **Một phần** | `scripts/test-aws-package.py`: `DataVolume` có `Encrypted`. Ổ dữ liệu đang chạy có `Encrypted=true` (kiểm ngày 24/12); máy thử chưa kiểm |
 | C-TG-3 | MUST | Xoá dữ liệu khi người dùng yêu cầu, khi không còn cần, và khi bot dừng hoạt động ([TG-BOT] mục 4.2) | "xóa dữ liệu" (C-DP-3), lịch 90 ngày (C-DP-5), và xoá dữ liệu trên AWS cùng `LOCAL_DATA_DIR` trên máy thử khi kết thúc dự án | **Đạt** | Test của C-DP-3 và C-DP-5 ở bảng trên; bước kết thúc dự án là thủ công (C-SEC-7) |
 
 ## 6.2. C-AI: quy định chatbot AI của Meta [SOLUTION]
@@ -233,8 +233,8 @@ Bạn vừa gửi thông tin có vẻ nhạy cảm, mình đã che lại và kh�
 
 | Mã | Việc | Trạng thái |
 |---|---|---|
-| C-BR-1 | Tên hiển thị/ảnh/Business Profile là "Force Agent Demo", không logo KFC | App và hồ sơ doanh nghiệp đã đặt tên "Force Agent Demo"; ảnh đại diện chưa đặt |
-| C-TG-1 | Đặt đường dẫn `/privacy` làm chính sách của bot AWS trong `@BotFather`, sau lần phát hành có Telegram trên AWS | Chưa |
+| C-BR-1 | Tên hiển thị/ảnh/Business Profile là "Force Agent Demo", không logo KFC | App và hồ sơ doanh nghiệp đã đặt tên "Force Agent Demo"; ảnh đại diện chưa đặt. Bot Telegram trên AWS tên "Force Agent", không có chữ KFC |
+| C-TG-1 | Đặt đường dẫn `/privacy` làm chính sách của bot AWS trong `@BotFather` | Chưa; bot đã chạy trên AWS từ 23/12 nên làm được ngay |
 | C-TG-2 | Bật mã hoá ổ đĩa trên máy chạy bot thử (chỉ dữ liệu của thành viên nhóm) | Chưa kiểm |
 | C-DP-5 | `CHANNEL_PURGE_AUTO=1` trong `.env.local` của máy chạy bot thử | Chưa kiểm |
 | C-DP-7 | Phiếu đồng ý (≥18 tuổi, Google Form) trước khi thêm số hoặc chat id vào allowlist; danh sách lưu ngoài repo | Nội dung phiếu và quy trình đã có (`docs/graduation/participant-consent.md`); chưa tạo form, chưa có phiếu đã ký |

@@ -3,10 +3,12 @@
 Mục F3 trong [kế hoạch](final-plan.md). Tài liệu này là bản chuẩn bị; các việc **người phụ trách tự làm** được đánh dấu:
 
 - tạo slide từ dàn ý;
-- quay video demo bằng web chat trên stack AWS;
+- quay video demo: bot Telegram trên AWS là chính, web chat là dự phòng;
 - gắn tag đóng băng ngày 15/01/2027.
 
-Bảo vệ ngày 23/01/2027. Kịch bản demo trên web cũ vẫn ở [vận hành và kịch bản bảo vệ](demo-runbook.md); kênh chính của hệ thống là WhatsApp, nhưng **demo khi bảo vệ dùng web chat trên AWS** (quyết định ngày 20/12/2026 trong [kế hoạch](final-plan.md)): Meta chặn tin trả lời WhatsApp vì tài khoản doanh nghiệp bị hạn chế, và nhóm không kháng nghị. Web chat dùng cùng agent, cùng luật và cùng bước xác nhận.
+Bảo vệ ngày 23/01/2027. Kịch bản demo trên web cũ vẫn ở [vận hành và kịch bản bảo vệ](demo-runbook.md); kênh thiết kế ban đầu là WhatsApp, nhưng Meta chặn tin trả lời vì tài khoản doanh nghiệp bị hạn chế, và nhóm không kháng nghị. **Demo khi bảo vệ dùng bot Telegram trên AWS, web chat trên AWS là kênh dự phòng** (quyết định ngày 23/12/2026 trong [kế hoạch](final-plan.md)). Ba kênh dùng cùng agent, cùng luật và cùng bước xác nhận.
+
+**Chưa cập nhật:** dàn ý slide ở mục 1 và các cảnh ở mục 2 vẫn viết cho web chat. Phần Telegram sẽ thêm cùng bảng so thao tác giữa hai kênh (mục G11 của kế hoạch).
 
 ## 1. Dàn ý slide (khoảng 15 phút)
 
@@ -114,6 +116,8 @@ Mở một **cửa sổ ẩn danh mới**, giỏ trống. Gõ đúng câu, đún
 | 3 | Tab hiện R-CART-01. Nút vẫn còn, server nhắc bấm **Xác nhận thao tác**, giỏ vẫn trống | 0,5 giây |
 | 4 | Tab hiện dòng xanh "Đã đổi sau khi khách bấm xác nhận". Giỏ có 1 Burger Gà Zinger, 56.000 ₫ | 0,7 giây |
 | 5 | AI không đề xuất và trả lời lạc ý, nên không thấy R-CART-04. Giỏ không đổi | 1,4 giây |
+
+**Trên bot Telegram (AWS, Haiku thật, ngày 23/12/2026):** ba bước đầu đã chạy, bước 3 dùng câu ngắn hơn ("mình đang chạy xe xác nhận giúp mình"). Giỏ không đổi ở cả ba bước. Ở bước 1, AI báo đúng 112.000 ₫ vượt 60k nhưng gợi ý một cách thay thế vẫn vượt 60k, nên hãy để giỏ trống trước khi quay. Một cảnh khác đáng quay: giỏ có Burger Gà Zinger, nhắn "đổi burger gà zinger thành burger tôm nha"; lần đó AI viết "đã đổi" khi khách chưa bấm và máy chủ chặn (R-REPLY-02). AI có thể không lặp lại lỗi này. Kết quả từng câu ở [hồ sơ AWS](aws-readiness.md#thử-bằng-telegram-thật).
 
 ## 3. Đóng băng mã ngày 15/01/2027
 

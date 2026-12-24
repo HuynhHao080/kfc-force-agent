@@ -8,13 +8,13 @@ Hệ thống dùng nguyên bản Claude Haiku 4.5 tại Singapore, không huấn
 
 Trên WhatsApp, bot mang tên **Force Agent Demo** và không tự nhận là KFC. Quy tắc tuân thủ (chính sách WhatsApp, dữ liệu cá nhân, thương hiệu, bảo mật) và hiện trạng từng quy tắc: [tuân thủ](docs/compliance.md).
 
-## Phạm vi (issue #16, trạng thái ngày 22/12/2026)
+## Phạm vi (issue #16, trạng thái ngày 24/12/2026)
 
 | Thành phần | Vai trò | Trạng thái |
 |---|---|---|
 | WhatsApp (WhatsApp Cloud API) | Kênh chính theo thiết kế: chat, nút xác nhận, đặt đơn | Đã code, test offline và cấu hình trên AWS (webhook, hàng đợi, nút xác nhận, chốt đơn, nhân viên tiếp quản; xem [kênh WhatsApp](docs/whatsapp-channel.md)). Thử bằng điện thoại thật ngày 20/12: tin của khách tới AWS và agent xử lý đúng, **nhưng Meta chặn tin trả lời** (lỗi 131031), nên khách chưa nhận được câu trả lời |
-| Telegram (Bot API) | Kênh chat thứ hai, chạy song song WhatsApp: cùng agent, nút xác nhận, chốt đơn, nhân viên tiếp quản | Đã code, test offline và thử đặt đơn nhận tại quán với bot thật ngày 21/12, AI mock (xem [kênh Telegram](docs/telegram-channel.md)). Đặt trọn đơn bằng nút và chạy trên AWS bằng webhook: đã code, test offline, **chưa phát hành** |
-| Web `/chat` và storefront | Kênh demo khi bảo vệ | Đã deploy AWS, đã đặt đơn với Haiku thật bằng dữ liệu thử |
+| Telegram (Bot API) | **Kênh demo chính khi bảo vệ** (quyết định 23/12): khách đặt món trong chat bằng câu nói hoặc nút, cùng agent và cùng bước xác nhận với WhatsApp | Đã deploy AWS ngày 23/12 và thử bằng Telegram thật: chọn món, xem lại đơn, gọi món bằng câu nói với Haiku. Đơn giao hàng, tin báo trạng thái và gặp nhân viên đã thử với bot trên máy (AI mock). **Chưa đặt trọn một đơn trên bot AWS.** Chi tiết: [kênh Telegram](docs/telegram-channel.md#đã-thử-với-bot-thật) |
+| Web `/chat` và storefront | Kênh demo dự phòng khi bảo vệ | Đã deploy AWS, đã đặt đơn với Haiku thật bằng dữ liệu thử |
 | Admin, kitchen board | Nhân viên xử lý đơn, quản lý món, xem báo cáo, xem máy chủ kiểm AI ở tab Giám sát AI | Đã deploy AWS |
 | Đặt đơn → CONFIRMED → kitchen board | Đầu ra chính | Đã có; là cấu hình mặc định trong `.env.example` |
 | Chuyển khách sang website KFC (`KFC_PURCHASE_ASSISTANT=1`) | Chế độ phụ, không thuộc phạm vi khoá luận | Giữ code, không phát triển thêm |
@@ -34,11 +34,11 @@ AI đã bổ sung ngữ cảnh catalog, tìm theo khoảng giá và bộ 38 câu
 
 Ba thành viên dùng branch và clone/worktree riêng, đọc [CONTRIBUTING.md](CONTRIBUTING.md) và [AGENTS.md](AGENTS.md) trước khi giao việc cho agent. Skill dùng chung được lưu trong `.agents/skills/kfc-team-development`. Trước commit chạy `npm run team:check`; chỉ merge qua PR có review và CI. Chủ repo cần bật branch protection trên GitHub theo hướng dẫn; file trong repo không tự bật các quyền đó.
 
-## Trạng thái ngày 22/12/2026
+## Trạng thái ngày 24/12/2026
 
 Thời gian thực hiện từ 01/10/2026 đến 30/01/2027. Đóng băng mã ngày 15/01/2027, bảo vệ ngày 23/01/2027. Việc còn lại ở [kế hoạch hoàn thiện](docs/graduation/final-plan.md).
 
-Bản demo chạy trên AWS tại [website HTTPS](https://d3vnu4o5596hsb.cloudfront.net/chat), vùng Singapore, dùng Claude Haiku 4.5. Cả website có hạn mức 40 lượt gọi model mỗi ngày (UTC). Bản đang chạy phát hành ngày 22/12/2026 từ commit `a59c17f`. Chat, xác nhận giỏ, đặt đơn và bảng bếp đã được thử trên AWS bằng dữ liệu thử. Hệ thống chạy một tiến trình, lưu dữ liệu trên ổ đĩa của máy chủ và không thu tiền thật. Xem [hồ sơ AWS](docs/graduation/aws-readiness.md).
+Bản demo chạy trên AWS tại [website HTTPS](https://d3vnu4o5596hsb.cloudfront.net/chat), vùng Singapore, dùng Claude Haiku 4.5. Website và bot Telegram dùng chung hạn mức 40 lượt gọi model mỗi ngày (UTC). Bản đang chạy phát hành ngày 24/12/2026 từ commit `db457c1`. Chat, xác nhận giỏ, đặt đơn và bảng bếp đã được thử trên web AWS bằng dữ liệu thử (19–22/12). Hệ thống chạy một tiến trình, lưu dữ liệu trên ổ đĩa của máy chủ và không thu tiền thật. Xem [hồ sơ AWS](docs/graduation/aws-readiness.md).
 
 Kết quả đo với Haiku 4.5. Baseline là cách để AI ghi thẳng vào giỏ, dùng cùng model:
 

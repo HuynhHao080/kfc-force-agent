@@ -1,6 +1,6 @@
 # Kênh Telegram
 
-Kênh chat thứ hai, thêm ngày 21/12/2026. Meta đang chặn tin trả lời của số WhatsApp thử nghiệm (lỗi 131031), nên khách có thể đặt món qua một bot Telegram. Code WhatsApp giữ nguyên. Telegram dùng chung agent, nút xác nhận, chốt đơn trong chat, nhân viên tiếp quản và các quy tắc tuân thủ với WhatsApp ([kênh WhatsApp](whatsapp-channel.md), [tuân thủ](compliance.md)).
+Kênh chat thứ hai, thêm ngày 21/12/2026. Từ ngày 23/12 bot chạy trên AWS và là kênh demo chính khi bảo vệ; web chat là kênh dự phòng. Meta đang chặn tin trả lời của số WhatsApp thử nghiệm (lỗi 131031), nên khách có thể đặt món qua một bot Telegram. Code WhatsApp giữ nguyên. Telegram dùng chung agent, nút xác nhận, chốt đơn trong chat, nhân viên tiếp quản và các quy tắc tuân thủ với WhatsApp ([kênh WhatsApp](whatsapp-channel.md), [tuân thủ](compliance.md)).
 
 | Phần | Trạng thái |
 |---|---|
@@ -8,15 +8,43 @@ Kênh chat thứ hai, thêm ngày 21/12/2026. Meta đang chặn tin trả lời 
 | Chuẩn hoá `Update` của Bot API thành `InboundMessage` (chữ, nút inline, loại chưa hỗ trợ; bỏ nhóm, kênh, tin sửa) | Đã code, đã test offline |
 | Gửi tin qua Bot API (chữ, nút inline), thử lại có giới hạn, không ghi log token | Đã code, đã test với Bot API giả |
 | Cổng `/api/channels/telegram/webhook`: kiểm header secret, hàng đợi local, chống trùng `update_id` | Đã code, đã test offline |
-| Lệnh `/start`, `/menu`, `/giohang`, `/donhang`, `/trogiup`; xem thực đơn, giỏ, đơn và chọn món bằng nút; sửa tin tại chỗ, "đang nhập…", chia sẻ số điện thoại, đặt lại đơn, lưu thông tin nhận hàng ([thiết kế](superpowers/specs/2026-12-23-telegram-ordering-design.md)) | Đã code, đã test end-to-end local với Bot API giả (`npm run test:telegram-ordering`). **Chưa thử với bot thật**, chưa deploy |
+| Lệnh `/start`, `/menu`, `/giohang`, `/donhang`, `/trogiup`; xem thực đơn, giỏ, đơn và chọn món bằng nút; sửa tin tại chỗ, "đang nhập…", chia sẻ số điện thoại, đặt lại đơn, lưu thông tin nhận hàng ([thiết kế](superpowers/specs/2026-12-23-telegram-ordering-design.md)) | Đã code, đã test end-to-end local với Bot API giả (`npm run test:telegram-ordering`), chạy trên AWS từ ngày 23/12. Phần đã bấm thử trên Telegram thật: [bảng bên dưới](#đã-thử-với-bot-thật) |
 | Worker, agent, nút xác nhận, chốt đơn → đơn CONFIRMED trên kitchen board, bấm đúp chỉ tạo một đơn | Đã code, đã test end-to-end local (AI mock, Bot API giả) |
-| Báo trạng thái đơn khi admin chuyển trạng thái | Đã thử tay với bot thật ngày 21/12. `npm run test:smoke` kiểm tra từ API quản trị đến Bot API giả: gửi đúng thứ tự khi có phản hồi chậm và chỉ gửi một lần khi nhân viên gửi lại yêu cầu chuyển trạng thái. |
+| Báo trạng thái đơn khi admin chuyển trạng thái | Đã thử tay với bot thật trên máy: đơn nhận tại quán ngày 21/12, đơn giao hàng ngày 23/12. `npm run test:smoke` kiểm tra từ API quản trị đến Bot API giả: gửi đúng thứ tự khi có phản hồi chậm và chỉ gửi một lần khi nhân viên gửi lại yêu cầu chuyển trạng thái. |
 | Nhân viên tiếp quản (tab "Hội thoại" có cả khách Telegram, ghi kênh và chat id đã che) | Service đã test offline; route admin và giao diện **chưa có test tự động**; đã thử tay với bot thật |
 | Poller local (`npm run telegram:poll`), task VS Code "Telegram demo" | Đã code, đã test offline phần chuyển tin theo thứ tự và log lỗi; đã chạy với Bot API giả và bot thật |
-| Chạy trên AWS bằng webhook (cấu hình từ Secrets Manager, đăng ký webhook sau mỗi lần phát hành) | Đã code, đã test offline với Bot API giả ([thiết kế](superpowers/specs/2026-12-23-telegram-aws-design.md)). **Chưa phát hành** |
+| Chạy trên AWS bằng webhook (cấu hình từ Secrets Manager, đăng ký webhook sau mỗi lần phát hành) | Đã code, đã test offline với Bot API giả ([thiết kế](superpowers/specs/2026-12-23-telegram-aws-design.md)). **Đã phát hành ngày 23/12**, bản hiện tại ngày 24/12 ([hồ sơ AWS](graduation/aws-readiness.md#bot-telegram-trên-aws)) |
 | AI lỗi hoặc hết lượt trong ngày: câu báo lỗi kèm nút *Xem thực đơn*, *Giỏ hàng* | Đã code, đã test offline |
-| Thử với bot Telegram thật | Đã chạy ngày 21/12/2026 trên commit `c2f7539`, AI mock, Telegram Web: đặt đơn nhận tại quán, ba tin báo trạng thái (đang chuẩn bị, sẵn sàng, hoàn tất), tiếp quản rồi trả lại AI. Chưa thử: đơn giao hàng, "dừng", "gặp nhân viên", "xóa dữ liệu", Haiku thật, và toàn bộ phần đặt món bằng nút thêm ngày 23/12 |
+| Thử với bot Telegram thật | Đã thử trên máy (AI mock) và trên AWS (Haiku thật): [bảng bên dưới](#đã-thử-với-bot-thật) |
 | Cổng Lambda/SQS | **Không làm**: Telegram chạy trong một tiến trình web, trên máy local cũng như trên EC2 |
+
+## Đã thử với bot thật
+
+Nhóm có hai bot, dữ liệu tách riêng. Tên hiển thị gần giống nhau nên dễ nhắn nhầm:
+
+| Bot | Chạy ở đâu | AI |
+|---|---|---|
+| **Force Agent** | AWS, nhận tin bằng webhook | Haiku 4.5; câu nhắn tự do tốn tiền |
+| **Force Agent Demo** | Máy của thành viên, nhận tin bằng poller | Mock, miễn phí |
+
+| Việc | Bot trên máy (AI mock) | Bot trên AWS |
+|---|---|---|
+| `/start`, thông báo đầu tiên, chọn món bằng nút | Đạt (23/12) | Đạt (23/12) |
+| Đơn nhận tại quán | Đạt trọn đơn (21/12, commit `c2f7539`) | Tới bước xem lại đơn (23/12), chưa đặt |
+| Đơn giao hàng, có phí giao | Đạt trọn đơn (23/12) | Chưa thử |
+| Tin báo trạng thái khi bếp chuyển đơn | Đạt: nhận tại quán (21/12), giao hàng (23/12) | Chưa thử |
+| Lưu thông tin nhận hàng cho lần sau | Lưu được (23/12), chưa thử dùng lại | Chưa thử |
+| "gặp nhân viên", nhân viên trả lời, trả lại AI | Đạt (23/12) | Chưa thử |
+| Gọi món bằng câu nói | AI mock chỉ hiểu câu mẫu | Đã thử với Haiku (23–24/12): [kết quả từng câu](graduation/aws-readiness.md#thử-bằng-telegram-thật) |
+| "dừng", "xóa dữ liệu" | Chưa thử | Chưa thử |
+
+Thử với bot thật tìm ra năm lỗi mà test offline chưa bắt được. Cả năm đã sửa, có test và đã phát hành:
+
+- bot không trả lời được khi khách hỏi mã giảm giá (#170);
+- bot báo "Đã áp mã" cho một mã bị từ chối (#170);
+- khách không nhận được gì khi nhân viên tiếp quản rồi im lặng (#171);
+- máy chủ chặn nhầm câu gợi ý món đúng (#172);
+- câu gợi ý tính sai số tiền còn dư (#173, #174).
 
 ## Luồng
 
@@ -91,7 +119,7 @@ Các quy tắc còn lại giống WhatsApp:
 - che dữ liệu nhạy cảm (C-DP-4), giới hạn 5 tin mỗi lượt (C-WA-9), giới hạn lượt gọi agent (C-SEC-8);
 - luật không dùng chữ "KFC" ngoài câu miễn trừ (C-BR-7).
 
-"dừng", "gặp nhân viên", che số thẻ và "xóa dữ liệu" đã test end-to-end local với Bot API giả (`npm run test:telegram-checkout`), chưa thử với bot thật. Bảng đối chiếu từng quy tắc: [tuân thủ, mục 6.1b](compliance.md).
+"dừng", "gặp nhân viên", che số thẻ và "xóa dữ liệu" đã test end-to-end local với Bot API giả (`npm run test:telegram-checkout`). Với bot thật mới thử "gặp nhân viên" (trên máy, 23/12). Bảng đối chiếu từng quy tắc: [tuân thủ, mục 6.1b](compliance.md).
 
 Chỉ `outbound-guard.ts` được import sender Telegram (ESLint, C-WA-9).
 
@@ -117,16 +145,16 @@ Chỉ `outbound-guard.ts` được import sender Telegram (ESLint, C-WA-9).
    - chọn cách nhận, tên người nhận, nhập số điện thoại hoặc bấm *Gửi số điện thoại của tôi* (ứng dụng nào không hiện nút này thì gõ số), bấm *Đặt đơn* → đơn hiện trên kitchen board của admin;
    - tab *Hội thoại* của admin có cuộc trò chuyện của bạn, hiện bằng tên Telegram và dòng `Telegram · ID …` (4 số cuối của chat id): tiếp quản, nhắn khách, trả lại AI.
 
-   Nếu `/admin` tự tải lại liên tục ngay lần mở đầu, hãy mở `/chat` rồi quay lại `/admin`. Lỗi này gặp một lần ngày 21/12, ở chế độ dev (Turbopack báo lệch phiên bản HMR), và không tái hiện được khi chạy lại dev server.
+   Nếu `/admin` tự tải lại liên tục và không đăng nhập được, dừng dev server rồi chạy bản build: `npm run build`, `npm run start`, và `npm run telegram:poll` ở cửa sổ khác. Lỗi này gặp ngày 21/12 và 23/12, chỉ ở chế độ dev.
 6. Ghi ngày và commit vào bảng trạng thái ở đầu tài liệu này.
 
 ## Chạy trên AWS
 
-**Trạng thái 23/12/2026: đã code, test offline, chưa phát hành.** Dùng stack EC2 đang có, không thêm tài nguyên. WhatsApp giữ nguyên: hai trường Telegram nằm cạnh các trường WhatsApp trong cùng một secret.
+**Trạng thái 24/12/2026: đang chạy.** Phát hành lần đầu ngày 23/12, bản hiện tại từ `db457c1` ([các lần phát hành](graduation/aws-readiness.md#bot-telegram-trên-aws)). Dùng stack EC2 đang có, không thêm tài nguyên. WhatsApp giữ nguyên: hai trường Telegram nằm cạnh các trường WhatsApp trong cùng một secret.
 
 ### Người dùng chuẩn bị
 
-1. Trong Telegram, nhắn `@BotFather` → `/newbot` để tạo **bot mới cho AWS**. Tên hiển thị "Force Agent Demo", không có chữ KFC (C-BR-1). Không dùng chung bot với máy local.
+1. Trong Telegram, nhắn `@BotFather` → `/newbot` để tạo **bot mới cho AWS**. Tên hiển thị không có chữ KFC (C-BR-1) và khác tên bot trên máy để không nhắn nhầm; bot AWS hiện tên "Force Agent". Không dùng chung bot với máy local.
 2. Mở `WhatsAppSecret` trong Secrets Manager → *Retrieve secret value* → *Edit* → *Key/value*. **Giữ nguyên mọi dòng đang có**, thêm hai dòng:
 
    | Trường | Nội dung |
@@ -169,8 +197,8 @@ Trong lúc thay container, tin khách gửi được Telegram giữ lại và gi
 
 Người ngoài nhóm chỉ dùng bot trên AWS: dữ liệu ở đó nằm trên ổ mã hoá (C-TG-2) và lịch xoá 90 ngày luôn bật (C-DP-5). Làm đủ các việc sau rồi mới thêm ai vào `telegramAllowlist`:
 
-1. Mở `/privacy` trên bản AWS, xem trang đã ghi bot Telegram chạy trên AWS chưa, rồi đặt đường dẫn này làm chính sách quyền riêng tư của bot trong `@BotFather` (C-TG-1).
-2. Thử "dừng", "gặp nhân viên" và "xóa dữ liệu" một lần với bot thật bằng tài khoản của nhóm.
+1. Đặt đường dẫn `/privacy` của bản AWS làm chính sách quyền riêng tư của bot trong `@BotFather` (C-TG-1). Trang này đã ghi bot Telegram chạy trên AWS (kiểm ngày 24/12).
+2. Thử "dừng", "gặp nhân viên" và "xóa dữ liệu" một lần với bot trên AWS bằng tài khoản của nhóm.
 3. Nhận phiếu đồng ý của người thử trước khi lấy chat id của họ ([phiếu đồng ý](graduation/participant-consent.md)).
 
 Xong đợt thử trên máy: dừng poller và dev server, xoá thư mục `LOCAL_DATA_DIR` đã dùng, xoá bot hoặc thu hồi token trong `@BotFather`.
