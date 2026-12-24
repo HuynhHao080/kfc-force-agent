@@ -19,4 +19,5 @@ export interface ShopView {
   settings: ShopSettings;
   availability: { open: boolean; canPickup: boolean; canDelivery: boolean; message: string; checkedAt: string };
 }
-export type OrderStoreSnapshot = Pick<ShopSettings, "name" | "address" | "phone" | "revision">;
+/** Bản chụp nơi nhận đơn. `id` chỉ có khi khách chọn một quán; không có là điểm nhận món chung (R-STORE-02). */
+export type OrderStoreSnapshot = Pick<ShopSettings, "name" | "address" | "phone" | "revision"> & { id?: string };

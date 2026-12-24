@@ -8,7 +8,7 @@ Chương này trả lời câu hỏi "hệ thống cần làm gì và được t
 
 Đề tài giải quyết hai vấn đề:
 
-1. **Đặt món còn nhiều bước.** Khách thường phải cài ứng dụng, tạo tài khoản và lướt thực đơn. Hệ thống cho khách đặt món ngay trong chat; kênh chính là WhatsApp, web dùng để thử và để quản trị.
+1. **Đặt món còn nhiều bước.** Khách thường phải cài ứng dụng, tạo tài khoản và lướt thực đơn. Hệ thống cho khách đặt món ngay trong ứng dụng nhắn tin (WhatsApp, Telegram); web dùng để thử, dự phòng và quản trị.
 2. **AI có thể đặt sai đơn.** Model ngôn ngữ có thể hiểu thiếu hoặc hiểu sai: nhầm món, sai giá, tự ghi giỏ khi khách chưa đồng ý. Đề tài tách **đề xuất** khỏi **thực thi**: model chỉ đề xuất; server kiểm tra theo luật và chỉ ghi khi khách bấm xác nhận.
 
 Đầu ra là một đơn ở trạng thái `CONFIRMED` trên bảng bếp. Ngoài phạm vi: thanh toán trực tuyến, nối với POS thật, nhiều chi nhánh, nhiều nhân viên có phân quyền chi tiết.
@@ -18,10 +18,11 @@ Chương này trả lời câu hỏi "hệ thống cần làm gì và được t
 | Tác nhân | Mô tả và quyền |
 |---|---|
 | Khách WhatsApp | Định danh bằng số WhatsApp (lưu dưới dạng mã băm), không cần đăng ký; chat, xác nhận đề xuất và đặt đơn bằng nút |
+| Khách Telegram | Định danh bằng mã băm của chat ID, không cần đăng ký; quyền như khách WhatsApp, thêm phần xem thực đơn và đặt lại đơn bằng nút; nhập số điện thoại khi chốt đơn |
 | Khách web (khách vãng lai hoặc có tài khoản) | Có phiên riêng; dùng thực đơn, chat, giỏ, đặt đơn và xem đơn của mình |
 | Quản trị (nhân viên cửa hàng) | Đăng nhập riêng; xử lý đơn theo trạng thái, sửa thực đơn, cài đặt cửa hàng, xem báo cáo, tiếp quản hội thoại |
 | Model ngôn ngữ (Haiku 4.5) | Không phải người dùng nhưng là một tác nhân cần giới hạn quyền: chỉ đọc dữ liệu qua tool và trả đề xuất có cấu trúc; không tự quyết định giá, không ghi giỏ, không tạo đơn |
-| Meta (WhatsApp Cloud API) | Hệ thống ngoài: chuyển tin của khách tới webhook và gửi tin trả lời |
+| Meta (WhatsApp Cloud API), Telegram (Bot API) | Hệ thống ngoài: chuyển tin của khách tới webhook và gửi tin trả lời |
 
 ## 3.3 Yêu cầu
 
@@ -38,7 +39,7 @@ Chương này trả lời câu hỏi "hệ thống cần làm gì và được t
 | Báo cáo | FR15, FR21, FR32: 200 đơn gần nhất, lọc theo ngày giờ Việt Nam, CSV không chứa thông tin liên hệ |
 | Tái lập | FR16 khởi động lại vẫn giữ dữ liệu; FR17 kiểm thử và đánh giá không cần AWS; FR26 sao lưu có mã hoá |
 
-Kênh WhatsApp bổ sung các yêu cầu tuân thủ ghi trong [bảng tuân thủ](../compliance.md): chỉ trả lời số đã đồng ý (allowlist), thông báo quyền riêng tư, lệnh "dừng" và "xóa dữ liệu", che số thẻ và OTP, giới hạn tần suất, chỉ gửi trong cửa sổ 24 giờ.
+Hai kênh nhắn tin bổ sung các yêu cầu tuân thủ ghi trong [bảng tuân thủ](../compliance.md): chỉ trả lời người đã đồng ý (allowlist), thông báo quyền riêng tư, lệnh "dừng" và "xóa dữ liệu", che số thẻ và OTP, giới hạn tần suất; riêng WhatsApp chỉ gửi trong cửa sổ 24 giờ.
 
 **Yêu cầu phi chức năng và giới hạn.**
 
@@ -86,6 +87,8 @@ flowchart LR
 | **UC08 Huỷ đơn qua chat** | Khách nói muốn huỷ → hệ thống đề xuất huỷ đơn gần nhất → khách bấm xác nhận → chỉ huỷ được khi đơn còn CONFIRMED |
 | **UC09 Tiếp quản hội thoại** | Quản trị nhận một hội thoại WhatsApp → agent dừng trả lời khách đó → nhân viên trả lời trực tiếp → trả lại cho agent |
 
+Kênh Telegram được thêm sau (21/12/2026) và dùng lại đúng UC07, UC08 và UC09; phần khác nhau ở mục 3.13.
+
 ## 3.5 Ma trận quyền
 
 | Thao tác | Khách WhatsApp | Khách web | Quản trị | Model |
@@ -103,7 +106,7 @@ flowchart LR
 | Xem báo cáo, xuất CSV | Không | Không | Có | Không |
 | Tiếp quản hội thoại | Không | Không | Có | Không |
 
-Danh tính và quyền luôn lấy từ server (cookie phiên, mã băm số WhatsApp); `userId` hay vai trò gửi trong body không có tác dụng.
+Danh tính và quyền luôn lấy từ server (cookie phiên, mã băm số WhatsApp hoặc chat ID Telegram); `userId` hay vai trò gửi trong body không có tác dụng.
 
 ## 3.6 Kiến trúc tổng thể
 
@@ -261,6 +264,13 @@ sequenceDiagram
 
 Thiết kế kênh tuân theo các ràng buộc của Meta và quy tắc riêng của đề tài: webhook trả lời nhanh rồi xử lý sau (Meta gửi lại tin nếu phản hồi chậm); khách được nhận diện bằng mã băm thay cho số điện thoại; chỉ gửi tin trong 24 giờ kể từ tin gần nhất của khách; ở chế độ thử chỉ trả lời số trong allowlist.
 
+**Kênh Telegram** dùng lại luồng này từ hàng đợi trở đi, nên agent, luật và bước xác nhận không đổi. Khác biệt chính:
+
+- webhook được xác thực bằng một header bí mật thay cho chữ ký;
+- khách xem thực đơn, chọn món và đặt lại đơn cũ hoàn toàn bằng nút, không cần gọi model;
+- khách phải cho số điện thoại khi chốt đơn, vì chat ID không phải số điện thoại;
+- không có cửa sổ 24 giờ, nên tin báo trạng thái đơn gửi được bất cứ lúc nào.
+
 ## 3.14 Mô hình dữ liệu
 
 ```mermaid
@@ -280,7 +290,7 @@ erDiagram
   CHAT_SESSION ||--o| CONVERSATION_CONTEXT : keeps
 ```
 
-Đây là mô hình khái niệm, không có nghĩa dữ liệu nằm trong cơ sở dữ liệu quan hệ. `OWNER_IDENTITY` là chủ thể logic (khách vãng lai, khách có tài khoản, hoặc khách WhatsApp `wa_…`). `ORDER_ITEM` lưu tên và giá tại lúc đặt. Đề xuất chờ xác nhận nằm trong `CONVERSATION_CONTEXT`.
+Đây là mô hình khái niệm, không có nghĩa dữ liệu nằm trong cơ sở dữ liệu quan hệ. `OWNER_IDENTITY` là chủ thể logic (khách vãng lai, khách có tài khoản, khách WhatsApp `wa_…` hoặc khách Telegram `tg_…`). `ORDER_ITEM` lưu tên và giá tại lúc đặt. Đề xuất chờ xác nhận nằm trong `CONVERSATION_CONTEXT`.
 
 | Nhóm | Thuộc tính chính | Vai trò |
 |---|---|---|

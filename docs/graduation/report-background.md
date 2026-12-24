@@ -56,7 +56,7 @@ Cách tổ chức này còn được gọi là context engineering: thiết kế
 - **TypeScript ở chế độ strict** và **Zod** để kiểm dữ liệu vào lúc chạy: kiểu tĩnh không đủ vì dữ liệu từ client và từ model đều không đáng tin.
 - **Kiến trúc nhiều lớp với repository và provider:** route gọi service, service gọi repository (lưu trữ) và provider (model); thay đổi hạ tầng không làm đổi nghiệp vụ.
 
-## 2.7 WhatsApp Cloud API
+## 2.7 WhatsApp Cloud API và Telegram Bot API
 
 WhatsApp Cloud API của Meta cho doanh nghiệp nhận và gửi tin qua HTTP [5]:
 
@@ -66,11 +66,19 @@ WhatsApp Cloud API của Meta cho doanh nghiệp nhận và gửi tin qua HTTP [
 - **Tin có nút** (interactive message) cho phép khách bấm lựa chọn thay vì gõ chữ; đề tài dùng nút cho bước xác nhận và chốt đơn.
 - **Số thử nghiệm và chế độ phát triển:** app ở chế độ phát triển chỉ nhận webhook thử từ bảng điều khiển; muốn nhận tin thật phải phát hành app. Số thử nghiệm chỉ gửi tới các số người nhận đã đăng ký.
 
+Telegram Bot API cũng dùng HTTP [13], nhưng khác ở các điểm sau:
+
+- **Hai cách nhận tin:** Telegram gọi webhook do ứng dụng đăng ký, hoặc ứng dụng tự hỏi `getUpdates`. Một bot chỉ dùng được một cách tại một thời điểm.
+- **Xác thực webhook:** ứng dụng đặt một mã bí mật khi đăng ký; Telegram gửi lại mã đó trong header `X-Telegram-Bot-Api-Secret-Token` ở mỗi lần gọi.
+- **Nút trong tin:** lượt bấm tới ứng dụng dưới dạng `callback_query`; ứng dụng có thể sửa nội dung tin đã gửi.
+- **Danh tính:** khách được nhận diện bằng chat ID, không phải số điện thoại. Khách có thể tự gửi số bằng một nút riêng.
+- **Không có cửa sổ 24 giờ:** bot nhắn được cho người đã mở cuộc trò chuyện với bot, tới khi người đó chặn bot.
+
 ## 2.8 Hạ tầng AWS
 
 - **Amazon Bedrock:** dịch vụ gọi model qua API; đề tài dùng `InvokeModel` [4] với một inference profile toàn cầu cho Haiku 4.5.
 - **EC2, EBS, CloudFront:** máy ảo chạy ứng dụng, ổ đĩa giữ dữ liệu và CloudFront tiếp nhận HTTPS từ trình duyệt. Chi tiết kết nối đến máy chủ ở mục 4.9.
-- **Secrets Manager:** lưu mật khẩu quản trị, khoá phiên, token WhatsApp; ứng dụng đọc lúc khởi động, không ghi vào mã nguồn.
+- **Secrets Manager:** lưu mật khẩu quản trị, khoá phiên, token WhatsApp và Telegram; ứng dụng đọc lúc khởi động, không ghi vào mã nguồn.
 - **CloudFormation và change set:** khai báo toàn bộ hạ tầng bằng template; change set cho xem trước các thay đổi trước khi thực hiện.
 - **Systems Manager (SSM):** gửi lệnh tới máy chủ mà không mở cổng SSH.
 
@@ -91,7 +99,7 @@ WhatsApp Cloud API của Meta cho doanh nghiệp nhận và gửi tin qua HTTP [
 
 ## Tài liệu tham khảo
 
-Các nguồn 1–7 là tài liệu kỹ thuật. Nguồn 8–10 là công trình về agent. Nguồn 11–12 là thông tin công khai về dự án tham khảo.
+Các nguồn 1–7 là tài liệu kỹ thuật. Nguồn 8–10 là công trình về agent. Nguồn 11–12 là thông tin công khai về dự án tham khảo. Nguồn 13 là tài liệu kỹ thuật của Telegram.
 
 1. Next.js — Route Handlers. https://nextjs.org/docs/app/getting-started/route-handlers
 2. Node.js — crypto (scrypt, HMAC, timingSafeEqual). https://nodejs.org/api/crypto.html
@@ -105,3 +113,4 @@ Các nguồn 1–7 là tài liệu kỹ thuật. Nguồn 8–10 là công trình
 10. Yao, S., Shinn, N., Razavi, P. và Narasimhan, K. (2024). [τ-bench: A Benchmark for Tool-Agent-User Interaction in Real-World Domains](https://arxiv.org/abs/2406.12045). Bản công bố trên arXiv.
 11. Trường Đại học FPT (2026). [Sinh viên Trường Đại học FPT chinh phục Top 1 tại Agentic AI Build Week 2026](https://daihoc.fpt.edu.vn/hcm/sinh-vien-truong-dai-hoc-fpt-chinh-phuc-top-1-tai-agentic-ai-build-week-2026).
 12. AWS FCAJ. [Learning roadmap, mục Agentic Ordering for KFC Vietnam](https://awsfcaj.com/roadmap). Danh mục dự án công khai.
+13. Telegram — Bot API. https://core.telegram.org/bots/api

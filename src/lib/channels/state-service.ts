@@ -4,7 +4,10 @@ import type { ChannelRepository } from "@/lib/db/repositories/interfaces/channel
 import type { ChannelId, ComplianceEvent, ConversationState } from "./types";
 
 /** Trường worker được đổi: bước chốt đơn và các mốc tuân thủ (docs/compliance.md). */
-export type StateChangeField = "checkout" | "lastOrder" | "noticeShownAt" | "optedOutAt" | "humanRequestedAt" | "failedTurns" | "erasure" | "agentUsage";
+export type StateChangeField = "checkout" | "lastOrder" | "noticeShownAt" | "optedOutAt" | "humanRequestedAt" | "failedTurns" | "erasure" | "agentUsage" | "savedContact" | "lastTap" | "staffSilentNoticeAt";
+
+/** Số lần tiếp quản/trả lại giữ trong nhật ký của một hội thoại. */
+export const MAX_HANDOFF_EVENTS = 20;
 
 export class ChannelStateService {
   constructor(private repository: ChannelRepository, private now: () => Date = () => new Date()) {}
@@ -59,10 +62,29 @@ export class ChannelStateService {
    * Ghi một thay đổi (ví dụ bước chốt đơn) lên bản ghi mới nhất. Compare-and-set; nếu bản ghi vừa bị đổi
    * thì đọc lại, áp lại cùng thay đổi và thử một lần nữa (không ghi đè mode do nhân viên vừa đổi).
    */
-  async update(
+  update(
     channel: ChannelId,
     customerId: string,
     change: (current: ConversationState) => Partial<Pick<ConversationState, StateChangeField>>,
+  ): Promise<ConversationState> {
+    return this.write(channel, customerId, change);
+  }
+
+  /**
+   * Khách tự quay lại với bot khi nhân viên im lặng (C-WA-6c). Chỉ kết thúc đúng lần tiếp quản worker đang thấy
+   * (`takenOverAt`); nhân viên vừa trả lại hoặc tiếp quản lần mới thì trạng thái giữ nguyên.
+   */
+  releaseToBot(channel: ChannelId, customerId: string, takenOverAt: string | undefined): Promise<ConversationState> {
+    return this.write(channel, customerId, (current) => current.mode !== "HUMAN" || current.takenOverAt !== takenOverAt ? {} : {
+      mode: "AI", takenOverBy: undefined, takenOverAt: undefined, humanRequestedAt: undefined, staffSilentNoticeAt: undefined,
+      handoffEvents: [...(current.handoffEvents ?? []), { type: "RELEASE" as const, by: "customer", at: this.now().toISOString() }].slice(-MAX_HANDOFF_EVENTS),
+    });
+  }
+
+  private async write(
+    channel: ChannelId,
+    customerId: string,
+    change: (current: ConversationState) => Partial<ConversationState>,
   ): Promise<ConversationState> {
     for (let attempt = 0; ; attempt++) {
       const current = await this.repository.getConversationState(channel, customerId);

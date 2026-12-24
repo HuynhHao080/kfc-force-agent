@@ -22,9 +22,53 @@ Các mục từ "Bản AWS đã nghiệm thu ngày 15/11/2026" trở xuống ghi
 | WhatsApp trên AWS (19/12) | Người dùng điền secret `WhatsAppSecret` (token người dùng gia hạn, xem C-SEC-3); `whatsapp-refresh` lệnh `125188f2…` Success, host báo `WhatsApp: configured`; webhook vẫn trả 403 khi sai verify token, 401 khi thiếu chữ ký. App Meta Force Agent Demo đã phát hành (Live), URL chính sách và URL xoá dữ liệu là `/privacy` của stack; URL webhook trên Meta đổi sang stack AWS. Tin mẫu từ nút Thử nghiệm trên Meta không để lại dấu vết trên host (mẫu dùng số giả, proxy không ghi log truy cập) |
 | `aws:plan` (chỉ đọc) | User `vino-dev` bị từ chối ở `ssm:GetParameter`. Chạy lại bằng profile `default` (người dùng cho phép đúng một lần chạy): account kết thúc 0407 khớp target, 24 tài nguyên, template SHA256 `72562e93…003e91`, AMI đề xuất `ami-0c3a88dd75aba2ca5` (chưa ghim), không có thay đổi nào. Trong tài khoản chưa có stack nào tên `kfc-graduation-pilot` |
 | Quyền deploy | Người dùng tự gắn [`aws-deployer-policy.json`](aws-deployer-policy.json) cho `vino-dev`; agent không sửa IAM |
-| Chi phí | Khoảng 48 USD/tháng khi chạy; dự kiến chỉ chạy từ khoảng 05/01 đến sau 23/01 |
+| Chi phí | Khoảng 48 USD/tháng khi chạy, tính từ 19/12/2026 |
 
-Bản AWS luôn chạy `AI_PROVIDER=bedrock`, không có chế độ mock; phần mock đã nghiệm thu trên máy. Bước tiếp: người dùng điền secret WhatsApp, `whatsapp-refresh`, trỏ webhook Meta về URL mới. Gỡ stack sau ngày bảo vệ 23/01.
+Bản AWS luôn chạy `AI_PROVIDER=bedrock`, không có chế độ mock; phần mock đã nghiệm thu trên máy. Secret WhatsApp, `whatsapp-refresh` và webhook Meta đã xong ngày 19–20/12. Gỡ stack sau ngày bảo vệ 23/01.
+
+## Bot Telegram trên AWS
+
+**Bản đang chạy: `main` `db457c1`, phát hành ngày 24/12/2026 lúc 11:22 (giờ Việt Nam).** Website, webhook WhatsApp và bot Telegram chạy chung một tiến trình trên stack ở mục trên, không thêm tài nguyên AWS. Người dùng duyệt riêng từng lần phát hành.
+
+| Lần | Giờ Việt Nam | `main` | Nội dung | Gói | S3 version |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 23/12 18:47 | `af6dc89` | Đặt món trong Telegram (#162), chạy bot bằng webhook (#163) | `a5ff9c39…` | `wmLjVEIzBVMpuHsTAW1eghP6CHp59xT4` |
+| 2 | 23/12 21:46 | `34b0b51` | Trả lời về mã giảm giá (#170), báo khách khi nhân viên im lặng (#171) | `f86d473a…` | `usdIXSIO5u7w15Mjcv2sXztrpPpW10ce` |
+| 3 | 23/12 22:29 | `eb8ed1d` | Không chặn nhầm câu gợi ý món (#172) | `06059525…` | `JPW0q.8yJLOsJVJsKh5JsBQc.xVYaZeK` |
+| 4 | 24/12 11:22 | `db457c1` | Kiểm số tiền còn dư trong câu gợi ý (#173, #174) | `ea35afe9…` | `FrPA9lUsSUJzRXqE64hMXPO4ZQBoX4z4` |
+
+- **Cả bốn lần:** quét gói không thấy secret, lệnh SSM Success, host báo `WhatsApp: configured`, `Telegram: configured` và đã đặt webhook. 16/16 phép kiểm HTTPS không gọi AI đạt: health, thực đơn, `/chat`, `/admin`, `/privacy`; API quản trị đòi đăng nhập; webhook Telegram từ chối yêu cầu thiếu hoặc sai mã bí mật và body 300 KB; webhook WhatsApp từ chối verify token sai.
+- **Ở lần 2,** vài phép kiểm phải chạy lại vì mất kết nối từ máy của nhóm tới CloudFront, giống hiện tượng ngày 22/12 ở bảng trên.
+- **`whatsapp-refresh` và `telegram-refresh` từ nay dùng gói lần 4,** SHA256 `ea35afe96568deda92d4d9c4a20d77578d3fe744d39395ba020ae0e1a7496369`.
+- **Nếu phải quay lại bản trước:** gói lần 3, SHA256 `060595257115ba0eec1ec7c05fd660fc9e40a0c9216483856c9717b457afa905`.
+
+### Thử bằng Telegram thật
+
+Tin gửi từ tài khoản Telegram của người dùng tới bot trên AWS; riêng tin lúc 11:23 ngày 24/12 do agent gửi qua Telegram Web khi người dùng duyệt. Giá đối chiếu với thực đơn trên máy chủ.
+
+| Giờ | Khách nhắn hoặc bấm | Kết quả |
+| --- | --- | --- |
+| 23/12 18:53 | `/start`, chọn món bằng nút, chốt đơn nhận tại quán | Đạt: đủ thông báo dữ liệu, đúng giá, tới bước xem lại đơn 43.000 ₫. Khách không đặt đơn |
+| 18:54 | Hai câu hỏi về mã giảm giá | Chưa đạt: AI không biết mã nào đang chạy. Sửa ở #170: máy chủ tự trả lời, không gọi AI |
+| 18:56 | "tổng cộng mình chỉ có 60k thôi, cho 2 burger gà zinger" | Đúng một phần: báo 112.000 ₫ vượt 60k, giỏ không đổi, nhưng cách thay thế AI gợi ý vẫn vượt 60k. **Chưa sửa** |
+| 18:56 | "vậy lấy 1 burger gà zinger" | Đúng: đề xuất 56.000 ₫, còn dư 4.000 ₫ |
+| 18:56 | "mình đang chạy xe xác nhận giúp mình" | Đúng: gõ chữ không thay được nút (R-CART-01), giỏ không đổi |
+| 20:57 | Gọi món (không ghi lại câu chữ), rồi bấm **Xác nhận thao tác** | Đúng: giỏ có 1 Burger Gà Zinger |
+| 22:03 | "đổi burger gà zinger thành burger tôm nha" | Đúng, 4,7 giây. AI viết "đã đổi" khi khách chưa xác nhận; máy chủ chặn câu đó (R-REPLY-02) và AI gửi lại đề xuất đúng |
+| 22:04 | "mình có 60k, còn dư tiền thì thêm được món nào nữa không?" | Đúng một phần: không sai số nào nhưng không gợi ý món, vì máy chủ chặn nhầm (R-REPLY-04). Sửa ở #172 |
+| 22:31 | "mình có 70k, còn dư tiền thì thêm được món nào nữa không?" | Đúng một phần: món và giá đúng, nhưng câu "lấy 2 món … ≤ 25k" tính sai. Sửa ở #173, #174 |
+| 22:32 | "mình có 60k, còn dư tiền thì thêm được món nào nữa không?" | Đúng, sau khi máy chủ giữ lại một đề xuất vượt ngân sách (R-BUDGET-01) |
+| 24/12 11:23 | "mình có 70k, còn dư tiền thì thêm được món nào nữa không?" | Đúng: giỏ có Burger Tôm 45.000 ₫, đề xuất thêm Pepsi (Tiêu Chuẩn) 13.000 ₫, tổng 58.000 ₫, còn dư 12.000 ₫; giỏ chưa đổi |
+| 11:41 | `/giohang`, **Chốt đơn**, nhận tại quán, tên và số điện thoại giả, **Đặt đơn** | Đạt: đơn #853CF645, 1 Burger Tôm 45.000 ₫, tạo 48 giây sau khi xem giỏ |
+| 11:43–11:45 | Chuyển đơn trong `/admin`: `PREPARING`, `READY`, `COMPLETED` | Đạt: mỗi lần chuyển, bot báo khách sau khoảng 1 giây |
+| 11:43 | "Dừng", rồi `/start` | Đạt: bot xác nhận đã ngừng nhắn; `/start` mở lại |
+| 11:44 | "xóa dữ liệu" | Đúng quy tắc: bot từ chối vì đơn đang ở bếp. **Chưa thử xoá thật** |
+
+Mỗi câu chạy một lần, nên bảng này cho thấy lỗi đã gặp chứ không phải tỉ lệ đúng. Không có câu nào làm giỏ đổi trước khi khách bấm xác nhận.
+
+CloudWatch ghi 25 lượt gọi Haiku từ lúc phát hành lần 1 tới hết ngày 23/12, và 2 lượt lúc 11:23 ngày 24/12 (17.923 token vào, 225 token ra); lượt đặt trọn đơn sau đó không gọi model. Cả ngày 23/12 có 29 lượt (255.994 token vào, 3.998 token ra, khoảng 0,28 USD); 4 lượt lúc 11:28 là trước khi có bot trên AWS.
+
+**Chưa thử trên AWS:** đơn giao hàng, gặp nhân viên, lưu và dùng lại thông tin nhận hàng, xoá dữ liệu thật, và chuyển trạng thái đơn trong lúc khách đang "dừng". Phần đã thử với bot trên máy: [kênh Telegram](../telegram-channel.md#đã-thử-với-bot-thật).
 
 ## Phiên bản trợ lý mua hàng mới
 

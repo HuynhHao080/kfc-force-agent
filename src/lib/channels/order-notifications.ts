@@ -1,6 +1,7 @@
 import type { ChannelStateService } from "./state-service";
 import type { OutboundMessage } from "./types";
 import { orderCode } from "./checkout-flow";
+import { BUTTON, fitsButtonId } from "./messages";
 import { createOutboundGuard, type ChannelTransport } from "./outbound-guard";
 import type { OutboundPolicy } from "./whatsapp/config";
 import { maskChannelExternalId } from "./identity-display";
@@ -18,7 +19,7 @@ export interface OrderStatusUpdate {
   cancellationReason?: string;
 }
 
-export function orderStatusMessage(order: OrderStatusUpdate): OutboundMessage | null {
+export function orderStatusMessage(order: OrderStatusUpdate, channel: ChatAppChannel = "whatsapp"): OutboundMessage | null {
   const code = orderCode(order.id);
   const text = {
     PREPARING: `Đơn ${code} đang được chuẩn bị.`,
@@ -27,7 +28,12 @@ export function orderStatusMessage(order: OrderStatusUpdate): OutboundMessage | 
     COMPLETED: `Đơn ${code} đã hoàn tất. Cảm ơn bạn đã đặt món!`,
     CANCELLED: `Đơn ${code} đã bị huỷ${order.cancellationReason ? `: ${order.cancellationReason}` : "."}`,
   }[order.status];
-  return text ? { kind: "text", text } : null;
+  if (!text) return null;
+  // Khách quen đặt lại ngay từ tin này. Chỉ Telegram: WhatsApp chưa có luồng đặt món bằng nút.
+  const again = BUTTON.again(order.id);
+  if (order.status === "COMPLETED" && channel === "telegram" && fitsButtonId(again))
+    return { kind: "buttons", text, buttons: [{ id: again, title: "Đặt lại đơn này" }] };
+  return { kind: "text", text };
 }
 
 /**
@@ -45,7 +51,7 @@ export async function notifyOrderStatus(
 ): Promise<"sent" | "other_channel" | "no_message" | "outside_window" | "opted_out" | "blocked" | "failed"> {
   const channel = deps.channel ?? "whatsapp";
   if (channelOfCustomerId(order.userId) !== channel) return "other_channel";
-  const message = orderStatusMessage(order);
+  const message = orderStatusMessage(order, channel);
   if (!message) return "no_message";
   try {
     const state = await deps.states.get(channel, order.userId);

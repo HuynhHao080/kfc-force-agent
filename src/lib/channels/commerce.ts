@@ -1,4 +1,8 @@
 import type { PendingConfirmation } from "@/lib/agent/confirmation";
+import type { OrderStatus } from "@/lib/types/order";
+import type { Promotion } from "@/lib/types/promotion";
+import { DomainError } from "@/lib/domain-error";
+import { channelOfCustomerId } from "./channel-ids";
 
 export interface ChannelCartLine {
   name: string;
@@ -21,15 +25,34 @@ export interface ChannelQuote {
   shopRevision: string;
 }
 
+/** Đề xuất vừa lưu và tổng giỏ nếu khách xác nhận, hoặc lý do server từ chối (câu cho khách). */
+export type ProposalResult = { pending: PendingConfirmation; cartTotal: number } | { refused: string };
+
+/** Xem và chọn món bằng nút (Telegram). Chỉ đọc, trừ `propose`/`reduce`/`reorder`: ba hàm này lưu đề xuất chờ xác nhận, không đổi giỏ. */
+export interface ChannelBrowsePort {
+  /** Nhóm món còn món bán được, theo thứ tự của cửa hàng. */
+  menu(): Promise<{ id: string; name: string; items: { id: string; name: string; price: number; description?: string }[] }[]>;
+  propose(userId: string, items: { itemId: string; quantity: number }[]): Promise<ProposalResult>;
+  /** Bớt một dòng trong giỏ còn `keep` phần, 0 là bỏ cả dòng. */
+  reduce(userId: string, lineId: string, keep: number): Promise<ProposalResult>;
+  /** Đơn của chính khách, mới nhất trước. */
+  orders(userId: string, limit: number): Promise<{ id: string; status: OrderStatus; total: number; items: { name: string; quantity: number }[] }[]>;
+  reorder(userId: string, orderId: string): Promise<ProposalResult>;
+  /** Thông tin nhận hàng của một đơn, chỉ khi đơn là của khách này. */
+  orderContact(userId: string, orderId: string): Promise<{ customerName: string; phone: string; address?: string } | null>;
+}
+
 /**
  * Các thao tác giỏ/đơn mà kênh chat cần ngoài agent. Local và AWS đều dùng service của ứng dụng
  * (local JSON hoặc DynamoDB), cùng kiểm tra như web: chữ ký giỏ, điều kiện cửa hàng, idempotency.
  */
 export interface ChannelCommercePort {
   /** Giỏ hiện tại; null khi trống. */
-  cart(userId: string): Promise<{ lines: ChannelCartLine[]; subtotal: number } | null>;
+  cart(userId: string): Promise<{ lines: (ChannelCartLine & { id: string })[]; subtotal: number } | null>;
   /** Lời báo cho khách khi giỏ có món vừa hết hoặc đã ngừng bán (theo menu lúc này); undefined khi không có. */
   soldOut?(userId: string): Promise<string | undefined>;
+  /** Mã giảm giá đang chạy, để trả lời khi khách hỏi giữa lúc chốt đơn. Chỉ đọc. */
+  runningPromotions?(): Promise<Promotion[]>;
   pendingConfirmation(userId: string): Promise<PendingConfirmation | null>;
   /** Như DELETE /api/chat: chỉ bỏ đúng đề xuất khách đang thấy. */
   skipProposal(userId: string, confirmationId: string): Promise<"skipped" | "changed" | "none">;
@@ -43,10 +66,11 @@ export interface ChannelCommercePort {
   }): Promise<{ orderId: string; total: number; status: string }>;
   /** false khi chạy chế độ chuyển khách sang website KFC (không nhận đơn xuống bếp). */
   orderingEnabled(): boolean;
+  browse?: ChannelBrowsePort;
 }
 
 /** Cổng dùng service container của ứng dụng (nạp khi cần, không nạp lúc import). */
-export function servicesCommercePort(): ChannelCommercePort {
+export function servicesCommercePort(): ChannelCommercePort & { browse: ChannelBrowsePort } {
   const load = () => import("@/lib/agent/agent-core").then((module) => module.services);
   const pendingOf = async (userId: string) => {
     const services = await load();
@@ -65,18 +89,75 @@ export function servicesCommercePort(): ChannelCommercePort {
       ? soldOutNotice(unavailable, menu, "Giỏ có món chưa đặt được: ", "Bạn nhắn để bỏ hoặc đổi món đó, rồi bấm “Chốt đơn” lại nhé.")
       : undefined;
   };
+  /** Đề xuất nằm trong phiên chat của khách; khách bấm nút trước khi nhắn chữ thì chưa có phiên. */
+  const sessionIdOf = async (userId: string) => {
+    const { sessionService } = await load();
+    const active = await sessionService.getActiveSession(userId);
+    if (active) return active.id;
+    const now = new Date().toISOString();
+    const session = { id: `session_${Date.now()}_${userId}`, userId, platform: channelOfCustomerId(userId) ?? "web" as const, status: "ACTIVE" as const, createdAt: now, updatedAt: now };
+    await sessionService.createSession(session);
+    return session.id;
+  };
+  const propose: ChannelBrowsePort["propose"] = async (userId, items) => {
+    const { proposeMenuItems } = await import("@/lib/agent/agent-core");
+    return proposeMenuItems(userId, await sessionIdOf(userId), items);
+  };
+  const browse: ChannelBrowsePort = {
+    async menu() {
+      const { menuService } = await load();
+      const [categories, items] = await Promise.all([menuService.getActiveCategories(), menuService.getAvailableMenuItems()]);
+      return [...categories].sort((a, b) => a.displayOrder - b.displayOrder).flatMap((category) => {
+        const own = items.filter((item) => item.categoryId === category.id);
+        return own.length ? [{ id: category.id, name: category.name, items: own.map(({ id, name, price, description }) => ({ id, name, price, ...(description ? { description } : {}) })) }] : [];
+      });
+    },
+    propose,
+    async reduce(userId, lineId, keep) {
+      const { proposeCartReduction } = await import("@/lib/agent/agent-core");
+      return proposeCartReduction(userId, await sessionIdOf(userId), lineId, keep);
+    },
+    async orders(userId, limit) {
+      const { orderService } = await load();
+      const latest = [...await orderService.getUserOrders(userId)].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit);
+      return Promise.all(latest.map(async (order) => ({
+        id: order.id, status: order.status, total: order.total,
+        items: (await orderService.getOrderItems(order.id)).map((line) => ({ name: line.nameSnapshot, quantity: line.quantity })),
+      })));
+    },
+    async reorder(userId, orderId) {
+      try {
+        // Cùng kiểm tra với "đặt lại" trên web: đúng chủ đơn, giỏ đang trống, món còn bán. Giá lấy theo thực đơn hiện tại.
+        const { items } = await (await load()).reorderService.preview(userId, orderId);
+        return await propose(userId, items.map((line) => ({ itemId: line.menuItemId, quantity: line.quantity })));
+      } catch (error) {
+        if (!(error instanceof DomainError)) throw error;
+        return { refused: error.message };
+      }
+    },
+    async orderContact(userId, orderId) {
+      const order = await (await load()).orderService.getOrderById(orderId);
+      if (!order || order.userId !== userId || !order.customerName || !order.phone) return null;
+      const address = order.fulfillment === "delivery" && typeof order.shippingAddress?.address === "string" ? order.shippingAddress.address.trim() : "";
+      return { customerName: order.customerName, phone: order.phone, ...(address ? { address } : {}) };
+    },
+  };
   return {
+    browse,
     async cart(userId) {
       const view = await (await load()).cartService.getCartView(userId);
       if (!view?.items.length) return null;
       return {
-        lines: view.items.map((line) => ({ name: line.nameSnapshot, quantity: line.quantity, unitPrice: line.unitPrice })),
+        lines: view.items.map((line) => ({ id: line.id, name: line.nameSnapshot, quantity: line.quantity, unitPrice: line.unitPrice })),
         subtotal: view.cart.subtotal,
       };
     },
     async soldOut(userId) {
       const view = await (await load()).cartService.getCartView(userId);
       return view?.items.length ? soldOutIn(view) : undefined;
+    },
+    async runningPromotions() {
+      return (await load()).promotionService.running();
     },
     pendingConfirmation: pendingOf,
     async skipProposal(userId, confirmationId) {

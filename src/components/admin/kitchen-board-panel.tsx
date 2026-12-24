@@ -21,11 +21,14 @@ export function KitchenBoardPanel({ onExpired, onOpenOrder, onMenuChanged, locke
   onMenuChanged?: () => void;
 }) {
   const [fulfillment, setFulfillment] = useState<KitchenBoard["fulfillment"]>("all");
+  // Giữ cả tên: quán đã ẩn và hết đơn không còn trong danh sách, nhưng ô chọn vẫn phải ghi đúng bộ lọc đang dùng.
+  const [store, setStore] = useState<KitchenBoard["stores"][number]>({ id: "all", name: "" });
+  const [stores, setStores] = useState<KitchenBoard["stores"]>([]);
   const [orderSearch, setOrderSearch] = useState("");
   const [reload, setReload] = useState(0);
   const [state, setState] = useState<{
     key: string;
-    fulfillment: KitchenBoard["fulfillment"];
+    filter: string;
     board?: KitchenBoard;
     error?: string;
   }>();
@@ -37,7 +40,8 @@ export function KitchenBoardPanel({ onExpired, onOpenOrder, onMenuChanged, locke
   const acting = useRef(false);
   const generation = useRef(0);
   const readController = useRef<AbortController | null>(null);
-  const key = fulfillment + ":" + reload;
+  const filter = fulfillment + ":" + store.id;
+  const key = filter + ":" + reload;
   useEffect(() => {
     alive.current = true;
     const timer = window.setInterval(() => { if (!document.hidden) setClock(Date.now()); }, 60000);
@@ -56,9 +60,10 @@ export function KitchenBoardPanel({ onExpired, onOpenOrder, onMenuChanged, locke
       readController.current = request;
       const timeout = window.setTimeout(() => request.abort(), 20000);
       try {
-        const board = await api<KitchenBoard>("/api/admin/kitchen?fulfillment=" + fulfillment, { signal: request.signal });
+        const board = await api<KitchenBoard>("/api/admin/kitchen?fulfillment=" + fulfillment + "&store=" + encodeURIComponent(store.id), { signal: request.signal });
         if (active && version === generation.current) {
-          setState({ key, fulfillment, board });
+          setState({ key, filter, board });
+          setStores(board.stores);
           setClock(Date.now());
         }
       } catch (error) {
@@ -69,8 +74,8 @@ export function KitchenBoardPanel({ onExpired, onOpenOrder, onMenuChanged, locke
         } else {
           setState(current => ({
             key,
-            fulfillment,
-            board: current?.fulfillment === fulfillment ? current.board : undefined,
+            filter,
+            board: current?.filter === filter ? current.board : undefined,
             error: error instanceof Error ? error.message : "Chưa tải được bảng bếp.",
           }));
         }
@@ -104,11 +109,12 @@ export function KitchenBoardPanel({ onExpired, onOpenOrder, onMenuChanged, locke
       window.removeEventListener("focus", wake);
       document.removeEventListener("visibilitychange", wake);
     };
-  }, [fulfillment, key, onExpired]);
-  const board = state?.fulfillment === fulfillment ? state.board : undefined;
+  }, [fulfillment, store.id, filter, key, onExpired]);
+  const board = state?.filter === filter ? state.board : undefined;
   const error = state?.key === key ? state.error : undefined;
   const refreshing = state?.key !== key;
   const stale = !!board && (refreshing || !!error);
+  const storeOptions = ["all", "none"].includes(store.id) || stores.some(entry => entry.id === store.id) ? stores : [...stores, store];
   const orderQuery = orderSearch.trim().replace(/^#\s*/, "").toUpperCase();
   const visibleCards = (board?.cards ?? []).filter(card => shortOrderCode(card.id).includes(orderQuery));
   const advance = async (card: KitchenCard) => {
@@ -159,6 +165,19 @@ export function KitchenBoardPanel({ onExpired, onOpenOrder, onMenuChanged, locke
             <option value="all">Tất cả hình thức</option><option value="pickup">Nhận tại cửa hàng</option><option value="delivery">Giao hàng</option>
           </select>
         </label>
+        {(storeOptions.length > 0 || store.id !== "all") && <label className="kitchen-filter">Quán trên bảng bếp
+          <select value={store.id} disabled={busy || locked} onChange={event => {
+            const id = event.target.value;
+            setActionError("");
+            setNotice("");
+            setStore(storeOptions.find(entry => entry.id === id) ?? { id, name: "" });
+            setReload(value => value + 1);
+          }}>
+            <option value="all">Tất cả các quán</option>
+            {storeOptions.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+            <option value="none">Điểm nhận món chung</option>
+          </select>
+        </label>}
         <label className="kitchen-filter">Tìm mã đơn
           <input type="search" value={orderSearch} placeholder="Ví dụ #284A0868"
             onChange={event => setOrderSearch(event.target.value)}
@@ -195,6 +214,7 @@ export function KitchenBoardPanel({ onExpired, onOpenOrder, onMenuChanged, locke
               {!cards.length && <p className="kitchen-empty">Chưa có đơn ở bước này.</p>}
               {cards.map(card => <article className="kitchen-ticket" key={card.id} aria-label={"Đơn #" + shortOrderCode(card.id)}>
                 <div className="section-heading"><strong>#{shortOrderCode(card.id)}</strong><span className="small">{card.fulfillment === "delivery" ? "Giao hàng" : "Đến lấy"}</span></div>
+                {storeOptions.length > 0 && <p className="kitchen-store">{card.store?.name ?? "Điểm nhận món chung"}</p>}
                 <time dateTime={card.createdAt}>Từ lúc đặt: {clock ? Math.max(0, Math.floor((clock - Date.parse(card.createdAt)) / 60000)) : 0} phút</time>
                 <ul>{card.items.map(item => <li key={item.menuItemId}><b>{item.quantity}×</b><span>{item.name}</span></li>)}</ul>
                 {card.note && <p className="kitchen-note">Ghi chú: {card.note}</p>}

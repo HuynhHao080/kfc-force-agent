@@ -34,6 +34,7 @@ import { IMenuRepository } from "../interfaces/menu-repository.interface";
 import { CartRepository } from "../interfaces/cart-repository.interface";
 import { OrderRepository } from "../interfaces/order-repository.interface";
 import type { ChannelRepository } from "../interfaces/channel-repository.interface";
+import type { Store } from "@/lib/types/store";
 import type { ChannelId, ComplianceEvent, ConversationState } from "@/lib/channels/types";
 import { erasedOrder } from "@/lib/privacy/erasure";
 import { retentionTtl } from "@/lib/privacy/retention";
@@ -55,6 +56,7 @@ const TABLE = () => process.env.DYNAMODB_TABLE_NAME || "KfcForceAgent";
  *   sessions       PK = SESSION#<sessionId>    SK = METADATA | CONTEXT | MESSAGE#<messageId>
  *   user sessions  PK = USER#<userId>          SK = SESSION#<sessionId>
  *   menu           PK = MENU                   SK = CATEGORY#<id> | ITEM#<id> | ITEM#<catId>#<id>
+ *   demo stores    PK = STORES                 SK = <storeId>
  *   menu options   PK = MENU_ITEM#<itemId>     SK = OPTION#<optionId>
  *   option values  PK = OPTION#<optionId>      SK = VALUE#<valueId>
  *   bundles        PK = BUNDLE                 SK = <bundleId>
@@ -595,6 +597,23 @@ export class DynamoDBMenuRepository implements IMenuRepository {
     } catch (error) {
       if (error instanceof Error && error.name === "ConditionalCheckFailedException")
         throw new DomainError("SHOP_CHANGED", "Cấu hình cửa hàng đã thay đổi. Hãy tải lại.", 409);
+      throw error;
+    }
+  }
+  async getStores(): Promise<Store[]> {
+    const result = await getClient().send(new QueryCommand({ TableName: TABLE(), KeyConditionExpression: "PK = :pk",
+      ExpressionAttributeValues: { ":pk": "STORES" }, ConsistentRead: true, Limit: 200 }));
+    return stripKeysList<Store>(result.Items, ["PK", "SK"]);
+  }
+  async saveStore(store: Store, expectedRevision?: string) {
+    try {
+      await getClient().send(new PutCommand({ TableName: TABLE(), Item: withKeys(store, { PK: "STORES", SK: store.id }),
+        ConditionExpression: expectedRevision ? "#revision = :expected" : "attribute_not_exists(PK)",
+        ...(expectedRevision ? { ExpressionAttributeNames: { "#revision": "revision" }, ExpressionAttributeValues: { ":expected": expectedRevision } } : {}),
+      }));
+    } catch (error) {
+      if (error instanceof Error && error.name === "ConditionalCheckFailedException")
+        throw new DomainError("STORE_CHANGED", "Thông tin quán đã thay đổi. Hãy tải lại trước khi lưu.", 409);
       throw error;
     }
   }

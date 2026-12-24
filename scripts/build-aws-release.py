@@ -9,7 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / 'output/aws'
 FILES = ['Dockerfile', '.dockerignore', 'package.json', 'package-lock.json', 'next.config.ts',
          'tsconfig.json', 'postcss.config.mjs', 'eslint.config.mjs',
-         'infra/aws/release.sh', 'infra/aws/runtime-config.py', 'scripts/parse-kfc-menu.py']
+         'infra/aws/release.sh', 'infra/aws/runtime-config.py', 'infra/aws/telegram-webhook.py',
+         'scripts/parse-kfc-menu.py']
 ROOTS = ['src', 'public']
 
 def source_entries(root=None):

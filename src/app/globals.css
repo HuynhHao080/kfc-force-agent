@@ -2371,8 +2371,8 @@ dialog::backdrop {
 /* Kitchen dispatch: paper tickets, strong stage markers, no horizontal board scroll. */
 .kitchen-panel { margin-top: 28px; min-width: 0; }
 .kitchen-panel > .small { margin: 14px 0; line-height: 1.7; }
-.kitchen-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 14px; max-width: 570px; margin: 20px 0; }
-.kitchen-filter { display: grid; gap: 8px; min-width: 0; font-size: 12px; font-weight: 700; }
+.kitchen-filters { display: flex; flex-wrap: wrap; gap: 14px 20px; margin: 20px 0; }
+.kitchen-filter { display: grid; flex: 1 1 200px; gap: 8px; max-width: 280px; min-width: 0; font-size: 12px; font-weight: 700; }
 .kitchen-filter :is(select, input) { width: 100%; min-width: 0; min-height: 42px; border: 1px solid var(--line); border-radius: 10px; background: #fffdf9; padding: 9px; color: var(--ink); }
 .kitchen-preparation { margin: 20px 0; }
 .kitchen-preparation ul { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
@@ -2395,6 +2395,7 @@ dialog::backdrop {
 .kitchen-ticket { background: #fffdf9; padding: 16px 12px; margin-top: 12px; border-radius: 10px; box-shadow: 0 3px 8px #392b1510; min-width: 0; overflow-wrap: anywhere; }
 .kitchen-ticket .section-heading { align-items: start; gap: 6px; flex-wrap: wrap; }
 .kitchen-ticket .section-heading > strong { letter-spacing: .04em; font-size: 14px; }
+.kitchen-ticket .kitchen-store { margin: 4px 0; font-size: 12px; font-weight: 700; overflow-wrap: anywhere; }
 .kitchen-ticket time { color: var(--muted); font-size: 10px; }
 .kitchen-ticket ul { padding: 14px 0; margin: 10px 0; border-top: 1px dashed var(--line); border-bottom: 1px dashed var(--line); list-style: none; display: grid; gap: 10px; }
 .kitchen-ticket li { display: grid; grid-template-columns: 25px minmax(0, 1fr); gap: 5px; font-size: 12px; line-height: 1.5; }
@@ -2417,6 +2418,16 @@ dialog::backdrop {
 .shop-hours-row { display: grid; grid-template-columns: 100px 70px minmax(0,1fr) minmax(0,1fr); gap: 14px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .shop-hours-row > strong { font-size: 12px; }
 .shop-settings-panel .checkout-fields { margin: 22px 0; }
+.store-area h3, .store-form h3 { font-size: 15px; margin: 22px 0 10px; }
+.store-area ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.store-area li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 20px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.store-area li > div:first-child { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.store-area li p { margin: 6px 0 0; font-size: 13px; line-height: 1.6; }
+.store-hidden { display: inline-block; margin-left: 10px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 11px; }
+.store-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: start; }
+.stores-panel > .button.primary { margin-top: 20px; }
+.store-form { margin-top: 26px; border-top: 1px solid var(--line); }
+.store-form .field-error { color: #a40d2c; font-size: 12px; font-weight: 600; }
 @media(max-width:650px) { .shop-fields-grid { grid-template-columns: minmax(0,1fr); } .shop-hours-row { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; } .shop-public .section-heading, .shop-settings-panel .section-heading { align-items: start; flex-direction: column; gap: 14px; } }
 
 .order-feedback { border-top: 1px solid var(--line); margin-top: 22px; padding-top: 22px; }

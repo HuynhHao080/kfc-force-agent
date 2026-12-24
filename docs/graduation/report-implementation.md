@@ -1,6 +1,6 @@
 # Bản nháp chương 4: Cài đặt
 
-Bản nháp đối chiếu mã nguồn tại `c1018d9`, có thêm đường dẫn tới bằng chứng AWS ngày 19–20/12 và lần thử bot Telegram ngày 21/12. Mã nguồn, bản phát hành AWS và ảnh buổi bảo vệ được ghi theo từng mốc.
+Bản nháp đối chiếu mã nguồn tại `c1018d9`, có thêm đường dẫn tới bằng chứng AWS ngày 19–20/12 và các lần thử bot Telegram ngày 21–24/12. Mã nguồn, bản phát hành AWS và ảnh buổi bảo vệ được ghi theo từng mốc.
 
 Chương này mô tả hệ thống được cài đặt như thế nào. Thiết kế (use case, sơ đồ, luật) nằm ở chương 3; số liệu đánh giá nằm ở [chương 5](report-evaluation.md).
 
@@ -13,7 +13,7 @@ Chương này mô tả hệ thống được cài đặt như thế nào. Thiế
 | Kiểm tra dữ liệu vào | Zod 4 | Các tuyến ghi dữ liệu dùng schema. Các tool kiểm tham số và thực hiện kiểm tra nghiệp vụ ở server. |
 | Model ngôn ngữ | Claude Haiku 4.5 qua Amazon Bedrock (inference profile global, vùng Singapore) | Chọn bằng `AI_PROVIDER`: `mock` (mặc định, cho test và CI), `bedrock`, `local` (Ollama trên máy) |
 | Lưu trữ | File JSON cục bộ (`PERSISTENCE_DRIVER=local`) | Có thêm adapter DynamoDB nhưng bản chạy chính không dùng (mục 4.8) |
-| Kênh khách | Web dùng cho demo AWS. WhatsApp dùng Meta Cloud API. | Telegram chạy local. Đã kiểm thử offline và thử với bot thật dùng AI mock ngày 21/12. |
+| Kênh khách | Web chat, Telegram (Bot API), WhatsApp (Meta Cloud API) | Demo bằng bot Telegram trên AWS, web chat dự phòng. WhatsApp nhận được tin nhưng Meta chặn tin trả lời (chương 5 mục 5.9). |
 | Hạ tầng thử nghiệm | AWS: EC2, EBS, CloudFront, Secrets Manager, S3, SSM, khai báo bằng CloudFormation | Mục 4.9 |
 
 Đề tài **không huấn luyện hay tinh chỉnh** model: Haiku 4.5 là model huấn luyện sẵn của Anthropic, dùng nguyên bản qua Bedrock. Khả năng thao tác với hệ thống đến từ prompt, các tool theo kênh, từ vựng và luật server do đề tài xây dựng (mục 4.4).
@@ -41,7 +41,7 @@ Quy ước: chú thích, tài liệu và thông báo cho khách viết tiếng V
 
 - **Danh tính khách.** Lần đầu vào, server cấp cookie phiên khách (`HttpOnly`). Mọi API của khách đọc danh tính từ cookie này, không tin `userId` do client gửi; request đổi dữ liệu phải cùng nguồn (kiểm `Origin`) và nếu có header `X-KFC-Owner` thì phải khớp người đang đăng nhập. Khách có thể đăng ký tài khoản để giữ địa chỉ, món yêu thích và lịch sử đơn.
 - **Thực đơn.** Lấy từ snapshot thực đơn KFC trong repo (`src/lib/catalog/kfc-menu.snapshot.json`, giá demo); bản chạy trên AWS ngày 19/12/2026 trả về 101 món. Món hết hàng được cập nhật ngay cho mọi kênh; agent không được đề xuất món đang hết (luật R-SOLDOUT-01).
-- **Web chat** (`/chat`), WhatsApp và Telegram dùng chung `ChatService` và nghiệp vụ giỏ, xác nhận, đặt đơn. Mỗi kênh có cách hiển thị và quy tắc giao tiếp riêng. Web chat là kênh demo trên AWS.
+- **Web chat** (`/chat`), WhatsApp và Telegram dùng chung `ChatService` và nghiệp vụ giỏ, xác nhận, đặt đơn. Mỗi kênh có cách hiển thị và quy tắc giao tiếp riêng. Kênh demo khi bảo vệ là bot Telegram trên AWS; web chat là kênh dự phòng.
 - **Chức năng phụ:** sổ địa chỉ, món yêu thích, đặt lại đơn cũ, mã giảm giá, đánh giá đơn đã xong.
 
 ## 4.4 Agent và tool
@@ -142,9 +142,11 @@ Khi Meta báo token hết hạn (lỗi 190), ứng dụng không thử lại vô
 
 ### Telegram
 
-Poller local chuyển update của Bot API đến `/api/channels/telegram/webhook`. Tuyến này kiểm header secret và dùng `update_id` để nhận biết update trùng. Chỉ cuộc trò chuyện riêng đi vào worker. Khách được gắn mã `tg_…` từ chat ID và nhập riêng số liên hệ khi chốt đơn. Nhánh gửi tin vẫn qua Outbound Guard và allowlist của Telegram. Giới hạn 24 giờ ở phần trên áp dụng cho WhatsApp.
+Kênh Telegram được thêm ngày 21/12 và chạy trên AWS từ ngày 23/12. Telegram gọi webhook `/api/channels/telegram/webhook`; trên máy local, một poller lấy update rồi chuyển tới đúng webhook đó. Tuyến này so header bí mật trước khi đọc nội dung và dùng `update_id` để bỏ update trùng. Chỉ cuộc trò chuyện riêng đi vào worker. Khách được gắn mã `tg_…` (HMAC của chat ID) và nhập riêng số liên hệ khi chốt đơn. Từ hàng đợi trở đi, tin đi qua các bước như WhatsApp ở trên, với allowlist riêng; giới hạn 24 giờ ở bước 6 chỉ áp dụng cho WhatsApp.
 
-Ngày 21/12, nhóm thử bot Telegram thật trên máy local với commit `c2f7539` và AI mock. Kết quả ghi nhận một đơn nhận tại quán, ba thông báo trạng thái và thao tác nhân viên tiếp quản rồi trả lại AI. Lượt này chưa thử đơn giao hàng, lệnh dừng hoặc xoá dữ liệu, và Haiku thật trên Telegram. [Kết quả thử bot](../telegram-channel.md)
+Khách Telegram đặt được trọn đơn chỉ bằng nút (`browse-flow.ts`, `checkout-flow.ts`): xem thực đơn theo nhóm, chọn món và số lượng, đặt lại đơn cũ, dùng lại thông tin nhận hàng đã lưu. Chọn món bằng nút cũng chỉ tạo đề xuất, nên vẫn qua cùng luật và nút **Xác nhận thao tác**. Câu hỏi về mã giảm giá do server trả lời, không gọi model.
+
+Nhóm đã thử với bot thật: trên máy với model giả (đơn nhận tại quán ngày 21/12; đơn giao hàng và nhân viên tiếp quản ngày 23/12), rồi trên AWS (23–24/12), nơi một đơn nhận tại quán đi trọn tới khi hoàn tất. Kết quả ở [chương 5 mục 5.9](report-evaluation.md#59-nghiệm-thu-trên-aws), số thao tác so với web ở [mục 5.14](report-evaluation.md#514-đặt-món-trong-telegram-so-với-trên-web), từng việc đã thử ở [kênh Telegram](../telegram-channel.md#đã-thử-với-bot-thật).
 
 ## 4.7 Quản trị và vận hành
 
@@ -161,7 +163,7 @@ Bản chạy chính lưu toàn bộ dữ liệu trong một file JSON (`store.js
 
 Vì vậy hệ thống được thiết kế cho **một tiến trình**: không chạy nhiều bản cùng lúc trên cùng dữ liệu. Ngân sách lượt gọi Bedrock và hàng đợi WhatsApp cũng nằm trong tiến trình đó. Repo có adapter DynamoDB (`dynamodb-repository.ts`, cùng script tạo bảng và test riêng) cho hướng mở rộng nhiều tiến trình, nhưng chưa được nghiệm thu giao dịch tương đương và bản AWS không dùng nó.
 
-Có script sao lưu và khôi phục dữ liệu demo (`data:backup`, `data:verify`, `data:restore`). Hội thoại WhatsApp cũ hơn 90 ngày được xoá tự động trong tiến trình (`CHANNEL_PURGE_AUTO=1`).
+Có script sao lưu và khôi phục dữ liệu demo (`data:backup`, `data:verify`, `data:restore`). Hội thoại WhatsApp và Telegram cũ hơn 90 ngày được xoá tự động trong tiến trình (`CHANNEL_PURGE_AUTO=1`).
 
 ## 4.9 Triển khai trên AWS
 
@@ -172,7 +174,7 @@ Template `infra/aws/stack.json` khai báo 24 tài nguyên ở vùng Singapore:
 | Mạng | VPC, subnet, internet gateway, bảng định tuyến, security group chỉ mở cho dải IP của CloudFront |
 | Máy chủ | EC2 `t3.medium` (Amazon Linux 2023, AMI chỉ định khi tạo stack), Elastic IP, IAM role theo nhóm quyền: gọi Haiku 4.5, đọc secret của stack, đọc gói phát hành S3 và quản lý máy qua SSM |
 | Dữ liệu | Ổ EBS 20 GiB mã hoá, giữ lại khi xoá hoặc thay máy |
-| Bí mật | 6 secret trong Secrets Manager: mật khẩu quản trị, khoá phiên, khoá băm mã khách, khoá xác thực CloudFront với máy chủ, verify token và cấu hình WhatsApp |
+| Bí mật | 6 secret trong Secrets Manager: mật khẩu quản trị, khoá phiên, khoá băm mã khách, khoá xác thực CloudFront với máy chủ, verify token và cấu hình hai kênh WhatsApp, Telegram |
 | Phân phối | CloudFront phía trước, S3 chứa gói mã phát hành |
 
 **Quy trình phát hành** (`scripts/aws-deploy.cjs`, mỗi bước ghi cần người phụ trách duyệt):
@@ -182,13 +184,13 @@ Template `infra/aws/stack.json` khai báo 24 tài nguyên ở vùng Singapore:
 3. `execute`: chạy change set sau khi kiểm lại đúng template và tham số đã duyệt.
 4. Đóng gói mã nguồn (`build-aws-release.py`): gói có checksum từng file, không chứa `.env` hay dữ liệu.
 5. `release`: tải gói lên S3, gửi lệnh qua SSM. Trên máy chủ, `release.sh` kiểm ổ dữ liệu đúng là ổ EBS của stack, build image Docker, chạy container mới và gọi `/api/health`; không khoẻ thì khởi động lại container cũ.
-6. `whatsapp-refresh`: nạp lại cấu hình WhatsApp từ secret mà không build lại; host kiểm đủ trường trước khi dừng container.
+6. `whatsapp-refresh`, `telegram-refresh`: nạp lại cấu hình của kênh từ secret mà không build lại; host kiểm đủ trường trước khi dừng container.
 
 Bản pilot được cấu hình `AI_PROVIDER=bedrock` và `WHATSAPP_ENV=test`. Trình duyệt vào CloudFront bằng HTTPS. CloudFront kết nối HTTP tới origin trong thiết kế pilot. Origin giới hạn theo dải IP CloudFront và kiểm tra header dành riêng cho distribution.
 
 **Trình tự đối chiếu bản demo.** Vĩ ghi commit Git lúc đóng gói, SHA-256 của gói và S3 VersionId vào hồ sơ phát hành. Manifest của gói liệt kê hash từng file, còn commit Git lấy từ checkout lúc đóng gói. Trên host, đối chiếu SHA-256 đó với `/etc/kfc/release-sha` và image đang dùng cho `kfc-app`. `/api/health` xác nhận ứng dụng phản hồi và provider được cấu hình. Để xác nhận Haiku 4.5 đã thực sự xử lý yêu cầu, ghi lại tên model và thời điểm lượt thử từ CloudWatch.
 
-**Trạng thái** (chi tiết ở [AWS readiness](aws-readiness.md) và [chương 5 mục 5.9](report-evaluation.md#59-nghiệm-thu-trên-aws)): stack tạo ngày 19/12/2026, đã nghiệm thu đường web (trang công khai, chặn truy cập, hội thoại Haiku có xác nhận, đặt đơn). WhatsApp đã cấu hình và app Meta đã phát hành. Ngày 20/12 tin WhatsApp thật tới AWS và agent trả lời đúng, nhưng Meta chặn tin trả lời (lỗi 131031) vì trang quản lý tài sản doanh nghiệp bị hạn chế; demo dùng web chat. Bảng bếp trên AWS: một đơn thử đi đủ bốn trạng thái (19–20/12). Chi phí chạy stack khoảng 48 USD mỗi tháng; dự kiến gỡ sau ngày bảo vệ.
+**Trạng thái** (chi tiết ở [AWS readiness](aws-readiness.md) và [chương 5 mục 5.9](report-evaluation.md#59-nghiệm-thu-trên-aws)): stack tạo ngày 19/12/2026, đã nghiệm thu đường web (trang công khai, chặn truy cập, hội thoại Haiku có xác nhận, đặt đơn). WhatsApp đã cấu hình và app Meta đã phát hành. Ngày 20/12 tin WhatsApp thật tới AWS và agent trả lời đúng, nhưng Meta chặn tin trả lời (lỗi 131031) vì trang quản lý tài sản doanh nghiệp bị hạn chế. Bot Telegram chạy trên cùng stack từ ngày 23/12 và là kênh demo; ngày 24/12 một đơn nhận tại quán đi trọn trong chat. Bảng bếp trên AWS: một đơn thử đi đủ bốn trạng thái (19–20/12). Chi phí chạy stack khoảng 48 USD mỗi tháng; dự kiến gỡ sau ngày bảo vệ.
 
 ## 4.10 Kiểm thử tự động
 
@@ -198,6 +200,7 @@ Bản pilot được cấu hình `AI_PROVIDER=bedrock` và `WHATSAPP_ENV=test`. 
 
 Theo đề cương, ảnh phải chụp từ bản chạy thật và không lộ token, mật khẩu hay số điện thoại thật:
 
+- [ ] Bot Telegram trên AWS: đề xuất chờ xác nhận, bản xem lại đơn, tin có mã đơn và ba tin báo trạng thái (che tên và số điện thoại).
 - [ ] Web chat trên AWS: đề xuất chờ xác nhận, giỏ sau khi xác nhận, hộp Chốt đơn, mã đơn và trạng thái đơn.
 - [ ] Trang quản trị: Bảng bếp có đơn vừa đặt.
 - [ ] Bằng chứng WhatsApp (ngày 20/12): tab Hội thoại có tin khách gửi từ WhatsApp và câu trả lời của AI (số đã che); dòng thông báo trạng thái của Meta với lỗi 131031 ở trang Thử nghiệm API (che số và mã tin).
@@ -207,7 +210,7 @@ Theo đề cương, ảnh phải chụp từ bản chạy thật và không lộ
 ## 4.12 Giới hạn của bản cài đặt
 
 - Một tiến trình, dữ liệu JSON và khoá trong bộ nhớ; chưa thử tải.
-- Hàng đợi WhatsApp trong tiến trình: tắt tiến trình khi còn tin chờ gộp thì mất các tin đó.
+- Hàng đợi của WhatsApp và Telegram nằm trong tiến trình: tắt tiến trình khi còn tin chờ gộp thì mất các tin đó.
 - Không có thanh toán trực tuyến, không nối POS; giá là giá demo.
 - Bản AWS dùng tạm token người dùng gia hạn khoảng 60 ngày thay cho System User token (mục C-SEC-3 trong [bảng tuân thủ](../compliance.md)).
 - Không có WAF phía trước CloudFront; ghi là giới hạn kèm các lớp bảo vệ thay thế.

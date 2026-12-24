@@ -23,6 +23,13 @@ export const createOrderSchema = z
     promotionRevision: z.string().uuid().optional(),
     confirm: z.literal(true, { error: "Vui lòng xác nhận đơn hàng." }),
     shopRevision: shopRevisionSchema.optional(),
+    // Quán khách đã chọn và phiên bản khách đã xem (R-STORE-01). Tên và địa chỉ quán luôn do máy chủ đọc lại.
+    storeId: z.string().uuid().optional(),
+    storeRevision: z.string().uuid().optional(),
+  })
+  .refine((data) => !!data.storeId === !!data.storeRevision, {
+    message: "Vui lòng chọn lại quán trước khi đặt đơn.",
+    path: ["storeId"],
   })
   .refine((data) => !!data.promotionCode === !!data.promotionRevision, {
     message: "Vui lòng áp dụng mã giảm giá trước khi đặt đơn.",

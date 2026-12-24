@@ -2962,3 +2962,330 @@ test("114 R-BUDGET-01: equal contributions, or an unclear repeat, are not one to
   ]), user(), "ngân sách tụi mình: mình 100k, bạn mình 100k, lấy pepsi đại cho cả nhóm");
   assert.equal(result.requiresConfirmation, true);
 });
+
+test("115 R-CHECKOUT-04: which discount codes run is answered by the server; a message that also orders still goes to the model", async () => {
+  const day = 86400000, now = Date.now();
+  await services.promotionService.save({ code: "HOI10", title: "Thử hỏi mã", discountType: "percent", value: 10, minimumSubtotal: 0, maxDiscount: 0, isActive: true,
+    startsAt: new Date(now - day).toISOString(), endsAt: new Date(now + day).toISOString() });
+  // scripted([]) fails the turn if the model is called at all.
+  const listed = await turn(scripted([]), user(), "mình muốn xem mã giảm giá");
+  assert.match(listed.reply.normalize("NFC"), /- HOI10 \(Thử hỏi mã\): giảm 10%, tới /);
+  assert.deepEqual(turnLog()[0].steps, [{ actor: "server", kind: "direct_reply", ok: true }]);
+  assert.equal(turnLog()[0].cart, "unchanged");
+  let asked = 0;
+  await turn(scripted([() => { asked++; return text("Bạn muốn lấy pepsi cỡ nào nè?"); }]), user(), "cho mình pepsi, có mã giảm giá không");
+  assert.equal(asked, 1);
+});
+
+// Telegram on AWS, 23/12 (sentence 5): "mình có 60k, còn dư tiền thì thêm được món nào nữa không?" with Burger Tôm in the
+// cart or just proposed. A correct answer was held back twice: the check did not know the cart total.
+const LEFTOVER = {
+  catalog: [
+    { id: "bt", name: "Burger Tôm", price: 45000, available: true }, { id: "bz", name: "Burger Gà Zinger", price: 56000, available: true },
+    { id: "pt", name: "Pepsi (Tiêu Chuẩn)", price: 13000, available: true }, { id: "ct", name: "Cơm trắng", price: 12000, available: true },
+    { id: "kv", name: "Khoai Tây Chiên (Vừa)", price: 20000, available: true }, { id: "by", name: "Burger Gà Yo", price: 30000, available: true },
+  ],
+  lookedUp: true, brandRestricted: true, budgetVnd: 60000, activeBudgetVnd: 60000,
+};
+const inCart = { ...LEFTOVER, proposalPending: false, cartItems: ["Burger Tôm"], cartTotal: 45000 };
+const swapped = { ...LEFTOVER, proposalPending: true, proposedThisTurn: true, cartItems: ["Burger Gà Zinger"], cartTotal: 56000, proposalTotal: 45000,
+  proposalItems: ["Burger Gà Zinger", "Burger Tôm"], proposalSummary: ["Xoá Burger Gà Zinger", "Thêm 1 × Burger Tôm: 45.000 ₫"] };
+
+test("116 R-REPLY-01: the money left is checked against the cart total the server knows, even when several items are listed", () => {
+  const allowed = [
+    ["Giỏ có Burger Tôm 45.000 ₫, bạn còn dư 15.000 ₫. Bạn thêm được:\n- Pepsi (Tiêu Chuẩn): 13.000 ₫\n- Cơm trắng: 12.000 ₫", inCart],
+    ["Bạn còn dư 15.000 ₫. Bạn muốn thêm món nào?\n- Pepsi (Tiêu Chuẩn): 13.000 ₫\n- Cơm trắng: 12.000 ₫", inCart],
+    ["Bạn thêm được:\n- Pepsi (Tiêu Chuẩn): 13.000 ₫ (còn dư 2.000 ₫)\n- Cơm trắng: 12.000 ₫ (còn dư 3.000 ₫)", inCart],
+    // After a proposal the money left is what remains once the customer confirms it, not what the cart leaves now.
+    ["Mình đã chuẩn bị đổi sang Burger Tôm 45.000 ₫, còn dư 15.000 ₫. Bạn thêm món nào nữa?\n- Pepsi (Tiêu Chuẩn): 13.000 ₫\n- Cơm trắng: 12.000 ₫", swapped],
+  ];
+  for (const [reply, evidence] of allowed) {
+    const result = checkReply(reply, evidence);
+    assert.equal(result.ok, true, `${reply}\n→ ${result.problems.join(" ")}`);
+  }
+  const wrong = [
+    ["Bạn còn dư 20.000 ₫. Bạn muốn thêm món nào?\n- Pepsi (Tiêu Chuẩn): 13.000 ₫\n- Cơm trắng: 12.000 ₫", inCart],
+    ["Bạn thêm được:\n- Pepsi (Tiêu Chuẩn): 13.000 ₫ (còn dư 5.000 ₫)\n- Cơm trắng: 12.000 ₫ (còn dư 3.000 ₫)", inCart],
+    ["Thêm Pepsi (Tiêu Chuẩn) 13.000 ₫ hoặc Cơm trắng 12.000 ₫ thì bạn còn dư 15.000 ₫.", inCart],          // the item costs money
+    ["Thêm Pepsi (Tiêu Chuẩn) 13.000 ₫. Thêm nữa Cơm trắng 12.000 ₫ thì còn dư 3.000 ₫.", inCart],          // both together do not fit
+    ["Mình đã chuẩn bị đổi sang Burger Tôm 45.000 ₫, còn dư 4.000 ₫. Bạn thêm món nào nữa?\n- Pepsi (Tiêu Chuẩn): 13.000 ₫\n- Cơm trắng: 12.000 ₫", swapped],
+    ["Bạn còn dư 15.000 ₫. Bạn muốn thêm món nào?\n- Pepsi (Tiêu Chuẩn): 13.000 ₫\n- Cơm trắng: 12.000 ₫", { ...inCart, cartTotal: undefined }], // total unknown
+    ["Bạn còn dư 15.000 ₫. Bạn muốn thêm món nào?\n- Pepsi (Tiêu Chuẩn): 13.000 ₫\n- Cơm trắng: 12.000 ₫", { ...inCart, cartTotal: 75000 }],     // already over budget
+  ];
+  for (const [reply, evidence] of wrong) {
+    const result = checkReply(reply, evidence);
+    assert.equal(result.ok, false, reply);
+    assert.ok(result.codes.includes("R-REPLY-01"), `${reply} → ${result.codes}`);
+  }
+  assert.match(checkReply(wrong[0][0], inCart).problems.join(" "), /còn dư theo ngân sách khách và giá thực đơn là 15\.000 ₫/, "the model is told the right amount");
+});
+
+test("117 R-REPLY-04: a proposal may come with suggestions for the money left; the proposal itself must still be described", () => {
+  const allowed = [
+    "Mình đã chuẩn bị đổi sang Burger Tôm 45.000 ₫, còn dư 15.000 ₫. Bạn thêm được một trong các món này:\n- Pepsi (Tiêu Chuẩn): 13.000 ₫\n- Cơm trắng: 12.000 ₫",
+    "Mình đề xuất đổi sang Burger Tôm, bạn bấm “Xác nhận thao tác” nhé. Còn 15.000 ₫, bạn có thể chọn thêm Pepsi (Tiêu Chuẩn) hoặc Cơm trắng.",
+    "Mình đề xuất đổi sang Burger Tôm.\nGợi ý thêm:\n- Pepsi (Tiêu Chuẩn): 13.000 ₫\nBạn bấm “Xác nhận thao tác” nhé.",
+  ];
+  for (const reply of allowed) {
+    const result = checkReply(reply, swapped);
+    assert.equal(result.ok, true, `${reply}\n→ ${result.problems.join(" ")}`);
+  }
+  const wrong = [
+    "Mình gợi ý thêm:\n- Pepsi (Tiêu Chuẩn): 13.000 ₫\nBạn bấm “Xác nhận thao tác” nhé.",                                   // the button does something else
+    "Mình gợi ý Burger Tôm và Pepsi (Tiêu Chuẩn). Bạn bấm “Xác nhận thao tác” nhé.",                                      // one set, only half proposed
+    "Mình đề xuất đổi sang Burger Tôm. Bạn có thể thêm Pepsi (Tiêu Chuẩn), bấm “Xác nhận thao tác” là được.",              // the button does not add it
+    "Mình đề xuất đổi sang Burger Tôm. Mình đề xuất thêm Pepsi (Tiêu Chuẩn).",                                             // a stated change
+    "Mình đề xuất đổi sang Burger Tôm. Mình chọn thêm Pepsi (Tiêu Chuẩn) cho bạn.",                                        // the bot says it did it
+    "Mình đề xuất đổi sang Burger Tôm. Đã chọn thêm:\n- Pepsi (Tiêu Chuẩn): 13.000 ₫",
+    "Mình đề xuất đổi sang Burger Tôm. Bạn có thể xem:\nGiỏ sẽ có:\n- Burger Tôm: 45.000 ₫\n- Pepsi (Tiêu Chuẩn): 13.000 ₫", // the cart after the change
+    "Mình đề xuất đổi sang Burger Tôm. Bạn thêm được:\n- Pepsi (Tiêu Chuẩn): 13.000 ₫\nMón kèm trong đề xuất là Cơm trắng.",  // the list has ended
+  ];
+  for (const reply of wrong) {
+    const result = checkReply(reply, swapped);
+    assert.equal(result.ok, false, reply);
+    assert.ok(result.codes.includes("R-REPLY-04"), `${reply} → ${result.codes}`);
+  }
+  // 15.000 ₫ left: a 20.000 ₫ side does not fit, and the model is told which one and how much is left.
+  const dear = checkReply("Mình đề xuất đổi sang Burger Tôm. Bạn có thể chọn thêm:\n- Pepsi (Tiêu Chuẩn): 13.000 ₫\n- Khoai Tây Chiên (Vừa): 20.000 ₫", swapped);
+  assert.deepEqual(dear.codes, ["R-REPLY-04"]);
+  assert.match(dear.problems.join(" "), /Khoai Tây Chiên \(Vừa\).*15\.000 ₫/);
+  assert.doesNotMatch(dear.problems.join(" "), /Pepsi/);
+  const two = checkReply("Mình đề xuất đổi sang Burger Tôm. Bạn có thể thêm 2 Pepsi (Tiêu Chuẩn).", swapped);
+  assert.deepEqual(two.codes, ["R-REPLY-04"], "two of them cost 26.000 ₫");
+  // A sold-out item or a wrong price is caught in a suggestion as anywhere else.
+  const gone = { ...swapped, catalog: swapped.catalog.map((item) => (item.id === "pt" ? { ...item, available: false } : item)) };
+  assert.deepEqual(checkReply(allowed[1], gone).codes, ["R-REPLY-01"]);
+  assert.deepEqual(checkReply(allowed[0].replace("13.000", "10.000"), swapped).codes, ["R-REPLY-01"]);
+});
+
+test("118 sentence 5 end to end: the correct suggestion reaches the customer on the first try, before and after confirming", async () => {
+  const [zinger, shrimp, pepsi, rice] = await Promise.all(["Burger Gà Zinger", "Burger Tôm", "Pepsi (Tiêu Chuẩn)", "Cơm trắng"].map(catalogItem));
+  const budget = shrimp.price + 15000, left = vnd(15000);
+  const list = `- ${pepsi.name}: ${vnd(pepsi.price)}\n- ${rice.name}: ${vnd(rice.price)}`;
+
+  const undecided = user();
+  await services.cartService.addMenuItem(undecided, zinger, 1);
+  let shown;
+  const first = scripted([
+    tool("propose_cart_change", { changes: [{ action: "remove", item_id: zinger.id }, { action: "add", item_id: shrimp.id, quantity: 1 }] }),
+    (messages) => { shown = lastToolResult(messages); return text(`Mình đề xuất đổi sang ${shrimp.name} ${vnd(shrimp.price)}, còn dư ${left}. Bạn thêm được một trong các món này:\n${list}`); },
+  ]);
+  const before = await turn(first, undecided, `mình có ${budget / 1000}k, đổi burger gà zinger thành burger tôm, còn dư thì thêm được món nào nữa`, { platform: "whatsapp" });
+  assert.equal(first.calls.length, 2, "no rewrite was asked for");
+  assert.match(before.reply.normalize("NFC"), /Pepsi \(Tiêu Chuẩn\)[\s\S]*Cơm trắng/);
+  assert.equal(before.requiresConfirmation, true);
+  assert.deepEqual(Object.keys(shown).sort(), ["blocked", "items", "note", "status", "summary"], "the total is for the check, the model's tool result is unchanged");
+  assert.deepEqual((await services.cartService.getCartView(undecided)).items.map((line) => line.menuItemId), [zinger.id], "nothing changes before the button");
+
+  const decided = user();
+  await services.cartService.addMenuItem(decided, shrimp, 1);
+  const second = scripted([
+    tool("search_menu", { query: "món thêm", max_price: 15000 }),
+    text(`Giỏ có ${shrimp.name} ${vnd(shrimp.price)}, bạn còn dư ${left}. Bạn thêm được:\n${list}`),
+  ]);
+  const after = await turn(second, decided, `mình có ${budget / 1000}k, còn dư tiền thì thêm được món nào nữa không?`, { platform: "whatsapp" });
+  assert.equal(second.calls.length, 2, "no rewrite was asked for");
+  assert.match(after.reply.normalize("NFC").replace(/\s/g, " "), /còn dư 15\.000 ₫/);
+  assert.equal(after.requiresConfirmation, false);
+});
+
+// Telegram on AWS, 23/12 22:32 (sentence 5 again, after #172). What Haiku wrote, word for word: two wrong or unchecked sums.
+const SIDES = "- Pepsi (Tiêu Chuẩn): 13.000 ₫\n- Khoai Tây Nghiền (Vừa): 13.000 ₫\n- 1 Bắp Cải Trộn (Vừa): 13.000 ₫";
+const withSides = (evidence) => ({ ...evidence, budgetVnd: 70000, activeBudgetVnd: 70000, catalog: [...evidence.catalog,
+  { id: "kn", name: "Khoai Tây Nghiền (Vừa)", price: 13000, available: true }, { id: "bc", name: "1 Bắp Cải Trộn (Vừa)", price: 13000, available: true }] });
+const shrimpCart = withSides(inCart);                                                                    // 70.000 − 45.000 = 25.000 ₫ left
+const zingerCart = withSides({ ...inCart, cartItems: ["Burger Gà Zinger"], cartTotal: 56000 });         // 70.000 − 56.000 = 14.000 ₫ left
+
+test("119 R-REPLY-01: \"25k còn dư\" is checked like \"còn dư 25k\"", () => {
+  const allowed = [
+    [`Với 70k, bạn có 25k còn dư. Mình gợi ý thêm:\n${SIDES}`, shrimpCart],
+    [`Với 25.000 ₫ còn lại, bạn thêm được:\n${SIDES}`, shrimpCart],
+    [`Bạn có 14k còn dư. Bạn thêm được:\n${SIDES}`, zingerCart],
+    ["Thêm Pepsi (Tiêu Chuẩn) thì bạn có 12.000 ₫ còn dư.", shrimpCart],
+    // Punctuation or a second amount after the words: the first amount is a price or a total, not the money left.
+    [`Tổng giỏ 45.000 ₫, còn dư 25.000 ₫. Bạn thêm được:\n${SIDES}`, shrimpCart],
+    ["Burger Tôm 45.000 ₫ còn dư 25.000 ₫.", shrimpCart],
+    ["Giỏ đang 45.000 ₫, còn lại bạn muốn thêm món nào?", shrimpCart],
+    // An empty cart leaves the whole budget.
+    [`Bạn có 70k còn lại. Bạn thêm được:\n- Pepsi (Tiêu Chuẩn): 13.000 ₫ (57.000 ₫ còn dư)\n- Cơm trắng: 12.000 ₫ (58.000 ₫ còn dư)`, withSides({ ...LEFTOVER, proposalPending: false, cartItems: [], cartTotal: 0 })],
+  ];
+  for (const [reply, evidence] of allowed) {
+    const result = checkReply(reply, evidence);
+    assert.equal(result.ok, true, `${reply}\n→ ${result.problems.join(" ")}`);
+  }
+  const wrong = [
+    [`Với 70k, bạn có 25k còn dư. Mình gợi ý thêm:\n${SIDES}`, zingerCart],
+    [`Với 25.000 ₫ còn lại, bạn thêm được:\n${SIDES}`, zingerCart],
+    ["Thêm Pepsi (Tiêu Chuẩn) thì bạn có 25.000 ₫ còn dư.", shrimpCart],
+    [`Bạn có 60k còn lại. Bạn thêm được:\n- Pepsi (Tiêu Chuẩn): 13.000 ₫`, withSides({ ...LEFTOVER, proposalPending: false, cartItems: [], cartTotal: 0 })],
+  ];
+  for (const [reply, evidence] of wrong) {
+    const result = checkReply(reply, evidence);
+    assert.deepEqual(result.codes, ["R-REPLY-01"], `${reply} → ${result.problems.join(" ")}`);
+  }
+  assert.match(checkReply(...wrong[0]).problems.join(" "), /còn dư theo ngân sách khách và giá thực đơn là 14\.000 ₫/, "the model is told the right amount");
+});
+
+test("120 R-REPLY-01: \"take 2 of these\" must fit the amount stated and the money left", () => {
+  const pick = (line, list = SIDES) => `Bạn còn dư 25.000 ₫. Bạn thêm được:\n${list}\n\n${line}`;
+  const cheaper = `${SIDES}\n- Cơm trắng: 12.000 ₫`;
+  for (const [reply, evidence] of [
+    [pick("Hoặc lấy 2 món nào đó từ danh sách trên (tổng ≤ 25k). Bạn chọn cái nào?", cheaper), shrimpCart],   // 12.000 + 13.000 fits
+    [pick("Lấy 1 món trong danh sách nhé."), shrimpCart],
+    [pick("Lấy 2 món thì tổng 26.000 ₫, vượt ngân sách 1.000 ₫."), shrimpCart],                                // says it does not fit
+    [pick("Bạn muốn lấy 2 món thì cần thêm tiền, vì tổng hơn 25.000 ₫."), shrimpCart],
+    ["Bạn muốn lấy 2 món nào nè?", shrimpCart],                                                                // no list to add up
+    [`Bạn lấy 2 món thì mỗi món 13.000 ₫:\n${SIDES}`, { ...shrimpCart, budgetVnd: undefined, activeBudgetVnd: undefined }], // a price each, no budget
+  ]) {
+    const result = checkReply(reply, evidence);
+    assert.equal(result.ok, true, `${reply}\n→ ${result.problems.join(" ")}`);
+  }
+  for (const [reply, evidence] of [
+    [pick("Hoặc lấy 2 món nào đó từ danh sách trên (tổng ≤ 25k). Bạn chọn cái nào?"), shrimpCart],
+    [pick("Lấy hai món cũng được nhé."), shrimpCart],                                                     // no amount stated: the money left decides
+    [pick("Bạn lấy 3 món dưới 30k cũng được."), { ...shrimpCart, budgetVnd: undefined, activeBudgetVnd: undefined }], // no budget: the stated amount decides
+    [`Bạn lấy được 2 món trong các món này:\n${SIDES}`, shrimpCart],                                           // the offer comes before the list
+  ]) {
+    const result = checkReply(reply, evidence);
+    assert.deepEqual(result.codes, ["R-REPLY-01"], `${reply} → ${result.problems.join(" ")}`);
+  }
+  assert.match(checkReply(pick("Hoặc lấy 2 món (tổng ≤ 25k)."), shrimpCart).problems.join(" "), /26\.000 ₫.*25\.000 ₫/);
+});
+
+test("121 the reply seen on AWS is sent back once with the right sums; the corrected one reaches the customer", async () => {
+  const [zinger, pepsi, rice] = await Promise.all(["Burger Gà Zinger", "Pepsi (Tiêu Chuẩn)", "Cơm trắng"].map(catalogItem));
+  const userId = user();
+  await services.cartService.addMenuItem(userId, zinger, 1);
+  const budget = zinger.price + 14000;
+  const model = scripted([
+    tool("search_menu", { query: "món thêm", max_price: 25000 }),
+    text(`Với ${budget / 1000}k, bạn có 25k còn dư. Mình gợi ý thêm:\n${SIDES}\n\nHoặc lấy 2 món nào đó từ danh sách trên (tổng ≤ 25k). Bạn chọn cái nào?`),
+    (messages) => {
+      const asked = JSON.stringify(messages.at(-1).content).replace(/ /g, " ");
+      assert.match(asked, /còn dư theo ngân sách khách và giá thực đơn là 14\.000 ₫/);
+      assert.match(asked, /26\.000 ₫/);
+      return text(`Bạn còn dư 14.000 ₫, đủ thêm một món:\n- ${pepsi.name}: ${vnd(pepsi.price)}\n- ${rice.name}: ${vnd(rice.price)}\nBạn chọn món nào?`);
+    },
+  ]);
+  const result = await turn(model, userId, `mình có ${budget / 1000}k, còn dư tiền thì thêm được món nào nữa không?`, { platform: "whatsapp" });
+  assert.equal(model.calls.length, 3);
+  assert.match(result.reply.normalize("NFC"), /còn dư 14\.000 ₫/);
+  assert.doesNotMatch(result.reply.normalize("NFC"), /25k|2 món/);
+  assert.equal(result.requiresConfirmation, false);
+});
+
+// Review of #173 (Hào, 23/12): zero was read on one side of "còn dư" only, and "lấy 2 món" added up every list in the reply.
+const spent = { ...shrimpCart, budgetVnd: 45000, activeBudgetVnd: 45000 };                              // 45.000 − 45.000 = 0 ₫ left
+
+test("122 R-REPLY-01: nothing left is an amount too, before and after \"còn dư\"", () => {
+  for (const reply of ["Tổng giỏ 45.000 ₫ còn dư 0 ₫.", "Giỏ 45.000 ₫, bạn còn dư 0đ.", "Bạn có 0 ₫ còn dư.", "Bạn có 0đ còn lại.", "Bạn có 0k còn dư.", "Bạn còn dư 0k."]) {
+    const right = checkReply(reply, spent);
+    assert.equal(right.ok, true, `${reply}\n→ ${right.problems.join(" ")}`);
+    const wrong = checkReply(reply, shrimpCart);
+    assert.deepEqual(wrong.codes, ["R-REPLY-01"], `${reply} with 25.000 ₫ left → ${wrong.problems.join(" ")}`);
+    assert.match(wrong.problems.join(" "), /còn dư theo ngân sách khách và giá thực đơn là 25\.000 ₫/);
+  }
+});
+
+test("123 R-REPLY-01: an amount written without a space (\"10.000đ\") is checked like \"10.000 ₫\"", () => {
+  const cases = [
+    ["Burger Tôm giá 45.000đ nhé.", "Burger Tôm giá 10.000đ nhé."],
+    ["- Burger Tôm: 45.000đ", "- Burger Tôm: 40.000đ"],
+    ["Burger Tôm 45.000vnđ, Pepsi (Tiêu Chuẩn) 13.000VND.", "Burger Tôm 45.000vnđ, Pepsi (Tiêu Chuẩn) 10.000VND."],
+    ["- Burger Tôm: 45.000đ\n- Pepsi (Tiêu Chuẩn): 13.000đ\nTổng: 58.000đ", "- Burger Tôm: 45.000đ\n- Pepsi (Tiêu Chuẩn): 13.000đ\nTổng: 50.000đ"],
+    ["Bạn còn dư 25.000đ.", "Bạn còn dư 20.000đ."],
+    ["Bạn có 25.000đồng còn dư.", "Bạn có 20.000đồng còn dư."],
+  ];
+  for (const [right, wrong] of cases) {
+    const allowed = checkReply(right, shrimpCart);
+    assert.equal(allowed.ok, true, `${right}\n→ ${allowed.problems.join(" ")}`);
+    const blocked = checkReply(wrong, shrimpCart);
+    assert.deepEqual(blocked.codes, ["R-REPLY-01"], `${wrong} → ${blocked.problems.join(" ")}`);
+  }
+  assert.deepEqual(checkClarification("Bạn muốn món khoảng 40.000đ không?", { catalog: shrimpCart.catalog }).codes, ["R-REPLY-06"], "a clarifying question states no amount");
+  // The space is only for reading: a reply of the longest allowed length is not pushed over the limit by it.
+  const longest = "Burger Tôm: 45.000đ. ".repeat(80).slice(0, 1500).trimEnd();
+  assert.doesNotMatch(checkReply(longest, shrimpCart).problems.join(" "), /dài quá/);
+});
+
+test("124 R-REPLY-01: \"take 2 of these\" is added up over the list it points to, not over every list in the reply", () => {
+  const rice = "- Cơm trắng: 12.000 ₫", offer = "Bạn có thể lấy 2 món từ danh sách trên, tổng không quá 25k.";
+  const twoSides = "- Khoai Tây Nghiền (Vừa): 13.000 ₫\n- 1 Bắp Cải Trộn (Vừa): 13.000 ₫";
+  const riceInCart = { ...shrimpCart, budgetVnd: 82000, activeBudgetVnd: 82000, cartItems: ["Burger Tôm", "Cơm trắng"], cartTotal: 57000 };
+  for (const [reply, evidence = shrimpCart] of [
+    [`${SIDES}\n\n${offer}\n\nMón khác:\n${rice}`],
+    [`${SIDES}\n${offer}\n${rice}`],
+    [`${SIDES}\n- Hoặc lấy 2 món từ danh sách trên (tổng ≤ 25k)\n\nMón khác:\n${rice}`],                         // the offer is a bullet itself
+    [`${rice}\nCòn đây là các món kèm, bạn xem nhé.\n${SIDES}\n${offer}`],                                        // the cheaper list comes first
+    [`${rice}\n- Pepsi (Tiêu Chuẩn): 13.000 ₫\nHoặc bạn lấy 2 món (tổng ≤ 25k):\n${twoSides}`],                   // the colon points down
+    [`Bạn lấy được 2 món (tổng ≤ 25k) nhé.\n${SIDES}`],                                                          // the only list is below
+    [`${SIDES}\nBạn có thể lấy 2 món sau khi xác nhận, tổng không quá 25k.`],                                     // "sau" is a time here: the only list is above
+    // What is in the cart is not on offer, whether it is listed apart or in the same list.
+    [`Giỏ của bạn:\n- 1 × Burger Tôm: 45.000 ₫\nBạn lấy thêm 2 món nữa (tổng ≤ 25k) nhé.\n${SIDES}`],
+    [`Giỏ của bạn:\n- Burger Tôm: 45.000 ₫\n${rice}\nBạn thêm được:\n${SIDES}\n${offer}`, riceInCart],
+    [`- Pepsi (Tiêu Chuẩn) 13.000 ₫ + Khoai Tây Nghiền (Vừa) 13.000 ₫\n- 1 Bắp Cải Trộn (Vừa): 13.000 ₫\n${offer}`], // two items on one line
+  ]) {
+    const result = checkReply(reply, evidence);
+    assert.deepEqual(result.codes, ["R-REPLY-01"], `${reply}\n→ ${result.problems.join(" ")}`);
+    assert.match(result.problems.join(" "), /26\.000 ₫.*25\.000 ₫/);
+  }
+  for (const reply of [
+    // A blank line or a heading does not end a list.
+    `Nước:\n- Pepsi (Tiêu Chuẩn): 13.000 ₫\n\nMón kèm:\n- Khoai Tây Nghiền (Vừa): 13.000 ₫\n${rice}\n\n${offer}`,
+    `${rice}\n\nMón kèm\n${SIDES}\n\n${offer}`,
+    `${rice}\nMón kèm dưới 15k:\n${SIDES}\n\n${offer}`,
+    // The list it points to fits; the other one does not matter.
+    `${SIDES}\nBạn lấy được 2 món dưới đây, tổng 25k nhé.\n${rice}\n- Pepsi (Tiêu Chuẩn): 13.000 ₫`,
+    `${rice}\n- Pepsi (Tiêu Chuẩn): 13.000 ₫\n${offer}\nMón khác:\n${twoSides}`,
+    `${rice}\nCòn đây là các món kèm, bạn xem nhé.\n${SIDES}\nBạn lấy 2 món từ hai danh sách trên, tổng 25k nhé.`,   // both lists
+    `Giỏ của bạn:\n- 1 × Burger Tôm: 45.000 ₫\nBạn lấy thêm 2 món nữa được nhé.\n${rice}\n- Pepsi (Tiêu Chuẩn): 13.000 ₫`,
+  ]) {
+    const result = checkReply(reply, shrimpCart);
+    assert.equal(result.ok, true, `${reply}\n→ ${result.problems.join(" ")}`);
+  }
+});
+
+test("125 R-REPLY-01: a lead-in or a question that names no product is not read as one; invented products still are", () => {
+  const chat = { catalog: shrimpCart.catalog, lookedUp: true, brandRestricted: true };
+  const list = "- Pepsi (Tiêu Chuẩn): 13.000 ₫\n- Cơm trắng: 12.000 ₫";
+  // The first six are what Haiku wrote in earlier paid runs; 46 of 897 such replies were held back by this rule alone.
+  for (const leadIn of ["Mình gợi ý 3 món ăn vặt ngon dưới 40k cho bạn:", "Mình gợi ý 2 phương án cho 4 người với 300k:", "Mình gợi ý vài phương án:", "Mình gợi ý vài cái:",
+    "Mình gợi ý vài combo hợp lý:", "Gợi ý theo ngân sách của bạn:", "Bạn chọn được:", "Bạn có thể chọn 1 trong 2 món:", "Bạn có thể chọn một trong hai món sau:", "Bạn có thể chọn món vừa tiền:",
+    "Bạn thử một trong các món này nhé:", "Chọn 1 món trong danh sách:"]) {
+    const result = checkReply(`${leadIn}\n${list}`, chat);
+    assert.equal(result.ok, true, `${leadIn} → ${result.problems.join(" ")}`);
+  }
+  const plans = checkReply("Mình gợi ý 2 phương án cho bạn:\n\nPhương án 1 (tiết kiệm):\n- Burger Tôm: 45.000 ₫\n\nPhương án 2 (no hơn):\n- Burger Gà Zinger: 56.000 ₫", chat);
+  assert.equal(plans.ok, true, `headings between the lead-in and the bullets → ${plans.problems.join(" ")}`);
+  for (const reply of ["Bạn chọn cỡ nào cho 2 ly?", "Bạn chọn cỡ nào cho 2 Pepsi?", "Bạn chọn cỡ nào cho khoai tây nghiền?", "Bạn chọn burger nào?", "Bạn chọn cái nào trong 4 lựa chọn trên nhé?",
+    "Bạn có thể chọn nhận tại quán.", "Bạn thử nói lại tên món giúp mình nhé.", "Bạn có thể chọn cỡ lớn hơn.", "Bạn có thể chọn món nào cũng được.", "Bạn có thể lấy 2 phần.",
+    "Bạn thử kiểm tra lại giỏ nhé.", "Chọn xong bạn bấm “Xác nhận thao tác” nhé.", "Bạn có thể thử burger khác nhé."]) {
+    const result = checkReply(reply, chat);
+    assert.equal(result.ok, true, `${reply} → ${result.problems.join(" ")}`);
+  }
+  for (const reply of ["Bạn có thể chọn trà đào.", "Bạn thử trà sữa trân châu nhé.", "Gợi ý 2 bánh flan.", "Bạn thử kem dâu nhé.", "Bạn có thể chọn một món cà phê.", "Bạn có thể lấy trà đá.",
+    "Bạn thử trà nhé.",                                                    // "trà" is not the "tra" of "kiểm tra"
+    "Bạn chọn trà sữa nào?", "Bạn có thể chọn 1 trong 2 món: trà đào, nước ép.", "Bạn có thể chọn 2 phần nước cam.",
+    "Bạn có thể chọn burger khoai tây.",                                   // real menu words, no such product
+    `Bạn có thể chọn trà sữa:\n${list}`,                                   // the lead-in itself names one
+    "Bạn có thể chọn 1 trong 2 món:\n- Trà đào\n- Nước ép",                // the list does
+    "Bạn có thể chọn 1 trong 2 món:\nTrà đào\nNước ép"]) {                 // a list without bullets
+    const result = checkReply(reply, chat);
+    assert.deepEqual(result.codes, ["R-REPLY-01"], `${reply} → ${result.problems.join(" ")}`);
+  }
+  // A kind of food that is on the menu may be offered by its general name, unless all of it is sold out.
+  const noRice = { ...chat, catalog: chat.catalog.map((item) => (item.id === "ct" ? { ...item, available: false } : item)) };
+  assert.equal(checkReply("Bạn thử cơm được không?", chat).ok, true);
+  assert.deepEqual(checkReply("Bạn thử cơm được không?", noRice).codes, ["R-REPLY-01"]);
+});
+
+test("126 a correct list under \"Bạn chọn được:\" reaches a chat customer on the first try", async () => {
+  const [pepsi, rice] = await Promise.all(["Pepsi (Tiêu Chuẩn)", "Cơm trắng"].map(catalogItem));
+  const model = scripted([
+    tool("search_menu", { query: "món rẻ", max_price: 15000 }),
+    text(`Bạn chọn được:\n- ${pepsi.name}: ${vnd(pepsi.price)}\n- ${rice.name}: ${vnd(rice.price)}`),
+  ]);
+  const result = await turn(model, user(), "có món nào dưới 15k không", { platform: "whatsapp" });
+  assert.equal(model.calls.length, 2, "no rewrite was asked for");
+  assert.match(result.reply.normalize("NFC"), /Bạn chọn được:[\s\S]*Cơm trắng/);
+});
