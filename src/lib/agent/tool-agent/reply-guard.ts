@@ -175,6 +175,15 @@ const LIST_WORDS = new Set(("cac loai mon phan va hoac hay voi kem them co cho b
   "doi xoa thanh khoi gio hang toan bo " +
   // Run 6: "- Hay giảm Combo Cơm Gà Rán Solo từ 2 xuống 1", "- Hoặc lấy …" suggest a change, not a product.
   "lay giam tang bot tu xuong len so luong").split(" "));
+/**
+ * Words that say how to choose, not what, as written with accents so that a homograph stays a product: "của" is not "cua",
+ * "kiểm tra" is not "trà". An offer made of these, numbers and LIST_WORDS names no product ("Bạn có thể chọn nhận tại quán").
+ */
+const CHOICE_WORDS = new Set(("được cũng thì trong trên dưới sau này đây bên vài mấy hơn rẻ nhỏ vừa túi tiền giá ngân danh sách theo của " +
+  "phương án lựa chọn gợi ý lại tên nói nhắn xem mã tìm giúp kiểm tra xong trước ngay luôn bấm nút xác nhận thao tác " +
+  "tại quán giao tận nơi đơn chỉ không").split(" "));
+/** "3 món ăn vặt dưới 40k", "vài combo hợp lý", "1 trong 2 phương án" (as written): several choices, then words describing them. */
+const SEVERAL_CHOICES = /^(?:(?:1|một) trong )?(?:một (?:số|vài)|vài|mấy|các|những|hai|ba|bốn|năm|[2-9]|\d{2,}) (?:món|combo|phương án|lựa chọn|đồ ăn|đồ uống)(?: |$)/;
 /** Folded first words that make a bullet a sentence or an option, never a product name ("- Giữ phương án 1",
  *  "- Hay đổi sang combo", "- Nếu bạn muốn…"). Words that can introduce an invented item ("thêm", "thử", "chọn") are not here. */
 const SENTENCE_OPENERS = new Set("giu hay hoac neu muon xem bam goi hoi lien van dung khong de ban minh tiep vui".split(" "));
@@ -312,8 +321,8 @@ function offeredLists(lines: string[], names: NamedItem[], isOffered: (item: Nam
   return lists.filter((list) => list.prices.size);
 }
 
-/** Extract the noun phrase of a direct recommendation for a single item. */
-function singleOffer(sentence: string): string | undefined {
+/** The noun phrase of a direct recommendation for a single item: folded without its quantity and price, and all its words as written. */
+function singleOffer(sentence: string): { head: string; words: string[] } | undefined {
   const offered = PRODUCT_OFFER.exec(normalizeVietnamese(sentence))?.[1];
   if (!offered || /\b(?:hay|hoac|va|neu|khi|de)\b/.test(offered)) return undefined;
   const head = offered
@@ -321,8 +330,22 @@ function singleOffer(sentence: string): string | undefined {
     .replace(/^(?:mon|phan) /, "")
     .replace(/\s+(?:(?:voi )?gia|chi|cung gia)\b.*$/, "")
     .replace(/\s+(?:nhe ban|nha ban|nhe|nha|duoc khong|khong)\s*$/, "");
-  return head && head.split(" ").length <= 7 ? head : undefined;
+  if (!head || head.split(" ").length > 7) return undefined;
+  const written = sentence.normalize("NFC").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => normalizeVietnamese(word));
+  return { head, words: written.slice(-offered.split(" ").length) };
 }
+
+/** Whether bullets follow, right away or under headings ("Phương án 1 (tiết kiệm):"). */
+function bulletsFollow(rest: string): boolean {
+  const first = rest.split("\n").find((line) => line.trim() && !line.trimEnd().endsWith(":"));
+  return first !== undefined && BULLET.test(first);
+}
+
+const isListWord = (folded: string) => LIST_WORDS.has(folded) || /^(?:tuong|tu|gan|giong)$/.test(folded);
+/** What an offer names, folded: "combo gà cho 2 người" → ["combo ga"], "món nào cũng được" → []. */
+const namedParts = (words: string[]) => words
+  .map((word) => (CHOICE_WORDS.has(word) || /^\d+k?$/.test(word) || isListWord(normalizeVietnamese(word)) ? "|" : normalizeVietnamese(word)))
+  .join(" ").split("|").map((part) => part.trim()).filter(Boolean);
 
 const MAX_CLARIFICATION_CHARS = 300;
 
@@ -431,6 +454,8 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
   const sentences = text.split(SENTENCE_BOUNDARY);
   const offeredNames = new Set(evidence.catalog.flatMap(({ name, category }) =>
     [name, name.replace(/\([^)]*\)/g, ""), category ?? ""].map(normalizeVietnamese)));
+  const onSale = evidence.catalog.filter(({ available }) => available).flatMap(({ name, category }) => [name, category ?? ""])
+    .map((name) => ` ${normalizeVietnamese(name)} `);
   for (const sentence of sentences) {
     const original = " " + normalizeVietnamese(separateNumbers(sentence)) + " ";
     const at = text.indexOf(sentence, cursor);
@@ -445,10 +470,16 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
       if (!suggested) claimedIds.push(item.id);
       else suggestions.push({ id: item.id, cost: item.price * (quantityJustBefore(original.slice(hits[index - 1]?.end ?? 0, start)) ?? 1) });
     });
-    const offer = evidence.brandRestricted && singleOffer(sentence);
-    if (offer && !hits.length && !offeredNames.has(offer) &&
-        !offer.split(" ").every((word) => LIST_WORDS.has(word) || /^(?:tuong|tu|gan|giong)$/.test(word)))
-      fail("R-REPLY-01", "Món được gợi ý chưa khớp với thực đơn. Dùng tên có trong kết quả search_menu hoặc hỏi lại khách.");
+    const offer = evidence.brandRestricted && !hits.length ? singleOffer(sentence) : undefined;
+    if (offer && !offeredNames.has(offer.head)) {
+      const leadIn = sentence.trimEnd().endsWith(":"), listed = leadIn && bulletsFollow(text.slice(cursor));
+      // Bullets are checked one by one below, so the line above them may describe several choices freely ("3 món ăn vặt ngon dưới 40k:").
+      // Other lines are not checked, so a lead-in above those keeps to plain list words. Anything else named must be on sale.
+      const known = listed && SEVERAL_CHOICES.test(offer.words.join(" ")) ? true
+        : leadIn && !listed ? offer.head.split(" ").every(isListWord)
+        : namedParts(offer.words).every((part) => onSale.some((name) => name.includes(` ${part} `)));
+      if (!known) fail("R-REPLY-01", "Món được gợi ý chưa khớp với thực đơn. Dùng tên có trong kết quả search_menu hoặc hỏi lại khách.");
+    }
     hits.forEach((hit, index) => {
       const before = original.slice(0, hit.at).trim();
       const after = original.slice(hit.end, hits[index + 1]?.at ?? Infinity);

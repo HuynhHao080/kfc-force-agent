@@ -3244,3 +3244,48 @@ test("124 R-REPLY-01: \"take 2 of these\" is added up over the list it points to
     assert.equal(result.ok, true, `${reply}\n→ ${result.problems.join(" ")}`);
   }
 });
+
+test("125 R-REPLY-01: a lead-in or a question that names no product is not read as one; invented products still are", () => {
+  const chat = { catalog: shrimpCart.catalog, lookedUp: true, brandRestricted: true };
+  const list = "- Pepsi (Tiêu Chuẩn): 13.000 ₫\n- Cơm trắng: 12.000 ₫";
+  // The first six are what Haiku wrote in earlier paid runs; 46 of 897 such replies were held back by this rule alone.
+  for (const leadIn of ["Mình gợi ý 3 món ăn vặt ngon dưới 40k cho bạn:", "Mình gợi ý 2 phương án cho 4 người với 300k:", "Mình gợi ý vài phương án:", "Mình gợi ý vài cái:",
+    "Mình gợi ý vài combo hợp lý:", "Gợi ý theo ngân sách của bạn:", "Bạn chọn được:", "Bạn có thể chọn 1 trong 2 món:", "Bạn có thể chọn một trong hai món sau:", "Bạn có thể chọn món vừa tiền:",
+    "Bạn thử một trong các món này nhé:", "Chọn 1 món trong danh sách:"]) {
+    const result = checkReply(`${leadIn}\n${list}`, chat);
+    assert.equal(result.ok, true, `${leadIn} → ${result.problems.join(" ")}`);
+  }
+  const plans = checkReply("Mình gợi ý 2 phương án cho bạn:\n\nPhương án 1 (tiết kiệm):\n- Burger Tôm: 45.000 ₫\n\nPhương án 2 (no hơn):\n- Burger Gà Zinger: 56.000 ₫", chat);
+  assert.equal(plans.ok, true, `headings between the lead-in and the bullets → ${plans.problems.join(" ")}`);
+  for (const reply of ["Bạn chọn cỡ nào cho 2 ly?", "Bạn chọn cỡ nào cho 2 Pepsi?", "Bạn chọn cỡ nào cho khoai tây nghiền?", "Bạn chọn burger nào?", "Bạn chọn cái nào trong 4 lựa chọn trên nhé?",
+    "Bạn có thể chọn nhận tại quán.", "Bạn thử nói lại tên món giúp mình nhé.", "Bạn có thể chọn cỡ lớn hơn.", "Bạn có thể chọn món nào cũng được.", "Bạn có thể lấy 2 phần.",
+    "Bạn thử kiểm tra lại giỏ nhé.", "Chọn xong bạn bấm “Xác nhận thao tác” nhé.", "Bạn có thể thử burger khác nhé."]) {
+    const result = checkReply(reply, chat);
+    assert.equal(result.ok, true, `${reply} → ${result.problems.join(" ")}`);
+  }
+  for (const reply of ["Bạn có thể chọn trà đào.", "Bạn thử trà sữa trân châu nhé.", "Gợi ý 2 bánh flan.", "Bạn thử kem dâu nhé.", "Bạn có thể chọn một món cà phê.", "Bạn có thể lấy trà đá.",
+    "Bạn thử trà nhé.",                                                    // "trà" is not the "tra" of "kiểm tra"
+    "Bạn chọn trà sữa nào?", "Bạn có thể chọn 1 trong 2 món: trà đào, nước ép.", "Bạn có thể chọn 2 phần nước cam.",
+    "Bạn có thể chọn burger khoai tây.",                                   // real menu words, no such product
+    `Bạn có thể chọn trà sữa:\n${list}`,                                   // the lead-in itself names one
+    "Bạn có thể chọn 1 trong 2 món:\n- Trà đào\n- Nước ép",                // the list does
+    "Bạn có thể chọn 1 trong 2 món:\nTrà đào\nNước ép"]) {                 // a list without bullets
+    const result = checkReply(reply, chat);
+    assert.deepEqual(result.codes, ["R-REPLY-01"], `${reply} → ${result.problems.join(" ")}`);
+  }
+  // A kind of food that is on the menu may be offered by its general name, unless all of it is sold out.
+  const noRice = { ...chat, catalog: chat.catalog.map((item) => (item.id === "ct" ? { ...item, available: false } : item)) };
+  assert.equal(checkReply("Bạn thử cơm được không?", chat).ok, true);
+  assert.deepEqual(checkReply("Bạn thử cơm được không?", noRice).codes, ["R-REPLY-01"]);
+});
+
+test("126 a correct list under \"Bạn chọn được:\" reaches a chat customer on the first try", async () => {
+  const [pepsi, rice] = await Promise.all(["Pepsi (Tiêu Chuẩn)", "Cơm trắng"].map(catalogItem));
+  const model = scripted([
+    tool("search_menu", { query: "món rẻ", max_price: 15000 }),
+    text(`Bạn chọn được:\n- ${pepsi.name}: ${vnd(pepsi.price)}\n- ${rice.name}: ${vnd(rice.price)}`),
+  ]);
+  const result = await turn(model, user(), "có món nào dưới 15k không", { platform: "whatsapp" });
+  assert.equal(model.calls.length, 2, "no rewrite was asked for");
+  assert.match(result.reply.normalize("NFC"), /Bạn chọn được:[\s\S]*Cơm trắng/);
+});
