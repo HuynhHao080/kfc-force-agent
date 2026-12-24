@@ -294,6 +294,18 @@ test("15 the store's address changes after the review: the customer sees the new
   assert.equal((await vy.orders())[0].store.address, "Số 99 đường Mới");
 });
 
+test("15b a review sent again after the store changed is a new review: its button orders at once", async () => {
+  const { "Quán demo A": a } = await openStores(storeInput("Quán demo A"), storeInput("Quán demo B"));
+  const vy = customer(700000415);
+  await reviewAt(vy, "Quán demo A");
+  await edit(a.id, { address: "Số 99 đường Mới" });
+  await vy.say("quán nào đang mở");
+  assert.match(vy.last().text, /Nhận tại: Quán demo A, Số 99 đường Mới/);
+  await vy.tap("Đặt đơn");
+  const [order] = await vy.orders();
+  assert.equal(order?.store.address, "Số 99 đường Mới", "the customer has seen this address, so nothing is asked again");
+});
+
 test("16 a double tap on Đặt đơn makes one order, even when the store closes in between", async () => {
   const { "Quán demo A": a } = await openStores(storeInput("Quán demo A"), storeInput("Quán demo B"));
   const vy = customer(700000116);
