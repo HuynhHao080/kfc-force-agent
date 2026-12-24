@@ -16,10 +16,32 @@ const { parseCoordinates } = require("../src/lib/store-coordinates.ts");
 const { DomainError } = require("../src/lib/domain-error.ts");
 const { StoreService } = require("../src/lib/services/store-service.ts");
 const { localRepositories } = require("../src/lib/db/repositories/implementations/local-repository.ts");
+const { MenuService } = require("../src/lib/services/menu-service.ts");
+const { CartService } = require("../src/lib/services/cart-service.ts");
+const { CheckoutService } = require("../src/lib/services/checkout-service.ts");
+const { ShopService } = require("../src/lib/services/shop-service.ts");
+const { createOrderSchema } = require("../src/lib/validation/order.ts");
 const repositories = localRepositories();
+const menu = new MenuService(repositories.menuRepository);
+const carts = new CartService(repositories.cartRepository, menu);
+const shop = new ShopService(repositories.menuRepository);
 const stores = new StoreService(repositories.menuRepository);
 /** Bản sửa của một quán đã lưu: mọi trường nhập được, kèm mã và phiên bản đang có. */
 const editOf = ({ updatedAt, ...fields }, changes = {}) => { void updatedAt; return { ...fields, ...changes }; };
+const checkoutWith = ({ promotions, storeService } = {}) => new CheckoutService(repositories.orderRepository, carts, menu, promotions, shop, storeService);
+const checkout = checkoutWith({ storeService: stores });
+/** Khách mới có một món trong giỏ và nội dung đơn nhận tại quán; `store` là quán khách đã xem. */
+async function buyer(store, changes = {}) {
+  const owner = "store-buyer-" + crypto.randomUUID(), item = (await menu.getAvailableMenuItems())[0];
+  const basket = await carts.addMenuItem(owner, item, 2);
+  return { owner, input: { cartId: basket.cart.id, cartSignature: basket.signature, customerName: "Khách Thử", phone: "0900000001",
+    fulfillment: "pickup", address: "", note: "", expectedTotal: basket.cart.subtotal, idempotencyKey: crypto.randomUUID(), confirm: true,
+    ...(store ? { storeId: store.id, storeRevision: store.revision } : {}), ...changes } };
+}
+const noOrder = async (owner, reason) => {
+  assert.equal((await repositories.orderRepository.getUserOrders(owner)).length, 0, reason);
+  assert.equal((await carts.getCartView(owner)).items[0].quantity, 2, reason);
+};
 const stored = async (id) => (await stores.list()).find(({ store }) => store.id === id)?.store;
 
 const storeInput = (changes = {}) => ({ name: "Quán demo A", area: "Khu A", address: "Số 1 đường Thử Nghiệm", phone: "",
@@ -118,4 +140,75 @@ test("06b the DynamoDB adapter refuses the same stale writes (fake client, no AW
   await assert.rejects(() => remote.save(edit), (error) => error.code === "STORE_CHANGED" && error.status === 409);
   await assert.rejects(() => new DynamoDBMenuRepository().saveStore(created), (error) => error.code === "STORE_CHANGED", "creating twice");
   assert.deepEqual([...table.keys()], [`STORES|${created.id}`]);
+});
+
+test("07 an order keeps a copy of its store, also after the store is edited or hidden", async () => {
+  const store = await stores.save(storeInput({ name: "Quán demo G", phone: "0900000007" }));
+  const { owner, input } = await buyer(store);
+  const order = await checkout.checkout(owner, input);
+  const copy = { id: store.id, name: store.name, address: store.address, phone: store.phone, revision: store.revision };
+  assert.deepEqual(order.store, copy);
+  const moved = await stores.save(editOf(store, { address: "Số 9 đường Mới", name: "Quán đổi tên" }));
+  await stores.save(editOf(moved, { isActive: false }));
+  assert.deepEqual((await checkout.detail(owner, order.id)).store, copy);
+});
+
+test("08 a store that closed, was hidden or changed creates no order and keeps the cart", async () => {
+  const store = await stores.save(storeInput({ name: "Quán demo H" }));
+  const closedAllWeek = { scheduleEnabled: true, hours: store.hours.map((day) => ({ ...day, closed: true })) };
+  let current = store;
+  for (const [changes, code] of [[{ isActive: false }, "STORE_UNAVAILABLE"], [closedAllWeek, "STORE_UNAVAILABLE"], [{ pickupEnabled: false }, "STORE_UNAVAILABLE"], [{ address: "Số 5 đường Mới" }, "STORE_CHANGED"]]) {
+    const { owner, input } = await buyer(store);
+    current = await stores.save(editOf(store, { revision: current.revision, ...changes }));
+    await assert.rejects(() => checkout.checkout(owner, input), (error) => error.code === code && error.status === 409, code);
+    await noOrder(owner, JSON.stringify(Object.keys(changes)));
+  }
+});
+
+test("08b a store that reaches closing time while the order is being made creates no order", async (t) => {
+  const store = await stores.save(storeInput({ name: "Quán demo đóng sớm", scheduleEnabled: true, hours: defaultShopSettings().hours.map((day) => ({ ...day, closesAt: "20:00" })) }));
+  const closing = Date.parse("2026-12-24T20:00:00+07:00");
+  t.mock.timers.enable({ apis: ["Date"], now: closing - 1000 });
+  const promotions = { evaluate: async (code) => { t.mock.timers.setTime(closing); return { code, revision, discount: 0 }; } }, revision = crypto.randomUUID();
+  const { owner, input } = await buyer(store, { promotionCode: "SYNTHETIC", promotionRevision: revision });
+  await assert.rejects(() => checkoutWith({ promotions, storeService: stores }).checkout(owner, input), (error) => error.code === "STORE_UNAVAILABLE");
+  await noOrder(owner, "closed in between");
+});
+
+test("09 a made-up store id is refused, also when no StoreService is wired", async () => {
+  const unavailable = (error) => error.code === "STORE_UNAVAILABLE" && error.status === 409;
+  const store = await stores.save(storeInput({ name: "Quán demo I" }));
+  const unknown = await buyer({ id: crypto.randomUUID(), revision: crypto.randomUUID() });
+  await assert.rejects(() => checkout.checkout(unknown.owner, unknown.input), unavailable);
+  await noOrder(unknown.owner, "unknown store");
+  const unwired = await buyer(store);
+  await assert.rejects(() => checkoutWith().checkout(unwired.owner, unwired.input), unavailable);
+  await noOrder(unwired.owner, "no StoreService");
+  const noRevision = await buyer(store, { storeRevision: undefined });
+  await assert.rejects(() => checkout.checkout(noRevision.owner, noRevision.input), (error) => error.code === "STORE_CHANGED");
+  await noOrder(noRevision.owner, "a store without the revision the customer saw");
+});
+
+test("10 same key: the first order comes back after the store closed; another store is a conflict", async () => {
+  const store = await stores.save(storeInput({ name: "Quán demo K" })), other = await stores.save(storeInput({ name: "Quán demo L" }));
+  const { owner, input } = await buyer(store);
+  const first = await checkout.checkout(owner, input);
+  await stores.save(editOf(store, { isActive: false }));
+  assert.deepEqual(await checkout.checkout(owner, input), first);
+  const conflict = (error) => error.code === "IDEMPOTENCY_CONFLICT";
+  await assert.rejects(() => checkout.checkout(owner, { ...input, storeId: other.id, storeRevision: other.revision }), conflict);
+  await assert.rejects(() => checkout.checkout(owner, { ...input, storeId: undefined, storeRevision: undefined }), conflict);
+  assert.equal((await repositories.orderRepository.getUserOrders(owner)).length, 1);
+});
+
+test("11 without a store the order is exactly as before", async () => {
+  const { owner, input } = await buyer(null);
+  const order = await checkout.checkout(owner, input), { settings } = await shop.view();
+  assert.deepEqual(order.store, { name: settings.name, address: settings.address, phone: settings.phone, revision: settings.revision });
+  const ok = (changes) => createOrderSchema.safeParse({ ...input, ...changes }).success;
+  assert.equal(ok({}), true);
+  assert.equal(ok({ storeId: crypto.randomUUID() }), false, "id without revision");
+  assert.equal(ok({ storeRevision: crypto.randomUUID() }), false, "revision without id");
+  const both = createOrderSchema.parse({ ...input, storeId: crypto.randomUUID(), storeRevision: crypto.randomUUID() });
+  assert.ok(both.storeId && both.storeRevision, "the fields survive parsing");
 });

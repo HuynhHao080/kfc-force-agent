@@ -230,6 +230,7 @@ export class ServiceContainer {
       this.menuService,
       this.promotionService,
       this.shopService,
+      this.storeService,
     );
     this.chatService = new ChatService(this.sessionService);
     this.channelStateService = new ChannelStateService(repositories.channelRepository);
