@@ -298,8 +298,10 @@ async function main() {
         for (const phrase of ["không phải kênh chính thức của KFC Việt Nam", "xóa dữ liệu", "dừng", "gặp nhân viên",
           "tối đa 90 ngày", "Meta (WhatsApp Business Platform)", "Amazon Bedrock", "từ 18 tuổi trở lên", "Summary in English",
           "<strong>Telegram</strong>", "tên hiển thị và mã cuộc trò chuyện Telegram", "bot Telegram và website demo tại vùng", "Trên website demo chưa có lệnh",
-          "Lưu cho lần sau", "Xóa thông tin đã lưu", "bấm nút chia sẻ số"])
+          "Lưu cho lần sau", "Xóa thông tin đã lưu", "bấm nút chia sẻ số",
+          "Gửi vị trí của tôi", "chỉ dùng một lần để tính khoảng cách", "tự xóa tin vị trí"])
           assert.ok(html.includes(phrase), "policy mentions: " + phrase);
+        assert.ok(!html.includes("email, ngày sinh hay vị trí của bạn"), "a shared location is used, so the policy no longer denies it");
       },
     );
     await check(

@@ -37,10 +37,10 @@ Chương 5 trả lời thêm ba câu hỏi: model nhỏ chạy trên máy cá nh
 
 - Thực đơn món gà rán và đồ uống dựng từ dữ liệu công khai, giá dùng cho demo.
 - Hội thoại tiếng Việt: gọi món, hỏi giá, đổi món, đổi số lượng, bỏ món, nêu ngân sách, dùng mã giảm giá, huỷ đơn khi bếp chưa làm, gặp nhân viên.
-- Đặt đơn nhận tại quán hoặc giao hàng, bảng bếp, máy trạng thái đơn.
+- Đặt đơn nhận tại quán hoặc giao hàng, bảng bếp, máy trạng thái đơn. Trên Telegram, khách chọn một trong các quán demo khi chốt đơn; mọi quán dùng chung thực đơn.
 - Tuân thủ cơ bản cho kênh nhắn tin: chỉ trả lời người đã đồng ý, thông báo quyền riêng tư, lệnh dừng và xoá dữ liệu.
 
-**Ngoài phạm vi:** thanh toán trực tuyến, nối với hệ thống bán hàng (POS) thật, nhiều chi nhánh, nhiều nhân viên có phân quyền chi tiết, chịu tải lớn. Đề tài **không huấn luyện hay tinh chỉnh model**: agent dùng nguyên bản model huấn luyện sẵn Claude Haiku 4.5 qua Amazon Bedrock.
+**Ngoài phạm vi:** thanh toán trực tuyến, nối với hệ thống bán hàng (POS) thật, thực đơn, tồn kho và phân quyền riêng cho từng chi nhánh, nhiều nhân viên có phân quyền chi tiết, chịu tải lớn. Đề tài **không huấn luyện hay tinh chỉnh model**: agent dùng nguyên bản model huấn luyện sẵn Claude Haiku 4.5 qua Amazon Bedrock.
 
 Hệ thống dùng tên hiển thị "Force Agent Demo" và không đại diện cho thương hiệu thật.
 
