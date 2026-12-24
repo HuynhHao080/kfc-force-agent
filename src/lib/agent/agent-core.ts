@@ -12,6 +12,7 @@ import { AccountService } from "@/lib/services/account-service";
 import { AddressService } from "@/lib/services/address-service";
 import { FavoritesService } from "@/lib/services/favorites-service";
 import { ShopService } from "@/lib/services/shop-service";
+import { StoreService } from "@/lib/services/store-service";
 import { CheckoutService } from "@/lib/services/checkout-service";
 import { PromotionService } from "@/lib/services/promotion-service";
 import { ReorderService } from "@/lib/services/reorder-service";
@@ -163,6 +164,7 @@ export interface AgentCoreResult {
 export class ServiceContainer {
   feedbackService: FeedbackService;
   shopService: ShopService;
+  storeService: StoreService;
   accountService: AccountService;
   addressService: AddressService;
   favoritesService: FavoritesService;
@@ -220,6 +222,7 @@ export class ServiceContainer {
       this.menuService,
     );
     this.shopService = new ShopService(repositories.menuRepository);
+    this.storeService = new StoreService(repositories.menuRepository);
     this.promotionService = new PromotionService(repositories.menuRepository);
     this.checkoutService = new CheckoutService(
       repositories.orderRepository,
@@ -227,6 +230,7 @@ export class ServiceContainer {
       this.menuService,
       this.promotionService,
       this.shopService,
+      this.storeService,
     );
     this.chatService = new ChatService(this.sessionService);
     this.channelStateService = new ChannelStateService(repositories.channelRepository);

@@ -96,11 +96,16 @@ async function main() {
   const { defaultShopSettings } = require("../src/lib/shop-settings.ts");
   const shopFields = defaultShopSettings(); delete shopFields.updatedAt;
   await new ShopService(repositories.menuRepository).save({ ...shopFields, address: "789 Recovery shop", deliveryFee: 22000 });
+  const { StoreService } = require("../src/lib/services/store-service.ts");
+  const { hours } = shopFields;
+  await new StoreService(repositories.menuRepository).save({ name: "Quán recovery", area: "Khu recovery", address: "12 đường Recovery", phone: "",
+    latitude: 10.95, longitude: 106.82, acceptingOrders: true, pickupEnabled: true, deliveryEnabled: true, scheduleEnabled: false, hours, isActive: true });
   const legacy = JSON.parse(
     fs.readFileSync(path.join(source, "store.json"), "utf8"),
   );
   delete legacy.menuRepository.promotions;
   delete legacy.menuRepository.shopSettings;
+  delete legacy.menuRepository.stores;
   operations.validateSnapshot(Buffer.from(JSON.stringify(legacy)));
   const item = (await menu.getAvailableMenuItems())[0];
   await check("atomic cart writes roll back memory and disk on creation, edits, clearing and repricing faults", async () => {
@@ -374,10 +379,11 @@ async function main() {
         "const addresses = await services.addressService.book(account.id);",
         "const promotions = await services.promotionService.list();",
         "const shop = await services.shopService.view();",
+        "const stores = await services.storeService.list();",
         "const reorder = await services.reorderService.confirm(account.id, " +
           JSON.stringify(reorderPlan.confirmationToken) +
           ");",
-        "console.log(JSON.stringify({ login: !!account.id, quantity: cart.items[0].quantity, orders: orders.length, audit: history.length, feedback: feedback.feedback.rating === 4 && feedback.feedback.reply.message === 'Recovery reply', shop: shop.settings.address === '789 Recovery shop' && shop.settings.deliveryFee === 22000, promotions: promotions.length, replayed: reorder.replayed && reorder.cart.id === cart.cart.id, addresses: addresses.addresses.length, session: session.accountId === account.id }));",
+        "console.log(JSON.stringify({ login: !!account.id, quantity: cart.items[0].quantity, orders: orders.length, audit: history.length, feedback: feedback.feedback.rating === 4 && feedback.feedback.reply.message === 'Recovery reply', shop: shop.settings.address === '789 Recovery shop' && shop.settings.deliveryFee === 22000, stores: stores.map((entry) => entry.store.name), promotions: promotions.length, replayed: reorder.replayed && reorder.cart.id === cart.cart.id, addresses: addresses.addresses.length, session: session.accountId === account.id }));",
         "})().catch(() => process.exitCode = 1);",
       ].join("\n");
       const result = spawnSync(process.execPath, ["-e", code], {
@@ -396,6 +402,7 @@ async function main() {
         addresses: 1,
         promotions: 1,
         shop: true,
+        stores: ["Quán recovery"],
         feedback: true,
         replayed: true,
         session: true,

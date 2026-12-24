@@ -5,8 +5,8 @@ import {
 } from "@/lib/order-reporting";
 import { aggregateSales } from "@/lib/sales-reporting";
 import { orderWindowRevision } from "@/lib/server/order-window";
-import { buildKitchenBoard } from "@/lib/kitchen-board";
-import { kitchenStatuses, type KitchenBoard } from "@/lib/types/kitchen";
+import { buildKitchenBoard, matchesKitchenStore } from "@/lib/kitchen-board";
+import { kitchenStatuses, type KitchenBoard, type KitchenStoreFilter } from "@/lib/types/kitchen";
 import { catalogAudit } from "./catalog-audit";
 import { catalogRevision } from "./catalog-revision";
 import { SHOP_ORDER_GATE } from "./shop-service";
@@ -29,17 +29,21 @@ export class AdminService {
     private orders: OrderRepository,
     private menu: IMenuRepository,
   ) {}
-  async kitchen(fulfillment: KitchenBoard["fulfillment"] = "all"): Promise<KitchenBoard> {
+  async kitchen(fulfillment: KitchenBoard["fulfillment"] = "all", store: KitchenStoreFilter = "all"): Promise<KitchenBoard> {
     const sampled = await this.orders.getRecentOrders(200);
-    const active = sampled.filter(order => kitchenStatuses.some(status => status === order.status) &&
-      (fulfillment === "all" || order.fulfillment === fulfillment));
+    const working = sampled.filter(order => kitchenStatuses.some(status => status === order.status));
+    const active = working.filter(order => (fulfillment === "all" || order.fulfillment === fulfillment) && matchesKitchenStore(order, store));
+    // Quán đã ẩn mà còn đơn đang làm vẫn phải lọc được; tên lấy từ bản chụp trong đơn.
+    const names = new Map(working.flatMap(order => order.store?.id ? [[order.store.id, order.store.name] as const] : []));
+    for (const entry of await this.menu.getStores()) if (entry.isActive) names.set(entry.id, entry.name);
+    const stores = [...names].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, "vi") || a.id.localeCompare(b.id));
     const rows: { order: Order; items: import("@/lib/types/order").OrderItem[] }[] = [];
     for (let start = 0; start < active.length; start += 8)
       rows.push(...await Promise.all(active.slice(start, start + 8).map(async order => ({
         order, items: await this.orders.getOrderItems(order.id),
       }))));
     return { generatedAt: new Date().toISOString(), sampleLimit: 200, sampledOrders: sampled.length,
-      fulfillment, ...buildKitchenBoard(rows, fulfillment) };
+      fulfillment, store, stores, ...buildKitchenBoard(rows, fulfillment, store) };
   }
   async dashboard() {
     const orders = await this.orders.getRecentOrders(200);

@@ -3145,7 +3145,7 @@ async function main() {
       assert.equal((await request("", "/api/admin/kitchen")).status, 401);
       assert.equal((await request(cancellationOwner, "/api/admin/kitchen")).status, 401);
       kitchenStaff = (await request("", "/api/admin/auth", "POST", { password: adminPassword })).cookie;
-      for (const query of ["fulfillment=drone", "unknown=true", "fulfillment=pickup&fulfillment=delivery"])
+      for (const query of ["fulfillment=drone", "unknown=true", "fulfillment=pickup&fulfillment=delivery", "store=unknown", "store=", "store=none&store=all"])
         assert.equal((await request(kitchenStaff, "/api/admin/kitchen?" + query)).status, 400);
       const response = await fetch(base + "/api/admin/kitchen", { headers: { Cookie: kitchenStaff } });
       assert.equal(response.status, 200);
@@ -3206,6 +3206,49 @@ async function main() {
       assert.deepEqual(restored.cards.find(card => card.id === placed[1].id), snapshot);
       assert.ok(!restored.cards.some(card => card.id === placed[0].id));
       assert.equal((await request(owner, "/api/orders?orderId=" + placed[1].id)).data.events.length, 3);
+    });
+    await check("demo stores are staff-only, versioned and reach an order, its kitchen ticket and the filter", async () => {
+      const day = (day) => ({ day, closed: false, opensAt: "08:00", closesAt: "22:00" }), hours = [0, 1, 2, 3, 4, 5, 6].map(day);
+      const fields = { name: "Quán demo Smoke", area: "Khu Smoke", address: "Số 1 đường Thử Nghiệm", phone: "", latitude: 10.95, longitude: 106.82,
+        acceptingOrders: true, pickupEnabled: true, deliveryEnabled: true, scheduleEnabled: false, hours, isActive: true };
+      const owner = await guest(), route = "/api/admin/stores";
+      for (const cookie of ["", owner]) {
+        assert.equal((await request(cookie, route)).status, 401);
+        for (const method of ["POST", "PATCH"]) assert.equal((await request(cookie, route, method, fields)).status, 401);
+      }
+      assert.equal((await request(kitchenStaff, route, "POST", fields, { Origin: "https://other.invalid" })).status, 403);
+      for (const changes of [{ name: "Quán KFC Smoke" }, { latitude: 106.82, longitude: 10.95 }, { extra: 1 }, { id: crypto.randomUUID(), revision: crypto.randomUUID() }])
+        assert.equal((await request(kitchenStaff, route, "POST", { ...fields, ...changes })).status, 400, JSON.stringify(changes));
+      assert.equal((await request(kitchenStaff, route, "PATCH", fields)).status, 400, "an edit needs the store id");
+      const created = await request(kitchenStaff, route, "POST", fields);
+      assert.equal(created.status, 201);
+      const listed = await fetch(base + route, { headers: { Cookie: kitchenStaff } });
+      assert.match(listed.headers.get("cache-control"), /private, no-store/);
+      assert.deepEqual((await listed.json()).stores.map(({ store }) => store), [created.data]);
+      const available = (await request(owner, "/api/menu")).data.items[0];
+      const basket = (await request(owner, "/api/cart", "POST", { menuItemId: available.id, quantity: 1 })).data;
+      const order = { cartId: basket.cart.id, cartSignature: basket.signature, customerName: "Khách Smoke", phone: "0900000001", fulfillment: "pickup",
+        address: "", note: "", expectedTotal: basket.cart.subtotal, confirm: true, storeId: created.data.id };
+      assert.equal((await request(owner, "/api/orders", "POST", { ...order, idempotencyKey: crypto.randomUUID() })).status, 400, "a store without its version");
+      const { updatedAt, ...current } = created.data;
+      assert.ok(updatedAt);
+      const edited = await request(kitchenStaff, route, "PATCH", { ...current, address: "Số 2 đường Thử Nghiệm" });
+      assert.equal(edited.status, 200);
+      assert.equal((await request(kitchenStaff, route, "PATCH", current)).status, 409, "a stale edit");
+      const stale = await request(owner, "/api/orders", "POST", { ...order, storeRevision: created.data.revision, idempotencyKey: crypto.randomUUID() });
+      assert.equal(stale.status, 409);
+      const placed = await request(owner, "/api/orders", "POST", { ...order, storeRevision: edited.data.revision, idempotencyKey: crypto.randomUUID() });
+      assert.equal(placed.status, 201);
+      assert.equal(placed.data.store.address, "Số 2 đường Thử Nghiệm");
+      const board = (await request(kitchenStaff, "/api/admin/kitchen?store=" + created.data.id)).data;
+      assert.deepEqual(board.cards.map(card => [card.id, card.store.name]), [[placed.data.id, "Quán demo Smoke"]]);
+      assert.ok(!(await request(kitchenStaff, "/api/admin/kitchen?store=none")).data.cards.some(card => card.id === placed.data.id));
+      // Dọn lại như chưa có quán, để các bước sau chạy trên cửa hàng chung.
+      const { updatedAt: savedAt, ...latest } = edited.data;
+      assert.ok(savedAt);
+      assert.equal((await request(kitchenStaff, route, "PATCH", { ...latest, isActive: false })).status, 200);
+      assert.equal((await request(owner, "/api/orders", "PATCH", { orderId: placed.data.id, confirm: true })).status, 200);
+      assert.deepEqual((await request(kitchenStaff, "/api/admin/kitchen")).data.stores, []);
     });
     let shopStaff, shopView, shopOwner, shopOrder, shopOrderInput, shopPending;
     const shopFields = view => Object.fromEntries(Object.entries(view.settings).filter(([name]) => name !== "updatedAt"));

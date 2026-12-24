@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ShopHours } from "../types/shop";
 export const shopRevisionSchema = z.union([z.literal("default"), z.string().uuid()]);
 export const shopFieldsSchema = z.object({
   name: z.string().trim().min(2).max(100), address: z.string().trim().min(5).max(300),
@@ -10,7 +11,9 @@ export const shopFieldsSchema = z.object({
     closesAt: z.string().regex(/^(?:(?:[01]\d|2[0-3]):[0-5]\d|24:00)$/),
   }).strict()).length(7),
 }).strict();
-export const updateShopSchema = shopFieldsSchema.extend({ revision: shopRevisionSchema }).superRefine((value, ctx) => {
-  if (new Set(value.hours.map(day => day.day)).size !== 7 || value.hours.some(day => day.opensAt >= day.closesAt))
+/** Dùng chung cho cửa hàng và từng quán demo. */
+export function checkShopHours(hours: ShopHours[], ctx: z.RefinementCtx) {
+  if (new Set(hours.map(day => day.day)).size !== 7 || hours.some(day => day.opensAt >= day.closesAt))
     ctx.addIssue({ code: "custom", path: ["hours"], message: "Cần đủ 7 ngày, giờ mở trước giờ đóng trong cùng ngày; chưa hỗ trợ qua đêm." });
-});
+}
+export const updateShopSchema = shopFieldsSchema.extend({ revision: shopRevisionSchema }).superRefine((value, ctx) => checkShopHours(value.hours, ctx));

@@ -8,6 +8,7 @@ import type { PromotionService } from "./promotion-service";
 import type { CheckoutQuote } from "@/lib/types/promotion";
 import { DomainError } from "@/lib/domain-error";
 import { SHOP_ORDER_GATE, type ShopService } from "./shop-service";
+import type { StoreService } from "./store-service";
 import { withUserLock } from "@/lib/server/user-lock";
 
 export const DELIVERY_FEE = 15000;
@@ -20,6 +21,7 @@ export class CheckoutService {
     private menu: MenuService,
     private promotions?: PromotionService,
     private shop?: ShopService,
+    private stores?: StoreService,
   ) {}
   async findAttempt(userId: string, input: { idempotencyKey: string; cartId: string }) {
     const order = await this.orders.getOrderById(checkoutOrderId(userId, input.idempotencyKey));
@@ -71,6 +73,13 @@ export class CheckoutService {
       return this.checkoutUnlocked(userId, input);
     });
   }
+  /** R-STORE-01: đơn không ghi quán thì vào điểm nhận món chung. Có ghi quán mà không kiểm được thì từ chối, không lặng lẽ bỏ qua. */
+  private async storeTerms(input: CreateOrder) {
+    if (input.storeId === undefined && input.storeRevision === undefined) return undefined;
+    if (!this.stores)
+      throw new DomainError("STORE_UNAVAILABLE", "Chưa hỗ trợ chọn quán. Vui lòng thử lại sau.", 409);
+    return this.stores.orderTerms(input.storeId ?? "", input.fulfillment, input.storeRevision ?? "");
+  }
   private async checkoutUnlocked(userId: string, input: CreateOrder): Promise<Order> {
     const id = checkoutOrderId(userId, input.idempotencyKey);
     const requestHash = createHash("sha256")
@@ -87,6 +96,7 @@ export class CheckoutService {
         promotionCode: input.promotionCode?.trim().toUpperCase() ?? "",
         promotionRevision: input.promotionRevision ?? "",
         ...(input.shopRevision !== undefined ? { shopRevision: input.shopRevision } : {}),
+        ...(input.storeId !== undefined ? { storeId: input.storeId, storeRevision: input.storeRevision } : {}),
       }))
       .digest("hex");
     const existing = await this.orders.getOrderById(id);
@@ -159,6 +169,8 @@ export class CheckoutService {
     }
     const subtotal = items.reduce((sum, item) => sum + item.subtotal, 0);
     const shop = await this.shop?.checkoutTerms(input.fulfillment, subtotal, input.shopRevision);
+    const store = await this.storeTerms(input);
+    const place = store ?? shop;
     const deliveryFee = input.fulfillment === "delivery" ? shop?.deliveryFee ?? DELIVERY_FEE : 0;
     const promotion =
       input.promotionCode && this.promotions
@@ -190,7 +202,7 @@ export class CheckoutService {
       deliveryFee,
       total,
       currency: "VND",
-      ...(shop ? { store: { name: shop.name, address: shop.address, phone: shop.phone, revision: shop.revision } } : {}),
+      ...(place ? { store: { ...(store ? { id: store.id } : {}), name: place.name, address: place.address, phone: place.phone, revision: place.revision } } : {}),
       customerName: input.customerName,
       phone: input.phone,
       fulfillment: input.fulfillment,
@@ -211,6 +223,7 @@ export class CheckoutService {
       createdAt: now,
     };
     await this.shop?.checkoutTerms(input.fulfillment, subtotal, input.shopRevision);
+    await this.storeTerms(input);
     if (promotion && this.promotions) {
       const currentPromotion = await this.promotions.evaluate(promotion.code, subtotal);
       if (
