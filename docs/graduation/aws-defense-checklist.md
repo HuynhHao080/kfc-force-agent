@@ -60,13 +60,66 @@ Lượt Haiku ngày 22/12 chạy qua API trên bản `a59c17f`. Bản mới nh�
 
 1. Vĩ kiểm tra hồ sơ của lần phát hành gần nhất. Nếu có bản mới, dùng **commit, SHA-256 đầy đủ và S3 VersionId của cùng lần phát hành**.
    Có thể xem lại kết quả phát hành qua [SSM GetCommandInvocation](https://docs.aws.amazon.com/cli/latest/reference/ssm/get-command-invocation.html).
-2. Trong phiên quản trị host đã được phép, Vĩ chạy `sudo bash verify-pilot-release-125.sh SHA256_DAY_DU` với **SHA-256 từ hồ sơ**.
-   Cần thấy `/etc/kfc/release-sha` và gói trên host cùng SHA-256 đó, `kfc-app` đang chạy đúng image ID của tag
-   `kfc-force-agent:<SHA-256-gói>`. Bản chạy phải báo provider `bedrock`, vùng `ap-southeast-1` và model
-   `global.anthropic.claude-haiku-4-5-20251001-v1:0`. Ghi riêng SHA gói, VersionId và image ID.
-   Nếu chưa có script, so `sudo cat /etc/kfc/release-sha` và SHA do `sha256sum` tính từ gói trong
-   `/opt/kfc/artifacts` với SHA của hồ sơ. Đối chiếu `sudo docker inspect --format '{{.Image}} {{.State.Running}}' kfc-app`
-   với `sudo docker image inspect --format '{{.Id}}' kfc-force-agent:SHA256_DAY_DU` rồi kiểm cấu hình model đang chạy.
+2. Trong phiên quản trị host đã được phép, Vĩ thay `SHA256_DAY_DU_TU_HO_SO` bằng SHA-256 đầy đủ từ hồ sơ
+   rồi chạy cả khối lệnh. Lệnh chỉ đọc file đánh dấu bản phát hành, gói, trạng thái Docker và ba biến cấu hình
+   cần đối chiếu. Chỉ ghi kết quả khi thấy `verification=PASS`. Nếu báo lỗi, ghi bước bị lệch.
+
+```bash
+sudo bash -s -- 'SHA256_DAY_DU_TU_HO_SO' <<'BASH'
+set -euo pipefail
+
+fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
+
+sha=${1:-}
+[[ $sha =~ ^[0-9a-f]{64}$ ]] || fail 'Cần SHA-256 gồm 64 ký tự hex viết thường.'
+marker=$(cat /etc/kfc/release-sha) || fail 'Không đọc được release marker.'
+[[ $marker == "$sha" ]] || fail 'Release marker lệch SHA trong hồ sơ.'
+
+archive="/opt/kfc/artifacts/$sha.tar.gz"
+printf '%s  %s\n' "$sha" "$archive" | sha256sum --check --status \
+  || fail 'Không đọc được gói hoặc checksum lệch.'
+
+image_id=$(docker image inspect --format '{{.Id}}' "kfc-force-agent:$sha") \
+  || fail 'Không tìm thấy image được gắn tag theo SHA của gói.'
+[[ $image_id =~ ^sha256:[0-9a-f]{64}$ ]] || fail 'Image ID không hợp lệ.'
+
+format='{{.Id}} {{.Image}} {{.State.Running}} {{.State.StartedAt}}'
+before=$(docker container inspect --format "$format" kfc-app) \
+  || fail 'Không đọc được trạng thái kfc-app.'
+read -r container_id running_image running started_at <<<"$before"
+[[ $container_id =~ ^[0-9a-f]{64}$ && $running_image == "$image_id" && $running == true && -n $started_at ]] \
+  || fail 'kfc-app chưa chạy hoặc đang dùng image khác.'
+
+docker exec "$container_id" node -e '
+  const expected = {
+    AI_PROVIDER: "bedrock",
+    AWS_REGION: "ap-southeast-1",
+    BEDROCK_MODEL_ID: "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+  };
+  for (const [name, value] of Object.entries(expected)) {
+    if (process.env[name] !== value) {
+      console.error(name + " lệch cấu hình dự kiến");
+      process.exitCode = 1;
+    }
+  }
+' || fail 'Provider, vùng hoặc model không khớp.'
+
+after=$(docker container inspect --format "$format" kfc-app) \
+  || fail 'Không đọc lại được trạng thái kfc-app.'
+marker_after=$(cat /etc/kfc/release-sha) || fail 'Không đọc lại được release marker.'
+[[ $before == "$after" && $marker_after == "$sha" ]] \
+  || fail 'Bản chạy thay đổi trong lúc kiểm tra.'
+
+printf 'checked_at_utc=%s\n' "$(date -u +%FT%TZ)"
+printf 'release_sha=%s\nimage_id=%s\ncontainer_started_at=%s\n' "$sha" "$image_id" "$started_at"
+printf '%s\n' 'provider=bedrock' 'region=ap-southeast-1' \
+  'model=global.anthropic.claude-haiku-4-5-20251001-v1:0' 'verification=PASS'
+BASH
+```
+
+Ghi kèm commit Git và S3 VersionId từ **cùng hồ sơ phát hành**. Kết quả trên host xác nhận gói và container,
+còn commit và VersionId được đối chiếu với hồ sơ.
+
 3. Chốt với Vĩ số lượt còn lại trong ngày UTC và phạm vi cho buổi thử. Ca đề xuất dùng một phiên khách,
    một tin đổi món và tối đa bốn lượt gọi model ở bản `db457c1`. Dừng nếu SHA hoặc model lệch, chưa có lượt được duyệt,
    hoặc Vĩ chưa mở phiên bảng bếp. Ghi model và số lượt thật từ log sau khi thử.
