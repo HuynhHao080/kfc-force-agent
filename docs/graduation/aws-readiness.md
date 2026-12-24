@@ -44,7 +44,7 @@ Bản AWS luôn chạy `AI_PROVIDER=bedrock`, không có chế độ mock; phầ
 
 ### Thử bằng Telegram thật
 
-Tin gửi từ tài khoản Telegram của người dùng tới bot trên AWS; tin ngày 24/12 do agent gửi qua Telegram Web khi người dùng duyệt. Giá đối chiếu với thực đơn trên máy chủ.
+Tin gửi từ tài khoản Telegram của người dùng tới bot trên AWS; riêng tin lúc 11:23 ngày 24/12 do agent gửi qua Telegram Web khi người dùng duyệt. Giá đối chiếu với thực đơn trên máy chủ.
 
 | Giờ | Khách nhắn hoặc bấm | Kết quả |
 | --- | --- | --- |
@@ -59,12 +59,16 @@ Tin gửi từ tài khoản Telegram của người dùng tới bot trên AWS; t
 | 22:31 | "mình có 70k, còn dư tiền thì thêm được món nào nữa không?" | Đúng một phần: món và giá đúng, nhưng câu "lấy 2 món … ≤ 25k" tính sai. Sửa ở #173, #174 |
 | 22:32 | "mình có 60k, còn dư tiền thì thêm được món nào nữa không?" | Đúng, sau khi máy chủ giữ lại một đề xuất vượt ngân sách (R-BUDGET-01) |
 | 24/12 11:23 | "mình có 70k, còn dư tiền thì thêm được món nào nữa không?" | Đúng: giỏ có Burger Tôm 45.000 ₫, đề xuất thêm Pepsi (Tiêu Chuẩn) 13.000 ₫, tổng 58.000 ₫, còn dư 12.000 ₫; giỏ chưa đổi |
+| 11:41 | `/giohang`, **Chốt đơn**, nhận tại quán, tên và số điện thoại giả, **Đặt đơn** | Đạt: đơn #853CF645, 1 Burger Tôm 45.000 ₫, tạo 48 giây sau khi xem giỏ |
+| 11:43–11:45 | Chuyển đơn trong `/admin`: `PREPARING`, `READY`, `COMPLETED` | Đạt: mỗi lần chuyển, bot báo khách sau khoảng 1 giây |
+| 11:43 | "Dừng", rồi `/start` | Đạt: bot xác nhận đã ngừng nhắn; `/start` mở lại |
+| 11:44 | "xóa dữ liệu" | Đúng quy tắc: bot từ chối vì đơn đang ở bếp. **Chưa thử xoá thật** |
 
 Mỗi câu chạy một lần, nên bảng này cho thấy lỗi đã gặp chứ không phải tỉ lệ đúng. Không có câu nào làm giỏ đổi trước khi khách bấm xác nhận.
 
-CloudWatch ghi 25 lượt gọi Haiku từ lúc phát hành lần 1 tới hết ngày 23/12, và 2 lượt sáng 24/12 (17.923 token vào, 225 token ra). Cả ngày 23/12 có 29 lượt (255.994 token vào, 3.998 token ra, khoảng 0,28 USD); 4 lượt lúc 11:28 là trước khi có bot trên AWS.
+CloudWatch ghi 25 lượt gọi Haiku từ lúc phát hành lần 1 tới hết ngày 23/12, và 2 lượt lúc 11:23 ngày 24/12 (17.923 token vào, 225 token ra); lượt đặt trọn đơn sau đó không gọi model. Cả ngày 23/12 có 29 lượt (255.994 token vào, 3.998 token ra, khoảng 0,28 USD); 4 lượt lúc 11:28 là trước khi có bot trên AWS.
 
-**Chưa thử trên AWS:** đặt trọn một đơn, tin báo trạng thái, gặp nhân viên, "dừng", "xóa dữ liệu". Phần đã thử với bot trên máy: [kênh Telegram](../telegram-channel.md#đã-thử-với-bot-thật).
+**Chưa thử trên AWS:** đơn giao hàng, gặp nhân viên, lưu và dùng lại thông tin nhận hàng, xoá dữ liệu thật, và chuyển trạng thái đơn trong lúc khách đang "dừng". Phần đã thử với bot trên máy: [kênh Telegram](../telegram-channel.md#đã-thử-với-bot-thật).
 
 ## Phiên bản trợ lý mua hàng mới
 

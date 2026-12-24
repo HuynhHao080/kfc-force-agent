@@ -44,9 +44,9 @@ Compliance Gate (`compliance-gate.ts` + `worker.ts`), Outbound Guard (`outbound-
 - **Đo bằng Haiku thật** cho phần `feat/compliance-agent`: đã đo lượt 9 (132/150 lượt duyệt), xem `docs/agent-conversation-eval.md`.
 - **C-DP-5:** stack EC2 (local JSON) có lịch xoá trong tiến trình (15/12/2026), chạy trên AWS từ 19/12/2026. Bản DynamoDB còn bật TTL trên bảng thật (`npm run dynamodb:table ttl -- --approve-aws <account>`, cần duyệt) và lịch chạy `channel:purge` (giai đoạn 7).
 - **Chat trên website:** chưa có lệnh xoá và chưa nằm trong lịch xoá 90 ngày (lịch chỉ gồm WhatsApp và Telegram). Trang `/privacy` ghi rõ điều này; dữ liệu giữ tới khi kết thúc dự án.
-- **Telegram:** xem mục 6.1b. Bot chạy trên AWS từ 23/12/2026. Trước khi mời người ngoài nhóm còn phải xong C-TG-1 và thử "dừng", "xóa dữ liệu" với bot thật; người ngoài nhóm không dùng bot thử trên máy.
+- **Telegram:** xem mục 6.1b. Bot chạy trên AWS từ 23/12/2026. Trước khi mời người ngoài nhóm còn phải xong C-TG-1 và thử "xóa dữ liệu" với bot thật tới khi dữ liệu mất ("dừng" đã thử trên AWS ngày 24/12); người ngoài nhóm không dùng bot thử trên máy.
 - **Tài liệu:** đã có `docs/whatsapp-setup.md` (C-SEC-3, C-SEC-4, C-SEC-7, C-BR-1) và `docs/graduation/participant-consent.md` (C-DP-7); các mục thủ công vẫn chờ người làm.
-- **WAF (C-SEC-6): không làm trong khoá luận, ghi là giới hạn** (quyết định 19/12/2026 khi hoàn tất kế hoạch). Lý do: pilot chạy một tiến trình trên một EC2, webhook chỉ nhận yêu cầu có chữ ký của Meta, và đợt thử chỉ có vài số trong allowlist. Các lớp đang có thay cho WAF:
+- **WAF (C-SEC-6): không làm trong khoá luận, ghi là giới hạn** (quyết định 19/12/2026 khi hoàn tất kế hoạch). Lý do: pilot chạy một tiến trình trên một EC2, webhook chỉ nhận yêu cầu có chữ ký của Meta hoặc mã bí mật của Telegram, và đợt thử chỉ có vài người trong allowlist. Các lớp đang có thay cho WAF:
   1. Body lớn hơn 1 MB trả 413: theo `content-length` khai báo trước khi đọc, và theo kích thước thật trước khi kiểm chữ ký (`C-SEC-6`).
   2. Kiểm chữ ký `x-hub-signature-256` trước khi xử lý; sai chữ ký trả 401, tin không vào hàng đợi.
   3. Mỗi khách tối đa 10 lượt agent mỗi 10 phút và 40 lượt mỗi ngày (C-SEC-8, `rate-limit.ts`).
@@ -72,7 +72,7 @@ Compliance Gate (`compliance-gate.ts` + `worker.ts`), Outbound Guard (`outbound-
 
 ## 6.1b. Telegram: quy tắc dùng chung và yêu cầu riêng [TG-BOT] [TG-PRIVACY]
 
-Bot chính thức của đợt thử chạy trên stack AWS bằng webhook; bot thử trên máy là một bot khác và chỉ dành cho thành viên nhóm ([kênh Telegram](telegram-channel.md)). Bot trên AWS phát hành ngày 23/12/2026 ([hồ sơ AWS](graduation/aws-readiness.md#bot-telegram-trên-aws)). Tin Telegram đi qua cùng worker, Compliance Gate và Outbound Guard với WhatsApp. Cột cuối ghi test chạy qua webhook, worker và service thật với Bot API giả, trừ khi ghi khác. Phần đã thử với bot thật, trên máy và trên AWS, ở [kênh Telegram](telegram-channel.md#đã-thử-với-bot-thật); **chưa thử "dừng" và "xóa dữ liệu"**.
+Bot chính thức của đợt thử chạy trên stack AWS bằng webhook; bot thử trên máy là một bot khác và chỉ dành cho thành viên nhóm ([kênh Telegram](telegram-channel.md)). Bot trên AWS phát hành ngày 23/12/2026 ([hồ sơ AWS](graduation/aws-readiness.md#bot-telegram-trên-aws)). Tin Telegram đi qua cùng worker, Compliance Gate và Outbound Guard với WhatsApp. Cột cuối ghi test chạy qua webhook, worker và service thật với Bot API giả, trừ khi ghi khác. Phần đã thử với bot thật, trên máy và trên AWS, ở [kênh Telegram](telegram-channel.md#đã-thử-với-bot-thật); "dừng" đã thử trên AWS ngày 24/12; **"xóa dữ liệu" mới thử được trường hợp bot từ chối khi đơn chưa xong**.
 
 | Mã | Trên Telegram | Chứng minh |
 |---|---|---|

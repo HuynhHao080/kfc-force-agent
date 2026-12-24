@@ -112,7 +112,7 @@ Báo cáo hệ thống cũ thiếu dữ liệu để đếm đơn phát sinh. C�
 
 - [x] F1. Viết lại phần kiến trúc theo thiết kế thật (tool, token xác nhận, trạng thái đơn, bảng luật), theo [dàn ý báo cáo](report-outline.md). Bản nháp: mục [Kênh WhatsApp](architecture.md#kênh-whatsapp-issue-16) viết lại theo bản một tiến trình, có sơ đồ một đơn đi qua hệ thống; sinh viên biên tập vào báo cáo.
 - [x] F2. Chương đánh giá dùng kết quả C2 và C4, cùng bảng 7 chỉ số từ B7. Bản nháp: [report-evaluation.md](report-evaluation.md).
-- [ ] F3. Slide, video demo: bot Telegram trên AWS là chính, web chat dự phòng (quyết định 23/12). Ngày 15/01 đóng băng mã và gắn tag. Đã có bản chuẩn bị: [dàn ý slide, kịch bản video, checklist tag](defense-demo.md). Slide nháp có 16 trang, thêm slide 13 "Thử phá AI" (22/12). Bản Word đã có 28 bảng đánh số, 6 sơ đồ và các danh mục (22/12). Còn lại: đổi phần demo trong dàn ý, slide và báo cáo sang Telegram (sau G11); người phụ trách tự hoàn thiện slide, quay video, gắn tag. Quay được từ bản 24/12 (`db457c1`).
+- [ ] F3. Slide, video demo: bot Telegram trên AWS là chính, web chat dự phòng (quyết định 23/12). Ngày 15/01 đóng băng mã và gắn tag. Đã có bản chuẩn bị: [dàn ý slide, kịch bản video, checklist tag](defense-demo.md). Slide nháp có 16 trang, thêm slide 13 "Thử phá AI" (22/12). Bản Word đã có 28 bảng đánh số, 6 sơ đồ và các danh mục (22/12). Ngày 24/12 phần demo trong dàn ý, slide nháp và báo cáo đã đổi sang Telegram. Còn lại: người phụ trách tự hoàn thiện slide, quay video, gắn tag. Quay được từ bản 24/12 (`db457c1`).
 
 ## G. Làm rõ phần máy chủ kiểm AI
 
@@ -125,8 +125,8 @@ Báo cáo hệ thống cũ thiếu dữ liệu để đếm đơn phát sinh. C�
 - [x] G7. Phát hành bản cuối lên AWS và diễn tập với Haiku theo issue #125. Đã phát hành `a59c17f` và diễn tập một lần ngày 22/12 (12/20 lượt gọi): ca đổi món, đơn nhận tại quán và thẻ trên bảng bếp đúng tiêu chí; cảnh "máy chủ chặn AI" đúng ở bước 1–4, bước 5 không ra tình huống mong muốn nên bỏ khi quay. Diễn tập chạy qua API, chưa bấm trên giao diện `/chat`. Chi tiết ở [hồ sơ AWS](aws-readiness.md).
 - [x] G8. Bổ sung Telegram vào trang `/privacy` và `docs/compliance.md`: PR #152, trang đã lên AWS 22/12. Trước khi mời người ngoài nhóm vẫn còn các việc ở [compliance.md](../compliance.md).
 - [x] G9. Đặt món trọn vẹn trong Telegram bằng câu nói hoặc nút: PR #162, sửa thêm sau khi thử với bot thật ở #170 và #171. Ngày 23/12 đã đặt trọn một đơn giao hàng trên bot máy (AI mock): lưu thông tin nhận hàng, ba tin báo trạng thái, gặp nhân viên. [Bảng đã thử](../telegram-channel.md#đã-thử-với-bot-thật).
-- [ ] G10. Bot Telegram trên AWS: PR #163, phát hành lần đầu ngày 23/12, bản hiện tại `db457c1` ngày 24/12. Đã thử chọn món, chốt đơn tới bước xem lại và các câu gọi món với Haiku; các lỗi tìm ra khi thử đã sửa ở #170, #172, #173 và #174. **Còn:** đặt trọn một đơn trên bot AWS và xem tin báo trạng thái, thử "dừng" và "xóa dữ liệu". [Kết quả từng câu](aws-readiness.md#thử-bằng-telegram-thật).
-- [ ] G11. So số thao tác và thời gian đặt cùng một đơn trên Telegram và web, đưa vào báo cáo.
+- [ ] G10. Bot Telegram trên AWS: PR #163, phát hành lần đầu ngày 23/12, bản hiện tại `db457c1` ngày 24/12. Đã thử chọn món, chốt đơn tới bước xem lại và các câu gọi món với Haiku; các lỗi tìm ra khi thử đã sửa ở #170, #172, #173 và #174. Ngày 24/12 đã đặt trọn một đơn nhận tại quán, nhận đủ ba tin báo trạng thái và thử "dừng". **Còn:** xoá dữ liệu thật, đơn giao hàng và gặp nhân viên. [Kết quả từng câu](aws-readiness.md#thử-bằng-telegram-thật).
+- [x] G11. So số thao tác đặt cùng một đơn trên Telegram và web: [chương 5 mục 5.14](report-evaluation.md#514-đặt-món-trong-telegram-so-với-trên-web) (24/12). Phần thời gian cần người đặt thật, nằm trong việc của nhóm bên dưới.
 
 ## Việc người dùng cần tự làm (cập nhật 24/12)
 
@@ -143,13 +143,15 @@ Agent không làm được các việc dưới vì cần tài khoản, mật kh�
 - [ ] Cùng Hào và Khánh chọn PR vào `main` trước 15/01 trong 10 PR đang mở: #114, #118, #138, #143, #157, #159, #161, #165, #167, #169. Bản AWS đang chạy chưa có PR nào trong số này.
 - [ ] Khi không dùng bot trên máy nữa: thu hồi token của bot đó (@BotFather, lệnh `/revoke`).
 - [x] Tạo bot mới cho AWS và điền `telegramBotToken`, `telegramAllowlist` vào `WhatsAppSecret` ([hướng dẫn](../telegram-channel.md#chạy-trên-aws)) (23/12).
-- [ ] Trên bot AWS: đặt trọn một đơn nhận tại quán bằng tên và số điện thoại giả, chuyển trạng thái trong `/admin` và xem bot có báo về không; rồi thử "dừng" và "xóa dữ liệu" (G10). Chỉ bấm nút và gõ các lệnh này thì không tốn tiền AI.
+- [x] Trên bot AWS: đặt trọn một đơn nhận tại quán, chuyển trạng thái trong `/admin`, thử "dừng" (24/12, G10).
+- [ ] Trên bot AWS: gõ lại "xóa dữ liệu" rồi bấm xác nhận, vì đơn thử đã hoàn tất. Chụp tab **Hội thoại** trước nếu cần ảnh cho báo cáo. Sau đó thử một đơn giao hàng và "gặp nhân viên". Các việc này không tốn tiền AI.
+- [ ] Đo thời gian (G11): mỗi thành viên đặt cùng một đơn (1 Burger Tôm, nhận tại quán, tên và số giả) một lần trên Telegram và một lần trên web AWS, chỉ bấm nút; ghi giờ bắt đầu và giờ có đơn. Hào và Khánh cần được thêm vào allowlist trước.
 - [ ] Đặt đường dẫn `/privacy` của bản AWS làm chính sách quyền riêng tư của bot trong @BotFather (C-TG-1).
 
 **Trước ngày đóng băng 15/01:**
 - [ ] Quay video demo bằng **bot Telegram trên AWS**; [kịch bản web chat](defense-demo.md) dùng để dự phòng (mỗi lần quay dưới 0,3 USD tiền Haiku; trần trên AWS là 40 lượt gọi mỗi ngày, đủ khoảng một lần quay mỗi ngày).
-- [ ] Biên tập 6 chương nháp theo lời của mình; điền trường, khoa, giảng viên, sinh viên, niên khoá, tên đề tài; viết lời cam đoan và lời cảm ơn; xoá các dòng "Ghi chú biên tập". Dùng bản Word `bao-ve/bao-cao-khoa-luan-nhap.danh-muc.docx`. Mục 2.10 đã có nguồn (PR #124).
-- [ ] Hoàn thiện slide (`bao-ve/slide-bao-ve-nhap.pptx`): tên ở slide 1, chèn ảnh bằng chứng WhatsApp vào cảnh 10 ở slide 9. Tập nói có bấm giờ vì bài đã thêm một slide.
+- [ ] Biên tập 6 chương nháp theo lời của mình; điền trường, khoa, giảng viên, sinh viên, niên khoá, tên đề tài; viết lời cam đoan và lời cảm ơn; xoá các dòng "Ghi chú biên tập". Dùng bản Word `bao-ve/bao-cao-khoa-luan-nhap.telegram.docx` (bản 24/12, 72 trang, 29 bảng đánh số). Mục 2.10 đã có nguồn (PR #124).
+- [ ] Hoàn thiện slide (`bao-ve/slide-bao-ve-nhap.pptx`): tên đề tài và tên người ở slide 1, chèn video và ảnh bằng chứng WhatsApp vào slide 9. Tập nói có bấm giờ vì bài đã thêm một slide.
 - [ ] Chụp các ảnh trong [chương 4 mục 4.11](report-implementation.md#411-ảnh-cần-chụp-từ-bản-chạy-thật).
 - [x] E2: driver NVIDIA 621.47, Ollama 0.40.25 và `qwen2.5:3b` (lưu ở `D:\ollama-models`) đã cài ngày 21/12; agent đã chạy đo.
 - [x] ~~Meta: đổi ảnh đại diện, mời thành viên, System User token~~: không cần nữa vì không dùng WhatsApp để demo (quyết định 20/12).
@@ -164,7 +166,7 @@ Agent không làm được các việc dưới vì cần tài khoản, mật kh�
 
 ## Thứ tự làm
 
-A1 → B1 → B7 → C1–C3 → C4 → B2–B5 → E1: đã xong và đã vào `main` ngày 18/12 (#75, #77–#82), cùng #67, #68 của Hào. Ngày 19/12: B4, B6, #66; stack AWS của VINO tạo và nghiệm thu đường web (#95–#97), app Meta phát hành (#98); bản nháp chương 3, 4, 6 (#99–#101). Ngày 20/12: nghiệm thu WhatsApp (Meta chặn tin trả lời nên demo chuyển sang web chat), chốt hướng model, bản nháp chương 1–2, log lỗi giao tin và giao diện "Force Agent Demo" đã phát hành (#102–#109). Ngày 21/12: đo E2 bằng model local, kết quả vào chương 5 mục 5.12; kênh Telegram local (G1). Ngày 22/12: tab Giám sát AI, bộ thử phá AI và các bản vá (G2–G6), phát hành `a59c17f` lên AWS và diễn tập một lần (G7). Còn lại theo thứ tự ưu tiên: (1) nghiệm thu nốt bot Telegram trên AWS (G10) và so thao tác với web (G11), (2) video demo (F3) và chụp ảnh mục 4.11, (3) biên tập báo cáo và hoàn thiện slide, làm song song được ngay, (4) gắn tag ngày 15/01, gỡ stack sau 23/01.
+A1 → B1 → B7 → C1–C3 → C4 → B2–B5 → E1: đã xong và đã vào `main` ngày 18/12 (#75, #77–#82), cùng #67, #68 của Hào. Ngày 19/12: B4, B6, #66; stack AWS của VINO tạo và nghiệm thu đường web (#95–#97), app Meta phát hành (#98); bản nháp chương 3, 4, 6 (#99–#101). Ngày 20/12: nghiệm thu WhatsApp (Meta chặn tin trả lời nên demo chuyển sang web chat), chốt hướng model, bản nháp chương 1–2, log lỗi giao tin và giao diện "Force Agent Demo" đã phát hành (#102–#109). Ngày 21/12: đo E2 bằng model local, kết quả vào chương 5 mục 5.12; kênh Telegram local (G1). Ngày 22/12: tab Giám sát AI, bộ thử phá AI và các bản vá (G2–G6), phát hành `a59c17f` lên AWS và diễn tập một lần (G7). Ngày 23–24/12: Telegram thành kênh demo chính, bốn lần phát hành (bản hiện tại `db457c1`), đặt trọn một đơn trên bot AWS và so thao tác với web (G9–G11). Còn lại theo thứ tự ưu tiên: (1) thử nốt xoá dữ liệu, giao hàng và gặp nhân viên trên bot AWS (G10), đo thời gian đặt món (G11), (2) video demo (F3) và chụp ảnh mục 4.11, (3) biên tập báo cáo và hoàn thiện slide, làm song song được ngay, (4) gắn tag ngày 15/01, gỡ stack sau 23/01.
 
 ## Chi phí Haiku (ngân sách 5 USD đến 15/01)
 
