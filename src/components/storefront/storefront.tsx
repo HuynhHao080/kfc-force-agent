@@ -43,6 +43,7 @@ import { ConversationView, activeOrders } from "@/components/chat/conversation-v
 import { matchesMenuQuery } from "@/lib/menu-search";
 import type { FavoritesView } from "@/lib/types/favorites";
 import { CatalogFreshness } from "./catalog-freshness";
+import { THESIS_NOTICE, THESIS_NOTICE_ASSISTANT, THESIS_SUMMARY } from "@/lib/thesis-notice";
 
 const welcome: ChatTurn = {
   role: "assistant",
@@ -1014,6 +1015,7 @@ export function Storefront() {
       <a href="#main-content" className="skip-link">
         Đến nội dung chính
       </a>
+      <p className="thesis-notice">{purchaseAssistant ? THESIS_NOTICE_ASSISTANT : THESIS_NOTICE}</p>
       <header className="site-header">
         <div className="header-inner">
           <Link
@@ -1597,8 +1599,9 @@ export function Storefront() {
         </div>
         )}
         {view !== "chat" && <footer className="site-footer scroll-reveal">
-          <strong>IT’S FINGER LICKIN’ GOOD.</strong>
-          <p>{purchaseAssistant ? "KFC Force Agent · Trợ lý lựa chọn món độc lập · Đặt hàng tại KFC Việt Nam" : "Project học tập Force Agent Demo · Giá và thực đơn minh hoạ"}</p>
+          <strong>Force Agent Demo</strong>
+          <p>{purchaseAssistant ? "Khóa luận tốt nghiệp · Trợ lý lựa chọn món độc lập, không liên kết với KFC Việt Nam · Đặt hàng tại KFC Việt Nam"
+            : `${THESIS_SUMMARY} Thực đơn và giá tham khảo từ website công khai của KFC Việt Nam.`}</p>
           <span className="brand-stripes" aria-hidden="true">
             <i />
             <i />

@@ -389,6 +389,24 @@ test("C-DP-6: log của một lượt đặt món không chứa số điện tho
 
 // ---- C-BR: brand ----
 
+test("C-BR-3: web, README và NOTICE nói ngay từ đầu đây là khóa luận, không phải của KFC", () => {
+  const fs = require("node:fs"), read = (file) => fs.readFileSync(path.resolve(__dirname, "..", file), "utf8").normalize("NFC").replace(/\r\n/g, "\n");
+  const { THESIS_NOTICE, THESIS_NOTICE_ASSISTANT, THESIS_SUMMARY } = require("../src/lib/thesis-notice.ts");
+  for (const text of [THESIS_NOTICE, THESIS_NOTICE_ASSISTANT]) assert.match(text, /^Khóa luận tốt nghiệp · Không phải kênh của KFC/);
+  assert.match(THESIS_NOTICE, /không giao món thật/);
+  assert.doesNotMatch(THESIS_NOTICE_ASSISTANT, /đơn thử/i, "chế độ này khách đặt món thật trên website KFC");
+  assert.match(THESIS_SUMMARY, /khóa luận tốt nghiệp[^]*không liên kết với KFC Việt Nam[^]*không thu tiền, không giao món/);
+  const trademark = "\"KFC\" là nhãn hiệu của chủ sở hữu tương ứng. Đề tài là sản phẩm học thuật độc lập, không liên kết, không được tài trợ hay xác nhận bởi KFC Việt Nam.";
+  for (const [file, lines] of [["README.md", 8], ["NOTICE.md", 12]]) {
+    const top = read(file).split("\n").slice(0, lines).join("\n");
+    assert.ok(top.includes(THESIS_SUMMARY), `${file}: mục đích nghiên cứu`);
+    assert.ok(top.includes(trademark), `${file}: câu miễn trừ nhãn hiệu`);
+  }
+  assert.doesNotMatch(read("README.md").split("\n")[0], /cho KFC Việt Nam/);
+  const pages = (dir) => fs.readdirSync(path.resolve(__dirname, "..", dir), { recursive: true }).filter((file) => /\.tsx?$/.test(file)).map((file) => `${dir}/${file}`);
+  for (const file of [...pages("src/app"), ...pages("src/components")]) assert.doesNotMatch(read(file), /finger lickin/i, `${file}: không dùng khẩu hiệu của KFC`);
+});
+
 test("C-BR-6: OutboundMessage không có kiểu image", () => {
   const types = require("node:fs").readFileSync(path.resolve(__dirname, "../src/lib/channels/types.ts"), "utf8");
   assert.doesNotMatch(types, /kind:\s*"image"/);
