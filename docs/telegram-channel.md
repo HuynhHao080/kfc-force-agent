@@ -9,10 +9,10 @@ Kênh chat thứ hai, thêm ngày 21/12/2026. Từ ngày 23/12 bot chạy trên 
 | Gửi tin qua Bot API (chữ, nút inline), thử lại có giới hạn, không ghi log token | Đã code, đã test với Bot API giả |
 | Cổng `/api/channels/telegram/webhook`: kiểm header secret, hàng đợi local, chống trùng `update_id` | Đã code, đã test offline |
 | Lệnh `/start`, `/menu`, `/giohang`, `/donhang`, `/trogiup`; xem thực đơn, giỏ, đơn và chọn món bằng nút; sửa tin tại chỗ, "đang nhập…", chia sẻ số điện thoại, đặt lại đơn, lưu thông tin nhận hàng ([thiết kế](superpowers/specs/2026-12-23-telegram-ordering-design.md)) | Đã code, đã test end-to-end local với Bot API giả (`npm run test:telegram-ordering`), chạy trên AWS từ ngày 23/12. Phần đã bấm thử trên Telegram thật: [bảng bên dưới](#đã-thử-với-bot-thật) |
-| Bỏ món trong giỏ bằng nút; nút *Đặt lại đơn này* trong tin báo đơn hoàn tất (thêm ngày 24/12) | Đã code, đã test end-to-end local với Bot API giả (`npm run test:telegram-ordering`, test 21–27). Có trên AWS từ ngày 25/12; **chưa thử với bot thật** |
+| Bỏ món trong giỏ bằng nút; nút *Đặt lại đơn này* trong tin báo đơn hoàn tất (thêm ngày 24/12) | Đã code, đã test end-to-end local với Bot API giả (`npm run test:telegram-ordering`, test 21–27). Đã thử với bot thật trên AWS ngày 25/12 |
 | Chọn quán demo khi chốt đơn: nút gửi vị trí, chọn theo khu vực, đổi quán, nhớ quán của khách quen, hỏi về các quán (thêm ngày 24/12, [thiết kế](superpowers/specs/2026-12-24-telegram-store-picker-design.md)) | Đã code, đã test end-to-end local với Bot API giả (`npm run test:telegram-stores`). **Đã thử với bot thật trên máy phát triển** ngày 24/12, dùng Telegram Web và AI giả lập: gửi vị trí, chọn theo khu vực, quán đang đóng, đổi quán, khách quen và tin báo sẵn sàng đều đúng. Có trên AWS từ ngày 25/12, nhưng **chưa nhập quán nào** ở đó nên bot chưa hỏi quán. Chưa thử riêng trên Android, iPhone và bản máy tính |
 | Worker, agent, nút xác nhận, chốt đơn → đơn CONFIRMED trên kitchen board, bấm đúp chỉ tạo một đơn | Đã code, đã test end-to-end local (AI mock, Bot API giả) |
-| Báo trạng thái đơn khi admin chuyển trạng thái | Đã thử tay với bot thật: trên máy (đơn nhận tại quán 21/12, đơn giao hàng 23/12) và trên AWS (đơn nhận tại quán 24/12). `npm run test:smoke` kiểm tra từ API quản trị đến Bot API giả: gửi đúng thứ tự khi có phản hồi chậm và chỉ gửi một lần khi nhân viên gửi lại yêu cầu chuyển trạng thái. |
+| Báo trạng thái đơn khi admin chuyển trạng thái | Đã thử tay với bot thật: trên máy (đơn nhận tại quán 21/12, đơn giao hàng 23/12) và trên AWS (đơn nhận tại quán 24/12, đơn giao hàng 25/12). `npm run test:smoke` kiểm tra từ API quản trị đến Bot API giả: gửi đúng thứ tự khi có phản hồi chậm và chỉ gửi một lần khi nhân viên gửi lại yêu cầu chuyển trạng thái. |
 | Nhân viên tiếp quản (tab "Hội thoại" có cả khách Telegram, ghi kênh và chat id đã che) | Service đã test offline; route admin và giao diện **chưa có test tự động**; đã thử tay với bot thật |
 | Poller local (`npm run telegram:poll`), task VS Code "Telegram demo" | Đã code, đã test offline phần chuyển tin theo thứ tự và log lỗi; đã chạy với Bot API giả và bot thật |
 | Chạy trên AWS bằng webhook (cấu hình từ Secrets Manager, đăng ký webhook sau mỗi lần phát hành) | Đã code, đã test offline với Bot API giả ([thiết kế](superpowers/specs/2026-12-23-telegram-aws-design.md)). **Đã phát hành ngày 23/12**, bản hiện tại ngày 25/12 ([hồ sơ AWS](graduation/aws-readiness.md#bot-telegram-trên-aws)) |
@@ -33,11 +33,11 @@ Nhóm có hai bot, dữ liệu tách riêng. Tên hiển thị gần giống nha
 |---|---|---|
 | `/start`, thông báo đầu tiên, chọn món bằng nút | Đạt (23/12) | Đạt (23/12) |
 | Đơn nhận tại quán | Đạt trọn đơn (21/12, commit `c2f7539`) | Đạt trọn đơn (24/12): có đơn sau 48 giây kể từ lúc xem giỏ. Ngày 25/12 đặt thêm một đơn, đúng món và giá |
-| Nút *Bỏ món*, nút *Đặt lại đơn này* | Chưa thử | Chưa thử |
-| Đơn giao hàng, có phí giao | Đạt trọn đơn (23/12) | Chưa thử |
-| Tin báo trạng thái khi bếp chuyển đơn | Đạt: nhận tại quán (21/12), giao hàng (23/12) | Đạt (24/12): ba tin, mỗi tin tới sau khoảng 1 giây |
+| Nút *Bỏ món*, nút *Đặt lại đơn này* | Chưa thử | Đạt (25/12): giỏ chỉ đổi sau khi bấm xác nhận |
+| Đơn giao hàng, có phí giao | Đạt trọn đơn (23/12) | Đạt trọn đơn (25/12): 129.000 ₫ + phí giao 15.000 ₫ |
+| Tin báo trạng thái khi bếp chuyển đơn | Đạt: nhận tại quán (21/12), giao hàng (23/12) | Đạt: nhận tại quán (24/12), ba tin, mỗi tin tới sau khoảng 1 giây; giao hàng (25/12), đủ ba tin |
 | Lưu thông tin nhận hàng cho lần sau | Lưu được (23/12), chưa thử dùng lại | Chưa thử |
-| "gặp nhân viên", nhân viên trả lời, trả lại AI | Đạt (23/12) | Chưa thử |
+| "gặp nhân viên", nhân viên trả lời, trả lại AI | Đạt (23/12) | Đạt (25/12). Chưa thử khách nhắn trong lúc nhân viên giữ hội thoại |
 | Gọi món bằng câu nói | AI mock chỉ hiểu câu mẫu | Đã thử với Haiku (23–24/12): [kết quả từng câu](graduation/aws-readiness.md#thử-bằng-telegram-thật) |
 | "dừng", rồi `/start` để nhận tin lại | Chưa thử | Đạt (24/12). Chưa thử chuyển trạng thái đơn trong lúc khách đang dừng |
 | "xóa dữ liệu" | Chưa thử | Bot từ chối khi đơn chưa xong, đúng quy tắc (24/12). **Chưa thử xoá thật** |
@@ -151,7 +151,7 @@ Các quy tắc còn lại giống WhatsApp:
 - che dữ liệu nhạy cảm (C-DP-4), giới hạn 5 tin mỗi lượt (C-WA-9), giới hạn lượt gọi agent (C-SEC-8);
 - luật không dùng chữ "KFC" ngoài câu miễn trừ (C-BR-7).
 
-"dừng", "gặp nhân viên", che số thẻ và "xóa dữ liệu" đã test end-to-end local với Bot API giả (`npm run test:telegram-checkout`). Với bot thật mới thử "gặp nhân viên" (trên máy, 23/12) và "dừng" (trên AWS, 24/12). Bảng đối chiếu từng quy tắc: [tuân thủ, mục 6.1b](compliance.md).
+"dừng", "gặp nhân viên", che số thẻ và "xóa dữ liệu" đã test end-to-end local với Bot API giả (`npm run test:telegram-checkout`). Với bot thật đã thử "gặp nhân viên" (trên máy 23/12, trên AWS 25/12) và "dừng" (trên AWS, 24/12); chưa thử xoá dữ liệu thật. Bảng đối chiếu từng quy tắc: [tuân thủ, mục 6.1b](compliance.md).
 
 Chỉ `outbound-guard.ts` được import sender Telegram (ESLint, C-WA-9).
 

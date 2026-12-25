@@ -155,10 +155,11 @@ WhatsApp bằng điện thoại thật (20/12): tin của khách tới AWS và a
 **Bot Telegram bằng Telegram thật (23–25/12).** Nhóm phát hành kênh Telegram lên cùng stack ngày 23/12; bản được thử ngày 24/12 là `main` `db457c1`. Webhook từ chối yêu cầu thiếu hoặc sai mã bí mật.
 
 - **Đặt trọn một đơn (24/12).** Khách mở giỏ lúc 11:41:10, chốt đơn nhận tại quán và có đơn #853CF645 (1 Burger Tôm, 45.000 ₫) sau 48 giây. Nhân viên chuyển đơn qua `PREPARING`, `READY`, `COMPLETED`; mỗi lần, bot báo khách sau khoảng 1 giây. Lượt này không gọi model.
-- **Bản ngày 25/12.** Nhóm phát hành thêm nút bỏ món, nút đặt lại đơn và bước chọn quán (`ab0854c`), rồi đặt thêm một đơn nhận tại quán: đúng món và giá, không gọi model. Hai nút mới và bước chọn quán chưa thử trên AWS.
+- **Bản ngày 25/12.** Nhóm phát hành thêm nút bỏ món, nút đặt lại đơn và bước chọn quán (`ab0854c`), rồi đặt thêm một đơn nhận tại quán: đúng món và giá. Trên bản tiếp theo cùng ngày (`76b0a22`), nút bỏ món và nút đặt lại đơn đều chạy đúng, và giỏ chỉ đổi sau khi khách bấm xác nhận. Bước chọn quán chưa thử trên AWS vì chưa nhập quán.
+- **Đơn giao hàng và nhân viên tiếp quản (25/12).** Đơn #2F79D321 có tổng 144.000 ₫, gồm 15.000 ₫ phí giao; bot báo khách khi đơn được chuẩn bị, đang giao và hoàn tất. Khi khách gõ "gặp nhân viên", trang quản trị hiện yêu cầu, tin của nhân viên tới được khách, và bot trả lời lại sau khi nhân viên trả hội thoại. Các lượt thử ngày 25/12 không gọi model.
 - **Lệnh dữ liệu.** "dừng" và `/start` chạy đúng. "xóa dữ liệu" bị từ chối khi đơn còn ở bếp, đúng quy tắc. Chưa thử xoá thật.
 - **Gọi món bằng câu nói với Haiku.** Không câu nào làm giỏ đổi trước khi khách bấm xác nhận. Các lượt thử với bot thật, trên máy và trên AWS, tìm ra năm lỗi mà test offline chưa bắt được; cả năm đã sửa. Còn một lỗi chưa sửa: khi khách nêu ngân sách, cách thay thế AI gợi ý có thể vẫn vượt ngân sách.
-- **Chưa thử trên AWS:** đơn giao hàng và nhân viên tiếp quản. Hai việc này mới thử với bot trên máy dùng model giả.
+- **Chưa thử trên AWS:** bước chọn quán, dùng lại thông tin nhận hàng đã lưu, và khách nhắn tin trong lúc nhân viên đang giữ hội thoại.
 
 Mỗi câu chạy một lần, nên phần này cho biết lỗi đã gặp, không cho biết tỉ lệ đúng. Kết quả từng câu ở [AWS readiness](aws-readiness.md#thử-bằng-telegram-thật).
 

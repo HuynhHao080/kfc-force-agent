@@ -67,13 +67,18 @@ Tin gửi từ tài khoản Telegram của người dùng tới bot trên AWS; r
 | 11:43–11:45 | Chuyển đơn trong `/admin`: `PREPARING`, `READY`, `COMPLETED` | Đạt: mỗi lần chuyển, bot báo khách sau khoảng 1 giây |
 | 11:43 | "Dừng", rồi `/start` | Đạt: bot xác nhận đã ngừng nhắn; `/start` mở lại |
 | 11:44 | "xóa dữ liệu" | Đúng quy tắc: bot từ chối vì đơn đang ở bếp. **Chưa thử xoá thật** |
-| 25/12 11:11 | Đặt một đơn nhận tại quán trên bản lần 5 | Đạt: đơn #38A0B012, 1 Deal 129K Yummy 129.000 ₫, đúng món và giá. Bot không hỏi quán vì trên AWS chưa nhập quán nào. Nút *Bỏ món* và *Đặt lại đơn này* chưa thử |
+| 25/12 11:11 | Đặt một đơn nhận tại quán trên bản lần 5 | Đạt: đơn #38A0B012, 1 Deal 129K Yummy 129.000 ₫, đúng món và giá. Bot không hỏi quán vì trên AWS chưa nhập quán nào |
+| 25/12 13:18 | Thêm 1 Pepsi (Tiêu Chuẩn) bằng nút, **Bỏ món**, **Xác nhận thao tác** (bản lần 6) | Đạt: giỏ từ 13.000 ₫ về 0 ₫, chỉ đổi sau khi xác nhận |
+| 13:21 | Chuyển đơn #38A0B012 tới **Hoàn tất**, bấm **Đặt lại đơn này** trong tin báo, **Xác nhận thao tác** | Đạt: đủ ba tin báo; giỏ có lại 1 Deal 129K Yummy 129.000 ₫ sau khi xác nhận |
+| 13:22 | **Chốt đơn**, giao hàng, tên, số điện thoại và địa chỉ giả, **Đặt đơn** | Đạt: đơn #2F79D321, 129.000 ₫ + phí giao 15.000 ₫ = 144.000 ₫ |
+| 13:24 | Chuyển đơn #2F79D321: `PREPARING`, `DELIVERING`, `COMPLETED` | Đạt: bot báo khách đủ ba tin |
+| 13:24–13:25 | "gặp nhân viên"; trong `/admin`, **Tiếp quản**, gửi một tin, **Trả lại AI**; rồi `/giohang` | Đạt: admin hiện "Khách gọi nhân viên", tin nhân viên tới Telegram, sau đó bot trả lời lại. Chưa thử khách nhắn trong lúc nhân viên đang giữ hội thoại |
 
 Mỗi câu chạy một lần, nên bảng này cho thấy lỗi đã gặp chứ không phải tỉ lệ đúng. Không có câu nào làm giỏ đổi trước khi khách bấm xác nhận.
 
-CloudWatch ghi 25 lượt gọi Haiku từ lúc phát hành lần 1 tới hết ngày 23/12, và 2 lượt lúc 11:23 ngày 24/12 (17.923 token vào, 225 token ra); lượt đặt trọn đơn sau đó không gọi model. Ngày 25/12, hai lần phát hành và đơn #38A0B012 không gọi model. Cả ngày 23/12 có 29 lượt (255.994 token vào, 3.998 token ra, khoảng 0,28 USD); 4 lượt lúc 11:28 là trước khi có bot trên AWS.
+CloudWatch ghi 25 lượt gọi Haiku từ lúc phát hành lần 1 tới hết ngày 23/12, và 2 lượt lúc 11:23 ngày 24/12 (17.923 token vào, 225 token ra); lượt đặt trọn đơn sau đó không gọi model. Ngày 25/12, tính tới 13:26, hai lần phát hành và các lượt thử trong bảng không gọi model. Cả ngày 23/12 có 29 lượt (255.994 token vào, 3.998 token ra, khoảng 0,28 USD); 4 lượt lúc 11:28 là trước khi có bot trên AWS.
 
-**Chưa thử trên AWS:** đơn giao hàng, gặp nhân viên, lưu và dùng lại thông tin nhận hàng, xoá dữ liệu thật, và chuyển trạng thái đơn trong lúc khách đang "dừng". Phần đã thử với bot trên máy: [kênh Telegram](../telegram-channel.md#đã-thử-với-bot-thật).
+**Chưa thử trên AWS:** bước chọn quán (chưa nhập quán), lưu và dùng lại thông tin nhận hàng, xoá dữ liệu thật, và chuyển trạng thái đơn trong lúc khách đang "dừng". Phần đã thử với bot trên máy: [kênh Telegram](../telegram-channel.md#đã-thử-với-bot-thật).
 
 ## Phiên bản trợ lý mua hàng mới
 

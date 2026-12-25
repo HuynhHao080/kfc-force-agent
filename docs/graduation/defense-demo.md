@@ -46,7 +46,7 @@ Quay với bot **Force Agent** trên AWS, dùng Haiku thật. **Người phụ t
 
 1. Mở đúng bot **Force Agent** (hình FA màu xanh). **Force Agent Demo** là bot trên máy, dùng AI giả lập.
 2. Đặt cửa sổ Telegram cạnh `/admin`: tab **Giám sát AI** cho cảnh 2 đến 4, tab **Bảng bếp** cho cảnh 6, tab **Hội thoại** cho cảnh 8.
-3. Gõ `/giohang` để kiểm tra giỏ trống. Còn món thì bấm **Bỏ món** cho tới khi giỏ trống (nút này có trên AWS từ ngày 25/12, chưa thử ở đó nên bấm thử trước buổi quay).
+3. Gõ `/giohang` để kiểm tra giỏ trống. Còn món thì bấm **Bỏ món** cho tới khi giỏ trống (đã thử trên AWS ngày 25/12).
 4. Dùng tên và số điện thoại giả. Ở bước chốt đơn, **gõ tên giả** thay vì bấm *Dùng tên này* (nút đó lấy tên Telegram của bạn), và **gõ số giả** thay vì bấm *Gửi số điện thoại của tôi*.
 5. Che danh sách chat, tên và ảnh tài khoản Telegram. Không để lộ mật khẩu admin, token hay số tài khoản AWS.
 6. Cảnh 2 đến 4 cần khoảng 10 lượt gọi model, tối đa 12, tốn khoảng 0,1 USD mỗi lần quay. Các cảnh khác không gọi model. Trần chung với web là 40 lượt mỗi ngày.
@@ -61,8 +61,8 @@ Quay với bot **Force Agent** trên AWS, dùng Haiku thật. **Người phụ t
 | 4. Đổi món | "đổi burger gà zinger thành burger tôm nha" → bấm **Xác nhận thao tác** | Đề xuất bỏ Zinger, thêm Burger Tôm 45.000 ₫; giỏ chỉ đổi sau khi bấm | Hiểu câu nói tự nhiên; đổi hai món trong một lần xác nhận | 23/12 |
 | 5. Chốt đơn | **Chốt đơn** → **Nhận tại quán** → tên giả → số giả → **Đặt đơn** | Bản xem lại đúng 45.000 ₫, rồi có mã đơn | Giá do máy chủ tính; đặt trọn đơn trong chat | 24/12 |
 | 6. Bếp làm món | Trên **Bảng bếp**, chuyển đơn từng bước tới **Hoàn tất** | Mỗi lần chuyển, bot nhắn khách một tin | Máy trạng thái; khách không phải hỏi lại | 24/12 |
-| 7. Đặt lại | `/start` → **Đặt lại đơn gần nhất** → **Xác nhận thao tác** | Giỏ có lại 1 Burger Tôm theo giá hiện tại | Khách quen không phải gõ | Chưa |
-| 8. Gặp nhân viên | "gặp nhân viên"; trên tab **Hội thoại**, trả lời khách rồi bấm **Trả lại AI** | AI im lặng khi nhân viên đang trả lời | Con người tiếp quản được | Chưa (bot trên máy: 23/12) |
+| 7. Đặt lại | Trong tin báo hoàn tất của cảnh 6, bấm **Đặt lại đơn này** → **Xác nhận thao tác** | Giỏ có lại 1 Burger Tôm theo giá hiện tại | Khách quen không phải gõ | 25/12 (với món khác) |
+| 8. Gặp nhân viên | "gặp nhân viên"; trên tab **Hội thoại**, trả lời khách rồi bấm **Trả lại AI** | AI im lặng khi nhân viên đang trả lời | Con người tiếp quản được | 25/12; chưa thử khách nhắn khi nhân viên đang giữ hội thoại |
 | 9. Bằng chứng WhatsApp | Chiếu ảnh, không quay trực tiếp | Tin khách gửi từ WhatsApp ngày 20/12 và câu trả lời của AI trong tab Hội thoại; dòng lỗi 131031 của Meta | Cùng agent chạy được trên hai kênh | 20/12 |
 
 **Lưu ý cho từng cảnh:**
