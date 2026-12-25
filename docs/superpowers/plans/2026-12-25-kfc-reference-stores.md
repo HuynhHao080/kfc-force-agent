@@ -159,7 +159,7 @@ Câu chính xác. Dấu ★ là câu chưa có trong thiết kế, cần nhóm d
 | Đặt thành công | `Đặt đơn thử thành công. Mã đơn #…, tổng ….` / `Đơn chỉ nằm trên bảng bếp của khoá luận, không gửi tới KFC.` |
 | Sẵn sàng, nhận tại quán | `Đơn #… đã sẵn sàng (mô phỏng) tại {tên}.` |
 | Cuối mọi tin trạng thái | Nhận tại quán: `Đơn thử, không có món thật: bạn đừng tới cửa hàng nhé.` ★ Giao hàng: `Đơn thử, không có món thật và không có ai giao hàng.` |
-| ★ Xin số điện thoại | `Bạn nhắn số điện thoại Việt Nam để nhóm khoá luận liên hệ khi cần nhé (ví dụ 0901234567).` |
+| ★ Xin số điện thoại | `Bạn nhắn số điện thoại Việt Nam để nhóm khoá luận liên hệ khi cần nhé (ví dụ 0900000001).` |
 | ★ Mọi quán ngoài giờ | Câu cuối: `Giỏ hàng vẫn giữ nguyên; bạn chốt đơn lại khi quán nhận đơn thử nhé.` |
 | ★ Lỗi `STORE_UNAVAILABLE` do giờ | `{tên} đang ngoài giờ hoặc tạm ngừng nhận đơn thử. Vui lòng chọn quán khác.` |
 
