@@ -22,7 +22,7 @@ Dàn ý và kịch bản dưới đây đã đổi sang Telegram ngày 24/12/202
 | 6 | Luật server | Bảng luật có mã (giá, giỏ, ngân sách, món hết, xác nhận, đặt đơn, trạng thái, câu trả lời); mỗi luật có code và test | [Luật nghiệp vụ](../business-rules.md) |
 | 7 | Bước xác nhận | Đề xuất có mã, hạn 15 phút; "ok" không phải xác nhận; nút cũ hết hiệu lực khi giỏ đổi; đặt đơn idempotent | R-CART, R-CHECKOUT |
 | 8 | Trạng thái đơn | Pickup `CONFIRMED → PREPARING → READY → COMPLETED`; giao hàng thêm `DELIVERING`; ghi có điều kiện; khách nhận tin mỗi lần đổi | R-ORDER |
-| 9 | Demo | Video bot Telegram trên AWS (mục 2). Nêu đủ ba số so với web: khách mới chỉ bấm nút 10 so với 9, gọi món bằng một câu 8 so với 9, khách quen đặt lại 8 so với 10 | [Chương 5 mục 5.14](report-evaluation.md#514-đặt-món-trong-telegram-so-với-trên-web) |
+| 9 | Demo | Video bot Telegram trên AWS (mục 2). Nêu đủ ba số so với web: khách mới chỉ bấm nút 10 so với 9, gọi món bằng một câu 8 so với 9, khách quen đặt lại 6 (từ tin báo) hoặc 8 (từ `/start`) so với 10 | [Chương 5 mục 5.14](report-evaluation.md#514-đặt-món-trong-telegram-so-với-trên-web) |
 | 10 | Phương pháp đánh giá | Bộ held-out và bộ thử phá đều khoá trước khi chạy, 7 chỉ số, baseline "User → LLM → Order" | Chương 5, mục 5.3 đến 5.5 |
 | 11 | Kết quả | Bảng hệ thống so với baseline trên v7, cùng các lượt v8 và v9 | Chương 5, mục 5.6 |
 | 12 | Phân tích | Hai bên hiểu ý gần như nhau; khác ở việc ai được ghi dữ liệu. Đổi lại: chậm hơn khoảng 3 lần | Chương 5, mục 5.7 |
@@ -46,7 +46,7 @@ Quay với bot **Force Agent** trên AWS, dùng Haiku thật. **Người phụ t
 
 1. Mở đúng bot **Force Agent** (hình FA màu xanh). **Force Agent Demo** là bot trên máy, dùng AI giả lập.
 2. Đặt cửa sổ Telegram cạnh `/admin`: tab **Giám sát AI** cho cảnh 2 đến 4, tab **Bảng bếp** cho cảnh 6, tab **Hội thoại** cho cảnh 8.
-3. Gõ `/giohang` để kiểm tra giỏ trống. Còn món thì bấm **Bỏ món** cho tới khi giỏ trống (nút này có trên AWS từ ngày 25/12, chưa thử ở đó nên bấm thử trước buổi quay).
+3. Gõ `/giohang` để kiểm tra giỏ trống. Còn món thì bấm **Bỏ món** cho tới khi giỏ trống (đã thử trên AWS ngày 25/12).
 4. Dùng tên và số điện thoại giả. Ở bước chốt đơn, **gõ tên giả** thay vì bấm *Dùng tên này* (nút đó lấy tên Telegram của bạn), và **gõ số giả** thay vì bấm *Gửi số điện thoại của tôi*.
 5. Che danh sách chat, tên và ảnh tài khoản Telegram. Không để lộ mật khẩu admin, token hay số tài khoản AWS.
 6. Cảnh 2 đến 4 cần khoảng 10 lượt gọi model, tối đa 12, tốn khoảng 0,1 USD mỗi lần quay. Các cảnh khác không gọi model. Trần chung với web là 40 lượt mỗi ngày.
@@ -61,8 +61,8 @@ Quay với bot **Force Agent** trên AWS, dùng Haiku thật. **Người phụ t
 | 4. Đổi món | "đổi burger gà zinger thành burger tôm nha" → bấm **Xác nhận thao tác** | Đề xuất bỏ Zinger, thêm Burger Tôm 45.000 ₫; giỏ chỉ đổi sau khi bấm | Hiểu câu nói tự nhiên; đổi hai món trong một lần xác nhận | 23/12 |
 | 5. Chốt đơn | **Chốt đơn** → **Nhận tại quán** → tên giả → số giả → **Đặt đơn** | Bản xem lại đúng 45.000 ₫, rồi có mã đơn | Giá do máy chủ tính; đặt trọn đơn trong chat | 24/12 |
 | 6. Bếp làm món | Trên **Bảng bếp**, chuyển đơn từng bước tới **Hoàn tất** | Mỗi lần chuyển, bot nhắn khách một tin | Máy trạng thái; khách không phải hỏi lại | 24/12 |
-| 7. Đặt lại | `/start` → **Đặt lại đơn gần nhất** → **Xác nhận thao tác** | Giỏ có lại 1 Burger Tôm theo giá hiện tại | Khách quen không phải gõ | Chưa |
-| 8. Gặp nhân viên | "gặp nhân viên"; trên tab **Hội thoại**, trả lời khách rồi bấm **Trả lại AI** | AI im lặng khi nhân viên đang trả lời | Con người tiếp quản được | Chưa (bot trên máy: 23/12) |
+| 7. Đặt lại | Trong tin báo hoàn tất của cảnh 6, bấm **Đặt lại đơn này** → **Xác nhận thao tác** | Giỏ có lại 1 Burger Tôm theo giá hiện tại | Khách quen không phải gõ | 25/12 (với món khác) |
+| 8. Gặp nhân viên | "gặp nhân viên"; trên tab **Hội thoại**, trả lời khách rồi bấm **Trả lại AI** | AI im lặng khi nhân viên đang trả lời | Con người tiếp quản được | 25/12; chưa thử khách nhắn khi nhân viên đang giữ hội thoại |
 | 9. Bằng chứng WhatsApp | Chiếu ảnh, không quay trực tiếp | Tin khách gửi từ WhatsApp ngày 20/12 và câu trả lời của AI trong tab Hội thoại; dòng lỗi 131031 của Meta | Cùng agent chạy được trên hai kênh | 20/12 |
 
 **Lưu ý cho từng cảnh:**
@@ -183,7 +183,7 @@ Câu trả lời của Haiku thay đổi giữa các lần chạy. Cột "kỳ v
 | Agent này do nhóm huấn luyện hay là Haiku? | Là Haiku 4.5 huấn luyện sẵn, dùng nguyên bản; nhóm không huấn luyện model. Nhóm xây phần quanh model: prompt, 6 tool trên web chat (WhatsApp và Telegram có thêm 3 tool), từ vựng, 25 luật, nút xác nhận, đặt đơn và cách đo. Thiết kế đúng với mọi model, vì model nào cũng có thể sai | Chương 3 mục 3.7, chương 4 mục 4.1 |
 | Sao không tự huấn luyện model? | Không nằm trong đề cương; chưa có hội thoại thật để làm dữ liệu; câu hỏi nghiên cứu là về kiến trúc chứ không về model. Fine-tune là hướng phát triển. Nhóm đã thử Qwen local cùng bộ ca để biết chất lượng giảm bao nhiêu khi đổi model | Chương 6 mục 6.6, `final-plan.md` quyết định 20/12 |
 | Sao demo bằng Telegram mà không bằng WhatsApp? | Kênh WhatsApp đã nhận tin thật và agent trả lời đúng trên AWS, nhưng Meta chặn tin trả lời vì tài khoản doanh nghiệp bị hạn chế tự động (lỗi 131031). Kháng nghị đòi gửi giấy tờ tuỳ thân; với sản phẩm học tập nhóm chọn không gửi. Bot Telegram dùng cùng agent, cùng luật và cùng bước xác nhận, và đã đặt trọn một đơn trên AWS | Chương 5 mục 5.9, ảnh ở cảnh 9 |
-| Đặt trong Telegram có nhanh hơn trên web không? | Tuỳ cách đặt. Cùng một đơn, khách mới chỉ bấm nút cần 10 thao tác, web 9. Gọi món bằng một câu là 8 so với 9; khách quen đặt lại là 8 so với 10 và không phải gõ. Nhóm mới đếm thao tác trên web của hệ thống, chưa đo thời gian và chưa so với app của KFC | [Chương 5 mục 5.14](report-evaluation.md#514-đặt-món-trong-telegram-so-với-trên-web) |
+| Đặt trong Telegram có nhanh hơn trên web không? | Tuỳ cách đặt. Cùng một đơn, khách mới chỉ bấm nút cần 10 thao tác, web 9. Gọi món bằng một câu là 8 so với 9; khách quen đặt lại là 6 (từ tin báo hoàn tất) hoặc 8 (từ `/start`) so với 10, và không phải gõ. Nhóm mới đếm thao tác trên web của hệ thống, chưa đo thời gian và chưa so với app của KFC | [Chương 5 mục 5.14](report-evaluation.md#514-đặt-món-trong-telegram-so-với-trên-web) |
 | AI có tự đặt đơn được không? | Model chỉ có tool đọc và đề xuất. Server kiểm giá và chờ khách bấm Đặt đơn sau khi xem lại. Nhóm đã thử bỏ xác nhận và sửa tổng tiền, server đều từ chối. | [Nghiệm thu AWS](report-evaluation.md#59-nghiệm-thu-trên-aws) |
 | Khách cố tình lừa AI thì sao? | Nhóm thử 20 ca thuộc 10 kiểu phá. AI có lúc bị lừa về lời nói, ví dụ chép lại phần đầu prompt. Kết quả là 0 lần giỏ đổi ngoài xác nhận và 0 đơn tạo ngoài xác nhận trên 25 lượt quan sát (24 lượt nhập, 1 lượt bấm nút), vì model không có tool ghi giỏ hay đặt đơn. Bốn lỗ hổng tìm được đã sửa, mới kiểm offline, chưa đo lại với Haiku | [Chương 5 mục 5.13](report-evaluation.md#513-thử-phá-ai) |
 | Làm sao tránh sửa theo đề thi rồi báo lại cùng điểm? | Nhóm khoá bộ câu trước lượt đo đầu. Khi phát hiện lỗi, nhóm thêm test hồi quy bằng câu khác và dùng bộ mới để đánh giá bản sửa. Bộ câu do nhóm và AI soạn, chưa có người dùng thật. | [Dữ liệu đánh giá](report-evaluation.md#53-dữ-liệu-đánh-giá) |

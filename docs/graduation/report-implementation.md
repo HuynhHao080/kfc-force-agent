@@ -1,6 +1,6 @@
 # Bản nháp chương 4: Cài đặt
 
-Bản nháp đối chiếu mã nguồn tại `c1018d9`, có thêm đường dẫn tới bằng chứng AWS ngày 19–20/12 và các lần thử bot Telegram ngày 21–24/12. Mã nguồn, bản phát hành AWS và ảnh buổi bảo vệ được ghi theo từng mốc.
+Bản nháp đối chiếu mã nguồn tại `c1018d9`, có thêm đường dẫn tới bằng chứng AWS ngày 19–20/12 và các lần thử bot Telegram ngày 21–25/12. Mã nguồn, bản phát hành AWS và ảnh buổi bảo vệ được ghi theo từng mốc.
 
 Chương này mô tả hệ thống được cài đặt như thế nào. Thiết kế (use case, sơ đồ, luật) nằm ở chương 3; số liệu đánh giá nằm ở [chương 5](report-evaluation.md).
 
@@ -146,7 +146,7 @@ Kênh Telegram được thêm ngày 21/12 và chạy trên AWS từ ngày 23/12.
 
 Khách Telegram đặt được trọn đơn chỉ bằng nút (`browse-flow.ts`, `checkout-flow.ts`): xem thực đơn theo nhóm, chọn món và số lượng, đặt lại đơn cũ, dùng lại thông tin nhận hàng đã lưu. Chọn món bằng nút cũng chỉ tạo đề xuất, nên vẫn qua cùng luật và nút **Xác nhận thao tác**. Câu hỏi về mã giảm giá do server trả lời, không gọi model.
 
-Nhóm đã thử với bot thật: trên máy với model giả (đơn nhận tại quán ngày 21/12; đơn giao hàng và nhân viên tiếp quản ngày 23/12), rồi trên AWS (23–24/12), nơi một đơn nhận tại quán đi trọn tới khi hoàn tất. Kết quả ở [chương 5 mục 5.9](report-evaluation.md#59-nghiệm-thu-trên-aws), số thao tác so với web ở [mục 5.14](report-evaluation.md#514-đặt-món-trong-telegram-so-với-trên-web), từng việc đã thử ở [kênh Telegram](../telegram-channel.md#đã-thử-với-bot-thật).
+Nhóm đã thử với bot thật: trên máy với model giả (đơn nhận tại quán ngày 21/12; đơn giao hàng và nhân viên tiếp quản ngày 23/12), rồi trên AWS (23–25/12), nơi đơn nhận tại quán và đơn giao hàng đi trọn tới khi hoàn tất, và nhân viên tiếp quản được hội thoại. Kết quả ở [chương 5 mục 5.9](report-evaluation.md#59-nghiệm-thu-trên-aws), số thao tác so với web ở [mục 5.14](report-evaluation.md#514-đặt-món-trong-telegram-so-với-trên-web), từng việc đã thử ở [kênh Telegram](../telegram-channel.md#đã-thử-với-bot-thật).
 
 ## 4.7 Quản trị và vận hành
 
