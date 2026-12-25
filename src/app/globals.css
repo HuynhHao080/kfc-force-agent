@@ -4760,7 +4760,8 @@ dialog::backdrop {
   }
 
   .storefront:not(.purchase-storefront) .conversation-view .chat-log {
-    height: clamp(280px, 52dvh, 500px);
+    /* 48px: hai dòng của .thesis-notice, để ô nhập không bị đẩy xuống. */
+    height: clamp(280px, calc(52dvh - 48px), 500px);
     min-height: 280px;
     padding: 14px;
     background: #f6f7f9;
