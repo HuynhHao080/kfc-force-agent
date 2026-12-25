@@ -44,18 +44,20 @@ if ($pepsi.Count -ne 1 -or $sevenUp.Count -ne 1 -or $pepsi[0].price -le 0 `
 
 Lần kiểm ngày **24/12/2026 lúc 17:24 (giờ Việt Nam)** đi qua đủ các trang. Health trả `ok`, provider `bedrock`, trang khách và admin
 trả 200, API đơn quản trị trả 401 khi chưa đăng nhập. Nhận tại quán đang bật, Pepsi (Lon) và 7Up (Lon)
-cùng giá 20.000 ₫. Health chỉ cho biết provider, nên model, phiên bản và hạn mức cần kiểm ở phần dưới.
+cùng giá 20.000 ₫. Đây là kết quả trước lần phát hành 25/12. Chạy lại đoạn kiểm tra trên bản chuẩn bị quay.
+Health chỉ cho biết provider, nên model, phiên bản và hạn mức cần kiểm ở phần dưới.
 
 ## Đối chiếu cùng Vĩ
 
-Lượt Haiku ngày 22/12 chạy qua API trên bản `a59c17f`. Bản mới nhất được ghi trong
-[hồ sơ phát hành ngày 24/12](aws-readiness.md#bot-telegram-trên-aws) dùng chung cho web và Telegram.
+Lượt Haiku ngày 22/12 chạy qua API trên bản `a59c17f`. Bản đối chiếu cho buổi diễn tập lấy từ
+[hồ sơ phát hành lần 6](aws-readiness.md#bot-telegram-trên-aws), ngày 25/12/2026 lúc 12:39 (giờ Việt Nam).
+Web và Telegram dùng chung gói. Vĩ vẫn cần xác nhận gói và image thực tế trên host.
 
-| Thông tin trong hồ sơ ngày 24/12 | Giá trị |
+| Thông tin trong hồ sơ ngày 25/12 | Giá trị |
 | --- | --- |
-| Commit Git | `db457c1` |
-| SHA-256 gói | `ea35afe96568deda92d4d9c4a20d77578d3fe744d39395ba020ae0e1a7496369` |
-| S3 VersionId | `FrPA9lUsSUJzRXqE64hMXPO4ZQBoX4z4` |
+| Commit Git | `76b0a22` |
+| SHA-256 gói | `5e7e0d6c2853c6b225d11c379a7957bf0b04675867199c5ed561b40d2e4d51bd` |
+| S3 VersionId | `rBYLKR0LKOfxllOvLaBat6CnlVyW7u99` |
 | Đích | `kfc-graduation-pilot`, tài khoản đuôi `0407`, vùng `ap-southeast-1` |
 
 1. Vĩ kiểm tra hồ sơ của lần phát hành gần nhất. Nếu có bản mới, dùng **commit, SHA-256 đầy đủ và S3 VersionId của cùng lần phát hành**.
@@ -121,7 +123,7 @@ Ghi kèm commit Git và S3 VersionId từ **cùng hồ sơ phát hành**. Kết 
 còn commit và VersionId được đối chiếu với hồ sơ.
 
 3. Chốt với Vĩ số lượt còn lại trong ngày UTC và phạm vi cho buổi thử. Ca đề xuất dùng một phiên khách,
-   một tin đổi món và tối đa bốn lượt gọi model ở bản `db457c1`. Dừng nếu SHA hoặc model lệch, chưa có lượt được duyệt,
+   một tin đổi món và tối đa bốn lượt gọi model ở bản `76b0a22`. Dừng nếu SHA hoặc model lệch, chưa có lượt được duyệt,
    hoặc Vĩ chưa mở phiên bảng bếp. Ghi model và số lượt thật từ log sau khi thử.
 
 Hồ sơ đã ghi thông tin gói. Nhóm còn chờ Vĩ kiểm trực tiếp trên host và thử ca HO-222 trên giao diện web.
