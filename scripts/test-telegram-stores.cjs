@@ -2,6 +2,8 @@
 const { hooks, calls, services, runtime, customer, finish, captureLogs, onDisk } = require("./telegram-ordering-harness.cjs");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { join } = require("node:path");
 const { defaultShopSettings, shopAvailability } = require("../src/lib/shop-settings.ts");
 const distance = require("../src/lib/store-distance.ts");
 
@@ -452,15 +454,28 @@ test("21 a location shows the nearest stores; only those taking orders have a bu
 test("22 consent: recorded once per location, with the version of the sentence the customer saw", async () => {
   await openStores(near("Quán demo A", 10.134), near("Quán demo B", 10.145));
   const { askStore, LOCATION_CONSENT_VERSION } = require("../src/lib/channels/store-step.ts");
-  // Changing this sentence means changing the version, so that each record keeps pointing at the words that were shown.
-  assert.deepEqual([LOCATION_CONSENT_VERSION, askStore("pickup").text.split("\n").at(-1)], ["vi-tri-2",
-    "Bấm “Gửi vị trí của tôi” để xem 3 quán gần bạn nhất. Vị trí là dữ liệu cá nhân nhạy cảm: mình chỉ dùng một lần để tính khoảng cách, không lưu và không gửi cho AI. Không gửi được hoặc không muốn gửi thì bạn chọn theo khu vực nhé."]);
+  // The log keeps only the version, so one version must mean one sentence, for ever: a new sentence gets a new version,
+  // and the old entries here and in docs/compliance.md are never edited.
+  const sentence = (end) => `Bấm “Gửi vị trí của tôi” để xem 3 quán gần bạn nhất. Vị trí là dữ liệu cá nhân nhạy cảm: mình chỉ dùng một lần để tính khoảng cách, không lưu và không gửi cho AI. ${end}`;
+  const versions = {
+    "vi-tri-1": sentence("Không muốn gửi thì bạn chọn theo khu vực nhé."),
+    "vi-tri-2": sentence("Nút bị mờ hoặc bạn không muốn gửi thì chọn theo khu vực nhé."),
+    "vi-tri-3": sentence("Không gửi được hoặc không muốn gửi thì bạn chọn theo khu vực nhé."),
+  };
+  const shown = ["pickup", "delivery"].map((fulfillment) => askStore(fulfillment).text.split("\n").at(-1));
+  assert.deepEqual([LOCATION_CONSENT_VERSION, ...shown], ["vi-tri-3", versions["vi-tri-3"], versions["vi-tri-3"]]);
+  const record = readFileSync(join(__dirname, "../docs/compliance.md"), "utf8").split(/\r?\n/);
+  for (const [version, words] of Object.entries(versions)) {
+    const at = record.findIndex((line) => line.startsWith(`**Câu xin phép dùng vị trí, phiên bản \`${version}\`**`));
+    assert.ok(at >= 0, `docs/compliance.md has no entry for ${version}`);
+    assert.equal(record.slice(at + 1).find((line) => line.trim()), `> ${words}`, version);
+  }
   const vy = customer(700000122);
   await checkout(vy);
   assert.deepEqual(await events(vy), [], "seeing the question is not consent");
   await vy.location(HERE);
   const [consent, ...more] = await events(vy);
-  assert.deepEqual([consent.detail, consent.customerId, more], ["vi-tri-2", vy.userId, []]);
+  assert.deepEqual([consent.detail, consent.customerId, more], ["vi-tri-3", vy.userId, []]);
   assert.ok(Date.parse(consent.at));
   assert.doesNotMatch(JSON.stringify(consent), LEAK);
   const an = customer(700000222);
@@ -469,6 +484,13 @@ test("22 consent: recorded once per location, with the version of the sentence t
   await an.tap("Quán demo A");
   await an.location(HERE);
   assert.deepEqual(await events(an), [], "choosing by area, or a location that is not used");
+  // From Telegram's own menu instead of our button, as a place on the map: same rule, and the name of the place is not kept.
+  const binh = customer(700000322);
+  await checkout(binh);
+  await binh.location(HERE, { venue: { location: HERE, title: "Quán cà phê Mây", address: "Số 1" } });
+  assert.match(binh.last().text, /^2 quán gần bạn nhất/);
+  assert.deepEqual((await events(binh)).map((event) => event.detail), ["vi-tri-3"]);
+  assert.ok(!onDisk().includes("Quán cà phê Mây"));
 });
 
 test("23 the location is nowhere: not on disk, in logs, in the chat state or in what the AI is given", async () => {
