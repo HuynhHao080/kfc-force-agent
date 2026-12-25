@@ -10,7 +10,7 @@ Hệ thống dùng nguyên bản Claude Haiku 4.5 tại Singapore, không huấn
 
 Trên WhatsApp, bot mang tên **Force Agent Demo** và không tự nhận là KFC. Quy tắc tuân thủ (chính sách WhatsApp, dữ liệu cá nhân, thương hiệu, bảo mật) và hiện trạng từng quy tắc: [tuân thủ](docs/compliance.md).
 
-## Phạm vi (issue #16, trạng thái ngày 24/12/2026)
+## Phạm vi (issue #16, trạng thái ngày 25/12/2026)
 
 | Thành phần | Vai trò | Trạng thái |
 |---|---|---|
@@ -36,11 +36,11 @@ AI đã bổ sung ngữ cảnh catalog, tìm theo khoảng giá và bộ 38 câu
 
 Ba thành viên dùng branch và clone/worktree riêng, đọc [CONTRIBUTING.md](CONTRIBUTING.md) và [AGENTS.md](AGENTS.md) trước khi giao việc cho agent. Skill dùng chung được lưu trong `.agents/skills/kfc-team-development`. Trước commit chạy `npm run team:check`; chỉ merge qua PR có review và CI. Chủ repo cần bật branch protection trên GitHub theo hướng dẫn; file trong repo không tự bật các quyền đó.
 
-## Trạng thái ngày 24/12/2026
+## Trạng thái ngày 25/12/2026
 
 Thời gian thực hiện từ 01/10/2026 đến 30/01/2027. Đóng băng mã ngày 15/01/2027, bảo vệ ngày 23/01/2027. Việc còn lại ở [kế hoạch hoàn thiện](docs/graduation/final-plan.md).
 
-Bản demo chạy trên AWS tại [website HTTPS](https://d3vnu4o5596hsb.cloudfront.net/chat), vùng Singapore, dùng Claude Haiku 4.5. Website và bot Telegram dùng chung hạn mức 40 lượt gọi model mỗi ngày (UTC). Bản đang chạy phát hành ngày 24/12/2026 từ commit `db457c1`. Chat, xác nhận giỏ, đặt đơn và bảng bếp đã được thử trên web AWS bằng dữ liệu thử (19–22/12). Hệ thống chạy một tiến trình, lưu dữ liệu trên ổ đĩa của máy chủ và không thu tiền thật. Xem [hồ sơ AWS](docs/graduation/aws-readiness.md).
+Bản demo chạy trên AWS tại [website HTTPS](https://d3vnu4o5596hsb.cloudfront.net/chat), vùng Singapore, dùng Claude Haiku 4.5. Website và bot Telegram dùng chung hạn mức 40 lượt gọi model mỗi ngày (UTC). Bản đang chạy phát hành ngày 25/12/2026 từ commit `76b0a22`. Chat, xác nhận giỏ, đặt đơn và bảng bếp đã được thử trên web AWS bằng dữ liệu thử (19–22/12). Hệ thống chạy một tiến trình, lưu dữ liệu trên ổ đĩa của máy chủ và không thu tiền thật. Xem [hồ sơ AWS](docs/graduation/aws-readiness.md).
 
 Kết quả đo với Haiku 4.5. Baseline là cách để AI ghi thẳng vào giỏ, dùng cùng model:
 

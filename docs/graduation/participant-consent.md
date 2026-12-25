@@ -162,7 +162,7 @@ Thông tin của bạn:
 
 ## Phần 3. Phiếu hứa gì và hệ thống làm gì
 
-Trạng thái ở cột cuối là hiện trạng ngày 15/12/2026. "Offline" nghĩa là đã có code và test chạy local, chưa chạy trên AWS. Các dòng ghi "Telegram" được thêm ngày 22/12/2026, dòng về vị trí thêm ngày 24/12/2026; bảng đối chiếu đầy đủ ở [tuân thủ, mục 6.1b](../compliance.md).
+Trạng thái ở cột cuối là hiện trạng ngày 15/12/2026. "Offline" nghĩa là đã có code và test chạy local, chưa chạy trên AWS. Các dòng ghi "Telegram" được thêm ngày 22/12/2026, dòng về vị trí thêm ngày 24/12/2026 và cập nhật ngày 25/12/2026; bảng đối chiếu đầy đủ ở [tuân thủ, mục 6.1b](../compliance.md).
 
 | Phiếu hứa | Cơ chế | Mã | Trạng thái |
 |---|---|---|---|
@@ -170,7 +170,7 @@ Trạng thái ở cột cuối là hiện trạng ngày 15/12/2026. "Offline" ng
 | Thông báo dữ liệu ở tin đầu | `GREETING_NOTICE`; Telegram: `TELEGRAM_GREETING_NOTICE` | C-DP-1 | Offline; Telegram đã thử với bot thật (AI mock) |
 | Chỉ thu tên, số, địa chỉ khi giao, ghi chú | Luồng chốt đơn có danh sách trường cố định | C-DP-2 | Offline |
 | Trên Telegram chỉ lưu thông tin nhận hàng khi người tham gia bấm nút | Nút "Lưu cho lần sau"; "Xóa thông tin đã lưu"; xoá cùng hội thoại | C-DP-2, C-DP-3, C-DP-5 | Offline |
-| Trên Telegram, vị trí chỉ dùng một lần khi người tham gia tự gửi ở bước chọn quán | Tính khoảng cách trong bộ nhớ rồi bỏ; gửi lúc khác thì không dùng; chỉ ghi sự kiện đồng ý `LOCATION_CONSENT` | C-DP-9 | Offline, chưa phát hành |
+| Trên Telegram, vị trí chỉ dùng một lần khi người tham gia tự gửi ở bước chọn quán | Tính khoảng cách trong bộ nhớ rồi bỏ; gửi lúc khác thì không dùng; chỉ ghi sự kiện đồng ý `LOCATION_CONSENT` | C-DP-9 | Đã thử với bot thật trên máy (AI mock); có trong bản AWS từ 25/12/2026, chưa thử ở đó |
 | Không lưu thẻ, tài khoản, CCCD, mật khẩu, OTP | Che trước khi lưu và trước AI | C-DP-4 | Offline |
 | Lưu tin nhắn tối đa 90 ngày | Lịch xoá trong tiến trình, `CHANNEL_PURGE_AUTO=1` | C-DP-5 | Đang bật trên AWS, gồm cả Telegram; đã test offline |
 | "xóa dữ liệu", "dừng", "gặp nhân viên" | Compliance Gate | C-DP-3, C-WA-3, C-WA-6 | Offline |

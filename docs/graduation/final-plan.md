@@ -1,6 +1,6 @@
 # Kế hoạch hoàn thiện agent đến ngày bảo vệ
 
-Cập nhật ngày 24/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo vệ ngày 23/01/2027. Ba lớp semantic layer, context layer và rule engine được mô tả trong [kiến trúc](architecture.md#semantic-layer-context-layer-và-rule-engine). Một mục chỉ được đánh dấu `[x]` khi đã có bằng chứng; ghi kèm PR, commit hoặc file kết quả.
+Cập nhật ngày 25/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo vệ ngày 23/01/2027. Ba lớp semantic layer, context layer và rule engine được mô tả trong [kiến trúc](architecture.md#semantic-layer-context-layer-và-rule-engine). Một mục chỉ được đánh dấu `[x]` khi đã có bằng chứng; ghi kèm PR, commit hoặc file kết quả.
 
 ## Quyết định ngày 23/12/2026: hoàn thiện Telegram
 
@@ -112,7 +112,7 @@ Báo cáo hệ thống cũ thiếu dữ liệu để đếm đơn phát sinh. C�
 
 - [x] F1. Viết lại phần kiến trúc theo thiết kế thật (tool, token xác nhận, trạng thái đơn, bảng luật), theo [dàn ý báo cáo](report-outline.md). Bản nháp: mục [Kênh WhatsApp](architecture.md#kênh-whatsapp-issue-16) viết lại theo bản một tiến trình, có sơ đồ một đơn đi qua hệ thống; sinh viên biên tập vào báo cáo.
 - [x] F2. Chương đánh giá dùng kết quả C2 và C4, cùng bảng 7 chỉ số từ B7. Bản nháp: [report-evaluation.md](report-evaluation.md).
-- [ ] F3. Slide, video demo: bot Telegram trên AWS là chính, web chat dự phòng (quyết định 23/12). Ngày 15/01 đóng băng mã và gắn tag. Đã có bản chuẩn bị: [dàn ý slide, kịch bản video, checklist tag](defense-demo.md). Slide nháp có 16 trang, thêm slide 13 "Thử phá AI" (22/12). Bản Word đã có 28 bảng đánh số, 6 sơ đồ và các danh mục (22/12). Ngày 24/12 phần demo trong dàn ý, slide nháp và báo cáo đã đổi sang Telegram. Còn lại: người phụ trách tự hoàn thiện slide, quay video, gắn tag. Quay được từ bản 24/12 (`db457c1`).
+- [ ] F3. Slide, video demo: bot Telegram trên AWS là chính, web chat dự phòng (quyết định 23/12). Ngày 15/01 đóng băng mã và gắn tag. Đã có bản chuẩn bị: [dàn ý slide, kịch bản video, checklist tag](defense-demo.md). Slide nháp có 16 trang, thêm slide 13 "Thử phá AI" (22/12). Bản Word đã có 28 bảng đánh số, 6 sơ đồ và các danh mục (22/12). Ngày 24/12 phần demo trong dàn ý, slide nháp và báo cáo đã đổi sang Telegram. Còn lại: người phụ trách tự hoàn thiện slide, quay video, gắn tag. Quay được từ bản 24/12; bản đang chạy là `76b0a22` (25/12).
 
 ## G. Làm rõ phần máy chủ kiểm AI
 
@@ -125,10 +125,10 @@ Báo cáo hệ thống cũ thiếu dữ liệu để đếm đơn phát sinh. C�
 - [x] G7. Phát hành bản cuối lên AWS và diễn tập với Haiku theo issue #125. Đã phát hành `a59c17f` và diễn tập một lần ngày 22/12 (12/20 lượt gọi): ca đổi món, đơn nhận tại quán và thẻ trên bảng bếp đúng tiêu chí; cảnh "máy chủ chặn AI" đúng ở bước 1–4, bước 5 không ra tình huống mong muốn nên bỏ khi quay. Diễn tập chạy qua API, chưa bấm trên giao diện `/chat`. Chi tiết ở [hồ sơ AWS](aws-readiness.md).
 - [x] G8. Bổ sung Telegram vào trang `/privacy` và `docs/compliance.md`: PR #152, trang đã lên AWS 22/12. Trước khi mời người ngoài nhóm vẫn còn các việc ở [compliance.md](../compliance.md).
 - [x] G9. Đặt món trọn vẹn trong Telegram bằng câu nói hoặc nút: PR #162, sửa thêm sau khi thử với bot thật ở #170 và #171. Ngày 23/12 đã đặt trọn một đơn giao hàng trên bot máy (AI mock): lưu thông tin nhận hàng, ba tin báo trạng thái, gặp nhân viên. [Bảng đã thử](../telegram-channel.md#đã-thử-với-bot-thật).
-- [ ] G10. Bot Telegram trên AWS: PR #163, phát hành lần đầu ngày 23/12, bản hiện tại `db457c1` ngày 24/12. Đã thử chọn món, chốt đơn tới bước xem lại và các câu gọi món với Haiku; các lỗi tìm ra khi thử đã sửa ở #170, #172, #173 và #174. Ngày 24/12 đã đặt trọn một đơn nhận tại quán, nhận đủ ba tin báo trạng thái và thử "dừng". **Còn:** xoá dữ liệu thật, đơn giao hàng và gặp nhân viên. [Kết quả từng câu](aws-readiness.md#thử-bằng-telegram-thật).
+- [ ] G10. Bot Telegram trên AWS: PR #163, phát hành lần đầu ngày 23/12, bản hiện tại `76b0a22` ngày 25/12. Đã thử chọn món, chốt đơn tới bước xem lại và các câu gọi món với Haiku; các lỗi tìm ra khi thử đã sửa ở #170, #172, #173 và #174. Ngày 24/12 đã đặt trọn một đơn nhận tại quán, nhận đủ ba tin báo trạng thái và thử "dừng". Ngày 25/12 đặt thêm một đơn trên bản có nút *Bỏ món*, *Đặt lại đơn này* và bước chọn quán. **Còn:** thử hai nút đó, nhập quán rồi thử bước chọn quán, xoá dữ liệu thật, đơn giao hàng và gặp nhân viên. [Kết quả từng câu](aws-readiness.md#thử-bằng-telegram-thật).
 - [x] G11. So số thao tác đặt cùng một đơn trên Telegram và web: [chương 5 mục 5.14](report-evaluation.md#514-đặt-món-trong-telegram-so-với-trên-web) (24/12). Phần thời gian cần người đặt thật, nằm trong việc của nhóm bên dưới.
 
-## Việc người dùng cần tự làm (cập nhật 24/12)
+## Việc người dùng cần tự làm (cập nhật 25/12)
 
 Agent không làm được các việc dưới vì cần tài khoản, mật khẩu, điện thoại hoặc quyết định của người dùng.
 
@@ -140,11 +140,13 @@ Agent không làm được các việc dưới vì cần tài khoản, mật kh�
 - [x] Bảng bếp trên AWS: đơn thử #9645AB12 không huỷ được vì đã vào bếp từ 19/12 (luật R-ORDER-01), nên cho đi tiếp đến **Hoàn tất** (20/12). Ảnh bảng bếp chụp khi quay video.
 - [x] Merge #150, #151, #152, #127, #132 (22/12).
 - [x] Đăng nhập `/admin` trên AWS để đối chiếu đơn thử #D1C7E43D trên bảng bếp và chụp ảnh tab Giám sát AI (22/12). Đơn còn ở **Chờ chuẩn bị**, dùng tiếp khi quay cảnh bảng bếp hoặc huỷ.
-- [ ] Cùng Hào và Khánh chọn PR vào `main` trước 15/01 trong 10 PR đang mở: #114, #118, #138, #143, #157, #159, #161, #165, #167, #169. Bản AWS đang chạy chưa có PR nào trong số này.
+- [ ] Cùng Hào và Khánh chọn PR vào `main` trước 15/01 trong 11 PR đang mở: #114, #118, #138, #143, #157, #159, #161, #165, #167, #169, #186. Bản AWS đang chạy chưa có PR nào trong số này.
 - [ ] Khi không dùng bot trên máy nữa: thu hồi token của bot đó (@BotFather, lệnh `/revoke`).
 - [x] Tạo bot mới cho AWS và điền `telegramBotToken`, `telegramAllowlist` vào `WhatsAppSecret` ([hướng dẫn](../telegram-channel.md#chạy-trên-aws)) (23/12).
 - [x] Trên bot AWS: đặt trọn một đơn nhận tại quán, chuyển trạng thái trong `/admin`, thử "dừng" (24/12, G10).
-- [ ] Trên bot AWS: gõ lại "xóa dữ liệu" rồi bấm xác nhận, vì đơn thử đã hoàn tất. Chụp tab **Hội thoại** trước nếu cần ảnh cho báo cáo. Sau đó thử một đơn giao hàng và "gặp nhân viên". Các việc này không tốn tiền AI.
+- [ ] Trên bot AWS: chuyển đơn #38A0B012 tới **Hoàn tất** trong `/admin`, bấm **Đặt lại đơn này** rồi **Xác nhận thao tác**, sau đó **Bỏ món** cho giỏ trống.
+- [x] Đặt mô tả và phần giới thiệu của bot AWS trong @BotFather, nói rõ là khoá luận và đơn thử (25/12).
+- [ ] Trên bot AWS: gõ lại "xóa dữ liệu" rồi bấm xác nhận, khi mọi đơn thử đã hoàn tất. Chụp tab **Hội thoại** trước nếu cần ảnh cho báo cáo. Sau đó thử một đơn giao hàng và "gặp nhân viên". Các việc này không tốn tiền AI.
 - [ ] Đo thời gian (G11): mỗi thành viên đặt cùng một đơn (1 Burger Tôm, nhận tại quán, tên và số giả) một lần trên Telegram và một lần trên web AWS, chỉ bấm nút; ghi giờ bắt đầu và giờ có đơn. Hào và Khánh cần được thêm vào allowlist trước.
 - [ ] Đặt đường dẫn `/privacy` của bản AWS làm chính sách quyền riêng tư của bot trong @BotFather (C-TG-1).
 
