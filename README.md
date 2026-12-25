@@ -1,10 +1,12 @@
-# KFC Force Agent — hệ thống đặt món bằng AI tác tử trên AWS cho KFC Việt Nam
+# KFC Force Agent — khóa luận tốt nghiệp về AI tác tử đặt món qua chat
+
+> Đây là khóa luận tốt nghiệp, nghiên cứu cách tác tử AI dùng mô hình ngôn ngữ lớn (LLM) để hiểu tiếng Việt và gọi công cụ, thông qua việc đặt món trên web và ứng dụng nhắn tin. Dự án không liên kết với KFC Việt Nam và không được KFC tài trợ. Mọi đơn đều là đơn thử: không thu tiền, không giao món.
+>
+> "KFC" là nhãn hiệu của chủ sở hữu tương ứng. Đề tài là sản phẩm học thuật độc lập, không liên kết, không được tài trợ hay xác nhận bởi KFC Việt Nam. Thực đơn và giá được thu thập từ website công khai chỉ nhằm mục đích nghiên cứu. Chi tiết: [thông báo về dự án](NOTICE.md).
 
 Khách đặt món ngay trong khung chat, không cần cài app hay tạo tài khoản. AI chỉ đề xuất; policy và nút xác nhận của khách mới quyết định thay đổi giỏ. Đơn được tạo ở trạng thái CONFIRMED rồi chuyển lên kitchen board để nhân viên xử lý. Thực đơn gồm 101 món thuộc chín nhóm, được TinyFish thu thập từ KFC Việt Nam. Công nghệ: Next.js 16.4.5, React 19, TypeScript, Tailwind CSS 4, Amazon Bedrock (Claude Haiku 4.5), chạy trên Amazon EC2 sau CloudFront.
 
 Hệ thống dùng nguyên bản Claude Haiku 4.5 tại Singapore, không huấn luyện thêm. Bedrock AgentCore đã thử trong tháng 11/2026 và ghi là hướng mở rộng, không nằm trong bản demo; xem [AgentCore runtime](docs/agentcore-runtime.md).
-
-> "KFC" là nhãn hiệu của chủ sở hữu tương ứng. Đề tài là sản phẩm học thuật độc lập, không liên kết, không được tài trợ hay xác nhận bởi KFC Việt Nam. Thực đơn và giá được thu thập từ website công khai chỉ nhằm mục đích nghiên cứu.
 
 Trên WhatsApp, bot mang tên **Force Agent Demo** và không tự nhận là KFC. Quy tắc tuân thủ (chính sách WhatsApp, dữ liệu cá nhân, thương hiệu, bảo mật) và hiện trạng từng quy tắc: [tuân thủ](docs/compliance.md).
 

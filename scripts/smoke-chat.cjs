@@ -304,6 +304,12 @@ async function main() {
         assert.ok(!html.includes("email, ngày sinh hay vị trí của bạn"), "a shared location is used, so the policy no longer denies it");
       },
     );
+    await check("the demo page says it is a thesis, not KFC, and asks search engines to stay away", async () => {
+      const html = (await (await fetch(`${base}/chat`)).text()).normalize("NFC");
+      assert.ok(html.includes("Khóa luận tốt nghiệp · Không phải kênh của KFC · Đơn thử, không giao món thật"), "visible before any script runs");
+      assert.match(html, /<meta name="description" content="Khóa luận tốt nghiệp[^"]*không liên kết với KFC Việt Nam/, "also shown in link previews");
+      assert.match(html, /<meta name="robots" content="noindex, nofollow"/);
+    });
     await check(
       "invalid JSON, invalid message and cross-site mutation are rejected",
       async () => {

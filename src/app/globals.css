@@ -111,6 +111,17 @@ h3 {
 .skip-link:focus {
   top: 10px;
 }
+/* Người xem biết ngay đây là khóa luận (C-BR-3); không có nút tắt. */
+.thesis-notice {
+  margin: 0;
+  padding: 6px 16px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+  text-wrap: balance;
+}
 .button {
   display: inline-flex;
   align-items: center;
@@ -986,7 +997,9 @@ nav button.active {
   font-size: 18px;
 }
 .site-footer p {
-  font-size: 10px;
+  max-width: 80ch;
+  font-size: 12px;
+  line-height: 1.6;
   color: var(--muted);
   margin-left: auto;
 }
@@ -1567,7 +1580,6 @@ dialog::backdrop {
     font-size: 15px;
   }
   .site-footer p {
-    font-size: 9px;
     width: 100%;
     order: 3;
   }
@@ -4748,7 +4760,8 @@ dialog::backdrop {
   }
 
   .storefront:not(.purchase-storefront) .conversation-view .chat-log {
-    height: clamp(280px, 52dvh, 500px);
+    /* 48px: hai dòng của .thesis-notice, để ô nhập không bị đẩy xuống. */
+    height: clamp(280px, calc(52dvh - 48px), 500px);
     min-height: 280px;
     padding: 14px;
     background: #f6f7f9;

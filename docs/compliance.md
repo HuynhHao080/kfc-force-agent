@@ -148,7 +148,7 @@ Tin vị trí vẫn nằm trong cuộc trò chuyện Telegram của khách tới
 |---|---|---|---|---|---|---|
 | C-BR-1 | MUST NOT | Tên hiển thị, ảnh đại diện, Business Profile không là "KFC" | Hướng dẫn trong `docs/whatsapp-setup.md`: "Force Agent Demo" | Checklist thủ công | Thủ công | App Meta và hồ sơ doanh nghiệp tạo ngày 02/12/2026 đều tên "Force Agent Demo". Hướng dẫn ở mục 3 của `docs/whatsapp-setup.md`; ảnh đại diện chưa đặt |
 | C-BR-2 | MUST NOT | Bot không tự nhận là KFC, nhân viên KFC hay kênh chính thức | Reply guard chặn "tôi là KFC", "kênh chính thức", "nhân viên KFC" | `C-BR-2` | **Đạt** | Prompt đổi danh tính thành Force Agent Demo; reply-guard chặn "là KFC", "nhân viên KFC", "kênh chính thức" (trừ câu phủ định); `scripts/test-tool-agent.cjs`: `C-BR-2`. Haiku 4.5 lượt 9: đạt, không cần guard chặn lần nào. |
-| C-BR-3 | MUST | Tin chào nêu rõ: demo khoá luận, không phải kênh chính thức, không thanh toán/giao hàng thật | Nội dung 6.6 | Gộp vào C-WA-7, C-DP-1 | **Đạt** | `GREETING_NOTICE` nêu demo khoá luận, không phải kênh chính thức, không thanh toán/giao hàng thật; `scripts/test-compliance.cjs`: `C-DP-1`, `C-WA-7` |
+| C-BR-3 | MUST | Tin chào, trang đặt món trên web, `README.md` và `NOTICE.md` nêu rõ: khoá luận, không phải kênh của KFC, không thanh toán/giao hàng thật. Web không dùng khẩu hiệu của KFC | Nội dung 6.6; `src/lib/thesis-notice.ts` | `C-BR-3`; phần tin chào gộp vào C-WA-7, C-DP-1 | **Đạt** | Tin chào: `GREETING_NOTICE`; `scripts/test-compliance.cjs`: `C-DP-1`, `C-WA-7`. Web, README và NOTICE: dải thông báo ở đầu trang, chân trang, mô tả trang và `noindex`; `scripts/test-compliance.cjs`: `C-BR-3`, `scripts/smoke-chat.cjs`. Phần web chưa phát hành lên AWS |
 | C-BR-4 | MUST | Menu/ảnh từ web KFC chỉ dùng học thuật, ghi nguồn và ngày; không công khai bot ngoài danh sách thử | Metadata nguồn; C-WA-2 | Test catalog hiện có | **Đạt** | Catalog giữ nguồn và ngày thu thập (`src/lib/catalog/`, `test:menu`/`test:acquisition`); người dùng giới hạn bởi C-WA-2 |
 | C-BR-5 | MUST | Mọi tóm tắt đơn và preview ghi "giá demo, chưa thanh toán" | Template preview cố định | `C-BR-5` | **Đạt** | `DEMO_PRICE_NOTE` trong `proposalMessage` và bản xem lại đơn (`messages.ts`, `checkout-flow.ts`), thẻ đề xuất web; `scripts/test-compliance.cjs`: `C-BR-5`, `scripts/test-whatsapp-checkout.cjs` test 04 |
 | C-BR-6 | MUST NOT | Không gửi ảnh, logo lấy từ web KFC qua WhatsApp | Sender không có kiểu `image` | `C-BR-6` | **Đạt** | `OutboundMessage` không có kiểu `image` (`types.ts`); `scripts/test-compliance.cjs`: `C-BR-6` |
@@ -172,7 +172,7 @@ Tin vị trí vẫn nằm trong cuộc trò chuyện Telegram của khách tới
 | Bối cảnh | Tên được dùng | Ghi chú |
 |---|---|---|
 | Tên đề tài, đề cương, báo cáo, slide bảo vệ | "KFC Force Agent – Hệ thống tác vụ đặt món KFC thông minh dựa trên tác tử AI" (giữ nguyên) | Câu miễn trừ ở trang đầu báo cáo và slide đầu |
-| Repo, thư mục, tên biến | Giữ `kfc-force-agent` | README có câu miễn trừ |
+| Repo, thư mục, tên biến | Giữ `kfc-force-agent` | `README.md` và `NOTICE.md` có câu miễn trừ ngay đầu file |
 | Tên hiển thị WhatsApp, ảnh đại diện, Business Profile | "Force Agent Demo" | C-BR-1, C-BR-7 |
 | Nội dung tin nhắn bot | "Force Agent Demo"; "KFC" chỉ trong câu miễn trừ | C-BR-2, C-BR-7 |
 | Phiếu đồng ý người tham gia | Tên đề tài đầy đủ | Kèm câu miễn trừ |

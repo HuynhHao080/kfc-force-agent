@@ -16,7 +16,7 @@ archive = OUTPUT / f"kfc-force-agent-{version}-{created:%Y%m%dT%H%M%SZ}-source.z
 # Explicit source roots: never recurse through .local, .git, .next or node_modules.
 roots = ["src", "public", "docs", "scripts", "tests", ".github"]
 root_files = [
-    "README.md", "AGENTS.md", "CLAUDE.md", "package.json", "package-lock.json",
+    "README.md", "NOTICE.md", "AGENTS.md", "CLAUDE.md", "package.json", "package-lock.json",
     "next.config.ts", "tsconfig.json", "eslint.config.mjs", "postcss.config.mjs",
     ".gitignore", ".env.example", "Dockerfile", ".dockerignore", "CONTRIBUTING.md",
     ".agents/skills/kfc-team-development/SKILL.md",
