@@ -425,6 +425,17 @@ test("C-BR-7: ngoài câu miễn trừ, không tin cố định nào chứa \"KF
 
 // ---- C-SEC: security ----
 
+test("Hình món: ba hình ở trang thực đơn là hình tự vẽ, nhẹ, không ảnh nhúng, không link ngoài, không nhãn hiệu", () => {
+  for (const name of ["burger-1", "combo-1", "pepsi-1"]) {
+    const svg = require("node:fs").readFileSync(path.join(__dirname, "..", "public", "images", `${name}.svg`), "utf8");
+    // Hình burger cũ nặng 11 MB, mỗi khách mở trang thực đơn phải tải khoảng 3,7 MB.
+    assert.ok(svg.length < 60_000, `${name}.svg dài ${svg.length} ký tự`);
+    assert.match(svg, /<desc>Hình tự vẽ cho khóa luận, không chuyển từ ảnh chụp\.<\/desc>/, `${name}.svg ghi nguồn`);
+    assert.doesNotMatch(svg, /<image|<text|<script|(?:href|src)="(?!#)|url\((?!#)/i, `${name}.svg không nhúng gì từ ngoài`);
+    assert.doesNotMatch(svg, /pepsi|kfc/i, `${name}.svg không nhắc nhãn hiệu`);
+  }
+});
+
 test("C-SEC-1b: log của kênh không in token, App Secret hay verify token", async () => {
   const token = "synthetic-access-token-do-not-log", secret = "synthetic-app-secret-for-offline-tests";
   const sender = createWhatsAppSender({ accessToken: token, phoneNumberId: "200000000000001", graphVersion: "v21.0", sleep: async () => {},
