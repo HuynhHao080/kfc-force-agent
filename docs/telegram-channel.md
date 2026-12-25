@@ -40,7 +40,7 @@ Nhóm có hai bot, dữ liệu tách riêng. Tên hiển thị gần giống nha
 | "gặp nhân viên", nhân viên trả lời, trả lại AI | Đạt (23/12) | Đạt (25/12). Chưa thử khách nhắn trong lúc nhân viên giữ hội thoại |
 | Gọi món bằng câu nói | AI mock chỉ hiểu câu mẫu | Đã thử với Haiku (23–24/12): [kết quả từng câu](graduation/aws-readiness.md#thử-bằng-telegram-thật) |
 | "dừng", rồi `/start` để nhận tin lại | Chưa thử | Đạt (24/12). Chưa thử chuyển trạng thái đơn trong lúc khách đang dừng |
-| "xóa dữ liệu" | Chưa thử | Bot từ chối khi đơn chưa xong, đúng quy tắc (24/12). **Chưa thử xoá thật** |
+| "xóa dữ liệu" | Chưa thử | Bot từ chối khi đơn chưa xong, đúng quy tắc (24/12). Đạt khi mọi đơn đã xong (25/12): mất hội thoại, đơn cũ chỉ còn món và tiền |
 
 Thử với bot thật tìm ra năm lỗi mà test offline chưa bắt được. Cả năm đã sửa, có test và đã phát hành:
 
@@ -151,7 +151,7 @@ Các quy tắc còn lại giống WhatsApp:
 - che dữ liệu nhạy cảm (C-DP-4), giới hạn 5 tin mỗi lượt (C-WA-9), giới hạn lượt gọi agent (C-SEC-8);
 - luật không dùng chữ "KFC" ngoài câu miễn trừ (C-BR-7).
 
-"dừng", "gặp nhân viên", che số thẻ và "xóa dữ liệu" đã test end-to-end local với Bot API giả (`npm run test:telegram-checkout`). Với bot thật đã thử "gặp nhân viên" (trên máy 23/12, trên AWS 25/12) và "dừng" (trên AWS, 24/12); chưa thử xoá dữ liệu thật. Bảng đối chiếu từng quy tắc: [tuân thủ, mục 6.1b](compliance.md).
+"dừng", "gặp nhân viên", che số thẻ và "xóa dữ liệu" đã test end-to-end local với Bot API giả (`npm run test:telegram-checkout`). Với bot thật đã thử "gặp nhân viên" (trên máy 23/12, trên AWS 25/12) "dừng" (trên AWS, 24/12) và "xóa dữ liệu" (trên AWS, 25/12). Bảng đối chiếu từng quy tắc: [tuân thủ, mục 6.1b](compliance.md).
 
 Chỉ `outbound-guard.ts` được import sender Telegram (ESLint, C-WA-9).
 
@@ -233,7 +233,7 @@ Trong lúc thay container, tin khách gửi được Telegram giữ lại và gi
 Người ngoài nhóm chỉ dùng bot trên AWS: dữ liệu ở đó nằm trên ổ mã hoá (C-TG-2) và lịch xoá 90 ngày luôn bật (C-DP-5). Làm đủ các việc sau rồi mới thêm ai vào `telegramAllowlist`:
 
 1. Đặt đường dẫn `/privacy` của bản AWS làm chính sách quyền riêng tư của bot trong `@BotFather` (C-TG-1). Trang này đã ghi bot Telegram chạy trên AWS (kiểm ngày 24/12).
-2. Thử "dừng", "gặp nhân viên" và "xóa dữ liệu" một lần với bot trên AWS bằng tài khoản của nhóm.
+2. Thử "dừng", "gặp nhân viên" và "xóa dữ liệu" một lần với bot trên AWS bằng tài khoản của nhóm (xong ngày 25/12).
 3. Nhận phiếu đồng ý của người thử trước khi lấy chat id của họ ([phiếu đồng ý](graduation/participant-consent.md)).
 
 Xong đợt thử trên máy: dừng poller và dev server, xoá thư mục `LOCAL_DATA_DIR` đã dùng, xoá bot hoặc thu hồi token trong `@BotFather`.
