@@ -28,7 +28,7 @@ Bản AWS luôn chạy `AI_PROVIDER=bedrock`, không có chế độ mock; phầ
 
 ## Bot Telegram trên AWS
 
-**Bản đang chạy: `main` `db457c1`, phát hành ngày 24/12/2026 lúc 11:22 (giờ Việt Nam).** Website, webhook WhatsApp và bot Telegram chạy chung một tiến trình trên stack ở mục trên, không thêm tài nguyên AWS. Người dùng duyệt riêng từng lần phát hành.
+**Bản đang chạy: `main` `76b0a22`, phát hành ngày 25/12/2026 lúc 12:39 (giờ Việt Nam).** Website, webhook WhatsApp và bot Telegram chạy chung một tiến trình trên stack ở mục trên, không thêm tài nguyên AWS. Người dùng duyệt riêng từng lần phát hành.
 
 | Lần | Giờ Việt Nam | `main` | Nội dung | Gói | S3 version |
 | --- | --- | --- | --- | --- | --- |
@@ -36,11 +36,15 @@ Bản AWS luôn chạy `AI_PROVIDER=bedrock`, không có chế độ mock; phầ
 | 2 | 23/12 21:46 | `34b0b51` | Trả lời về mã giảm giá (#170), báo khách khi nhân viên im lặng (#171) | `f86d473a…` | `usdIXSIO5u7w15Mjcv2sXztrpPpW10ce` |
 | 3 | 23/12 22:29 | `eb8ed1d` | Không chặn nhầm câu gợi ý món (#172) | `06059525…` | `JPW0q.8yJLOsJVJsKh5JsBQc.xVYaZeK` |
 | 4 | 24/12 11:22 | `db457c1` | Kiểm số tiền còn dư trong câu gợi ý (#173, #174) | `ea35afe9…` | `FrPA9lUsSUJzRXqE64hMXPO4ZQBoX4z4` |
+| 5 | 25/12 11:06 | `ab0854c` | Nút bỏ món và nút đặt lại đơn (#177); chọn quán trong chat, có câu xin phép dùng vị trí (#181, #183, #184, #185, #187) | `4ea4f045…` | `3oqGVdeUwpLdCIYalKYLwj2JdLWUWlew` |
+| 6 | 25/12 12:39 | `76b0a22` | Web ghi rõ đây là khoá luận, không phải kênh của KFC (#191); ba hình món tự vẽ (#192). Bot không đổi | `5e7e0d6c…` | `rBYLKR0LKOfxllOvLaBat6CnlVyW7u99` |
 
-- **Cả bốn lần:** quét gói không thấy secret, lệnh SSM Success, host báo `WhatsApp: configured`, `Telegram: configured` và đã đặt webhook. 16/16 phép kiểm HTTPS không gọi AI đạt: health, thực đơn, `/chat`, `/admin`, `/privacy`; API quản trị đòi đăng nhập; webhook Telegram từ chối yêu cầu thiếu hoặc sai mã bí mật và body 300 KB; webhook WhatsApp từ chối verify token sai.
+- **Cả sáu lần:** quét gói không thấy secret, lệnh SSM Success, host báo `WhatsApp: configured`, `Telegram: configured` và đã đặt webhook. 16/16 phép kiểm HTTPS không gọi AI đạt: health, thực đơn, `/chat`, `/admin`, `/privacy`; API quản trị đòi đăng nhập; webhook Telegram từ chối yêu cầu thiếu hoặc sai mã bí mật và body 300 KB; webhook WhatsApp từ chối verify token sai.
 - **Ở lần 2,** vài phép kiểm phải chạy lại vì mất kết nối từ máy của nhóm tới CloudFront, giống hiện tượng ngày 22/12 ở bảng trên.
-- **`whatsapp-refresh` và `telegram-refresh` từ nay dùng gói lần 4,** SHA256 `ea35afe96568deda92d4d9c4a20d77578d3fe744d39395ba020ae0e1a7496369`.
-- **Nếu phải quay lại bản trước:** gói lần 3, SHA256 `060595257115ba0eec1ec7c05fd660fc9e40a0c9216483856c9717b457afa905`.
+- **Ở lần 6,** nhóm mở thêm trang thật ở khổ máy tính và điện thoại: dải thông báo và ba hình mới hiện đúng, file hình trùng với `main`.
+- **Chọn quán chưa hiện trên bot AWS:** trên đó chưa nhập quán nào, nên bot bỏ qua bước này.
+- **`whatsapp-refresh` và `telegram-refresh` từ nay dùng gói lần 6,** SHA256 `5e7e0d6c2853c6b225d11c379a7957bf0b04675867199c5ed561b40d2e4d51bd`.
+- **Nếu phải quay lại bản trước:** gói lần 5, SHA256 `4ea4f0459c8a89b0d229099c7aabc3ffb9db14a04b0391a5965becef044a45e4`.
 
 ### Thử bằng Telegram thật
 
@@ -63,10 +67,11 @@ Tin gửi từ tài khoản Telegram của người dùng tới bot trên AWS; r
 | 11:43–11:45 | Chuyển đơn trong `/admin`: `PREPARING`, `READY`, `COMPLETED` | Đạt: mỗi lần chuyển, bot báo khách sau khoảng 1 giây |
 | 11:43 | "Dừng", rồi `/start` | Đạt: bot xác nhận đã ngừng nhắn; `/start` mở lại |
 | 11:44 | "xóa dữ liệu" | Đúng quy tắc: bot từ chối vì đơn đang ở bếp. **Chưa thử xoá thật** |
+| 25/12 11:11 | Đặt một đơn nhận tại quán trên bản lần 5 | Đạt: đơn #38A0B012, 1 Deal 129K Yummy 129.000 ₫, đúng món và giá. Bot không hỏi quán vì trên AWS chưa nhập quán nào. Nút *Bỏ món* và *Đặt lại đơn này* chưa thử |
 
 Mỗi câu chạy một lần, nên bảng này cho thấy lỗi đã gặp chứ không phải tỉ lệ đúng. Không có câu nào làm giỏ đổi trước khi khách bấm xác nhận.
 
-CloudWatch ghi 25 lượt gọi Haiku từ lúc phát hành lần 1 tới hết ngày 23/12, và 2 lượt lúc 11:23 ngày 24/12 (17.923 token vào, 225 token ra); lượt đặt trọn đơn sau đó không gọi model. Cả ngày 23/12 có 29 lượt (255.994 token vào, 3.998 token ra, khoảng 0,28 USD); 4 lượt lúc 11:28 là trước khi có bot trên AWS.
+CloudWatch ghi 25 lượt gọi Haiku từ lúc phát hành lần 1 tới hết ngày 23/12, và 2 lượt lúc 11:23 ngày 24/12 (17.923 token vào, 225 token ra); lượt đặt trọn đơn sau đó không gọi model. Ngày 25/12, hai lần phát hành và đơn #38A0B012 không gọi model. Cả ngày 23/12 có 29 lượt (255.994 token vào, 3.998 token ra, khoảng 0,28 USD); 4 lượt lúc 11:28 là trước khi có bot trên AWS.
 
 **Chưa thử trên AWS:** đơn giao hàng, gặp nhân viên, lưu và dùng lại thông tin nhận hàng, xoá dữ liệu thật, và chuyển trạng thái đơn trong lúc khách đang "dừng". Phần đã thử với bot trên máy: [kênh Telegram](../telegram-channel.md#đã-thử-với-bot-thật).
 
