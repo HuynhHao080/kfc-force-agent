@@ -595,6 +595,15 @@ async function customerData(waId, { orderStatus = "COMPLETED", lastInboundAt = n
   return { ...repositories, userId, service: new CustomerErasureService(repositories, () => new Date(T0 + 60_000)) };
 }
 
+test("admin labels: an order that keeps its contact shows it as before", () => {
+  const { orderContactLabel, orderPlaceLabel } = require("../src/lib/order-workflow.ts");
+  const contact = { customerName: "Khách Thử", phone: "0900000070" };
+  assert.equal(orderContactLabel(contact), "Khách Thử · 0900000070");
+  assert.equal(orderPlaceLabel({ fulfillment: "delivery", shippingAddress: { address: "Số 1 đường Thử Nghiệm" } }), "Số 1 đường Thử Nghiệm");
+  assert.equal(orderPlaceLabel({ fulfillment: "pickup" }), "Khách tự đến lấy");
+  assert.equal(orderPlaceLabel({}), "Khách tự đến lấy", "orders from before the delivery option were pickups");
+});
+
 test("C-DP-3: sau xóa không còn số/tên/địa chỉ/chat; đơn cũ chỉ còn món và tổng", async () => {
   const waId = "84900000070";
   const data = await customerData(waId);
@@ -611,6 +620,9 @@ test("C-DP-3: sau xóa không còn số/tên/địa chỉ/chat; đơn cũ chỉ 
   assert.match(order.userId, /^erased_/);
   for (const field of ["customerName", "phone", "shippingAddress", "note", "feedback"]) assert.equal(order[field], undefined, field);
   assert.equal(order.total, 60000, "the amounts stay for reporting");
+  const { orderContactLabel, orderPlaceLabel } = require("../src/lib/order-workflow.ts");
+  assert.equal(orderContactLabel(order), "Đã xoá thông tin khách", "the admin page says why the name is missing");
+  assert.equal(orderPlaceLabel(order), "Đã xoá địa chỉ giao hàng", "an erased delivery is not shown as a pickup");
   const events = await data.channelRepository.listComplianceEvents("whatsapp", data.userId, 10);
   assert.deepEqual(events.map((e) => [e.type, e.detail]), [["ERASURE_COMPLETED", "customer_request"]]);
   assert.doesNotMatch(JSON.stringify(events), /84900000070|0900000070|Nguyễn Huệ|Khách Thử/);

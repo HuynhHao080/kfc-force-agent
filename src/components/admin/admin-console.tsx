@@ -7,7 +7,7 @@ import {
   money,
   type OrderDetail,
 } from "@/lib/storefront-types";
-import { orderStatusLabels, nextOrderStatuses } from "@/lib/order-workflow";
+import { orderContactLabel, orderPlaceLabel, orderStatusLabels, nextOrderStatuses } from "@/lib/order-workflow";
 import type { OrderStatus } from "@/lib/types/order";
 import type { AdminDashboard, AdminCatalog, CatalogCategory, CatalogMenuItem } from "@/lib/admin-types";
 import { MenuEditor } from "./menu-editor";
@@ -715,7 +715,7 @@ export function AdminConsole() {
                       <span>
                         <strong>
                           #{order.id.slice(-8).toUpperCase()} ·{" "}
-                          {order.customerName}
+                          {orderContactLabel({ customerName: order.customerName })}
                         </strong>
                         <small>
                           {new Date(order.createdAt).toLocaleString("vi-VN")} ·{" "}
@@ -750,7 +750,7 @@ export function AdminConsole() {
                         </span>
                       </div>
                       <p className="small muted">
-                        {selected.customerName} · {selected.phone}
+                        {orderContactLabel(selected)}
                       </p>
                       <ul className="admin-detail-items">
                         {selected.items.map((item) => (
@@ -782,12 +782,7 @@ export function AdminConsole() {
                             ? "Giao hàng demo"
                             : "Nhận tại cửa hàng demo"}
                         </strong>
-                        <p>
-                          {String(
-                            selected.shippingAddress?.address ??
-                              "Khách tự đến lấy",
-                          )}
-                        </p>
+                        <p>{orderPlaceLabel(selected)}</p>
                         {selected.store?.id && <p>Quán: {selected.store.name} · {selected.store.address}</p>}
                         {selected.note && <p>Ghi chú: {selected.note}</p>}
                       </div>
