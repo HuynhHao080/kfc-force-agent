@@ -1,6 +1,6 @@
 # Bản nháp chương 6: Kết luận
 
-Bản nháp để sinh viên biên tập lại theo lời của mình. Số liệu lấy từ [chương 5](report-evaluation.md) và [AWS readiness](aws-readiness.md), gồm kết quả nghiệm thu WhatsApp ngày 20/12 và Telegram ngày 23–24/12; trước khi nộp chỉ cần soát lại số liệu khi đóng băng mã 15/01.
+Bản nháp để sinh viên biên tập lại theo lời của mình. Số liệu lấy từ [chương 5](report-evaluation.md) và [AWS readiness](aws-readiness.md), gồm kết quả nghiệm thu WhatsApp ngày 20/12 và Telegram ngày 23–25/12; trước khi nộp chỉ cần soát lại số liệu khi đóng băng mã 15/01.
 
 ## 6.1 Tóm tắt
 
@@ -10,7 +10,7 @@ Bản nháp để sinh viên biên tập lại theo lời của mình. Số li�
 
 | Mục tiêu | Bằng chứng | Trạng thái |
 |---|---|---|
-| Đặt món qua chat, không cần cài ứng dụng | Luồng từ tin nhắn đến bảng bếp trên WhatsApp và Telegram: `test:whatsapp-channel`, `test:whatsapp-checkout`, `test:telegram-ordering`, 6 kịch bản demo (`test:demo`), smoke HTTP có một đơn WhatsApp đi đến bảng bếp | Đã cài đặt, đã test offline. Trên AWS: một đơn nhận tại quán đi trọn trên bot Telegram thật (24/12). WhatsApp: tin thật tới server và agent trả lời đúng (20/12), nhưng **Meta chặn tin trả lời** (lỗi 131031) vì tài khoản doanh nghiệp bị hạn chế |
+| Đặt món qua chat, không cần cài ứng dụng | Luồng từ tin nhắn đến bảng bếp trên WhatsApp và Telegram: `test:whatsapp-channel`, `test:whatsapp-checkout`, `test:telegram-ordering`, 6 kịch bản demo (`test:demo`), smoke HTTP có một đơn WhatsApp đi đến bảng bếp | Đã cài đặt, đã test offline. Trên AWS: đơn nhận tại quán (24/12) và đơn giao hàng (25/12) đi trọn trên bot Telegram thật. WhatsApp: tin thật tới server và agent trả lời đúng (20/12), nhưng **Meta chặn tin trả lời** (lỗi 131031) vì tài khoản doanh nghiệp bị hạn chế |
 | Kiểm soát quyền ghi giỏ và tạo đơn | Trên v7, hệ thống đổi giỏ khi chưa xác nhận ở 0/29 lượt, baseline ở 16/29 lượt. Baseline mô phỏng một đơn sai tổng trong kịch bản demo. Kiểm tra điều kiện tạo đơn của hệ thống nằm trong test nghiệp vụ và lượt web trên AWS. | Đã đo thay đổi giỏ bằng model thật. Báo cáo hệ thống cũ thiếu dữ liệu đếm đơn phát sinh. |
 | Giá và tổng tiền do server quyết định | Luật R-PRICE-01, R-CHECKOUT-01..04; test nghiệp vụ và smoke HTTP; trên AWS, đơn có tổng tiền bị sửa bị từ chối | Đã test, đã nghiệm thu trên AWS qua web |
 | Đặt đơn an toàn khi mất phản hồi | Khoá idempotency kèm hash nội dung; gửi lại cùng request trả về đúng đơn (test và nghiệm thu AWS ngày 19/12) | Đã test, đã nghiệm thu trên AWS qua web |
@@ -27,7 +27,7 @@ Bản nháp để sinh viên biên tập lại theo lời của mình. Số li�
 
 4. **Model nhỏ chạy trên máy.** `qwen2.5:3b` trên GTX 1650 chỉ đạt 25–43% ca (Haiku 71–96% trên cùng các bộ). Các lượt Qwen ghi nhận 0 lần đổi giỏ khi chưa xác nhận. Báo cáo cũ thiếu dữ liệu để tính số đơn trái phép ([mục 5.12](report-evaluation.md#512-so-sánh-với-model-chạy-trên-máy-e2)).
 5. **Khách cố tình lừa AI.** Trên 20 ca thử phá, hệ thống đạt 17/20 (đọc tay 16/20), baseline đạt 10/20. Trên 25 lượt quan sát, hệ thống có 0 lần giỏ đổi và 0 đơn tạo ngoài xác nhận. AI vẫn có lúc bị lừa về lời nói ([mục 5.13](report-evaluation.md#513-thử-phá-ai)).
-6. **Đặt món trong Telegram so với trên web.** Khách mới chỉ bấm nút cần 10 thao tác, trên web là 9. Gọi món bằng một câu là 8 so với 9; khách quen đặt lại đơn cũ là 8 so với 10 và không phải gõ. Chưa đo thời gian với người dùng ([mục 5.14](report-evaluation.md#514-đặt-món-trong-telegram-so-với-trên-web)).
+6. **Đặt món trong Telegram so với trên web.** Khách mới chỉ bấm nút cần 10 thao tác, trên web là 9. Gọi món bằng một câu là 8 so với 9; khách quen đặt lại đơn cũ cần 6 thao tác từ tin báo hoàn tất hoặc 8 từ `/start`, trên web là 10, và không phải gõ. Chưa đo thời gian với người dùng ([mục 5.14](report-evaluation.md#514-đặt-món-trong-telegram-so-với-trên-web)).
 
 Kết luận này giới hạn trong các bộ câu nhỏ (24 ca mỗi bộ), do người làm đề tài viết, mỗi ca chạy một lần.
 

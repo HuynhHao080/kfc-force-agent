@@ -126,7 +126,7 @@ Báo cáo hệ thống cũ thiếu dữ liệu để đếm đơn phát sinh. C�
 - [x] G8. Bổ sung Telegram vào trang `/privacy` và `docs/compliance.md`: PR #152, trang đã lên AWS 22/12. Trước khi mời người ngoài nhóm vẫn còn các việc ở [compliance.md](../compliance.md).
 - [x] G9. Đặt món trọn vẹn trong Telegram bằng câu nói hoặc nút: PR #162, sửa thêm sau khi thử với bot thật ở #170 và #171. Ngày 23/12 đã đặt trọn một đơn giao hàng trên bot máy (AI mock): lưu thông tin nhận hàng, ba tin báo trạng thái, gặp nhân viên. [Bảng đã thử](../telegram-channel.md#đã-thử-với-bot-thật).
 - [ ] G10. Bot Telegram trên AWS: PR #163, phát hành lần đầu ngày 23/12, bản hiện tại `76b0a22` ngày 25/12. Đã thử chọn món, chốt đơn tới bước xem lại và các câu gọi món với Haiku; các lỗi tìm ra khi thử đã sửa ở #170, #172, #173 và #174. Ngày 24/12 đã đặt trọn một đơn nhận tại quán, nhận đủ ba tin báo trạng thái và thử "dừng". Ngày 25/12 đã thử nút *Bỏ món*, nút *Đặt lại đơn này*, đơn giao hàng và gặp nhân viên. **Còn:** nhập quán rồi thử bước chọn quán, và xoá dữ liệu thật. [Kết quả từng câu](aws-readiness.md#thử-bằng-telegram-thật).
-- [x] G11. So số thao tác đặt cùng một đơn trên Telegram và web: [chương 5 mục 5.14](report-evaluation.md#514-đặt-món-trong-telegram-so-với-trên-web) (24/12). Phần thời gian cần người đặt thật, nằm trong việc của nhóm bên dưới.
+- [x] G11. So số thao tác đặt cùng một đơn trên Telegram và web: [chương 5 mục 5.14](report-evaluation.md#514-đặt-món-trong-telegram-so-với-trên-web) (24/12, đếm lại 25/12 với nút *Đặt lại đơn này*). Phần thời gian cần người đặt thật, nằm trong việc của nhóm bên dưới.
 
 ## Việc người dùng cần tự làm (cập nhật 25/12)
 
@@ -152,7 +152,7 @@ Agent không làm được các việc dưới vì cần tài khoản, mật kh�
 
 **Trước ngày đóng băng 15/01:**
 - [ ] Quay video demo bằng **bot Telegram trên AWS**; [kịch bản web chat](defense-demo.md) dùng để dự phòng (mỗi lần quay dưới 0,3 USD tiền Haiku; trần trên AWS là 40 lượt gọi mỗi ngày, đủ khoảng một lần quay mỗi ngày).
-- [ ] Biên tập 6 chương nháp theo lời của mình; điền trường, khoa, giảng viên, sinh viên, niên khoá, tên đề tài; viết lời cam đoan và lời cảm ơn; xoá các dòng "Ghi chú biên tập". Dùng bản Word `bao-ve/bao-cao-khoa-luan-nhap.telegram.docx` (bản 24/12, 72 trang, 29 bảng đánh số). Mục 2.10 đã có nguồn (PR #124).
+- [ ] Biên tập 6 chương nháp theo lời của mình; điền trường, khoa, giảng viên, sinh viên, niên khoá, tên đề tài; viết lời cam đoan và lời cảm ơn; xoá các dòng "Ghi chú biên tập". Dùng bản Word `bao-ve/bao-cao-khoa-luan-nhap.telegram.docx` (bản 25/12, 72 trang). Mục 2.10 đã có nguồn (PR #124).
 - [ ] Hoàn thiện slide (`bao-ve/slide-bao-ve-nhap.pptx`): tên đề tài và tên người ở slide 1, chèn video và ảnh bằng chứng WhatsApp vào slide 9. Tập nói có bấm giờ vì bài đã thêm một slide.
 - [ ] Chụp các ảnh trong [chương 4 mục 4.11](report-implementation.md#411-ảnh-cần-chụp-từ-bản-chạy-thật).
 - [x] E2: driver NVIDIA 621.47, Ollama 0.40.25 và `qwen2.5:3b` (lưu ở `D:\ollama-models`) đã cài ngày 21/12; agent đã chạy đo.

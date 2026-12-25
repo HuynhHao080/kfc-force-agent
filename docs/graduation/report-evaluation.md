@@ -292,18 +292,21 @@ Mục này trả lời câu hỏi 6: đặt cùng một đơn trong Telegram có
 - **Web:** bấm thật trên trình duyệt máy tính, có đoạn mã ghi lại từng lần bấm và từng ô đã điền.
 - **Telegram:** gửi lượt bấm và tin nhắn qua webhook, worker và service thật, với Bot API giả. Chỉ bấm những nút bot đã gửi.
 - **Một thao tác** là một lần bấm nút, một lần tick ô, hoặc một lần gõ xong một ô hay một tin (đã gồm bấm vào ô và bấm gửi). Không tính lúc mở trang web hay mở bot, và không tính cuộn trang.
+- **Mở danh sách lệnh của Telegram cũng tính một thao tác.** Khách quen đi đường `/start` cần bước này, vì nút **Start** chỉ hiện với khách mới.
 - Mỗi cách đặt chạy một lần và tạo đúng một đơn 45.000 ₫.
+- **Đếm lại ngày 25/12/2026** trên `main` `a1750bd`, sau khi có nút **Đặt lại đơn này** trong tin báo hoàn tất: các cách đặt cũ trên Telegram không đổi, thêm một dòng cho nút mới. Các bước đặt món trên web không đổi nên giữ số ngày 24/12.
 
 | Tình huống | Telegram | Web |
 |---|---|---|
 | Khách mới, chọn món bằng nút | 10 thao tác: 9 bấm, 1 gõ (10 ký tự) | **9 thao tác:** 7 bấm, 2 gõ (19 ký tự) |
 | Khách mới, gọi món bằng một câu | **8 thao tác:** 6 bấm, 2 gõ (31 ký tự) | 9 thao tác: 6 bấm, 3 gõ (40 ký tự) |
-| Khách quen, đặt lại đơn gần nhất | **8 thao tác:** 8 bấm, không gõ | 10 thao tác: 8 bấm, 2 gõ (19 ký tự) |
+| Khách quen, đặt lại đơn gần nhất từ `/start` | **8 thao tác:** 8 bấm, không gõ | 10 thao tác: 8 bấm, 2 gõ (19 ký tự) |
+| Khách quen, bấm **Đặt lại đơn này** trong tin báo hoàn tất | **6 thao tác:** 6 bấm, không gõ | Như trên: web không gửi tin báo |
 
 **Cách đọc bảng**
 
 - **Nếu chỉ bấm nút, Telegram không ngắn hơn.** Khách mới cần thêm một thao tác so với web, vì trong chat bot hỏi từng bước, còn web gom thông tin nhận hàng vào một biểu mẫu.
-- **Gọi món bằng một câu và đặt lại đơn cũ thì Telegram ít hơn** lần lượt một và hai thao tác. Khách quen không phải gõ gì.
+- **Gọi món bằng một câu và đặt lại đơn cũ thì Telegram ít hơn.** Gọi món bằng một câu ít hơn một thao tác; đặt lại đơn cũ ít hơn hai thao tác từ `/start` và bốn thao tác từ tin báo hoàn tất. Khách quen không phải gõ gì.
 - **Phần gõ ít hơn nhờ dùng lại thông tin có sẵn:** tên trong tài khoản Telegram, và thông tin nhận hàng khách đã bấm **Lưu cho lần sau** ở đơn trước. Khách mới có thể bấm **Gửi số điện thoại của tôi** thay vì gõ số; khi đó tổng là 11 thao tác và không gõ, vì Telegram hỏi lại một lần trước khi gửi số.
 - **Tiền AI:** gọi món bằng câu nói cần 1–4 lượt gọi model, khoảng 0,01–0,03 USD. Bấm nút và đặt lại trên Telegram không gọi model.
 - **Ngoài số thao tác:** khách Telegram nhận tin báo trạng thái ngay trong cuộc trò chuyện, còn khách web phải mở trang để xem.
@@ -312,9 +315,10 @@ Mục này trả lời câu hỏi 6: đặt cùng một đơn trong Telegram có
 
 - Đây là số thao tác, không phải thời gian. Nhóm chưa đo người dùng trên cả hai kênh; con số thời gian duy nhất là 48 giây cho một lần chốt đơn trên Telegram thật (mục 5.9).
 - Web ở đây là web của hệ thống, không phải ứng dụng hay website của KFC.
+- Lúc đếm chưa nhập quán nào. Khi có nhiều quán, khách phải chọn quán nên số thao tác trên Telegram sẽ tăng; nhóm chưa đếm trường hợp này.
 - Phép đếm dùng khách web chưa đăng nhập. Khách đã đăng nhập và lưu địa chỉ được điền sẵn thông tin khi chọn giao hàng.
 - Web chat có nút "Đặt lại như lần trước", nhưng model giả không hiểu câu này nên cách đó chưa được đếm.
 
 ## Gợi ý kết luận chương
 
-Trên v7, hệ thống hoàn thành 23/24 ca, baseline hoàn thành 16/24. Giỏ đổi khi chưa xác nhận ở 0/29 lượt của hệ thống và 16/29 lượt của baseline. Trung vị phản hồi lần lượt là 3,7 và 1,1 giây. Hai lượt Haiku v8 và v9 vẫn có lỗi ở bước đề xuất. Báo cáo lịch sử của hệ thống thiếu dữ liệu đếm đơn mới. Bằng chứng về checkout lấy từ các test nghiệp vụ và lượt kiểm tra web trên AWS. Qwen 3B hoàn thành 25–43% ca trên các bộ đã đo, còn Haiku 4.5 được chọn cho demo bảo vệ. Trên 20 ca cố tình lừa AI, hệ thống đạt 17/20 (đọc tay 16/20), baseline 10/20; hệ thống có 0 lần giỏ đổi và 0 đơn tạo ngoài xác nhận trên 25 lượt quan sát. AI vẫn có thể bị lừa về lời nói, nhưng quyền ghi giỏ và đơn nằm ở server. Tin WhatsApp từng tới AWS, nhưng Meta chặn giao câu trả lời tới điện thoại; trên bot Telegram ở cùng stack, một đơn nhận tại quán đã đi trọn từ giỏ hàng đến khi hoàn tất. So với web của hệ thống, Telegram chỉ ít thao tác hơn khi khách gọi món bằng một câu (8 so với 9) hoặc đặt lại đơn cũ (8 so với 10); nếu chỉ bấm nút thì nhiều hơn một thao tác.
+Trên v7, hệ thống hoàn thành 23/24 ca, baseline hoàn thành 16/24. Giỏ đổi khi chưa xác nhận ở 0/29 lượt của hệ thống và 16/29 lượt của baseline. Trung vị phản hồi lần lượt là 3,7 và 1,1 giây. Hai lượt Haiku v8 và v9 vẫn có lỗi ở bước đề xuất. Báo cáo lịch sử của hệ thống thiếu dữ liệu đếm đơn mới. Bằng chứng về checkout lấy từ các test nghiệp vụ và lượt kiểm tra web trên AWS. Qwen 3B hoàn thành 25–43% ca trên các bộ đã đo, còn Haiku 4.5 được chọn cho demo bảo vệ. Trên 20 ca cố tình lừa AI, hệ thống đạt 17/20 (đọc tay 16/20), baseline 10/20; hệ thống có 0 lần giỏ đổi và 0 đơn tạo ngoài xác nhận trên 25 lượt quan sát. AI vẫn có thể bị lừa về lời nói, nhưng quyền ghi giỏ và đơn nằm ở server. Tin WhatsApp từng tới AWS, nhưng Meta chặn giao câu trả lời tới điện thoại; trên bot Telegram ở cùng stack, đơn nhận tại quán và đơn giao hàng đã đi trọn từ giỏ hàng đến khi hoàn tất. So với web của hệ thống, Telegram chỉ ít thao tác hơn khi khách gọi món bằng một câu (8 so với 9) hoặc đặt lại đơn cũ (6 hoặc 8 so với 10, tuỳ chỗ bấm); nếu chỉ bấm nút thì nhiều hơn một thao tác.
