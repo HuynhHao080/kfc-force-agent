@@ -46,7 +46,9 @@ Quay với bot **Force Agent** trên AWS, dùng Haiku thật. **Người phụ t
 
 1. Mở đúng bot **Force Agent** (hình FA màu xanh). **Force Agent Demo** là bot trên máy, dùng AI giả lập.
 2. Đặt cửa sổ Telegram cạnh `/admin`: tab **Giám sát AI** cho cảnh 2 đến 4, tab **Bảng bếp** cho cảnh 6, tab **Hội thoại** cho cảnh 8.
-3. Gõ `/giohang` để kiểm tra giỏ trống. Giỏ Telegram chưa có nút bỏ món; còn món thì đặt đơn thử rồi huỷ đơn đó trong `/admin`.
+3. Gõ `/giohang` để kiểm tra giỏ trống. Còn món thì xem bản đang chạy ở [AWS readiness](aws-readiness.md#bot-telegram-trên-aws) trước:
+   - bản có #177 trở đi: bấm **Bỏ món** cho tới khi giỏ trống;
+   - bản `db457c1` (24/12) chưa có nút này: đặt đơn thử rồi huỷ đơn đó trong `/admin`.
 4. Dùng tên và số điện thoại giả. Ở bước chốt đơn, **gõ tên giả** thay vì bấm *Dùng tên này* (nút đó lấy tên Telegram của bạn), và **gõ số giả** thay vì bấm *Gửi số điện thoại của tôi*.
 5. Che danh sách chat, tên và ảnh tài khoản Telegram. Không để lộ mật khẩu admin, token hay số tài khoản AWS.
 6. Cảnh 2 đến 4 cần khoảng 10 lượt gọi model, tối đa 12, tốn khoảng 0,1 USD mỗi lần quay. Các cảnh khác không gọi model. Trần chung với web là 40 lượt mỗi ngày.
