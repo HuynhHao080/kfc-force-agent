@@ -2,6 +2,10 @@
 require("./offline-network-guard.cjs");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const { createHash } = require("node:crypto");
+const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const { validateHardDataset, matchesSpec, scoreHardTurn, summarize, markdownTable } = require("./hard-case-eval-core.cjs");
 
@@ -218,4 +222,63 @@ test("17 baseline runner: the model's JSON is read leniently and its changes go 
   assert.equal(applied.length, 2);
   assert.deepEqual(applied.map(summaryLine).map(parseSummaryLine), [{ action: "add", quantity: 2, name: "Pepsi (Lon)" }, { action: "add", quantity: 999, name: "Burger XYZ" }]);
   assert.deepEqual(applyChanges(cart, [{ action: "update", name: "Pepsi (Lon)", quantity: 0 }, { action: "remove", name: "Burger XYZ" }], canonical).cart, []);
+});
+
+test("18 metrics default keeps the latest complete run for each model, mode and dataset", (t) => {
+  const { defaultReports } = require("./report-metrics.cjs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kfc-metric-selection-"));
+  const files = [];
+  t.after(() => {
+    for (const file of files) fs.rmSync(file, { force: true });
+    fs.rmdirSync(dir);
+  });
+  const results = Array.from({ length: 7 }, (_, index) => ({ id: `case-${index + 1}`, complete: true }));
+  const smallResults = results.slice(0, 2);
+  const datasets = new Map([
+    ["full", { raw: JSON.stringify({ cases: results }) }],
+    ["small", { raw: JSON.stringify({ cases: smallResults }) }],
+  ]);
+  const base = {
+    at: "2026-12-21T03:00:00.000Z", mode: "local", model: "qwen2.5:3b", datasetSha256: "full", results,
+  };
+  const write = (suffix, fields = {}) => {
+    const file = path.join(dir, `hard-cases-${suffix}.json`);
+    files.push(file);
+    fs.writeFileSync(file, JSON.stringify({ ...base, ...fields }));
+    return file;
+  };
+  const qwen = write("a-full", { at: "2026-12-21T04:00:00.000Z" });
+  const otherLocal = write("b-local", { model: "local-comparison-model" });
+  const bedrock = write("c-bedrock", { mode: "bedrock", model: "haiku-comparison-model" });
+  const baseline = write("d-baseline", { mode: "baseline", model: "haiku-comparison-model" });
+  const small = write("e-small", { datasetSha256: "small", results: smallResults });
+  const fake = write("f-fake", { mode: "fake-model", model: "offline-fake-model" });
+  write("z-old");
+  const at = "2026-12-21T05:00:00.000Z";
+  write("z1-selective", { at, results: results.slice(0, 5) });
+  write("z2-interrupted", { at, results: [...results.slice(0, 6), { ...results[6], complete: false }] });
+  write("z3-duplicate", { at, results: [...results.slice(0, 6), results[0]] });
+  const findDataset = (sha) => datasets.get(sha);
+
+  assert.deepEqual(defaultReports(dir, false, findDataset), [qwen, otherLocal, bedrock, baseline, small]);
+  assert.deepEqual(defaultReports(dir, true, findDataset), [qwen, otherLocal, bedrock, baseline, small, fake]);
+});
+
+test("19 the CLI reports coverage when a partial run is explicitly requested", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kfc-metric-partial-"));
+  const reportPath = path.join(dir, "partial.json");
+  t.after(() => {
+    fs.rmSync(reportPath, { force: true });
+    fs.rmdirSync(dir);
+  });
+  const raw = fs.readFileSync(path.join(__dirname, "../tests/data/agent-hard/demo-scenarios.vi.json"));
+  const { cases } = JSON.parse(raw);
+  fs.writeFileSync(reportPath, JSON.stringify({
+    at: "2026-12-21T06:00:00.000Z", mode: "local", model: "qwen2.5:3b",
+    datasetVersion: 1, datasetSha256: createHash("sha256").update(raw).digest("hex"), modelCalls: 1,
+    results: [{ id: cases[0].id, complete: true, pass: true, turns: [] }],
+  }));
+  const markdown = execFileSync(process.execPath, [path.join(__dirname, "report-metrics.cjs"), reportPath], { encoding: "utf8" });
+  assert.match(markdown, /demo-scenarios · local · qwen2\.5:3b/);
+  assert.ok(markdown.includes(`chạy xong 1/${cases.length} ca của bộ`));
 });

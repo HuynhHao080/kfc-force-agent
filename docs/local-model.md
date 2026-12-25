@@ -87,7 +87,9 @@ LOCAL_MODEL_ID=qwen2.5:3b node scripts/evaluate-conversations.cjs --local
 node scripts/report-metrics.cjs
 ```
 
-Báo cáo ghi `mode: "local"` và `model` là `LOCAL_MODEL_ID`. `report-metrics.cjs` đọc báo cáo local cùng với báo cáo Bedrock và baseline, nên bảng so sánh có đủ các phiên bản prompt, từ vựng, catalog và dataset.
+Báo cáo ghi `mode: "local"` và `model` là `LOCAL_MODEL_ID`. Bảng mặc định giữ lượt chạy đủ bộ mới nhất cho mỗi model, chế độ và dataset. Khi thử hai model local trên cùng bộ câu, cả hai xuất hiện cùng với kết quả Bedrock và baseline. Dùng các cột phiên bản prompt, từ vựng, catalog và dataset để kiểm tra điều kiện so sánh.
+
+Để xem một lượt chạy vài câu bằng `--only` hoặc một lượt bị gián đoạn, truyền đường dẫn báo cáo vào `node scripts/report-metrics.cjs <báo-cáo.json>`. Dòng ghi chú cho biết đã chạy xong bao nhiêu ca trên tổng số ca của bộ. Chi phí trong bảng là phí gọi model đã ghi nhận. Khi dùng local, nhóm chưa đo tiền điện và chi phí phần cứng.
 
 ## Lưu ý khi đọc kết quả
 
