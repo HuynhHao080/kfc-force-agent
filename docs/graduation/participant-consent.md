@@ -94,7 +94,7 @@ Không có mua bán thật: không thanh toán, không giao món, không ai gọ
 - Nội dung tin nhắn và các nút bạn bấm.
 - Đơn thử nghiệm: món, số lượng, tổng tiền tham khảo, quán demo bạn chọn, tên người nhận, số điện thoại, ghi chú, và địa chỉ nếu bạn chọn giao hàng.
 - Trên Telegram, chỉ khi bạn bấm "Lưu cho lần sau": tên người nhận, số điện thoại, địa chỉ và quán của đơn vừa đặt, để điền sẵn cho lần chốt đơn sau.
-- Trên Telegram, chỉ khi bạn bấm "Gửi vị trí của tôi" ở bước chọn quán: vị trí của bạn lúc đó. Đây là dữ liệu cá nhân nhạy cảm. Hệ thống chỉ dùng một lần để tính khoảng cách tới các quán demo rồi bỏ, không lưu và không gửi cho AI; hệ thống chỉ ghi lại rằng bạn đã gửi và gửi lúc nào. Không muốn gửi thì bạn chọn quán theo khu vực.
+- Trên Telegram, chỉ khi bạn tự gửi vị trí ở bước chọn quán, bằng nút "Gửi vị trí của tôi" hoặc từ menu của Telegram: vị trí bạn gửi. Đây là dữ liệu cá nhân nhạy cảm. Hệ thống chỉ dùng một lần để tính khoảng cách tới các quán demo rồi bỏ, không lưu và không gửi cho AI; hệ thống chỉ ghi lại rằng bạn đã gửi và gửi lúc nào. Không muốn gửi thì bạn chọn quán theo khu vực. Vị trí bạn gửi vào lúc khác không được dùng và không được lưu.
 - Câu trả lời khảo sát và ghi chú quan sát của thành viên nhóm (thời gian làm, hoàn thành nhiệm vụ hay không, nhận xét), gắn với mã người tham gia (ví dụ P3), không gắn với tên.
 - Phiếu này: họ tên, số WhatsApp hoặc tên hiển thị Telegram, và thời điểm bạn gửi phiếu.
 
@@ -170,7 +170,7 @@ Trạng thái ở cột cuối là hiện trạng ngày 15/12/2026. "Offline" ng
 | Thông báo dữ liệu ở tin đầu | `GREETING_NOTICE`; Telegram: `TELEGRAM_GREETING_NOTICE` | C-DP-1 | Offline; Telegram đã thử với bot thật (AI mock) |
 | Chỉ thu tên, số, địa chỉ khi giao, ghi chú | Luồng chốt đơn có danh sách trường cố định | C-DP-2 | Offline |
 | Trên Telegram chỉ lưu thông tin nhận hàng khi người tham gia bấm nút | Nút "Lưu cho lần sau"; "Xóa thông tin đã lưu"; xoá cùng hội thoại | C-DP-2, C-DP-3, C-DP-5 | Offline |
-| Trên Telegram, vị trí chỉ dùng một lần khi người tham gia bấm nút gửi | Tính khoảng cách trong bộ nhớ rồi bỏ; chỉ ghi sự kiện đồng ý `LOCATION_CONSENT` | C-DP-9 | Offline, chưa phát hành |
+| Trên Telegram, vị trí chỉ dùng một lần khi người tham gia tự gửi ở bước chọn quán | Tính khoảng cách trong bộ nhớ rồi bỏ; gửi lúc khác thì không dùng; chỉ ghi sự kiện đồng ý `LOCATION_CONSENT` | C-DP-9 | Offline, chưa phát hành |
 | Không lưu thẻ, tài khoản, CCCD, mật khẩu, OTP | Che trước khi lưu và trước AI | C-DP-4 | Offline |
 | Lưu tin nhắn tối đa 90 ngày | Lịch xoá trong tiến trình, `CHANNEL_PURGE_AUTO=1` | C-DP-5 | Đang bật trên AWS, gồm cả Telegram; đã test offline |
 | "xóa dữ liệu", "dừng", "gặp nhân viên" | Compliance Gate | C-DP-3, C-WA-3, C-WA-6 | Offline |

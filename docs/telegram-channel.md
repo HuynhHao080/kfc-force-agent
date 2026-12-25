@@ -91,7 +91,7 @@ Khách nhắn như nói chuyện (AI xử lý) hoặc chỉ bấm nút; hai các
 - **Tin được bấm đổi nội dung tại chỗ,** nên không còn nút cũ để bấm nhầm. Riêng *Đặt đơn* giữ bản xem lại làm biên nhận và *Đặt lại đơn này* giữ tin báo hoàn tất, chỉ gỡ nút. Telegram không cho sửa tin thì bot gửi tin mới.
 - **Hỏi mã giảm giá** ("xem mã", "có mã giảm giá không"): server liệt kê mã đang chạy và cách nhập, không gọi AI. Hỏi giữa lúc chốt đơn thì bot trả lời rồi hỏi lại đúng bước đang dở.
 - **Bấm đúp** cùng một nút trên cùng một tin trong 10 giây chỉ tính một lần.
-- **Trong giỏ chưa có nút bỏ món:** khách phải nhắn, ví dụ "bỏ 1 pepsi", và câu này cần AI.
+- **Nút bỏ món chưa có trên AWS:** bản đang chạy ở đó (`db457c1`, 24/12) có trước #177, nên khách phải nhắn, ví dụ "bỏ 1 pepsi", và câu này cần AI. Bản `main` đã có nút như bảng trên.
 - **So với đặt trên web:** số thao tác cho cùng một đơn ở [chương 5 mục 5.14](graduation/report-evaluation.md#514-đặt-món-trong-telegram-so-với-trên-web).
 - **Thông tin nhận hàng** chỉ được giữ cho lần sau khi khách bấm *Lưu cho lần sau*; khách xoá được ở bước chốt đơn hoặc bằng "xóa dữ liệu".
 

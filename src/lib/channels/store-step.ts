@@ -60,8 +60,8 @@ export async function decideStore(ctx: FlowContext, draft: CheckoutDraft & { ful
   return several ? { kind: "ask", note } : { kind: "store", store: open[0].store, several, note };
 }
 
-/** Phiên bản của câu xin phép dưới đây, ghi cùng sự kiện `LOCATION_CONSENT`. Sửa câu thì phải đổi phiên bản (C-DP-9). */
-export const LOCATION_CONSENT_VERSION = "vi-tri-2";
+/** Phiên bản của câu xin phép dưới đây, ghi cùng sự kiện `LOCATION_CONSENT`. Sửa câu thì phải đổi phiên bản và giữ câu cũ trong docs/compliance.md (C-DP-9). */
+export const LOCATION_CONSENT_VERSION = "vi-tri-3";
 
 /** Câu hỏi quán, kèm lời xin phép dùng vị trí đứng ngay cạnh nút gửi vị trí. */
 export const askStore = (fulfillment: Fulfillment, note?: string): OutboundMessage => ({
