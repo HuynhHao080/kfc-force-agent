@@ -45,6 +45,11 @@ import type { FavoritesView } from "@/lib/types/favorites";
 import { CatalogFreshness } from "./catalog-freshness";
 import { THESIS_NOTICE, THESIS_NOTICE_ASSISTANT, THESIS_SUMMARY } from "@/lib/thesis-notice";
 
+const checkoutNotFoundMessage =
+  "Chưa tìm thấy đơn vừa gửi. Hãy kiểm tra lại giỏ và thông tin nhận món trước khi gửi lại.";
+const checkoutUnknownMessage =
+  "Chưa xác định được đơn đã lưu hay chưa. Hãy bấm “Kiểm tra đơn vừa gửi” trước khi đặt lại. Nút kiểm tra không tạo đơn.";
+
 const welcome: ChatTurn = {
   role: "assistant",
   content:
@@ -652,7 +657,7 @@ export function Storefront() {
     setCheckoutError("");
     try {
       if (!await recoverCheckout(checkoutAttempt)) {
-        setCheckoutError("Chưa tìm thấy đơn cho yêu cầu này. Hãy kiểm tra giỏ và thông tin trước khi gửi lại.");
+        setCheckoutError(checkoutNotFoundMessage);
         await refresh().catch(() => {});
       }
     } catch (err) {
@@ -660,7 +665,7 @@ export function Storefront() {
         clearIdentityView();
         setError("Phiên đặt món đã thay đổi. Hãy xem lại tài khoản và lịch sử đơn.");
         await refresh().catch(() => {});
-      } else setCheckoutError("Chưa kiểm tra được kết quả. Hãy kiểm tra kết nối rồi thử kiểm tra lại; yêu cầu kiểm tra không tạo đơn.");
+      } else setCheckoutError(checkoutUnknownMessage);
     } finally {
       working.current = false;
       setBusy(false);
@@ -689,6 +694,7 @@ export function Storefront() {
         if (!(err instanceof RequestError) || err.status >= 500 || err.code === "IDEMPOTENCY_CONFLICT") {
           try {
             if (await recoverCheckout(attempt)) return;
+            setCheckoutError(checkoutNotFoundMessage);
           } catch (recoveryError) {
             if (checkoutIdentityChanged(recoveryError)) {
               clearIdentityView();
@@ -696,9 +702,11 @@ export function Storefront() {
               await refresh().catch(() => {});
               return;
             }
+            setCheckoutError(checkoutUnknownMessage);
           }
+        } else {
+          setCheckoutError(err.message);
         }
-        setCheckoutError(err instanceof Error ? err.message : "Chưa thể đặt đơn. Vui lòng kiểm tra kết quả trước khi thử lại.");
       }
       await refresh().catch(() => {});
     } finally {
