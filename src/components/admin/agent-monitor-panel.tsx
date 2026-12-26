@@ -40,6 +40,8 @@ function TurnCard({ turn }: { turn: AgentTurn }) {
 export function AgentMonitorPanel({ onExpired }: { onExpired: () => void }) {
   const [feed, setFeed] = useState<AgentTurnFeed | null>(null);
   const [error, setError] = useState("");
+  const [channel, setChannel] = useState("");
+  const [session, setSession] = useState<number | null>(null);
   useEffect(() => {
     let active = true, fetching = false;
     const controller = new AbortController();
@@ -60,13 +62,52 @@ export function AgentMonitorPanel({ onExpired }: { onExpired: () => void }) {
     return () => { active = false; controller.abort(); window.clearInterval(timer); };
   }, [onExpired]);
 
+  const turns = feed?.turns ?? [];
+  const channelTurns = channel ? turns.filter((turn) => turn.channel === channel) : turns;
+  const sessions = [...new Set(channelTurns.map((turn) => turn.session))];
+  const visibleTurns = session === null ? channelTurns : channelTurns.filter((turn) => turn.session === session);
+  const filtered = channel !== "" || session !== null;
+
   return <section className="monitor-panel" aria-labelledby="monitor-title">
     <div className="section-heading"><h2 id="monitor-title">Giám sát AI</h2><span className="small muted">Tự cập nhật mỗi 2 giây</span></div>
     <p className="small muted">AI chỉ đề xuất. Máy chủ kiểm tra. Đề xuất của AI chỉ vào giỏ khi khách bấm xác nhận. Màn hình giữ 50 lượt gần nhất, không hiện tin nhắn hay thông tin của khách, và trống lại khi máy chủ khởi động lại.</p>
     {error && <p role="alert" className="error-box">{error}</p>}
+    {feed?.active && (turns.length > 0 || filtered) && <>
+      <div className="order-filter-grid" role="group" aria-label="Lọc lượt giám sát">
+        <label>
+          Kênh
+          <select value={channel} onChange={(event) => {
+            setChannel(event.target.value);
+            setSession(null);
+          }}>
+            <option value="">Tất cả kênh</option>
+            {Object.entries(channels).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+          </select>
+        </label>
+        <label>
+          Phiên
+          <select value={session ?? ""} onChange={(event) => {
+            const value = event.target.value;
+            setSession(value === "" ? null : Number(value));
+          }}>
+            <option value="">Tất cả phiên</option>
+            {session !== null && !sessions.includes(session) &&
+              <option value={session}>Phiên {session} (đã rời danh sách)</option>}
+            {sessions.map((id) => <option key={id} value={id}>Phiên {id}</option>)}
+          </select>
+        </label>
+        <button type="button" className="text-button" disabled={!filtered} onClick={() => {
+          setChannel("");
+          setSession(null);
+        }}>Bỏ lọc</button>
+      </div>
+      <p className="small muted">Hiển thị {visibleTurns.length}/{turns.length} lượt gần nhất.</p>
+    </>}
     {!feed ? !error && <p role="status">Đang tải…</p>
       : !feed.active ? <p className="notice-box">Máy chủ đang chạy AI giả lập hoặc chế độ không dùng công cụ, nên không có dữ liệu ở đây. Cần <code>AI_PROVIDER=bedrock</code> hoặc <code>local</code>, kèm <code>KFC_AGENT_MODE=tools</code>.</p>
-      : !feed.turns.length ? <p className="notice-box">Chưa có lượt nào. Hãy nhắn thử ở trang chat.</p>
-      : <ol className="monitor-list" aria-label="Các lượt gần nhất, mới nhất trước">{feed.turns.map((turn) => <TurnCard key={turn.id} turn={turn} />)}</ol>}
+      : !visibleTurns.length ? <p className="notice-box">{filtered
+        ? "Không có lượt khớp bộ lọc trong danh sách gần nhất."
+        : "Chưa có lượt nào. Hãy nhắn thử ở trang chat."}</p>
+      : <ol className="monitor-list" aria-label="Các lượt gần nhất, mới nhất trước">{visibleTurns.map((turn) => <TurnCard key={turn.id} turn={turn} />)}</ol>}
   </section>;
 }
