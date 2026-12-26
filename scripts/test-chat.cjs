@@ -824,6 +824,35 @@ async function main() {
       assert.equal(orders.length, 3);
     },
   );
+  await check("order searches accept the displayed reference and preserve other filters", async () => {
+    const { filterOrders } = require("../src/lib/order-reporting.ts");
+    const first = {
+      id: "order_00112233445566778899aabbccddeeff",
+      customerName: "Khách thử A",
+      phone: "0900000166",
+      status: "CONFIRMED",
+      fulfillment: "pickup",
+      createdAt: "2026-11-05T17:00:00.000Z",
+    };
+    const second = {
+      ...first,
+      id: "order_ccddeeff00112233445566778899aabb",
+      customerName: "Khách thử B",
+      phone: "0900000167",
+      status: "COMPLETED",
+      fulfillment: "delivery",
+    };
+    const orders = [first, second];
+    const filters = { search: "#CCDDEEFF", status: "all", fulfillment: "all", from: "", to: "" };
+    assert.deepEqual(filterOrders(orders, filters), [first]);
+    assert.deepEqual(filterOrders(orders, { ...filters, search: " # deEff " }), [first]);
+    assert.deepEqual(filterOrders(orders, { ...filters, search: " #8899aabb " }), [second]);
+    assert.deepEqual(filterOrders(orders, { ...filters, status: "COMPLETED" }), []);
+    assert.deepEqual(filterOrders(orders, { ...filters, fulfillment: "delivery" }), []);
+    assert.deepEqual(filterOrders(orders, { ...filters, search: second.id }), [second]);
+    assert.deepEqual(filterOrders(orders, { ...filters, search: "khach thu b" }), [second]);
+    assert.deepEqual(filterOrders(orders, { ...filters, search: second.phone }), [second]);
+  });
   await check(
     "filtered statistics count completed value only and keep the last fourteen populated days",
     async () => {
