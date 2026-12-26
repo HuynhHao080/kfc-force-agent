@@ -50,7 +50,8 @@ Health chỉ cho biết provider, nên model, phiên bản và hạn mức cần
 ## Đối chiếu cùng Vĩ
 
 Lượt Haiku ngày 22/12 chạy qua API trên bản `a59c17f`. Bản đối chiếu cho buổi diễn tập lấy từ
-[hồ sơ phát hành lần 6](aws-readiness.md#bot-telegram-trên-aws), ngày 25/12/2026 lúc 12:39 (giờ Việt Nam).
+[hồ sơ phát hành lần 6](https://github.com/HuynhHao080/kfc-force-agent/blob/9880ca59db3ca8615ef798543524145d96e9e3da/docs/graduation/aws-readiness.md?plain=1#L29-L46), ngày 25/12/2026 lúc 12:39 (giờ Việt Nam).
+Đối chiếu commit và S3 VersionId ở dòng số 6 của bảng với SHA-256 đầy đủ bên dưới bảng.
 Web và Telegram dùng chung gói. Vĩ vẫn cần xác nhận gói và image thực tế trên host.
 
 | Thông tin trong hồ sơ ngày 25/12 | Giá trị |
