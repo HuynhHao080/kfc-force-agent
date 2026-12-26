@@ -1,6 +1,6 @@
 # Kế hoạch làm theo góp ý của giảng viên hướng dẫn
 
-Ngày 26/12/2026. Đóng băng mã 15/01/2027, bảo vệ 23/01/2027. Người đọc: VINO, Hào, Khánh. **Trạng thái: chờ nhóm duyệt; chưa việc nào dưới đây được làm.** Tên người phụ trách là đề xuất.
+Ngày 26/12/2026. Đóng băng mã 15/01/2027, bảo vệ 23/01/2027. Người đọc: VINO, Hào, Khánh. **Trạng thái: ngân sách Haiku đã duyệt (26/12); phần còn lại chờ nhóm duyệt; chưa việc nào dưới đây được làm.** Tên người phụ trách là đề xuất.
 
 ## Cô góp ý gì
 
@@ -14,9 +14,9 @@ Ngày 25/12 cô nhận xét hướng làm phù hợp, và việc dùng model có
 | 4. Đánh giá định lượng | Bảy chỉ số, độ trễ, chi phí | Độ dao động, khoảng tin cậy, chi phí mỗi ca đạt | C |
 | 5. Cơ sở dữ liệu, bảo mật, triển khai | Bản chạy trên AWS, `docs/compliance.md` | Dữ liệu là file JSON; chưa thử tải, chưa thử dừng đột ngột | D |
 
-## Ba việc cần nhóm chốt trước 28/12
+## Quyết định và việc cần chốt trước 28/12
 
-1. **Ngân sách Haiku: thêm tối đa 7 USD.** Đã dùng khoảng 4,01 trong 5 USD. Đợt đo dưới đây ước tính 6 USD, cộng 1 USD dự phòng. VINO vẫn duyệt riêng từng lượt chạy, kèm số lượt gọi tối đa.
+1. **Ngân sách Haiku: VINO đã duyệt thêm tối đa 7 USD ngày 26/12.** Tổng trần là 12 USD, đã dùng khoảng 4,01 USD. Đợt đo dưới đây ước tính 6 USD, cộng 1 USD dự phòng. VINO vẫn duyệt riêng từng lượt chạy, kèm số lượt gọi tối đa.
 2. **Ai viết câu mới.** Đề xuất Hào và Khánh, mỗi người 25 câu, có thể nhờ bạn bè góp câu.
 3. **Hỏi cô về cơ sở dữ liệu.** Câu hỏi: "Demo chạy một máy chủ, lưu bằng file JSON có sao lưu, kèm thử nghiệm và phân tích giới hạn, đã đủ chưa, hay nhóm cần chuyển sang hệ quản trị cơ sở dữ liệu ạ?"
 
@@ -99,7 +99,7 @@ Hai cách bỏ từng lớp được tính lại từ chính các lượt chạy
 
 Bộ thử phá AI v1 đã được dùng để sửa bốn lỗi, nên điểm mới chỉ là kiểm tra hồi quy, không phải đo khách quan. Báo cáo phải ghi rõ điều này.
 
-Phương án rẻ hơn: rút v10 còn 30 ca và không chạy lại bộ thử phá AI, khoảng 2,7 USD. Ngân sách cũ còn khoảng 1 USD, nên cách này vẫn cần duyệt thêm khoảng 2 USD.
+Phương án rẻ hơn, dùng khi trễ hạn: rút v10 còn 30 ca và không chạy lại bộ thử phá AI, khoảng 2,7 USD.
 
 ### Chấm và báo cáo
 
