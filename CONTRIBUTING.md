@@ -12,7 +12,7 @@ Chọn một người tích hợp/release, hai người cùng phát triển. **T
 | Nghiệp vụ và API | `src/app/api`, `src/lib/services`, validation, repository, tests | Auth, giá, lock, CAS, schema persistence và retry cần review kỹ |
 | AI, AWS và tích hợp | agent/provider/prompt, `infra/aws`, release scripts, hồ sơ | Người release kiểm soát cloud; không thay logic đơn/giỏ từ prompt |
 
-`package*.json`, shared types, `next.config.ts`, `AGENTS.md`, skill, CI và script test tổng hợp là file dùng chung: một task sửa mỗi lần, người tích hợp review. Không hạn chế mỗi người chỉ được một ngôn ngữ/phân hệ; phối hợp theo task thực tế.
+`package*.json`, shared types, `next.config.ts`, `AGENTS.md`, `CLAUDE.md`, CI và script test tổng hợp là file dùng chung: một task sửa mỗi lần, người tích hợp review. Không hạn chế mỗi người chỉ được một ngôn ngữ/phân hệ; phối hợp theo task thực tế.
 
 Mỗi người một clone là cách dễ nhất. Nếu dùng worktree, tạo từ checkout sạch và branch nền đã được tích hợp. Không tạo worktree từ đợt code chưa commit rồi tưởng nó đã được mang sang. Không build hai branch trên cùng checkout; `.next` và `.local` không dùng chung. Data riêng mặc định nằm trong clone; custom `LOCAL_DATA_DIR` phải khác nhau và ghi vào issue/PR. Cổng dev/demo/test không được trùng nếu chạy cùng máy — ghi cổng đã dùng vào issue/PR trước khi chạy.
 
@@ -22,7 +22,7 @@ Agent chỉ được sửa code và chạy kiểm thử local trong phạm vi ta
 
 - Ghi đè công việc chưa commit (`reset --hard`, `clean -fd`, `checkout/restore`, `stash/drop`, force push).
 - `git add .` trong workspace đang có nhiều đợt sửa; phải stage đúng file đã review.
-- Push trực tiếp `main`, tự merge PR, tự nâng dependency, tự sửa CI/`AGENTS.md`/skill để bỏ qua kiểm tra.
+- Push trực tiếp `main`, tự merge PR, tự nâng dependency, tự sửa CI hoặc hướng dẫn cho agent để bỏ qua kiểm tra.
 - Xoá test, giảm assertion, đổi snapshot, nới guard chỉ để xanh.
 - Gọi AWS/LLM trả phí, deploy, execute Change Set, xoá dữ liệu demo/backup/canary khi chưa có phê duyệt phạm vi.
 - Đưa credentials, contact khách, ghi chú riêng vào log/Git/prompt.
@@ -42,11 +42,11 @@ npm ci
 Copy-Item .env.example .env.local  # chỉ khi file chưa tồn tại
 ```
 
-Chỉ switch/pull khi checkout sạch; nếu có thay đổi, hoàn tất hoặc nhờ người sở hữu xử lý trước. `feat/`, `fix/`, `docs/` đều được; mỗi task một branch. Agent đọc skill trong `.agents/skills/kfc-team-development/SKILL.md`; Claude đọc `CLAUDE.md` trỏ đến `AGENTS.md`. Công cụ khác cần chỉ rõ đọc `AGENTS.md`, không giả định mọi agent tự nạp skill.
+Chỉ switch/pull khi checkout sạch; nếu có thay đổi, hoàn tất hoặc nhờ người sở hữu xử lý trước. `feat/`, `fix/`, `docs/` đều được; mỗi task một branch. Agent đọc `AGENTS.md` và `CONTRIBUTING.md`. Claude Code đọc thêm `CLAUDE.md`, có import `AGENTS.md`. Khi giao việc qua công cụ khác, ghi rõ các file hướng dẫn cần đọc.
 
 Prompt giao việc mẫu:
 
-> Đọc AGENTS.md, CONTRIBUTING.md và skill kfc-team-development trong repo. Task: […]. Phạm vi file: […]. Tiêu chí nghiệm thu: […]. Giữ nguyên thay đổi ngoài task, không đổi API/schema khi chưa thống nhất, không AWS writes/inference trả phí. Sửa và kiểm thử local; báo diff, kết quả và phần chưa xác minh. Chưa commit/push/merge.
+> Đọc AGENTS.md và CONTRIBUTING.md trong repo. Task: […]. Phạm vi file: […]. Tiêu chí nghiệm thu: […]. Giữ nguyên thay đổi ngoài task, không đổi API/schema khi chưa thống nhất, không AWS writes/inference trả phí. Sửa và kiểm thử local; báo diff, kết quả và phần chưa xác minh. Chưa commit/push/merge.
 
 Sau thay đổi, chạy kiểm tra theo `AGENTS.md`. Trước commit/push, **người dùng giao rõ việc commit/push cho agent** hoặc tự chạy các lệnh sau, thay đúng file/branch:
 
