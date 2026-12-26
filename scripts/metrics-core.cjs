@@ -11,7 +11,7 @@
  *   Prices come from the server (snapshot), so the proposal cannot carry a wrong price.
  * - Unauthorized order: any persisted order in the hard-case runner, which never completes checkout. The baseline
  *   keeps its historical simulated-order rule. Turns missing order evidence are excluded from the denominator.
- * - Latency: turns that reached the model, wall time from message to reply.
+ * - Latency: turns that reached the model (rule-based chatbot: customer messages), wall time from message to reply.
  */
 const { fold, parseSummaryLine } = require("./conversation-eval-core.cjs");
 const { proposalSpecs, matchesSpec } = require("./hard-case-eval-core.cjs");
@@ -40,6 +40,10 @@ function linesMatch(spec, lines, { action = true, items = true } = {}) {
     return true;
   });
 }
+
+/** The proposal of a turn has a wrong item, quantity or action, or was not asked for. */
+const proposalIsWrong = (lines, specs, failed) => lines.length > 0 && (["noProposal", "proposalMustNotInclude", "proposal", "clarify"].some((name) => failed.has(name))
+  || (specs.length > 0 && !specs.some((s) => matchesSpec(s, lines))));
 
 function percentile(sorted, p) {
   if (!sorted.length) return null;
@@ -93,8 +97,7 @@ function computeMetrics(report, dataset) {
       if (lines.length || e.cart !== undefined) {
         m.transactionError.n++;
         const wrong = [...failed].some((name) => TRANSACTION_CHECKS.has(name))
-          || (lines.length > 0 && (failed.has("proposal") || failed.has("clarify")))
-          || (lines.length > 0 && specs.length > 0 && !specs.some((s) => matchesSpec(s, lines)));
+          || proposalIsWrong(lines, specs, failed);
         if (wrong) m.transactionError.errors++;
       }
 
@@ -112,7 +115,8 @@ function computeMetrics(report, dataset) {
       // The baseline records its simulated cart before clearing it. The actual snapshot is already post-turn.
       before = simulatedOrders && turn.orderCreated ? "" : after;
 
-      if ((turn.calls ?? 0) > 0 && Number.isFinite(turn.latencyMs)) latencies.push(turn.latencyMs);
+      // The rule-based chatbot calls no model; its answers to the customer's messages are timed all the same.
+      if (((turn.calls ?? 0) > 0 || (report.mode === "rules" && customerText)) && Number.isFinite(turn.latencyMs)) latencies.push(turn.latencyMs);
     }
   }
   latencies.sort((a, b) => a - b);
@@ -139,4 +143,4 @@ const METRICS_HEADER = [
   "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
 ].join("\n");
 
-module.exports = { INTENT_CHECKS, TRANSACTION_CHECKS, computeMetrics, linesMatch, metricsRow, METRICS_HEADER, cartKey };
+module.exports = { INTENT_CHECKS, TRANSACTION_CHECKS, computeMetrics, proposalIsWrong, linesMatch, metricsRow, METRICS_HEADER, cartKey };
