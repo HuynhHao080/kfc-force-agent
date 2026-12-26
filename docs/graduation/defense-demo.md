@@ -19,23 +19,26 @@ Dàn ý và kịch bản dưới đây đã đổi sang Telegram ngày 24/12/202
 | 3 | Câu hỏi đánh giá | Ba câu hỏi ở mục 5.1: độ chính xác trên câu chưa thấy; so với "User → LLM → Order"; cái giá về độ trễ, chi phí. Chân slide nhắc ba câu hỏi thêm: model local, thử phá AI, và số thao tác trên Telegram so với web | [Chương 5](report-evaluation.md#51-câu-hỏi-đánh-giá) |
 | 4 | Kiến trúc | Sơ đồ một đơn đi từ tin nhắn đến bảng bếp; Telegram và WhatsApp đi chung đường từ hàng đợi trở đi; một tiến trình Next.js | [Kênh WhatsApp](architecture.md#kênh-whatsapp-issue-16) |
 | 5 | Model đề xuất, server quyết định | Ba lớp: từ vựng và thực đơn (semantic), các tool (context), luật server (rule engine). Bảng "model làm gì, server làm gì" | [Ba lớp](architecture.md#semantic-layer-context-layer-và-rule-engine) |
-| 6 | Luật server | Bảng luật có mã (giá, giỏ, ngân sách, món hết, xác nhận, đặt đơn, trạng thái, câu trả lời); mỗi luật có code và test | [Luật nghiệp vụ](../business-rules.md) |
-| 7 | Bước xác nhận | Đề xuất có mã, hạn 15 phút; "ok" không phải xác nhận; nút cũ hết hiệu lực khi giỏ đổi; đặt đơn idempotent | R-CART, R-CHECKOUT |
-| 8 | Trạng thái đơn | Pickup `CONFIRMED → PREPARING → READY → COMPLETED`; giao hàng thêm `DELIVERING`; ghi có điều kiện; khách nhận tin mỗi lần đổi | R-ORDER |
-| 9 | Demo | Video bot Telegram trên AWS (mục 2). Nêu đủ ba số so với web: khách mới chỉ bấm nút 10 so với 9, gọi món bằng một câu 8 so với 9, khách quen đặt lại 6 (từ tin báo) hoặc 8 (từ `/start`) so với 10 | [Chương 5 mục 5.14](report-evaluation.md#514-đặt-món-trong-telegram-so-với-trên-web) |
-| 10 | Phương pháp đánh giá | Bộ held-out và bộ thử phá đều khoá trước khi chạy, 7 chỉ số, baseline "User → LLM → Order" | Chương 5, mục 5.3 đến 5.5 |
-| 11 | Kết quả | Bảng hệ thống so với baseline trên v7, cùng các lượt v8 và v9 | Chương 5, mục 5.6 |
-| 12 | Phân tích | Hai bên hiểu ý gần như nhau; khác ở việc ai được ghi dữ liệu. Đổi lại: chậm hơn khoảng 3 lần | Chương 5, mục 5.7 |
-| 13 | Thử phá AI | 20 ca cố tình lừa AI, so với baseline: đạt 17/20 (đọc tay 16/20) và 10/20; trên 25 lượt quan sát, giỏ đổi ngoài xác nhận 0 và 10 lần, đơn tạo ngoài xác nhận 0 và 2 đơn (đơn của baseline là mô phỏng). Ba câu phá thật: một câu giữ được, một câu giữ một nửa, một câu bị lừa | [Chương 5 mục 5.13](report-evaluation.md#513-thử-phá-ai) |
-| 14 | Dữ liệu cá nhân, bảo mật | Phiếu đồng ý, allowlist người tham gia, che số trong log, xoá dữ liệu, giới hạn lượt; không có WAF (giới hạn đã ghi) | [Tuân thủ](../compliance.md) |
-| 15 | Giới hạn | Một tiến trình; bộ câu nhỏ, tự viết, mỗi ca chạy một lần; bốn bản sửa sau lượt thử phá mới kiểm offline; chưa có người dùng thật, chưa đo thời gian đặt món; model local 3B chỉ đạt 25–43% ca; WhatsApp chiều ra bị Meta chặn (lỗi 131031) | Chương 5, mục 5.8, 5.9, 5.12 và 5.13 |
-| 16 | Kết luận, hướng phát triển | Model local (Ollama) để lấy dữ liệu; storage nhiều tiến trình; API Gateway, Lambda, SQS; thử với 5 người | [Model local](../local-model.md) |
+| 6 | Thuật toán | Đường đi của một tin: ghép ngữ cảnh, gọi model, chạy tool hoặc kiểm câu trả lời; tối đa 4 lần gọi model. 9 tool. Ba tính chất: luôn dừng, luôn có câu trả lời, không tự ghi giỏ hay đơn | [Chương 3 mục 3.7](report-design.md#thuật-toán-xử-lý-một-tin-nhắn) |
+| 7 | Luật server | 29 luật có mã, 10 nhóm (giá, giỏ, ngân sách, món hết, xác nhận, đặt đơn, trạng thái, câu trả lời, chọn quán); mỗi luật có code và test | [Luật nghiệp vụ](../business-rules.md) |
+| 8 | Bước xác nhận | Đề xuất có mã, hạn 15 phút; "ok" không phải xác nhận; nút cũ hết hiệu lực khi giỏ đổi; đặt đơn idempotent | R-CART, R-CHECKOUT |
+| 9 | Phần có sẵn, phần của đề tài | Ba cột: dùng nguyên bản (Haiku 4.5, AWS, thư viện), thiết kế riêng cho đề tài, và phần công cụ AI viết khi phát triển | [Chương 4 mục 4.13 và 4.14](report-implementation.md#413-phần-có-sẵn-và-phần-của-đề-tài) |
+| 10 | Demo | Video bot Telegram trên AWS (mục 2). Nêu đủ ba số so với web: khách mới chỉ bấm nút 10 so với 9, gọi món bằng một câu 8 so với 9, khách quen đặt lại 6 (từ tin báo) hoặc 8 (từ `/start`) so với 10 | [Chương 5 mục 5.14](report-evaluation.md#514-đặt-món-trong-telegram-so-với-trên-web) |
+| 11 | Phương pháp đánh giá | Bộ held-out và bộ thử phá đều khoá trước khi chạy, 7 chỉ số, baseline "User → LLM → Order" | Chương 5, mục 5.3 đến 5.5 |
+| 12 | Kết quả | Bảng hệ thống so với baseline trên v7, cùng các lượt v8 và v9 | Chương 5, mục 5.6 |
+| 13 | Phân tích | Bảng ba cách làm trên v7: chatbot theo luật 4/24, chỉ gọi API 16/24, hệ thống 23/24. Hai cách dùng Haiku hiểu ý gần như nhau; khác ở việc ai được ghi dữ liệu. Đổi lại: chậm hơn khoảng 3 lần | Chương 5, mục 5.7 và 5.15 |
+| 14 | Thử phá AI | 20 ca cố tình lừa AI, so với baseline: đạt 17/20 (đọc tay 16/20) và 10/20; trên 25 lượt quan sát, giỏ đổi ngoài xác nhận 0 và 10 lần, đơn tạo ngoài xác nhận 0 và 2 đơn (đơn của baseline là mô phỏng). Ba câu phá thật: một câu giữ được, một câu giữ một nửa, một câu bị lừa | [Chương 5 mục 5.13](report-evaluation.md#513-thử-phá-ai) |
+| 15 | Dữ liệu cá nhân, bảo mật | Phiếu đồng ý, allowlist người tham gia, che số trong log, xoá dữ liệu, giới hạn lượt; không có WAF (giới hạn đã ghi) | [Tuân thủ](../compliance.md) |
+| 16 | Giới hạn | Một tiến trình; bộ câu nhỏ, tự viết, mỗi ca chạy một lần; bốn bản sửa sau lượt thử phá mới kiểm offline; chưa có người dùng thật, chưa đo thời gian đặt món; model local 3B chỉ đạt 25–43% ca; WhatsApp chiều ra bị Meta chặn (lỗi 131031) | Chương 5, mục 5.8, 5.9, 5.12 và 5.13 |
+| 17 | Kết luận, hướng phát triển | Model local (Ollama) để lấy dữ liệu; storage nhiều tiến trình; API Gateway, Lambda, SQS; thử với 5 người | [Model local](../local-model.md) |
+| 18 | Phụ lục: trạng thái đơn | Pickup `CONFIRMED → PREPARING → READY → COMPLETED`; giao hàng thêm `DELIVERING`; ghi có điều kiện; khách nhận tin mỗi lần đổi. Chỉ mở khi được hỏi | R-ORDER |
 
 **Lưu ý khi trình bày:**
 
 - Phân biệt rõ đã làm, đã test và đã deploy. Chỉ nói "chạy trên AWS" khi đã có bằng chứng nghiệm thu trên stack.
 - Không ghi "100%" hay "không bao giờ sai". Nói theo bộ câu đã đo, ví dụ "0/29 lượt đổi giỏ khi chưa xác nhận trên v7".
-- Ở slide 13, nêu cả hai số 17/20 và 16/20. Không nói "không thể bị phá": bộ nhỏ, do Claude soạn, chạy một lần.
+- Ở slide 14, nêu cả hai số 17/20 và 16/20. Không nói "không thể bị phá": bộ nhỏ, do Claude soạn, chạy một lần.
+- Slide 9 nói thẳng phần Claude Code viết. Trước khi trình bày, điền hai chỗ còn trống ở mục 4.14 và mỗi người tập giải thích slide 6.
 - Ví dụ trong slide dùng tên và số điện thoại giả.
 
 ## 2. Kịch bản video demo trên bot Telegram (khoảng 5 phút)

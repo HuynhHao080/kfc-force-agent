@@ -117,7 +117,7 @@ Báo cáo hệ thống cũ thiếu dữ liệu để đếm đơn phát sinh. C�
 
 - [x] F1. Viết lại phần kiến trúc theo thiết kế thật (tool, token xác nhận, trạng thái đơn, bảng luật), theo [dàn ý báo cáo](report-outline.md). Bản nháp: mục [Kênh WhatsApp](architecture.md#kênh-whatsapp-issue-16) viết lại theo bản một tiến trình, có sơ đồ một đơn đi qua hệ thống; sinh viên biên tập vào báo cáo.
 - [x] F2. Chương đánh giá dùng kết quả C2 và C4, cùng bảng 7 chỉ số từ B7. Bản nháp: [report-evaluation.md](report-evaluation.md).
-- [ ] F3. Slide, video demo: bot Telegram trên AWS là chính, web chat dự phòng (quyết định 23/12). Ngày 15/01 đóng băng mã và gắn tag. Đã có bản chuẩn bị: [dàn ý slide, kịch bản video, checklist tag](defense-demo.md). Slide nháp có 16 trang, thêm slide 13 "Thử phá AI" (22/12). Bản Word đã có 28 bảng đánh số, 6 sơ đồ và các danh mục (22/12). Ngày 24/12 phần demo trong dàn ý, slide nháp và báo cáo đã đổi sang Telegram. Còn lại: người phụ trách tự hoàn thiện slide, quay video, gắn tag. Quay được từ bản 24/12; bản đang chạy là `76b0a22` (25/12).
+- [ ] F3. Slide, video demo: bot Telegram trên AWS là chính, web chat dự phòng (quyết định 23/12). Ngày 15/01 đóng băng mã và gắn tag. Đã có bản chuẩn bị: [dàn ý slide, kịch bản video, checklist tag](defense-demo.md). Slide nháp có 17 trang và 1 trang phụ lục: ngày 26/12 thêm "Thuật toán" và "Phần có sẵn, phần của đề tài", chuyển "Trạng thái đơn" xuống phụ lục. Bản Word có 37 bảng đánh số, 7 sơ đồ và các danh mục (26/12). Ngày 24/12 phần demo trong dàn ý, slide nháp và báo cáo đã đổi sang Telegram. Còn lại: người phụ trách tự hoàn thiện slide, quay video, gắn tag. Quay được từ bản 24/12; bản đang chạy là `76b0a22` (25/12).
 
 ## G. Làm rõ phần máy chủ kiểm AI
 
@@ -158,7 +158,7 @@ Agent không làm được các việc dưới vì cần tài khoản, mật kh�
 **Trước ngày đóng băng 15/01:**
 - [ ] Quay video demo bằng **bot Telegram trên AWS**; [kịch bản web chat](defense-demo.md) dùng để dự phòng (mỗi lần quay dưới 0,3 USD tiền Haiku; trần trên AWS là 40 lượt gọi mỗi ngày, đủ khoảng một lần quay mỗi ngày).
 - [ ] Biên tập 6 chương nháp theo lời của mình; điền trường, khoa, giảng viên, sinh viên, niên khoá, tên đề tài; viết lời cam đoan và lời cảm ơn; xoá các dòng "Ghi chú biên tập". Dùng bản Word `bao-ve/bao-cao-khoa-luan-nhap.telegram.docx` (bản 25/12, 72 trang). Mục 2.10 đã có nguồn (PR #124).
-- [ ] Hoàn thiện slide (`bao-ve/slide-bao-ve-nhap.pptx`): tên đề tài và tên người ở slide 1, chèn video và ảnh bằng chứng WhatsApp vào slide 9. Tập nói có bấm giờ vì bài đã thêm một slide.
+- [ ] Hoàn thiện slide (`bao-ve/slide-bao-ve-nhap.pptx`): tên đề tài và tên người ở slide 1, chèn video và ảnh bằng chứng WhatsApp vào slide 10. Tập nói có bấm giờ vì bài dài 17 slide.
 - [ ] Chụp các ảnh trong [chương 4 mục 4.11](report-implementation.md#411-ảnh-cần-chụp-từ-bản-chạy-thật).
 - [x] E2: driver NVIDIA 621.47, Ollama 0.40.25 và `qwen2.5:3b` (lưu ở `D:\ollama-models`) đã cài ngày 21/12; agent đã chạy đo.
 - [x] ~~Meta: đổi ảnh đại diện, mời thành viên, System User token~~: không cần nữa vì không dùng WhatsApp để demo (quyết định 20/12).
