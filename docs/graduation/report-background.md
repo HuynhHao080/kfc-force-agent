@@ -1,6 +1,6 @@
 # Bản nháp chương 2: Cơ sở kỹ thuật và liên quan
 
-Bản nháp để sinh viên biên tập lại theo lời của mình. Chương này giải thích các khái niệm mà chương 3 và 4 dùng tới. Mục 2.10 đối chiếu các nghiên cứu về gọi công cụ và đánh giá agent, cùng dự án One Team mà nhóm tham khảo khi chọn đề tài.
+Bản nháp để sinh viên biên tập lại theo lời của mình. Chương này giải thích các khái niệm mà chương 3 và 4 dùng tới. Mục 2.10 đối chiếu đề tài với các nghiên cứu về gọi công cụ, đặt món qua hội thoại, chèn lệnh, con người duyệt và đánh giá agent, cùng dự án One Team mà nhóm tham khảo khi chọn đề tài.
 
 ## 2.1 Model ngôn ngữ lớn và tool use
 
@@ -93,13 +93,38 @@ Telegram Bot API cũng dùng HTTP [13], nhưng khác ở các điểm sau:
 
 **Gọi công cụ.** ReAct của Yao và cộng sự xen kẽ suy luận với hành động để model lấy thông tin mới và tiếp tục tác vụ [8]. Toolformer của Schick và cộng sự dùng phương pháp tự giám sát để huấn luyện model chọn API, tham số và cách dùng kết quả [9]. Đề tài dùng khả năng gọi công cụ sẵn có của Haiku 4.5. Ứng dụng khai báo công cụ, kiểm dữ liệu trả về và yêu cầu khách xác nhận trước khi ghi. Nhật ký của nhóm lưu tên công cụ và mã luật, nên có thể truy ngược vì sao một đề xuất bị giữ lại.
 
-**Đánh giá agent theo tác vụ.** τ-bench mô phỏng người dùng hội thoại với agent có API và quy tắc nghiệp vụ. Tác giả so trạng thái cuối của cơ sở dữ liệu với trạng thái mong đợi và dùng pass^k để đánh giá độ ổn định qua nhiều lần chạy [10]. Đề tài cũng kiểm kết quả dựa trên trạng thái giỏ và tách riêng luồng đặt đơn đến bảng bếp. Bộ tiếng Việt của nhóm chạy mỗi ca một lần nên kết quả chương 5 chỉ mô tả các lượt đó.
+**Hiểu đơn món ăn.** Arkoudas và cộng sự công bố bộ dữ liệu PIZZA để dịch câu gọi pizza và đồ uống tiếng Anh thành cấu trúc mà hệ thống phía sau chạy được. Dữ liệu huấn luyện sinh bằng máy, còn 1.357 câu kiểm tra do người viết. Khi model BART sinh thẳng cấu trúc chạy được, tỉ lệ khớp hoàn toàn là 78,56%, so với 62,17% khi sinh cây nhãn bám theo câu chữ [14]. Benigeri và Birnbaum thử 7 model lớn với đúng một lần sửa đơn đồ ăn nhanh. Độ chính xác trung bình là 97,7% trên bộ phủ rộng và 93,4% trên bộ tập trung vào các kiểu khó. Bắt model trả về một thao tác sửa đơn có tham số, rồi để mã chạy thao tác đó, tăng thêm 3,2 điểm phần trăm nhưng vẫn còn lỗi. Khi được phép hỏi lại, model chỉ hỏi ở 11% số ca [15]. Hai bài ủng hộ cách làm của đề tài: AI trả về thao tác giỏ có cấu trúc, không tự viết lại cả giỏ. Hai bài cũng cho thấy chỉ có cấu trúc thì chưa đủ, nên đề tài thêm bước kiểm tra trên máy chủ và bước khách xác nhận.
+
+**Tiếng Việt.** Dao và cộng sự công bố PhoATIS, gồm 5.871 câu hỏi về chuyến bay được dịch từ tiếng Anh, có nhãn ý định và nhãn thông tin. Model tốt nhất của họ đúng ý định 97,62% và đúng toàn câu 86,25% [16]. Cách này cần dữ liệu gán nhãn để huấn luyện. Đề tài không huấn luyện: Haiku 4.5 đọc câu của khách, còn từ điển nghiệp vụ và mã trên máy chủ kiểm lại. Chỉ số Intent và Entity ở chương 5 dùng tên tương tự nhưng cách tính và lĩnh vực khác, nên không so trực tiếp được với PhoATIS.
+
+**Tách model khỏi luật nghiệp vụ.** Bocklisch và cộng sự (Rasa) cho model dịch hội thoại thành vài lệnh, ví dụ bắt đầu một luồng hoặc điền một ô thông tin; phần còn lại chạy theo luồng do lập trình viên viết. Hệ thống đạt 95,8% trong 71 hội thoại thử, so với 47,9% của cách phân loại ý định. Tác giả lưu ý bộ thử này đã dùng khi xây hệ thống và không nên coi là thước đo định lượng chặt chẽ [17]. Đây là thiết kế gần với đề tài nhất. Đề tài khác ở ba điểm: model được tự chọn công cụ tra cứu trong tối đa 4 lần gọi, model tự viết câu trả lời nên cần thêm bộ kiểm câu trả lời, và mọi đề xuất đổi giỏ từ tin nhắn đều phải qua nút xác nhận, không phụ thuộc vào từng luồng.
+
+**Chèn lệnh.** AgentDojo đo khả năng chống chèn lệnh với 97 tác vụ và 629 ca bảo mật, kiểm bằng trạng thái thật của môi trường thay vì nhờ một model khác chấm. Trong bài, kẻ tấn công giấu lệnh trong dữ liệu mà công cụ trả về, còn người dùng được coi là trung thực [18]. CaMeL chống kiểu tấn công này bằng thiết kế: một model chỉ lập kế hoạch từ yêu cầu của người dùng, một model khác đọc dữ liệu không tin cậy nhưng không có công cụ, và mã kiểm quyền trước mỗi lần gọi. Hệ thống giải được 77% tác vụ, so với 84% khi không bảo vệ; độ an toàn đổi bằng một phần khả năng hoàn thành [19]. Đề tài gặp tình huống khác: dữ liệu công cụ đến từ thực đơn và giỏ của chính hệ thống, còn người thử phá là khách đang nhắn tin. Vì vậy bộ thử phá ở mục 5.13 chỉ gồm câu của khách. Đề tài theo cùng nguyên tắc với CaMeL là không trông chờ model tự chống được lệnh xấu, nhưng làm đơn giản hơn: vòng lặp agent không có công cụ nào ghi giỏ hoặc tạo đơn. Đề tài chưa thử lệnh giấu trong dữ liệu công cụ, và không có bảo đảm hình thức như CaMeL.
+
+**Con người duyệt.** Magentic-UI của Microsoft Research hỏi người dùng trước những hành động khó hoàn tác. Lập trình viên xếp sẵn mỗi loại hành động vào nhóm luôn hỏi, không bao giờ hỏi hoặc có thể hỏi; một model quyết định cho nhóm cuối. Với cấu hình mặc định, không ca nào trong 24 ca tấn công do nhóm tác giả tự soạn thành công [20]. Bài này cũng nêu một điểm bất lợi cho thiết kế của đề tài: 6 trong 12 người tham gia cho rằng không cần duyệt khi thêm món vào giỏ, vì rủi ro thấp; họ muốn duyệt ở bước như thanh toán. CaMeL cũng cảnh báo người dùng bị hỏi quá nhiều sẽ bấm đồng ý theo thói quen [19]. Đề tài vẫn giữ nút xác nhận cho thay đổi giỏ, vì AI có thể hiểu sai món hoặc số lượng và nút này là chỗ khách thấy lỗi trước khi giỏ đổi. Cái giá là khách phải bấm thêm. Mục 5.14 đếm số thao tác của cả đơn; nhóm chưa đo khách có đọc kỹ đề xuất trước khi bấm hay không.
+
+**Đánh giá agent theo tác vụ.** τ-bench mô phỏng người dùng hội thoại với agent có API và quy tắc nghiệp vụ, gồm 115 tác vụ bán lẻ và 50 tác vụ hàng không. Tác giả so trạng thái cuối của cơ sở dữ liệu với trạng thái mong đợi, và dùng pass^k, tức xác suất cả k lần chạy đều đạt, để đo độ ổn định. GPT-4o đạt 61,2% tác vụ bán lẻ khi tính một lần chạy, nhưng dưới 25% khi đòi cả 8 lần đều đạt [10]. Quy tắc bán lẻ của τ-bench cũng buộc agent xin khách đồng ý trước khi đổi dữ liệu, nhưng đó là quy tắc viết trong prompt để model tự tuân theo; bài nêu rõ agent có thể bỏ qua bước này. Trong đề tài, bước đó do mã trên máy chủ bắt buộc. Đề tài cũng chấm dựa trên trạng thái giỏ và tách riêng luồng đặt đơn đến bảng bếp.
+
+**Độ tin cậy của số đo.** Miller đề nghị coi mỗi lần đánh giá model là một thí nghiệm: báo sai số kèm điểm, so hai model trên từng câu giống nhau thay vì so hai điểm trung bình, và nếu hỏi lặp mỗi câu nhiều lần thì số mẫu độc lập vẫn là số câu [21]. Kết quả ở chương 5 đến nay là các bộ nhỏ, mỗi ca chạy một lần, nên chỉ mô tả các lượt đó và chưa đủ để kết luận về những chênh lệch nhỏ. Đợt chạy lặp mà nhóm lên kế hoạch sẽ theo ba nguyên tắc trên và báo thêm số ca đạt ở mọi lượt, cùng ý với pass^k.
+
+**Tóm tắt so sánh**
+
+| Công trình | Điểm gần với đề tài | Đề tài khác ở đâu |
+|---|---|---|
+| PIZZA [14], sửa đơn đồ ăn [15] | Biến câu gọi món thành cấu trúc hoặc thao tác mà mã chạy được | Hội thoại tiếng Việt nhiều lượt; máy chủ kiểm giá; khách xác nhận |
+| PhoATIS [16] | Hiểu ý định và thông tin trong câu tiếng Việt | Không huấn luyện model; chấm tới trạng thái giỏ |
+| Rasa CALM [17] | Model đề xuất lệnh, mã chạy nghiệp vụ | Model tự chọn công cụ tra cứu; có bộ kiểm câu trả lời; nút xác nhận cho mọi đề xuất |
+| AgentDojo [18], CaMeL [19] | Bảo vệ bằng thiết kế và mã, kiểm bằng trạng thái thật | Người tấn công là khách, không phải dữ liệu bên thứ ba; cách bảo vệ đơn giản hơn, không có bảo đảm hình thức |
+| Magentic-UI [20] | Hỏi người dùng trước hành động quan trọng | Hỏi ở mọi đề xuất đổi giỏ, không nhờ model quyết định khi nào cần hỏi |
+| τ-bench [10] | Chấm theo trạng thái dữ liệu; quy tắc xin khách đồng ý | Bước đồng ý do mã bắt buộc; bộ câu nhỏ hơn và do nhóm tự dựng |
+
+Trong các công trình ở mục này, chưa bài nào xét cùng lúc hội thoại đặt món tiếng Việt, giá do máy chủ kiểm, nút xác nhận do mã bắt buộc và đường đi của đơn tới bếp. Đề tài ghép các ý tưởng đã có vào một hệ thống chạy được và đo hệ thống đó. Đề tài không đề xuất model hay thuật toán học máy mới, và nhận xét này chỉ dựa trên các bài đã nêu, không phải kết quả tổng quan có hệ thống.
 
 **Dự án tham khảo ở FCAJ.** One Team trình bày KFCBot, trợ lý đặt món trên Zalo và WhatsApp [11]. Danh mục dự án FCAJ liệt kê Bedrock AgentCore, API Gateway, Lambda, SQS, Step Functions và DynamoDB [12]. Nhóm lấy ý tưởng đặt món qua hội thoại và tự cài hệ thống phục vụ khóa luận, với Next.js một tiến trình, Bedrock và bảng bếp. Phần nhóm đánh giá là cơ chế tách đề xuất khỏi thao tác ghi, gồm kiểm tra giá, xác nhận của khách và đặt đơn có idempotency. Tài liệu One Team dùng để đối chiếu phạm vi và kiến trúc. So sánh thực nghiệm trong chương 5 dùng baseline do nhóm dựng trên cùng bộ câu.
 
 ## Tài liệu tham khảo
 
-Các nguồn 1–7 là tài liệu kỹ thuật. Nguồn 8–10 là công trình về agent. Nguồn 11–12 là thông tin công khai về dự án tham khảo. Nguồn 13 là tài liệu kỹ thuật của Telegram.
+Các nguồn 1–7 là tài liệu kỹ thuật. Nguồn 8–10 và 14–21 là công trình nghiên cứu; các nguồn ghi arXiv là bản công bố trước, chưa chắc đã qua bình duyệt. Nguồn 11–12 là thông tin công khai về dự án tham khảo. Nguồn 13 là tài liệu kỹ thuật của Telegram.
 
 1. Next.js — Route Handlers. https://nextjs.org/docs/app/getting-started/route-handlers
 2. Node.js — crypto (scrypt, HMAC, timingSafeEqual). https://nodejs.org/api/crypto.html
@@ -114,3 +139,11 @@ Các nguồn 1–7 là tài liệu kỹ thuật. Nguồn 8–10 là công trình
 11. Trường Đại học FPT (2026). [Sinh viên Trường Đại học FPT chinh phục Top 1 tại Agentic AI Build Week 2026](https://daihoc.fpt.edu.vn/hcm/sinh-vien-truong-dai-hoc-fpt-chinh-phuc-top-1-tai-agentic-ai-build-week-2026).
 12. AWS FCAJ. [Learning roadmap, mục Agentic Ordering for KFC Vietnam](https://awsfcaj.com/roadmap). Danh mục dự án công khai.
 13. Telegram — Bot API. https://core.telegram.org/bots/api
+14. Arkoudas, K. và cộng sự (2022). [PIZZA: A new benchmark for complex end-to-end task-oriented parsing](https://arxiv.org/abs/2212.00265). arXiv:2212.00265.
+15. Benigeri, S. và Birnbaum, L. (2026). [Characterizing and assessing robust conversational interaction: Amendments in order specification](https://aclanthology.org/2026.findings-emnlp.1380/). Findings of EMNLP 2026, tr. 29321–29360.
+16. Dao, M. H., Truong, T. H. và Nguyen, D. Q. (2021). [Intent Detection and Slot Filling for Vietnamese](https://arxiv.org/abs/2104.02021). INTERSPEECH 2021.
+17. Bocklisch, T., Werkmeister, T., Varshneya, D. và Nichol, A. (2024). [Task-Oriented Dialogue with In-Context Learning](https://arxiv.org/abs/2402.12234). arXiv:2402.12234.
+18. Debenedetti, E. và cộng sự (2024). [AgentDojo: A Dynamic Environment to Evaluate Prompt Injection Attacks and Defenses for LLM Agents](https://proceedings.neurips.cc/paper_files/paper/2024/hash/97091a5177d8dc64b1da8bf3e1f6fb54-Abstract.html). NeurIPS 2024, Datasets and Benchmarks Track.
+19. Debenedetti, E. và cộng sự (2025). [Defeating Prompt Injections by Design](https://arxiv.org/abs/2503.18813v2). arXiv:2503.18813, bản 2 ngày 24/06/2025.
+20. Mozannar, H. và cộng sự (2025). [Magentic-UI: Towards Human-in-the-loop Agentic Systems](https://arxiv.org/abs/2507.22358). arXiv:2507.22358.
+21. Miller, E. (2024). [Adding Error Bars to Evals: A Statistical Approach to Language Model Evaluations](https://arxiv.org/abs/2411.00640). arXiv:2411.00640.
