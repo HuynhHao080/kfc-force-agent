@@ -146,7 +146,7 @@ test("Demo 1 + 5: natural ordering with a change mid-sentence, then review, expl
   assert.ok((await services.adminService.kitchen()).cards.some((card) => card.id === orders[0].id), "the order reaches the kitchen board");
 });
 
-test("Web defense: replace two sodas, reject the old cart, and place one kitchen order", async () => {
+test("Web defense: replace two sodas and recover one kitchen order after a lost checkout reply", async () => {
   const userId = "defense-web-" + crypto.randomUUID();
   const chat = { platform: "web", userId, sessionId: userId };
   const menu = await services.menuService.getMenuItems();
@@ -194,17 +194,37 @@ test("Web defense: replace two sodas, reject the old cart, and place one kitchen
   );
   assert.deepEqual(await services.orderService.getUserOrders(userId), []);
 
-  const order = await services.checkoutService.checkout(userId, purchase);
-  const retried = await services.checkoutService.checkout(userId, purchase);
-  assert.equal(retried.id, order.id);
-  assert.equal(order.total, 2 * sevenUp.price);
-  const orders = await services.orderService.getUserOrders(userId);
-  assert.deepEqual(orders.map(({ id }) => id), [order.id]);
+  const attempt = { idempotencyKey: purchase.idempotencyKey, cartId: purchase.cartId };
+  assert.equal(await services.checkoutService.findAttempt(userId, attempt), null);
 
+  const order = await services.checkoutService.checkout(userId, purchase);
+  assert.equal(order.total, 2 * sevenUp.price);
   const cards = (await services.adminService.kitchen("pickup")).cards.filter(({ id }) => id === order.id);
   assert.deepEqual(cards.map(({ status, items }) => ({ status, items })), [{
     status: "CONFIRMED", items: [{ menuItemId: sevenUp.id, name: sevenUp.name, quantity: 2 }],
   }]);
+
+  // The first checkout reply never reaches the customer, and staff starts preparing before the customer checks it.
+  await services.adminService.transition(order.id, "CONFIRMED", "PREPARING");
+  const recovered = await services.checkoutService.findAttempt(userId, attempt);
+  assert.ok(recovered, "the original key and cart recover the order after the kitchen acts");
+  assert.equal(recovered.id, order.id);
+  assert.equal(recovered.status, "PREPARING");
+  assert.equal(recovered.total, order.total);
+  assert.deepEqual(recovered.items.map(({ menuItemId, quantity }) => [menuItemId, quantity]), [[sevenUp.id, 2]]);
+
+  const retried = await services.checkoutService.checkout(userId, purchase);
+  assert.equal(retried.id, order.id);
+  assert.equal(retried.status, "PREPARING", "retry does not undo staff progress");
+  const orders = await services.orderService.getUserOrders(userId);
+  assert.deepEqual(orders.map(({ id }) => id), [order.id]);
+
+  await services.adminService.transition(order.id, "PREPARING", "READY");
+  const ready = await services.checkoutService.findAttempt(userId, attempt);
+  assert.equal(ready?.status, "READY");
+  assert.deepEqual(ready.events.map(({ type }) => type).sort(), ["CONFIRMED", "PREPARING", "READY"]);
+  const readyCards = (await services.adminService.kitchen("pickup")).cards.filter(({ id }) => id === order.id);
+  assert.deepEqual(readyCards.map(({ status }) => status), ["READY"]);
 });
 
 test("Demo 2: add a Pepsi (the size is asked), then 'à thôi bỏ Pepsi' removes exactly that line", async () => {
