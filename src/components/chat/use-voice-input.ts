@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 interface Recognition {
   lang: string;
@@ -29,30 +29,41 @@ export function useVoiceInput(
   const recognition = useRef<Recognition | null>(null);
   const [listening, setListening] = useState(false);
   const [status, setStatus] = useState("");
-  useEffect(() => {
-    if (disabled) recognition.current?.abort();
-  }, [disabled]);
+  const detachRecognition = useCallback((current: Recognition) => {
+    if (recognition.current !== current) return false;
+    recognition.current = null;
+    current.onresult = null;
+    current.onerror = null;
+    current.onend = null;
+    return true;
+  }, []);
+  const cancelRecognition = useCallback(() => {
+    const current = recognition.current;
+    if (!current || !detachRecognition(current)) return;
+    setListening(false);
+    setStatus("Đã dừng nghe. Bấm micro để nói tiếp.");
+    current.abort();
+  }, [detachRecognition]);
+  useLayoutEffect(() => {
+    if (disabled) cancelRecognition();
+  }, [disabled, cancelRecognition]);
   useEffect(() => {
     const stopWhenHidden = () => {
-      if (document.hidden) recognition.current?.abort();
+      if (document.hidden) cancelRecognition();
     };
     document.addEventListener("visibilitychange", stopWhenHidden);
     return () => {
       document.removeEventListener("visibilitychange", stopWhenHidden);
       const current = recognition.current;
-      if (current) {
-        current.onresult = null;
-        current.onerror = null;
-        current.onend = null;
-        current.abort();
-        recognition.current = null;
-      }
+      if (current && detachRecognition(current)) current.abort();
     };
-  }, []);
+  }, [cancelRecognition, detachRecognition]);
   const toggle = () => {
     if (disabled) return;
-    if (listening) {
-      recognition.current?.stop();
+    const active = recognition.current;
+    if (active) {
+      // An explicit stop still lets the recognizer deliver its final words.
+      active.stop();
       return;
     }
     const browser = window as VoiceWindow;
@@ -70,6 +81,7 @@ export function useVoiceInput(
     current.continuous = false;
     current.interimResults = false;
     current.onresult = (event) => {
+      if (recognition.current !== current || document.hidden) return;
       const transcript = Array.from(event.results)
         .filter((result) => result.isFinal)
         .map((result) => result[0].transcript)
@@ -82,6 +94,7 @@ export function useVoiceInput(
       setStatus("Đã điền lời nói. Bạn có thể sửa lại rồi bấm gửi.");
     };
     current.onerror = (event) => {
+      if (!detachRecognition(current)) return;
       setListening(false);
       const errors: Record<string, string> = {
         "not-allowed":
@@ -102,21 +115,21 @@ export function useVoiceInput(
       );
     };
     current.onend = () => {
-      if (recognition.current !== current) return;
+      if (!detachRecognition(current)) return;
       setListening(false);
       setStatus(previous => previous.startsWith("Đang nghe") ? "Đã dừng nghe. Bấm micro để nói tiếp." : previous);
-      recognition.current = null;
     };
+    setListening(true);
+    setStatus(
+      "Đang nghe tiếng Việt… Nhận dạng có thể dùng dịch vụ của trình duyệt.",
+    );
     try {
       current.start();
-      setListening(true);
-      setStatus(
-        "Đang nghe tiếng Việt… Nhận dạng có thể dùng dịch vụ của trình duyệt.",
-      );
     } catch {
-      recognition.current = null;
-      setListening(false);
-      setStatus("Chưa bật được micro. Kiểm tra quyền micro rồi thử lại.");
+      if (detachRecognition(current)) {
+        setListening(false);
+        setStatus("Chưa bật được micro. Kiểm tra quyền micro rồi thử lại.");
+      }
     }
   };
   return { listening, status, toggle };
