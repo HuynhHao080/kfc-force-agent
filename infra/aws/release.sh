@@ -1,12 +1,14 @@
 set -euo pipefail
 umask 077
 # Supports --refresh-whatsapp
+# Supports --refresh-telegram
 # Supports --release-sha
-refresh=false
+refresh=
 case "${1:-}" in
   "") [ "$#" -eq 0 ] || exit 1 ;;
   --release-sha) [ "$#" -eq 2 ] || exit 1 ;;
-  --refresh-whatsapp) [ "$#" -eq 2 ] || exit 1; refresh=true ;;
+  --refresh-whatsapp) [ "$#" -eq 2 ] || exit 1; refresh=whatsapp ;;
+  --refresh-telegram) [ "$#" -eq 2 ] || exit 1; refresh=telegram ;;
   *) echo 'Unknown release mode'; exit 1 ;;
 esac
 exec 9>/run/lock/kfc-release.lock
@@ -26,19 +28,27 @@ if docker container inspect kfc-app-previous >/dev/null 2>&1; then
   echo 'Previous container remains from an unfinished release'
   exit 1
 fi
-if [ "$refresh" = true ]; then
+if [ -n "$refresh" ]; then
   [ "$2" = "$release_sha" ] || { echo 'The running release SHA changed'; exit 1; }
   image_id=$(docker image inspect --format '{{.Id}}' "$image")
   [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo 'Pinned release image is missing'; exit 1; }
   [ "$(docker inspect --format '{{.Image}} {{.State.Running}}' kfc-app)" = "$image_id true" ] ||
     { echo 'The running app does not match the pinned release'; exit 1; }
   image="$image_id"
-  python3 infra/aws/runtime-config.py --require-whatsapp
+  python3 infra/aws/runtime-config.py "--require-$refresh"
 else
   python3 infra/aws/runtime-config.py
-  # Build fully before stopping the running application.
+  # Prove the new proxy file and build fully before stopping the running application.
+  docker pull nginx:stable-alpine
+  docker run --rm --network none --mount type=bind,source=/etc/kfc/nginx.conf.next,target=/etc/nginx/nginx.conf,readonly \
+    nginx:stable-alpine nginx -t || { echo 'Proxy configuration is invalid. The running release was not touched.'; exit 1; }
   docker build --pull -t "$image" .
 fi
+# Telegram must know the public address. A failure here leaves the new release running: web chat and WhatsApp do not need it.
+register_telegram() {
+  python3 infra/aws/telegram-webhook.py ||
+    echo 'Telegram: webhook NOT set. Fix the reason above, then run the Telegram refresh.'
+}
 previous=$(docker inspect --format '{{.Config.Image}}' kfc-app 2>/dev/null || true)
 if [ -n "$previous" ]; then
   docker stop --time 30 kfc-app
@@ -85,13 +95,19 @@ if [ "${1:-}" = --release-sha ]; then
 fi
 # The previous container holds only code. /srv/kfc/data remains mounted on EBS.
 docker rm kfc-app-previous 2>/dev/null || true
-if [ "$refresh" = true ]; then
+if [ "$refresh" = whatsapp ]; then
   printf 'WhatsApp configuration refreshed. Run webhook acceptance separately.\n'
   exit 0
 fi
-docker pull nginx:stable-alpine
+if [ "$refresh" = telegram ]; then
+  register_telegram
+  printf 'Telegram configuration refreshed. Run bot acceptance separately.\n'
+  exit 0
+fi
+mv -fT -- /etc/kfc/nginx.conf.next /etc/kfc/nginx.conf
 docker rm -f kfc-proxy 2>/dev/null || true
 docker run -d --name kfc-proxy --restart unless-stopped --network host \
   --log-opt max-size=10m --log-opt max-file=3 \
   --mount type=bind,source=/etc/kfc/nginx.conf,target=/etc/nginx/nginx.conf,readonly nginx:stable-alpine
+register_telegram
 printf 'Release started. Run HTTPS acceptance separately.\n'

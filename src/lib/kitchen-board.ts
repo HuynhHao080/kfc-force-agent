@@ -1,15 +1,19 @@
 import type { Order, OrderItem } from "./types/order";
-import { kitchenStatuses, type KitchenBoard, type KitchenCard } from "./types/kitchen";
+import { kitchenStatuses, type KitchenBoard, type KitchenCard, type KitchenStoreFilter } from "./types/kitchen";
+
+export const matchesKitchenStore = (order: Order, store: KitchenStoreFilter) =>
+  store === "all" || (store === "none" ? !order.store?.id : order.store?.id === store);
 
 export function buildKitchenBoard(
   rows: { order: Order; items: OrderItem[] }[],
   fulfillment: KitchenBoard["fulfillment"] = "all",
+  store: KitchenStoreFilter = "all",
 ) {
   const cards: KitchenCard[] = [];
   let matchedActiveOrders = 0, excludedActiveOrders = 0;
   for (const { order, items } of rows) {
     if (!kitchenStatuses.some(status => status === order.status) ||
-        (fulfillment !== "all" && order.fulfillment !== fulfillment)) continue;
+        (fulfillment !== "all" && order.fulfillment !== fulfillment) || !matchesKitchenStore(order, store)) continue;
     matchedActiveOrders++;
     if (typeof order.id !== "string" || !order.id || order.id.length > 128 ||
         !["pickup", "delivery"].includes(order.fulfillment ?? "") ||
@@ -34,6 +38,7 @@ export function buildKitchenBoard(
       updatedAt: order.updatedAt,
       note: typeof order.note === "string" ? order.note.slice(0, 300) : "",
       items: items.map(item => ({ menuItemId: item.menuItemId, name: item.nameSnapshot, quantity: item.quantity })),
+      ...(order.store?.id ? { store: { id: order.store.id, name: order.store.name } } : {}),
     });
   }
   cards.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id));

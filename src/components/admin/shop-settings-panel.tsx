@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { api, RequestError } from "@/lib/storefront-types";
-import { shopDayLabels } from "@/lib/shop-settings";
 import type { ShopView } from "@/lib/types/shop";
+import { readShopHours, ShopHoursFields } from "./shop-hours-fields";
 
 export function ShopSettingsPanel({ onExpired, onChanged }: { onExpired: () => void; onChanged: () => void }) {
   const [view, setView] = useState<ShopView | null>(null);
@@ -39,7 +39,7 @@ export function ShopSettingsPanel({ onExpired, onChanged }: { onExpired: () => v
         revision: view.settings.revision, name: text("name"), address: text("address"), phone: text("phone"), announcement: text("announcement"),
         acceptingOrders: data.has("acceptingOrders"), pickupEnabled: data.has("pickupEnabled"), deliveryEnabled: data.has("deliveryEnabled"),
         deliveryFee: Number(text("deliveryFee")), minimumSubtotal: Number(text("minimumSubtotal")), scheduleEnabled: data.has("scheduleEnabled"),
-        hours: Array.from({ length: 7 }, (_, day) => ({ day, closed: data.has("closed-" + day), opensAt: text("opens-" + day), closesAt: text("closes-" + day) })),
+        hours: readShopHours(data),
       }) });
       if (!alive.current) return;
       setView(next); setDirty(false); setNotice("Đã lưu điều kiện nhận đơn. Đơn đã đặt giữ nguyên thông tin cũ.");
@@ -83,14 +83,7 @@ export function ShopSettingsPanel({ onExpired, onChanged }: { onExpired: () => v
             <label>Tiền món tối thiểu (đ)<input name="minimumSubtotal" type="number" min={0} max={10000000} step={1} defaultValue={view.settings.minimumSubtotal} required /></label>
           </div>
           <label className="checkbox-label"><input name="scheduleEnabled" type="checkbox" defaultChecked={view.settings.scheduleEnabled} /> Giới hạn nhận đơn theo lịch bên dưới</label>
-          <div className="shop-hours">
-            {view.settings.hours.map(day => <div key={day.day} className="shop-hours-row">
-              <strong>{shopDayLabels[day.day]}</strong>
-              <label className="checkbox-label"><input type="checkbox" name={"closed-" + day.day} defaultChecked={day.closed} /> Nghỉ</label>
-              <label>Mở<input aria-label={"Giờ mở " + shopDayLabels[day.day]} name={"opens-" + day.day} defaultValue={day.opensAt} maxLength={5} placeholder="08:00" required /></label>
-              <label>Đóng<input aria-label={"Giờ đóng " + shopDayLabels[day.day]} name={"closes-" + day.day} defaultValue={day.closesAt} maxLength={5} placeholder="22:00" required /></label>
-            </div>)}
-          </div>
+          <ShopHoursFields hours={view.settings.hours} />
           <p className="small muted">Giá trị tối thiểu tính tiền món trước giảm giá và phí giao. Bật lịch chỉ nhận đơn trong khoảng giờ mở (bao gồm) đến giờ đóng (không bao gồm). Dùng tắt Nhận đơn mới cho nghỉ đột xuất.</p>
         </fieldset>
         <button className="button primary" type="submit" disabled={busy || !dirty}>{busy ? "Đang lưu…" : "Lưu điều kiện nhận đơn"}</button>

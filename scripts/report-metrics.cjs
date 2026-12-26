@@ -39,9 +39,16 @@ function git(...args) {
 /** Datasets by sha256 of the raw file: the working tree first, then each report's commit. */
 function datasetFinder() {
   const known = new Map();
+  // Git may check out the same file with LF or CRLF. Keep the recorded SHA in the table.
+  function remember(name, raw) {
+    const lf = raw.replaceAll("\r\n", "\n");
+    const dataset = { name, raw, canonicalSha: sha256(lf) };
+    for (const sha of [sha256(raw), dataset.canonicalSha, sha256(lf.replaceAll("\n", "\r\n"))]) {
+      if (!known.has(sha)) known.set(sha, dataset);
+    }
+  }
   for (const name of fs.readdirSync(path.join(root, DATA_DIR)).filter((f) => f.endsWith(".json"))) {
-    const raw = fs.readFileSync(path.join(root, DATA_DIR, name), "utf8");
-    known.set(sha256(raw), { name, raw });
+    remember(name, fs.readFileSync(path.join(root, DATA_DIR, name), "utf8"));
   }
   const searched = new Set();
   return (sha, commit) => {
@@ -49,9 +56,7 @@ function datasetFinder() {
       searched.add(commit);
       for (const name of (git("ls-tree", "--name-only", commit, `${DATA_DIR}/`) ?? "").split("\n").filter((f) => f.endsWith(".json"))) {
         const raw = git("show", `${commit}:${name}`);
-        // git show returns the blob as stored; the runner hashed the checked-out file, which may use CRLF.
-        for (const variant of raw === null ? [] : [raw, raw.replace(/\r?\n/g, "\r\n")])
-          if (!known.has(sha256(variant))) known.set(sha256(variant), { name: path.basename(name), raw: variant, commit });
+        if (raw !== null) remember(path.basename(name), raw);
       }
     }
     return known.get(sha) ?? null;
@@ -63,43 +68,65 @@ function completedCaseCount(report, dataset) {
   return dataset.cases.filter((entry) => completed.has(entry.id)).length;
 }
 
+function missingDatasetNote(file, report) {
+  const sha = report.datasetSha256?.slice(0, 12) || "không rõ";
+  return `- ${path.basename(file)}: không tìm thấy dataset sha ${sha}, bỏ qua.`;
+}
+
 function defaultReports(dir, includeFake, findDataset) {
-  if (!fs.existsSync(dir)) return [];
-  const realModes = new Set(["bedrock", "baseline", "local"]);
+  if (!fs.existsSync(dir)) return { files: [], notes: [] };
+  const realModes = new Set(["bedrock", "baseline", "local", "rules"]);
   const newest = new Map();
+  const partial = [];
+  const notes = [];
   for (const name of fs.readdirSync(dir).filter((f) => f.startsWith("hard-cases-") && f.endsWith(".json")).sort()) {
     const file = path.join(dir, name);
     const report = JSON.parse(fs.readFileSync(file, "utf8"));
     if (!includeFake && !realModes.has(report.mode)) continue;
     const found = findDataset(report.datasetSha256, report.commit);
-    if (!found) continue;
+    if (!found) {
+      notes.push(missingDatasetNote(file, report));
+      continue;
+    }
+    const at = Date.parse(report.at);
+    if (!Number.isFinite(at)) {
+      notes.push(`- ${name}: thời điểm chạy không hợp lệ, bỏ qua.`);
+      continue;
+    }
+    const key = JSON.stringify([found.canonicalSha ?? report.datasetSha256, report.mode, report.model]);
     const dataset = JSON.parse(found.raw);
     // Match the actual IDs. A selective or interrupted run can have five or more results.
-    if (report.results?.length !== dataset.cases.length || completedCaseCount(report, dataset) !== dataset.cases.length) continue;
-    const key = JSON.stringify([report.datasetSha256, report.mode, report.model]);
-    const at = Date.parse(report.at);
-    if (!Number.isFinite(at)) continue;
+    const completed = completedCaseCount(report, dataset);
+    const total = dataset.cases.length;
+    if (completed !== total || report.results?.length !== total) {
+      const reason = completed < total ? `chạy xong ${completed}/${total} ca` : "thừa hoặc trùng mã ca";
+      partial.push({ key, at, note: `- ${name} (${report.model}, ${found.name}): ${reason}, bỏ qua.` });
+      continue;
+    }
     const current = newest.get(key);
     if (!current || at > current.at) newest.set(key, { file, at });
   }
-  return [...newest.values()].map((entry) => entry.file);
+  // Compare times after scanning every file. A filename need not follow run order.
+  for (const run of partial) {
+    const selected = newest.get(run.key);
+    if (!selected || run.at > selected.at) notes.push(run.note);
+  }
+  return { files: [...newest.values()].map((entry) => entry.file), notes };
 }
 
-function main() {
-  const args = parseArgs(process.argv.slice(2));
+function buildReport(args, dir) {
   const findDataset = datasetFinder();
-  const files = args.files.length
-    ? args.files
-    : defaultReports(path.join(root, "output", "evaluation"), args.includeFake, findDataset);
-  if (!files.length) {
-    console.log("Chưa có báo cáo chạy đủ bộ ca (output/evaluation/hard-cases-*.json). Có thể chỉ rõ đường dẫn để xem lượt chạy một phần.");
-    return;
-  }
-  const rows = [], versions = [], notes = [];
+  const { files, notes } = args.files.length
+    ? { files: args.files, notes: [] }
+    : defaultReports(dir, args.includeFake, findDataset);
+  const rows = [], versions = [];
   for (const file of files) {
     const report = JSON.parse(fs.readFileSync(file, "utf8"));
     const found = findDataset(report.datasetSha256, report.commit);
-    if (!found) { notes.push(`- ${path.basename(file)}: không tìm thấy dataset sha ${report.datasetSha256.slice(0, 12)}; bỏ qua.`); continue; }
+    if (!found) {
+      notes.push(missingDatasetNote(file, report));
+      continue;
+    }
     const label = `${found.name.replace(/\.vi\.json$/, "")} · ${report.mode} · ${report.model} · ${report.at}`;
     const dataset = JSON.parse(found.raw);
     const metrics = computeMetrics(report, dataset);
@@ -116,15 +143,24 @@ function main() {
     if (completed < dataset.cases.length)
       notes.push(`- ${label}: chạy xong ${completed}/${dataset.cases.length} ca của bộ. Task Completion tính trên các ca đã chạy xong.`);
   }
-  const markdown = [
+  const lines = rows.length ? [
     "## Bảy chỉ số", "", METRICS_HEADER, ...rows, "",
     "## Phiên bản của từng lượt đo", "",
     "| Lượt đo | Model | Commit | Prompt web / WhatsApp | Từ vựng | Catalog | Dataset | Lượt gọi / trần |",
     "|---|---|---|---|---|---|---|---:|", ...versions,
-    ...(notes.length ? ["", "## Ghi chú", "", ...notes] : []), "",
-  ].join("\n");
+  ] : [
+    args.files.length ? "Không có báo cáo nào tính được chỉ số."
+      : "Chưa có báo cáo chạy đủ bộ ca (output/evaluation/hard-cases-*.json). Có thể chỉ rõ đường dẫn để xem lượt chạy một phần.",
+  ];
+  if (notes.length) lines.push("", "## Ghi chú", "", ...notes);
+  return { markdown: lines.join("\n") + "\n", hasRows: rows.length > 0 };
+}
+
+function main() {
+  const args = parseArgs(process.argv.slice(2));
+  const { markdown, hasRows } = buildReport(args, path.join(root, "output", "evaluation"));
   console.log(markdown);
-  if (args.out) {
+  if (args.out && hasRows) {
     fs.mkdirSync(path.dirname(args.out), { recursive: true });
     fs.writeFileSync(args.out, markdown);
     console.log("Đã ghi", path.relative(root, args.out));
@@ -133,4 +169,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { defaultReports };
+module.exports = { defaultReports, buildReport };

@@ -2366,7 +2366,7 @@ async function main() {
       kitchenRow("done", "COMPLETED", "pickup")], reads = [];
     const repo = { getRecentOrders: async limit => { assert.equal(limit, 200); return rows.map(row => row.order); },
       getOrderItems: async id => { reads.push(id); return rows.find(row => row.order.id === id).items; } };
-    const result = await new AdminService(repo, {}).kitchen("pickup");
+    const result = await new AdminService(repo, { getStores: async () => [] }).kitchen("pickup");
     assert.deepEqual(reads, ["active"]);
     assert.equal(result.sampleLimit, 200);
     assert.equal(result.sampledOrders, 3);

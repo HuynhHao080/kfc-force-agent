@@ -4,8 +4,8 @@ import { MAX_TELEGRAM_UPDATE_BYTES, handleTelegramUpdate } from "@/lib/channels/
 import type { WebhookResponse } from "@/lib/channels/whatsapp/webhook";
 
 /**
- * Cổng nhận update của Telegram Bot API cho chạy local (`npm run telegram:poll` chuyển update tới đây, hoặc webhook của
- * Telegram). Không dùng cookie/origin của khách web: xác thực bằng header X-Telegram-Bot-Api-Secret-Token.
+ * Cổng nhận update của Telegram Bot API: trên AWS Telegram gọi thẳng webhook này; trên máy thử, `npm run telegram:poll`
+ * chuyển update tới đây. Không dùng cookie/origin của khách web: xác thực bằng header X-Telegram-Bot-Api-Secret-Token.
  * Chỉ có POST; GET trả 405.
  */
 const respond = (result: WebhookResponse) =>

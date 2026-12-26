@@ -12,6 +12,7 @@ import { AccountService } from "@/lib/services/account-service";
 import { AddressService } from "@/lib/services/address-service";
 import { FavoritesService } from "@/lib/services/favorites-service";
 import { ShopService } from "@/lib/services/shop-service";
+import { StoreService } from "@/lib/services/store-service";
 import { CheckoutService } from "@/lib/services/checkout-service";
 import { PromotionService } from "@/lib/services/promotion-service";
 import { ReorderService } from "@/lib/services/reorder-service";
@@ -37,7 +38,8 @@ import {
   ProposedActionSchema,
 } from "@/lib/types/agent";
 import { MockLLMProvider } from "@/lib/agent/providers/mock-llm-provider";
-import { promotionCodeMention } from "@/lib/promotions/promotion-mention";
+import { asksAboutPromotions, promotionCodeMention } from "@/lib/promotions/promotion-mention";
+import { promotionListText } from "@/lib/promotions/promotion-list";
 import { DomainError } from "@/lib/domain-error";
 import { BedrockLLMProvider } from "@/lib/agent/providers/bedrock-llm-provider";
 import {
@@ -62,6 +64,7 @@ import { foldChanges, walkChanges } from "./tool-agent/cart-changes";
 import { partOfNamedItem, resolveBySaidVariant, resolveItemId, similarItems, variantMismatch } from "./tool-agent/item-ids";
 import type { CartChange, ToolAgentDeps } from "./tool-agent/tools";
 import { alternativesFor, soldOutNotice, unavailableItems } from "@/lib/sold-out";
+import type { MenuItem } from "@/lib/types/menu";
 import { officialAnswer } from "./official-answer";
 import { chatProducts } from "./chat-products";
 import { productFollowup } from "./product-followup";
@@ -80,6 +83,7 @@ import {
   shoppingTaskContext,
   taskBudgetViolation,
   budgetIncreaseCheck,
+  totalAfterChanges,
   projectedCartTotal,
 } from "./shopping-task";
 import { withUserLock } from "@/lib/server/user-lock";
@@ -160,6 +164,7 @@ export interface AgentCoreResult {
 export class ServiceContainer {
   feedbackService: FeedbackService;
   shopService: ShopService;
+  storeService: StoreService;
   accountService: AccountService;
   addressService: AddressService;
   favoritesService: FavoritesService;
@@ -217,6 +222,7 @@ export class ServiceContainer {
       this.menuService,
     );
     this.shopService = new ShopService(repositories.menuRepository);
+    this.storeService = new StoreService(repositories.menuRepository);
     this.promotionService = new PromotionService(repositories.menuRepository);
     this.checkoutService = new CheckoutService(
       repositories.orderRepository,
@@ -224,6 +230,7 @@ export class ServiceContainer {
       this.menuService,
       this.promotionService,
       this.shopService,
+      this.storeService,
     );
     this.chatService = new ChatService(this.sessionService);
     this.channelStateService = new ChannelStateService(repositories.channelRepository);
@@ -599,6 +606,11 @@ async function runAgentCore(
     const mentionedCode = !request.selectedProduct ? promotionCodeMention(request.message) : null;
     if (mentionedCode)
       return { reply: await promotionHint(request.userId, mentionedCode, request.platform), sessionId, actions: [], requiresConfirmation: false, execution: [] };
+    // Hỏi có mã nào: server liệt kê mã đang chạy, không gọi model. Model không có công cụ tra mã nên chỉ trả lời chung chung.
+    if (!request.selectedProduct && !services.readOnlyAgent && asksAboutPromotions(request.message)) {
+      const reply = promotionListText(await services.promotionService.running(), isChatAppChannel(request.platform) ? "chat" : "web");
+      return { reply, sessionId, actions: [], requiresConfirmation: false, execution: [] };
+    }
     if (resetTask) {
       await services.sessionService.saveConversationContext({
         sessionId,
@@ -1330,6 +1342,64 @@ async function storePendingProposal(
   return pendingConfirmation;
 }
 
+/** Đề xuất khách tạo bằng nút trong kênh chat, và tổng giỏ nếu khách xác nhận; hoặc lý do server từ chối. */
+type ButtonProposal = { pending: PendingConfirmation; cartTotal: number } | { refused: string };
+
+/** Lượt bấm mới luôn thay đề xuất đang chờ, kể cả khi bị từ chối, để không còn đề xuất nào mà khách không thấy nút. */
+async function refuseButton(userId: string, sessionId: string, refused: string): Promise<ButtonProposal> {
+  await storePendingProposal(sessionId, userId, []);
+  return { refused };
+}
+
+/** Phần chung sau khi biết khách bấm gì; người gọi đang giữ SHOP_ORDER_GATE. */
+async function storeButtonProposal(userId: string, sessionId: string, actions: ProposedAction[], menu: MenuItem[]): Promise<ButtonProposal> {
+  const execution = await executeProposedActions(actions, { userId, sessionId, confirmed: false });
+  const rejected = execution.find((step) => step.decision !== "REQUIRE_CONFIRMATION");
+  if (rejected) return refuseButton(userId, sessionId, rejected.reason);
+  const cart = (await services.cartService.getCartView(userId))?.items ?? [];
+  const cartTotal = projectedCartTotal(actions, cart, menu);
+  if (cartTotal === null) return refuseButton(userId, sessionId, "Mỗi món tối đa 100 phần. Bạn hãy kiểm tra số lượng trong giỏ rồi thử lại.");
+  // Bớt món luôn được phép, kể cả khi giỏ đang vượt ngân sách (R-BUDGET-01).
+  const budgetVnd = await toolTurnBudget(userId, sessionId, "");
+  const budget = budgetVnd === null ? null : budgetIncreaseCheck(budgetVnd, actions, cart, menu);
+  if (budget?.violation) return refuseButton(userId, sessionId, budget.violation);
+  const pending = await storePendingProposal(sessionId, userId, actions, { budgetVnd: budget?.raises ? budgetVnd : null });
+  return pending ? { pending, cartTotal } : { refused: "Bạn chưa chọn món nào." };
+}
+
+/**
+ * Món khách tự chọn bằng nút trong kênh chat. Cùng luật và cùng nút xác nhận với đề xuất của AI (R-CART-01…04,
+ * R-SOLDOUT-01, R-BUDGET-01): chỉ lưu đề xuất, không đổi giỏ, không gọi model.
+ */
+export async function proposeMenuItems(
+  userId: string,
+  sessionId: string,
+  items: { itemId: string; quantity: number }[],
+): Promise<ButtonProposal> {
+  return withUserLock(SHOP_ORDER_GATE, async () => {
+    const menu = await services.menuService.getMenuItems();
+    const unavailable = unavailableItems(items.map((item) => item.itemId), menu);
+    if (unavailable.length) return refuseButton(userId, sessionId, soldOutNotice(unavailable, menu, "", "Giỏ hàng vẫn giữ nguyên."));
+    return storeButtonProposal(userId, sessionId, items.map((item): ProposedAction => (
+      { id: randomUUID(), type: "ADD_TO_CART", parameters: { ...item }, requiresConfirmation: true })), menu);
+  });
+}
+
+/**
+ * Khách bớt một dòng trong giỏ bằng nút: giữ lại `keep` phần, 0 là bỏ cả dòng. Nút này chỉ làm giỏ nhỏ đi: dòng đã mất, là của
+ * giỏ khác, hoặc không còn nhiều hơn `keep` (nút của thẻ cũ) thì từ chối thay vì đoán.
+ */
+export async function proposeCartReduction(userId: string, sessionId: string, lineId: string, keep: number): Promise<ButtonProposal> {
+  return withUserLock(SHOP_ORDER_GATE, async () => {
+    const line = (await services.cartService.getCartView(userId))?.items.find((entry) => entry.id === lineId);
+    if (!line || keep >= line.quantity) return refuseButton(userId, sessionId, "Giỏ hàng đã thay đổi. Bạn mở lại giỏ để xem nhé.");
+    const action: ProposedAction = keep
+      ? { id: randomUUID(), type: "UPDATE_CART", parameters: { itemId: lineId, quantity: keep }, requiresConfirmation: true }
+      : { id: randomUUID(), type: "REMOVE_FROM_CART", parameters: { itemId: lineId }, requiresConfirmation: true };
+    return storeButtonProposal(userId, sessionId, [action], await services.menuService.getMenuItems());
+  });
+}
+
 /** Kiểm mã giảm giá với giỏ hiện tại (không ghi gì) và chỉ nơi nhập mã theo kênh. */
 async function promotionHint(userId: string, code: string, platform: string): Promise<string> {
   const where = isChatAppChannel(platform)
@@ -1825,6 +1895,7 @@ async function runToolAgent(
         status: pending.length ? "awaiting_customer_confirmation" : "blocked",
         summary: pendingConfirmation?.summary ?? [],
         items,
+        total: pending.length ? totalAfterChanges(pending, cartLines, catalogItems) : undefined,
         blocked,
         // Storing an empty proposal cleared any earlier one: the customer has nothing to confirm now.
         // 08/12 (CV-42, twice, and the browser test): right after this result Haiku wrote "đã thêm …", so the result

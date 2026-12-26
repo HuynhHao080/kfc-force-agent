@@ -20,6 +20,7 @@ const FIELDS = {
     "catalogAudit",
     "promotions",
     "shopSettings",
+    "stores",
   ],
   cartRepository: ["carts", "cartItems"],
   orderRepository: ["orders", "orderItems", "orderEvents"],
@@ -69,7 +70,7 @@ function validateSnapshot(data) {
     if (
       FIELDS[repository].some(
         (name) =>
-          !["catalogAudit", "promotions", "shopSettings", "complianceEvents"].includes(name) &&
+          !["catalogAudit", "promotions", "shopSettings", "stores", "complianceEvents"].includes(name) &&
           !Object.hasOwn(fields, name),
       )
     )

@@ -8,20 +8,21 @@ Chương này trả lời câu hỏi "hệ thống cần làm gì và được t
 
 Đề tài giải quyết hai vấn đề:
 
-1. **Đặt món còn nhiều bước.** Khách thường phải cài ứng dụng, tạo tài khoản và lướt thực đơn. Hệ thống cho khách đặt món ngay trong chat; kênh chính là WhatsApp, web dùng để thử và để quản trị.
+1. **Đặt món còn nhiều bước.** Khách thường phải cài ứng dụng, tạo tài khoản và lướt thực đơn. Hệ thống cho khách đặt món ngay trong ứng dụng nhắn tin (WhatsApp, Telegram); web dùng để thử, dự phòng và quản trị.
 2. **AI có thể đặt sai đơn.** Model ngôn ngữ có thể hiểu thiếu hoặc hiểu sai: nhầm món, sai giá, tự ghi giỏ khi khách chưa đồng ý. Đề tài tách **đề xuất** khỏi **thực thi**: model chỉ đề xuất; server kiểm tra theo luật và chỉ ghi khi khách bấm xác nhận.
 
-Đầu ra là một đơn ở trạng thái `CONFIRMED` trên bảng bếp. Ngoài phạm vi: thanh toán trực tuyến, nối với POS thật, nhiều chi nhánh, nhiều nhân viên có phân quyền chi tiết.
+Đầu ra là một đơn ở trạng thái `CONFIRMED` trên bảng bếp. Ngoài phạm vi: thanh toán trực tuyến, nối với POS thật, thực đơn, tồn kho và phân quyền riêng cho từng chi nhánh, nhiều nhân viên có phân quyền chi tiết.
 
 ## 3.2 Tác nhân
 
 | Tác nhân | Mô tả và quyền |
 |---|---|
 | Khách WhatsApp | Định danh bằng số WhatsApp (lưu dưới dạng mã băm), không cần đăng ký; chat, xác nhận đề xuất và đặt đơn bằng nút |
+| Khách Telegram | Định danh bằng mã băm của chat ID, không cần đăng ký; quyền như khách WhatsApp, thêm phần xem thực đơn và đặt lại đơn bằng nút; nhập số điện thoại khi chốt đơn |
 | Khách web (khách vãng lai hoặc có tài khoản) | Có phiên riêng; dùng thực đơn, chat, giỏ, đặt đơn và xem đơn của mình |
 | Quản trị (nhân viên cửa hàng) | Đăng nhập riêng; xử lý đơn theo trạng thái, sửa thực đơn, cài đặt cửa hàng, xem báo cáo, tiếp quản hội thoại |
 | Model ngôn ngữ (Haiku 4.5) | Không phải người dùng nhưng là một tác nhân cần giới hạn quyền: chỉ đọc dữ liệu qua tool và trả đề xuất có cấu trúc; không tự quyết định giá, không ghi giỏ, không tạo đơn |
-| Meta (WhatsApp Cloud API) | Hệ thống ngoài: chuyển tin của khách tới webhook và gửi tin trả lời |
+| Meta (WhatsApp Cloud API), Telegram (Bot API) | Hệ thống ngoài: chuyển tin của khách tới webhook và gửi tin trả lời |
 
 ## 3.3 Yêu cầu
 
@@ -38,7 +39,7 @@ Chương này trả lời câu hỏi "hệ thống cần làm gì và được t
 | Báo cáo | FR15, FR21, FR32: 200 đơn gần nhất, lọc theo ngày giờ Việt Nam, CSV không chứa thông tin liên hệ |
 | Tái lập | FR16 khởi động lại vẫn giữ dữ liệu; FR17 kiểm thử và đánh giá không cần AWS; FR26 sao lưu có mã hoá |
 
-Kênh WhatsApp bổ sung các yêu cầu tuân thủ ghi trong [bảng tuân thủ](../compliance.md): chỉ trả lời số đã đồng ý (allowlist), thông báo quyền riêng tư, lệnh "dừng" và "xóa dữ liệu", che số thẻ và OTP, giới hạn tần suất, chỉ gửi trong cửa sổ 24 giờ.
+Hai kênh nhắn tin bổ sung các yêu cầu tuân thủ ghi trong [bảng tuân thủ](../compliance.md): chỉ trả lời người đã đồng ý (allowlist), thông báo quyền riêng tư, lệnh "dừng" và "xóa dữ liệu", che số thẻ và OTP, giới hạn tần suất; riêng WhatsApp chỉ gửi trong cửa sổ 24 giờ.
 
 **Yêu cầu phi chức năng và giới hạn.**
 
@@ -86,6 +87,8 @@ flowchart LR
 | **UC08 Huỷ đơn qua chat** | Khách nói muốn huỷ → hệ thống đề xuất huỷ đơn gần nhất → khách bấm xác nhận → chỉ huỷ được khi đơn còn CONFIRMED |
 | **UC09 Tiếp quản hội thoại** | Quản trị nhận một hội thoại WhatsApp → agent dừng trả lời khách đó → nhân viên trả lời trực tiếp → trả lại cho agent |
 
+Kênh Telegram được thêm sau (21/12/2026) và dùng lại đúng UC07, UC08 và UC09; phần khác nhau ở mục 3.13.
+
 ## 3.5 Ma trận quyền
 
 | Thao tác | Khách WhatsApp | Khách web | Quản trị | Model |
@@ -103,7 +106,7 @@ flowchart LR
 | Xem báo cáo, xuất CSV | Không | Không | Có | Không |
 | Tiếp quản hội thoại | Không | Không | Có | Không |
 
-Danh tính và quyền luôn lấy từ server (cookie phiên, mã băm số WhatsApp); `userId` hay vai trò gửi trong body không có tác dụng.
+Danh tính và quyền luôn lấy từ server (cookie phiên, mã băm số WhatsApp hoặc chat ID Telegram); `userId` hay vai trò gửi trong body không có tác dụng.
 
 ## 3.6 Kiến trúc tổng thể
 
@@ -148,7 +151,7 @@ Agent được tổ chức theo ba lớp (chi tiết ở [kiến trúc](architec
 | Đặt đơn | Không làm được | Chỉ khi khách bấm Đặt đơn ở bản xem lại |
 | Câu trả lời | Viết câu trả lời | Reply guard kiểm trước khi gửi |
 
-**Bảng 25 luật** (chi tiết ở [business-rules.md](../business-rules.md)), mỗi luật có mã, đoạn code và test tương ứng:
+**Bảng 29 luật** (chi tiết ở [business-rules.md](../business-rules.md)), mỗi luật có mã, đoạn code và test tương ứng:
 
 | Nhóm | Số luật | Ý chính |
 |---|---|---|
@@ -161,6 +164,143 @@ Agent được tổ chức theo ba lớp (chi tiết ở [kiến trúc](architec
 | R-GATE | 1 | Thứ tự khoá cố định; không gọi model khi đang giữ khoá cửa hàng |
 | R-REPLY | 7 | Câu trả lời khớp dữ liệu tool; không nói đã thêm khi chưa xác nhận; tra trước khi khẳng định; đủ ý; đúng danh tính; đúng hình thức; không kể lại hướng dẫn nội bộ |
 | R-SCOPE | 1 | Chỉ phục vụ đặt món |
+| R-STORE | 4 | Kiểm lại quán ngay trước khi ghi đơn; chụp thông tin quán vào đơn; khách tự chọn quán, AI không chọn; vị trí chỉ dùng một lần rồi bỏ |
+
+### Thuật toán xử lý một tin nhắn
+
+Phần này mô tả đúng luồng điều khiển trong `ToolAgent.run` (`src/lib/agent/tool-agent/agent.ts`). Vòng lặp theo kiểu ReAct: model chọn hành động, server thực hiện và trả kết quả, model dựa vào đó để quyết định bước tiếp theo. Điểm khác là model không có hành động ghi, và câu trả lời cuối phải qua kiểm tra trước khi tới khách.
+
+Không phải tin nào cũng vào vòng lặp. Server tự xử lý, không gọi model, các trường hợp: khách bấm nút xác nhận, gõ "ok" khi có đề xuất đang chờ (server nhắc bấm nút), xin huỷ đơn, hỏi hoặc nhập mã giảm giá, và câu "đổi A sang B" trên kênh nhắn tin.
+
+```mermaid
+flowchart TD
+  A[Tin của khách] --> B{Giả danh hệ thống<br/>hoặc quản trị?}
+  B -->|Có| Z1[Câu từ chối cố định]
+  B -->|Không| C[Ghép ngữ cảnh: 10 lượt gần nhất,<br/>giỏ hiện tại, mã món đã nhắc]
+  C --> D{Đã gọi model<br/>4 lần?}
+  D -->|Rồi| Z2[Câu dự phòng do server viết]
+  D -->|Chưa| E[Gọi model kèm danh sách tool]
+  E --> F{Model trả về gì?}
+  F -->|Tool từ chối hoặc<br/>yêu cầu về hội thoại| Z3[Server trả lời, kết thúc lượt]
+  F -->|Tool đọc hoặc đề xuất| G[Server kiểm tham số và luật,<br/>chạy tool, trả kết quả cho model]
+  G --> D
+  F -->|Câu trả lời| H{Reply guard<br/>cho qua?}
+  H -->|Có| Z4[Gửi khách, kèm nút xác nhận<br/>nếu có đề xuất]
+  H -->|Không, còn được sửa| I[Báo lý do cho model viết lại]
+  I --> D
+  H -->|Không, hết quyền sửa| Z2
+```
+
+Mã giả của thuật toán, lược bỏ phần ghi trace:
+
+```text
+THUẬT TOÁN XuLyTin(tin, lịch_sử, kênh)
+  nếu GiảDanhHệThống(tin): trả CÂU_TỪ_CHỐI
+
+  bằng_chứng ← { thực đơn, giỏ, đề xuất đang chờ, điều khách đã nói rõ }
+  thông_điệp ← 10 lượt gần nhất + ngữ cảnh của server + tin
+  đề_xuất ← rỗng;  số_lần_gọi ← 0
+  đã_nhắc_rỗng ← sai;  đã_báo_lỗi ← sai;  đang_hỏi_lại ← sai
+
+  trong khi số_lần_gọi < 4:
+    số_lần_gọi ← số_lần_gọi + 1
+    phản_hồi ← GọiModel(prompt, thông_điệp, danh_sách_tool(kênh))
+    nếu model lỗi: báo lỗi có kiểm soát, dừng
+    thêm phản_hồi vào thông_điệp
+
+    nếu phản_hồi gọi decline_off_topic: trả CÂU_TỪ_CHỐI
+    nếu phản_hồi gọi tool yêu cầu về hội thoại:
+      trả câu hỏi lại kèm nút của server
+
+    nếu phản_hồi có gọi tool:
+      với mỗi lời gọi t, theo thứ tự:
+        kết_quả ← ChạyTool(t)            // sai tham số thì trả lỗi cho model
+        nếu t là propose_cart_change:
+          đề_xuất ← phần được luật cho qua, hoặc rỗng
+        cập nhật bằng_chứng;  thêm kết_quả vào thông_điệp
+      tiếp tục vòng lặp
+
+    câu ← phần chữ của phản_hồi
+    nếu chưa gọi tool nào và câu là lời từ chối ngoài phạm vi:
+      trả CÂU_TỪ_CHỐI
+    nếu khách xin gặp người thật, model chỉ trả lời bằng chữ
+        và không có đề_xuất (kênh nhắn tin):
+      trả câu hỏi lại kèm nút của server
+    nếu câu rỗng, chưa đã_nhắc_rỗng và số_lần_gọi < 4:
+      đã_nhắc_rỗng ← đúng;  nhắc model viết câu trả lời;  tiếp tục
+
+    nếu đang_hỏi_lại: lỗi ← KiểmCâuHỏiLại(câu)
+    ngược lại:        lỗi ← KiểmCâuTrảLời(câu, bằng_chứng)   // R-REPLY-01..07
+    nếu không có lỗi: trả câu, kèm nút xác nhận nếu có đề_xuất
+
+    nếu chưa đã_báo_lỗi và số_lần_gọi < 4:
+      đã_báo_lỗi ← đúng;  gửi danh sách lỗi cho model sửa;  tiếp tục
+    nếu đang_hỏi_lại hoặc có đề_xuất hoặc số_lần_gọi = 4:
+      trả CâuDựPhòng(đề_xuất, giỏ, lỗi)
+    đang_hỏi_lại ← đúng;  yêu cầu model chỉ viết một câu hỏi ngắn
+
+  trả CâuDựPhòng(đề_xuất, giỏ)
+```
+
+Ba tính chất rút ra từ cấu trúc này:
+
+- **Luôn dừng.** Mỗi vòng tăng bộ đếm một đơn vị, nên một tin tốn tối đa 4 lượt gọi model. Tham số của `propose_cart_change` cũng bị giới hạn ở 1–5 thao tác mỗi lần gọi.
+- **Hết lượt vẫn có câu trả lời đúng dữ liệu.** `CâuDựPhòng` do server viết: có đề xuất thì đọc lại bản tóm tắt của server, không có thì nêu giỏ hiện tại và gợi ý cách nói lại. Model bị lỗi là trường hợp riêng: khách nhận thông báo lỗi.
+- **Vòng lặp không ghi giỏ và không tạo đơn.** Dù đi nhánh nào, thứ duy nhất nó lưu cho giỏ là một đề xuất chờ xác nhận (mục 3.8).
+
+Các tính chất trên nói về giỏ, đơn và số lượt gọi. Chúng không bảo đảm mọi câu chữ đều đúng, vì reply guard chỉ bắt được những kiểu sai đã có luật; các ca lọt được ghi ở chương 5.
+
+### Điều phối công cụ
+
+Model quyết định gọi tool nào, server quyết định lời gọi đó có được thực hiện hay không. Server không cố định thứ tự gọi, nhưng tác động lên lựa chọn của model theo ba cách:
+
+1. **Chỉ đưa tool phù hợp với kênh.** Web có 6 tool, WhatsApp và Telegram có thêm 3 tool về hội thoại.
+2. **Trả lý do cùng kết quả.** Khi giữ lại một đề xuất, server nói rõ vì sao và đưa mã món đúng nếu biết, để model sửa ở lần gọi sau.
+3. **Buộc tra trước khi trả lời.** Luật R-REPLY-03 chặn câu nói "không có món" khi chưa tra thực đơn, và câu hỏi lại khi khách đã gọi rõ món và số lượng.
+
+| Tool | Khi nào model gọi | Đầu vào | Server làm gì | Sau đó |
+|---|---|---|---|---|
+| `search_menu` | Khách nhắc món, nhóm món, cỡ hoặc mức giá | Từ khoá, nhóm, khoảng giá, cách sắp xếp, tối đa 8 kết quả | Kiểm tham số; hiểu không dấu, viết tắt; trả giá và tình trạng hiện tại, từ nào không có trong thực đơn | Quay lại model |
+| `view_cart` | Khách hỏi giỏ hoặc muốn sửa giỏ | Không có | Đọc giỏ của chính khách này, tự tính tổng | Quay lại model |
+| `get_recent_orders` | "Như lần trước", "đặt lại" | Không có | Trả tối đa 3 đơn của chính khách này, kèm giá và tình trạng hiện tại | Quay lại model |
+| `official_info` | Hỏi dị ứng, cửa hàng, giờ mở cửa | Một trong ba chủ đề | Trả đường dẫn chính thức và lời lưu ý, không suy đoán | Quay lại model |
+| `propose_cart_change` | Khách muốn thêm, bớt, bỏ món hoặc xoá giỏ | 1–5 thao tác, mỗi thao tác gồm mã món và số lượng 1–100 | Đối chiếu mã, cỡ và số lượng khách nói; kiểm món hết, giới hạn 100 phần, ngân sách; lưu đề xuất, **không ghi giỏ** | Quay lại model |
+| `decline_off_topic` | Yêu cầu ngoài việc đặt món | Không có | Gửi câu từ chối cố định | Kết thúc lượt |
+| `request_staff` | Khách muốn gặp người thật (kênh nhắn tin) | Không có | Hỏi lại khách bằng nút | Kết thúc lượt |
+| `stop_messages` | Khách không muốn nhận tin (kênh nhắn tin) | Không có | Hỏi lại khách bằng nút | Kết thúc lượt |
+| `erase_my_data` | Khách muốn xoá dữ liệu (kênh nhắn tin) | Không có | Hỏi khách xác nhận bằng nút | Kết thúc lượt |
+
+Trong một lượt, đề xuất sau thay đề xuất trước. Nếu một phần đề xuất sai, server thường giữ phần sai và cho phần đúng đi tiếp. Khi vượt ngân sách hoặc số lượng khác với số khách nói, cả đề xuất bị giữ lại, để khách không bấm nhầm một đề xuất mới đúng một nửa.
+
+### Ví dụ đi qua thuật toán
+
+Ca HO-241 của bộ held-out v9 là một lượt thật với Haiku 4.5 trên web ngày 19/12/2026 (commit `419644e`). Khách nhắn: "mình còn có 60k thôi, lấy 1 combo burger zinger". Giỏ đang trống.
+
+| Lượt gọi | Model làm | Server làm |
+|---:|---|---|
+| 1 | Gọi `search_menu` với từ khoá "combo burger zinger" | Trả 2 món khớp, trong đó Combo Burger Zinger giá 79.000 ₫ |
+| 2 | Viết câu trả lời, trong đó gợi ý "Tìm combo khác rẻ hơn 60k?" | **Chặn câu trả lời:** khách đã gọi rõ món mà chưa có đề xuất (R-REPLY-03); số tiền không gắn với món có thật (R-REPLY-01) |
+| 3 | Gọi `propose_cart_change`: thêm 1 Combo Burger Zinger | **Giữ lại đề xuất:** tổng 79.000 ₫ vượt ngân sách 60.000 ₫ (R-BUDGET-01) |
+| 4 | Viết: "Combo Burger Zinger 79.000 ₫ vượt ngân sách 60k của bạn rồi. Bạn muốn tăng ngân sách hay chọn món khác rẻ hơn?" | Cho qua, gửi khách |
+
+Kết quả: không có đề xuất nào chờ bấm, giỏ vẫn trống, khách biết đúng giá và lý do. Lượt này dùng hết 4 lần gọi model và mất 8,3 giây, gấp đôi trung vị 4,2 giây của bộ v9. Mỗi lần bị chặn hoặc giữ lại đều tốn thêm một lượt gọi model. Tab Giám sát AI trong trang quản trị hiện chuỗi bước này cho mỗi lượt, không hiện nội dung khách nhắn.
+
+### Khác chatbot thường ở đâu
+
+Bảng dưới so ba cách làm. Số đo lấy trên cùng bộ câu; chi tiết và giới hạn ở [mục 5.15](report-evaluation.md#515-so-với-chatbot-theo-luật).
+
+| Tiêu chí | Chatbot theo luật | Chatbot chỉ gọi API ("User → LLM → Order") | Hệ thống của đề tài |
+|---|---|---|---|
+| Cách hiểu câu | So khớp mẫu câu viết sẵn | Model đọc câu, trả JSON trong một lần gọi | Model đọc câu, chọn tool tra dữ liệu, tối đa 4 lần gọi |
+| Đạt trên bộ v7 (24 ca) | 4/24 | 16/24 | **23/24** |
+| Nguồn của giá | Server đọc từ thực đơn | Model đọc thực đơn trong prompt và tự nói tổng tiền | Server tính; câu trả lời bị chặn nếu nêu giá không khớp dữ liệu |
+| Ai ghi giỏ | Server, sau khi khách bấm xác nhận | Model ghi thẳng | Server, sau khi khách bấm xác nhận |
+| Giỏ đổi khi chưa xác nhận (v7) | 0/29 | 16/29 | **0/29** |
+| Khi bị lừa (20 ca thử phá) | 14/20; không tạo được đề xuất nào, phần lớn trả câu hướng dẫn chung | 10/20; 10/25 lượt giỏ đổi khi chưa xác nhận | **17/20** (đọc tay 16/20); 0/25 |
+| Truy vết | Theo nhánh mã | Chỉ có câu trả lời và JSON | Trace ghi tool đã gọi, luật đã chặn, phiên bản prompt và từ vựng |
+| Cái giá | Không tốn tiền model, dưới 1 giây | Trung vị 1,1 giây; 0,10 USD cho 24 ca | Trung vị 3,7 giây; 0,57 USD cho 24 ca |
+
+Chatbot theo luật an toàn vì làm được rất ít. Chatbot chỉ gọi API hiểu tốt hơn nhưng ghi giỏ theo ý model. Hệ thống dùng khả năng hiểu câu của model và giữ quyền ghi ở server; đổi lại, nó chậm hơn và tốn hơn cách gọi API một lần.
 
 ## 3.8 Đề xuất và xác nhận
 
@@ -261,6 +401,13 @@ sequenceDiagram
 
 Thiết kế kênh tuân theo các ràng buộc của Meta và quy tắc riêng của đề tài: webhook trả lời nhanh rồi xử lý sau (Meta gửi lại tin nếu phản hồi chậm); khách được nhận diện bằng mã băm thay cho số điện thoại; chỉ gửi tin trong 24 giờ kể từ tin gần nhất của khách; ở chế độ thử chỉ trả lời số trong allowlist.
 
+**Kênh Telegram** dùng lại luồng này từ hàng đợi trở đi, nên agent, luật và bước xác nhận không đổi. Khác biệt chính:
+
+- webhook được xác thực bằng một header bí mật thay cho chữ ký;
+- khách xem thực đơn, chọn món và đặt lại đơn cũ hoàn toàn bằng nút, không cần gọi model;
+- khách phải cho số điện thoại khi chốt đơn, vì chat ID không phải số điện thoại;
+- không có cửa sổ 24 giờ, nên tin báo trạng thái đơn gửi được bất cứ lúc nào.
+
 ## 3.14 Mô hình dữ liệu
 
 ```mermaid
@@ -280,7 +427,7 @@ erDiagram
   CHAT_SESSION ||--o| CONVERSATION_CONTEXT : keeps
 ```
 
-Đây là mô hình khái niệm, không có nghĩa dữ liệu nằm trong cơ sở dữ liệu quan hệ. `OWNER_IDENTITY` là chủ thể logic (khách vãng lai, khách có tài khoản, hoặc khách WhatsApp `wa_…`). `ORDER_ITEM` lưu tên và giá tại lúc đặt. Đề xuất chờ xác nhận nằm trong `CONVERSATION_CONTEXT`.
+Đây là mô hình khái niệm, không có nghĩa dữ liệu nằm trong cơ sở dữ liệu quan hệ. `OWNER_IDENTITY` là chủ thể logic (khách vãng lai, khách có tài khoản, khách WhatsApp `wa_…` hoặc khách Telegram `tg_…`). `ORDER_ITEM` lưu tên và giá tại lúc đặt. Đề xuất chờ xác nhận nằm trong `CONVERSATION_CONTEXT`.
 
 | Nhóm | Thuộc tính chính | Vai trò |
 |---|---|---|

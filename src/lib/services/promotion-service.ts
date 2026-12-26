@@ -6,12 +6,18 @@ import type { AppliedPromotion, Promotion } from "@/lib/types/promotion";
 import { DomainError } from "@/lib/domain-error";
 import { SHOP_ORDER_GATE } from "./shop-service";
 import { withUserLock } from "@/lib/server/user-lock";
+const isRunning = (entry: Promotion, now: number) =>
+  entry.isActive && now >= Date.parse(entry.startsAt) && now < Date.parse(entry.endsAt);
 export class PromotionService {
   constructor(private repository: IMenuRepository) {}
   async list() {
     return (await this.repository.getPromotions()).sort((a, b) =>
       a.code.localeCompare(b.code),
     );
+  }
+  /** Mã khách dùng được lúc này: đang bật và trong thời gian áp dụng, cùng điều kiện với `evaluate`. */
+  async running(now = Date.now()): Promise<Promotion[]> {
+    return (await this.list()).filter((entry) => isRunning(entry, now));
   }
   async save(
     fields: z.infer<typeof createPromotionSchema>,
@@ -59,12 +65,7 @@ export class PromotionService {
     now = Date.now(),
   ): Promise<AppliedPromotion> {
     const entry = await this.repository.getPromotion(code.trim().toUpperCase());
-    if (
-      !entry ||
-      !entry.isActive ||
-      now < Date.parse(entry.startsAt) ||
-      now >= Date.parse(entry.endsAt)
-    )
+    if (!entry || !isRunning(entry, now))
       throw new DomainError(
         "PROMOTION_UNAVAILABLE",
         "Mã giảm giá không có sẵn hoặc ngoài thời gian áp dụng.",

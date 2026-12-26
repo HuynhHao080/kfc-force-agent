@@ -43,6 +43,12 @@ import { ConversationView, activeOrders } from "@/components/chat/conversation-v
 import { matchesMenuQuery } from "@/lib/menu-search";
 import type { FavoritesView } from "@/lib/types/favorites";
 import { CatalogFreshness } from "./catalog-freshness";
+import { THESIS_NOTICE, THESIS_NOTICE_ASSISTANT, THESIS_SUMMARY } from "@/lib/thesis-notice";
+
+const checkoutNotFoundMessage =
+  "Chưa tìm thấy đơn vừa gửi. Hãy kiểm tra lại giỏ và thông tin nhận món trước khi gửi lại.";
+const checkoutUnknownMessage =
+  "Chưa xác định được đơn đã lưu hay chưa. Hãy bấm “Kiểm tra đơn vừa gửi” trước khi đặt lại. Nút kiểm tra không tạo đơn.";
 
 const welcome: ChatTurn = {
   role: "assistant",
@@ -651,7 +657,7 @@ export function Storefront() {
     setCheckoutError("");
     try {
       if (!await recoverCheckout(checkoutAttempt)) {
-        setCheckoutError("Chưa tìm thấy đơn cho yêu cầu này. Hãy kiểm tra giỏ và thông tin trước khi gửi lại.");
+        setCheckoutError(checkoutNotFoundMessage);
         await refresh().catch(() => {});
       }
     } catch (err) {
@@ -659,7 +665,7 @@ export function Storefront() {
         clearIdentityView();
         setError("Phiên đặt món đã thay đổi. Hãy xem lại tài khoản và lịch sử đơn.");
         await refresh().catch(() => {});
-      } else setCheckoutError("Chưa kiểm tra được kết quả. Hãy kiểm tra kết nối rồi thử kiểm tra lại; yêu cầu kiểm tra không tạo đơn.");
+      } else setCheckoutError(checkoutUnknownMessage);
     } finally {
       working.current = false;
       setBusy(false);
@@ -688,6 +694,7 @@ export function Storefront() {
         if (!(err instanceof RequestError) || err.status >= 500 || err.code === "IDEMPOTENCY_CONFLICT") {
           try {
             if (await recoverCheckout(attempt)) return;
+            setCheckoutError(checkoutNotFoundMessage);
           } catch (recoveryError) {
             if (checkoutIdentityChanged(recoveryError)) {
               clearIdentityView();
@@ -695,9 +702,11 @@ export function Storefront() {
               await refresh().catch(() => {});
               return;
             }
+            setCheckoutError(checkoutUnknownMessage);
           }
+        } else {
+          setCheckoutError(err.message);
         }
-        setCheckoutError(err instanceof Error ? err.message : "Chưa thể đặt đơn. Vui lòng kiểm tra kết quả trước khi thử lại.");
       }
       await refresh().catch(() => {});
     } finally {
@@ -1014,6 +1023,7 @@ export function Storefront() {
       <a href="#main-content" className="skip-link">
         Đến nội dung chính
       </a>
+      <p className="thesis-notice">{purchaseAssistant ? THESIS_NOTICE_ASSISTANT : THESIS_NOTICE}</p>
       <header className="site-header">
         <div className="header-inner">
           <Link
@@ -1597,8 +1607,9 @@ export function Storefront() {
         </div>
         )}
         {view !== "chat" && <footer className="site-footer scroll-reveal">
-          <strong>IT’S FINGER LICKIN’ GOOD.</strong>
-          <p>{purchaseAssistant ? "KFC Force Agent · Trợ lý lựa chọn món độc lập · Đặt hàng tại KFC Việt Nam" : "Project học tập Force Agent Demo · Giá và thực đơn minh hoạ"}</p>
+          <strong>Force Agent Demo</strong>
+          <p>{purchaseAssistant ? "Khóa luận tốt nghiệp · Trợ lý lựa chọn món độc lập, không liên kết với KFC Việt Nam · Đặt hàng tại KFC Việt Nam"
+            : `${THESIS_SUMMARY} Thực đơn và giá tham khảo từ website công khai của KFC Việt Nam.`}</p>
           <span className="brand-stripes" aria-hidden="true">
             <i />
             <i />

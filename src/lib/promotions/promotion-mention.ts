@@ -31,6 +31,24 @@ export function promotionCodeMention(message: string, options: { bare?: boolean 
   return null;
 }
 
+const CODE_TOPIC = /\b(?:ma giam gia|ma khuyen mai|ma uu dai|ma giam|voucher|coupon)\b/g;
+/** "xem mã", "còn mã nào": chỉ có chữ "mã". Không nhận "xem mã đơn". */
+const SHORT_TOPIC = /\b(?:xem|co|con) ma\b(?! don)|\bma (?:nao|gi)\b/;
+/** Các chữ thường đi cùng câu hỏi về mã. Có chữ nào khác (tên món, số lượng…) thì câu còn ý khác, để agent trả lời. */
+const QUESTION_WORDS = new Set(("a ah ai an ap ban ben cac cach cai can chi cho co con cua da dang danh dau day di do don dung duoc em gi gio giup "
+  + "hay het hien hoi hom khach khong ko k la lam lay luc ma minh moi muon nao nay nhap nhe nhi nhieu nhung nhu nua o quan ra roi sach sao shop su "
+  + "tai the thi toi u va vay voi xai xem xin y").split(" "));
+
+/** Khách hỏi có mã giảm giá nào, hoặc dùng mã thế nào, và chỉ hỏi việc đó. Mã cụ thể ("mã KFC20") là việc của `promotionCodeMention`. */
+export function asksAboutPromotions(message: string): boolean {
+  const raw = message.normalize("NFC").toLowerCase(), text = normalizeVietnamese(message);
+  if (promotionCodeMention(message) || removePromotionMention(message)) return false;
+  const rest = text.replace(CODE_TOPIC, " ");
+  // Không có dấu thì "ma" có thể là "mà": chỉ nhận khi khách gõ đúng "mã", hoặc gõ cả câu không dấu.
+  const short = SHORT_TOPIC.test(text) && (raw.includes("mã") || !/[^\u0000-\u007f]/.test(raw));
+  return (rest !== text || short) && rest.split(/\s+/).filter(Boolean).every((word) => QUESTION_WORDS.has(word));
+}
+
 /** "bỏ mã", "không dùng mã nữa": bỏ mã đã áp ở bước xem lại đơn. */
 export function removePromotionMention(message: string): boolean {
   const text = normalizeVietnamese(message);

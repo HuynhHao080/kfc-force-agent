@@ -43,6 +43,7 @@ export function localWhatsAppRuntime(
     states: {
       recordInbound: async (input) => (await services()).channelStateService.recordInbound(input),
       update: async (channel, customerId, change) => (await services()).channelStateService.update(channel, customerId, change),
+      releaseToBot: async (channel, customerId, takenOverAt) => (await services()).channelStateService.releaseToBot(channel, customerId, takenOverAt),
       recordEvent: async (event) => (await services()).channelStateService.recordEvent(event),
     },
     agent: {

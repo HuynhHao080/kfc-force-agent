@@ -9,9 +9,13 @@ import {
 
 import type { CatalogAuditEntry } from "@/lib/types/catalog-audit";
 import type { Promotion } from "@/lib/types/promotion";
+import type { Store } from "@/lib/types/store";
 export interface IMenuRepository {
   getShopSettings(): Promise<import("@/lib/types/shop").ShopSettings | null>;
   saveShopSettings(settings: import("@/lib/types/shop").ShopSettings, expectedRevision: string): Promise<void>;
+  getStores(): Promise<Store[]>;
+  /** Không có `expectedRevision` là tạo mới. Sai phiên bản hoặc trùng mã: DomainError STORE_CHANGED. */
+  saveStore(store: Store, expectedRevision?: string): Promise<void>;
   getPromotions(): Promise<Promotion[]>;
   getPromotion(code: string): Promise<Promotion | null>;
   savePromotion(entry: Promotion, expectedRevision?: string): Promise<void>;

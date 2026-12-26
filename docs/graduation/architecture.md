@@ -31,7 +31,7 @@ Monolith chia lớp giữ đường đi giao dịch dễ kiểm chứng trong m�
 
 ## Kênh WhatsApp (issue #16)
 
-**Trạng thái pilot.** Stack do Vĩ phụ trách được tạo ngày 19/12/2026. Ngày 20/12, webhook nhận được tin WhatsApp thật và agent tạo câu trả lời. Meta báo lỗi 131031 khi giao tin tới điện thoại. Demo bảo vệ dùng web chat trên AWS. Telegram đã thử với bot thật ngày 21/12 trên máy local và dùng AI mock. Xem [bằng chứng theo từng đợt](aws-readiness.md) và [phạm vi Telegram](../telegram-channel.md).
+**Trạng thái pilot.** Stack do Vĩ phụ trách được tạo ngày 19/12/2026. Ngày 20/12, webhook nhận được tin WhatsApp thật và agent tạo câu trả lời. Meta báo lỗi 131031 khi giao tin tới điện thoại. Bot Telegram chạy trên AWS với Haiku thật từ ngày 23/12 và là kênh demo chính khi bảo vệ; web chat là kênh dự phòng. Xem [bằng chứng theo từng đợt](aws-readiness.md) và [phạm vi Telegram](../telegram-channel.md).
 
 Adapter WhatsApp gọi `ChatService` và dùng chung nghiệp vụ giỏ, xác nhận và đặt đơn với web. WhatsApp có thêm bước xử lý tuân thủ và quy tắc gửi tin. Bản pilot chạy trong một tiến trình Next.js với dữ liệu JSON và ngân sách gọi Bedrock.
 
@@ -170,7 +170,7 @@ Mục này nhìn agent theo cách làm context engineering, gồm ba khái niệ
 - **Context layer** (lớp ngữ cảnh): phần code chọn đúng và đủ thông tin đưa cho model ở mỗi lần gọi.
 - **Rule engine**: phần code tất định (deterministic) ra quyết định nghiệp vụ. Model chỉ đề xuất và viết câu trả lời.
 
-Mục này mô tả đường đi của tool agent (`runToolAgent` trong `agent-core.ts`), là đường WhatsApp dùng khi bật Bedrock. Trạng thái: đã code và đã test offline, chưa deploy AWS.
+Mục này mô tả đường đi của tool agent (`runToolAgent` trong `agent-core.ts`), là đường chung của web chat, WhatsApp và Telegram khi bật Bedrock. Trạng thái: đã code, đã test offline, chạy trên AWS từ ngày 19/12/2026.
 
 ```mermaid
 flowchart LR

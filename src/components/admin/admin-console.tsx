@@ -7,7 +7,7 @@ import {
   money,
   type OrderDetail,
 } from "@/lib/storefront-types";
-import { orderStatusLabels, nextOrderStatuses } from "@/lib/order-workflow";
+import { orderContactLabel, orderPlaceLabel, orderStatusLabels, nextOrderStatuses } from "@/lib/order-workflow";
 import type { OrderStatus } from "@/lib/types/order";
 import type { AdminDashboard, AdminCatalog, CatalogCategory, CatalogMenuItem } from "@/lib/admin-types";
 import { MenuEditor } from "./menu-editor";
@@ -19,6 +19,7 @@ import { FeedbackPanel } from "./feedback-panel";
 import { AgentMonitorPanel } from "./agent-monitor-panel";
 import { ConversationsPanel } from "./conversations-panel";
 import { ShopSettingsPanel } from "./shop-settings-panel";
+import { StoresPanel } from "./stores-panel";
 import { KitchenBoardPanel } from "./kitchen-board-panel";
 import { CancelOrderDialog } from "./cancel-order-dialog";
 import type { CatalogAuditEntry } from "@/lib/types/catalog-audit";
@@ -714,7 +715,7 @@ export function AdminConsole() {
                       <span>
                         <strong>
                           #{order.id.slice(-8).toUpperCase()} ·{" "}
-                          {order.customerName}
+                          {orderContactLabel({ customerName: order.customerName })}
                         </strong>
                         <small>
                           {new Date(order.createdAt).toLocaleString("vi-VN")} ·{" "}
@@ -749,7 +750,7 @@ export function AdminConsole() {
                         </span>
                       </div>
                       <p className="small muted">
-                        {selected.customerName} · {selected.phone}
+                        {orderContactLabel(selected)}
                       </p>
                       <ul className="admin-detail-items">
                         {selected.items.map((item) => (
@@ -781,12 +782,8 @@ export function AdminConsole() {
                             ? "Giao hàng demo"
                             : "Nhận tại cửa hàng demo"}
                         </strong>
-                        <p>
-                          {String(
-                            selected.shippingAddress?.address ??
-                              "Khách tự đến lấy",
-                          )}
-                        </p>
+                        <p>{orderPlaceLabel(selected)}</p>
+                        {selected.store?.id && <p>Quán: {selected.store.name} · {selected.store.address}</p>}
                         {selected.note && <p>Ghi chú: {selected.note}</p>}
                       </div>
                       <div className="admin-transition-actions">
@@ -1037,6 +1034,7 @@ export function AdminConsole() {
             {tab === "conversations" && <ConversationsPanel onExpired={clearStaffView} onChanged={setNotice} />}
             {tab === "monitor" && <AgentMonitorPanel onExpired={clearStaffView} />}
             {tab === "shop" && <ShopSettingsPanel onExpired={clearStaffView} onChanged={announce} />}
+            {tab === "shop" && <StoresPanel onExpired={clearStaffView} onChanged={announce} />}
             {tab === "kitchen" && <KitchenBoardPanel onExpired={clearStaffView} locked={busy}
               onMenuChanged={() => { announce(); void refresh().catch(() => undefined); }}
               onOpenOrder={(id) => void run(async () => {

@@ -87,7 +87,9 @@ LOCAL_MODEL_ID=qwen2.5:3b node scripts/evaluate-conversations.cjs --local
 node scripts/report-metrics.cjs
 ```
 
-Báo cáo ghi `mode: "local"` và `model` là `LOCAL_MODEL_ID`. Bảng mặc định giữ lượt chạy đủ bộ mới nhất cho mỗi model, chế độ và dataset. Khi thử hai model local trên cùng bộ câu, cả hai xuất hiện cùng với kết quả Bedrock và baseline. Dùng các cột phiên bản prompt, từ vựng, catalog và dataset để kiểm tra điều kiện so sánh.
+Báo cáo ghi `mode: "local"` và `model` là `LOCAL_MODEL_ID`. Bảng mặc định giữ lượt chạy đủ bộ mới nhất cho mỗi model, chế độ và dataset. Khi thử hai model local trên cùng bộ câu, cả hai xuất hiện cùng với kết quả Bedrock, baseline và chatbot theo luật nếu đã đo. Cùng một bộ câu lưu với kiểu xuống dòng LF hoặc CRLF được tính là một bộ. Cột Dataset vẫn ghi mã SHA của file tại thời điểm chạy.
+
+Ví dụ, nếu ngày 19/12 chạy xong 24 ca và ngày 22/12 chỉ xong 23 ca, bảng dùng kết quả ngày 19/12. Mục **Ghi chú** ghi tên file ngày 22/12 và số ca đã xong (23/24). Khi chưa có lượt nào đủ bộ hoặc không tìm thấy dataset theo SHA, script vẫn in lý do bỏ qua. Nếu bảng trống, lệnh `--out` giữ lại file đã xuất trước đó.
 
 Để xem một lượt chạy vài câu bằng `--only` hoặc một lượt bị gián đoạn, truyền đường dẫn báo cáo vào `node scripts/report-metrics.cjs <báo-cáo.json>`. Dòng ghi chú cho biết đã chạy xong bao nhiêu ca trên tổng số ca của bộ. Chi phí trong bảng là phí gọi model đã ghi nhận. Khi dùng local, nhóm chưa đo tiền điện và chi phí phần cứng.
 

@@ -91,6 +91,8 @@ Shop settings FR34: map shopSettings được mã hoá/restore cùng store; là 
 
 FR35 feedback/reply nằm trong order record, không map mới. Recovery test hoàn tất một đơn, lưu rating4vàreply, sau restoreprocessmới đọc lại đúng cùng ownership; không tạo đánh giá giả cho các đơn cũ thiếu trường feedback.
 
+Quán demo: map `menuRepository.stores` được mã hoá và khôi phục cùng snapshot; backup cũ thiếu map này vẫn hợp lệ. Công cụ của bản **trước** khi có quán từ chối file có map này (`Invalid snapshot map.`), nên hãy khôi phục bằng đúng bản đã sao lưu. Ứng dụng bản cũ vẫn đọc được store.json nhưng bỏ map `stores` ở lần ghi kế tiếp: trước khi quay lại bản cũ, ghi lại danh sách quán để nhập lại sau. Đơn đã đặt không mất tên và địa chỉ quán.
+
 ## Revision giỏ và phục hồi ghi lỗi — FR36
 
 Cart.revision optional cho file cũ; không thêm Map hoặc sửa backup schema. Giỏ legacy nâng cấp revision khi có commit mới. test:data dùng thư mục tạm riêng, chặn đường dẫn store.json.tmp bằng một directory rỗng để tạo lỗi ghi, rồi so sánh metadata/dòng giỏ và bytes store.json. Bảy ca gồm lần thêm đầu, thêm/gộp, thêm SKU khác, sửa số lượng, xoá dòng, xoá giỏ và reprice. Mỗi ca dọn đúng directory rỗng do test tạo trong finally; sau nhả chặn, reprice thành công và khớp tổng tiền. Không đụng dữ liệu preview, không mô phỏng mọi dạng mất điện hoặc lỗi filesystem.

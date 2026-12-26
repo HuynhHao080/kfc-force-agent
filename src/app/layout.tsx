@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { THESIS_SEARCH_DESCRIPTION } from "@/lib/thesis-notice";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -14,7 +15,9 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Force Agent Demo",
-  description: "AI-Powered Conversational Ordering System",
+  description: THESIS_SEARCH_DESCRIPTION,
+  // Bản demo cho hội đồng và người thử được mời, không để người lạ tìm thấy qua công cụ tìm kiếm.
+  robots: { index: false, follow: false },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

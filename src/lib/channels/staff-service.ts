@@ -7,8 +7,7 @@ import type { ChannelId, ComplianceEvent, ConversationState, HandoffEvent } from
 import { maskExternalId } from "@/lib/privacy";
 import { channelOfCustomerId, type ChatAppChannel } from "./channel-ids";
 import { maskTelegramChatId } from "./telegram/identity";
-
-const MAX_EVENTS = 20;
+import { MAX_HANDOFF_EVENTS } from "./state-service";
 
 /** Thông tin nhân viên cần; số WhatsApp và chat id Telegram chỉ hiện dạng che. */
 export interface ConversationSummary {
@@ -87,7 +86,7 @@ export class ChannelStaffService {
   private async write(state: ConversationState, change: Partial<ConversationState>, event?: HandoffEvent) {
     const next: ConversationState = {
       ...state, ...change,
-      ...(event ? { handoffEvents: [...(state.handoffEvents ?? []), event].slice(-MAX_EVENTS) } : {}),
+      ...(event ? { handoffEvents: [...(state.handoffEvents ?? []), event].slice(-MAX_HANDOFF_EVENTS) } : {}),
       updatedAt: this.now().toISOString(), revision: randomUUID(),
     };
     // Cleared fields are removed, not stored as undefined (DynamoDB rejects undefined attributes).

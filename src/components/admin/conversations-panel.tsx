@@ -73,7 +73,7 @@ export function ConversationsPanel({ onExpired, onChanged }: { onExpired: () => 
   return <section className="conversations-panel" aria-labelledby="conversations-title">
     <div className="section-heading"><div><span className="eyebrow">WHATSAPP · TELEGRAM · NHÂN VIÊN TIẾP QUẢN</span><h2 id="conversations-title">Hội thoại</h2></div>
       <button className="button secondary" onClick={() => setReload((value) => value + 1)}>Làm mới</button></div>
-    <p className="small muted">50 hội thoại có tin gần nhất. Khi tiếp quản, AI ngừng trả lời và đề xuất giỏ đang chờ bị huỷ. Riêng WhatsApp chỉ cho nhắn tin thường trong 24 giờ kể từ tin gần nhất của khách; Telegram không có giới hạn này. Đồng bộ 10 giây.</p>
+    <p className="small muted">50 hội thoại có tin gần nhất. Khi tiếp quản, AI ngừng trả lời và đề xuất giỏ đang chờ bị huỷ. Nhân viên không nhắn gì trong 10 phút thì khách nhắn tới được báo và có thể tự quay lại với bot. Riêng WhatsApp chỉ cho nhắn tin thường trong 24 giờ kể từ tin gần nhất của khách; Telegram không có giới hạn này. Đồng bộ 10 giây.</p>
     {error && <p role="alert" className="error-box">{error}</p>}
     {!list ? <p role="status">Đang tải hội thoại…</p> : !list.length ? <p className="notice-box">Chưa có hội thoại WhatsApp hay Telegram nào.</p> :
       <div className="conversations-layout">
@@ -103,7 +103,7 @@ export function ConversationsPanel({ onExpired, onChanged }: { onExpired: () => 
                 </form>
               : <p className="notice-box">Đã quá 24 giờ từ tin gần nhất của khách: chờ khách nhắn lại mới gửi được tin thường.</p>)}
             {!!detail!.events.length && <details><summary className="small">Nhật ký tiếp quản</summary><ul className="small">{detail!.events.map((event, index) =>
-              <li key={index}>{event.type === "TAKEOVER" ? "Tiếp quản" : "Trả lại AI"} · {event.by} · {time(event.at)}</li>)}</ul></details>}
+              <li key={index}>{event.type === "TAKEOVER" ? "Tiếp quản" : "Trả lại AI"} · {event.by === "customer" ? "khách chọn" : event.by} · {time(event.at)}</li>)}</ul></details>}
           </>}
         </div>
       </div>}

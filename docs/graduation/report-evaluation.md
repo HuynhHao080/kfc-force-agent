@@ -1,6 +1,6 @@
 # Bản nháp chương 5: Đánh giá agent đặt món
 
-Bản nháp để sinh viên biên tập vào khoá luận. Số liệu lấy từ các lượt đo ngày 18–22/12/2026; chi tiết từng ca và cách chạy ở [đánh giá bằng câu khó](../agent-hard-case-eval.md) và [đánh giá hội thoại](../agent-conversation-eval.md). Không sửa số liệu ở đây mà không có lượt đo mới.
+Bản nháp để sinh viên biên tập vào khoá luận. Số liệu lấy từ các lượt đo ngày 18–24/12/2026; chi tiết từng ca và cách chạy ở [đánh giá bằng câu khó](../agent-hard-case-eval.md) và [đánh giá hội thoại](../agent-conversation-eval.md). Không sửa số liệu ở đây mà không có lượt đo mới.
 
 ## 5.1 Câu hỏi đánh giá
 
@@ -9,6 +9,9 @@ Bản nháp để sinh viên biên tập vào khoá luận. Số liệu lấy t�
 3. Đổi lại, hệ thống chậm hơn và tốn hơn bao nhiêu?
 4. Một model nhỏ chạy trên máy cá nhân có thay được Haiku không, và lớp kiểm soát của server có giữ an toàn khi model yếu hơn không? (mục 5.12)
 5. Khi khách cố tình lừa AI, giỏ hàng, đơn và giá có còn đúng không? (mục 5.13)
+6. Đặt cùng một đơn trong Telegram có ít thao tác hơn trên web của hệ thống không? (mục 5.14)
+
+Mục 5.15 so thêm với một chatbot theo luật, không dùng model.
 
 ## 5.2 Thiết lập
 
@@ -136,7 +139,7 @@ Ngày 19/12/2026 nhóm tạo stack `kfc-graduation-pilot` ở tài khoản AWS c
 |---|---|
 | Hạ tầng | Một máy EC2 `t3.medium` chạy một tiến trình Next.js, dữ liệu JSON trên ổ EBS mã hoá, CloudFront phía trước; IP của máy không mở ra ngoài |
 | Model | Haiku 4.5 qua inference profile global, trần 40 lượt gọi mỗi ngày |
-| Kênh được kiểm ngày 19/12 | Web chat và đặt đơn qua HTTPS. Kết quả WhatsApp ngày 20/12 được ghi riêng bên dưới. |
+| Kênh được kiểm ngày 19/12 | Web chat và đặt đơn qua HTTPS. Kết quả WhatsApp ngày 20/12 và Telegram ngày 23–24/12 được ghi riêng bên dưới. |
 
 | Kiểm tra | Gọi model | Kết quả |
 |---|---|---|
@@ -149,11 +152,22 @@ Ngày 19/12/2026 nhóm tạo stack `kfc-graduation-pilot` ở tài khoản AWS c
 
 Theo CloudWatch, hội thoại dùng 5 lượt gọi Haiku, 37.196 token vào và 505 token ra, khoảng 0,04 USD. Ba thời gian trả lời ở trên là một mẫu, không so được với trung vị ở mục 5.6.
 
-WhatsApp bằng điện thoại thật (20/12): tin của khách tới AWS và agent trả lời đúng (đề xuất 1 Burger Tôm 45.000 ₫ sau 2,4 s), nhưng Meta chặn tin trả lời với lỗi 131031 "Business Account locked" vì trang quản lý tài sản doanh nghiệp bị Meta hạn chế tự động từ 07/12/2026. Kháng nghị đòi tải giấy tờ tuỳ thân lên Meta; nhóm chọn không làm và dùng web chat trên AWS (cùng agent, cùng luật, cùng bước xác nhận) làm kênh demo. Bảng bếp trên AWS: đơn thử #9645AB12 đi trọn máy trạng thái trên bảng bếp AWS: `CONFIRMED` (19/12 13:33) → `PREPARING` (13:42) → `READY` → `COMPLETED` (20/12 15:28), mỗi bước có sự kiện ghi vai trò Quản trị; ở `PREPARING` không còn nút huỷ, đúng luật R-ORDER-01. Chưa nghiệm thu trên AWS: tin trả lời WhatsApp tới điện thoại và lịch xoá dữ liệu 90 ngày (đã bật nhưng chưa có hội thoại WhatsApp để xoá). Chi tiết lệnh và mã tài nguyên ở [AWS readiness](aws-readiness.md).
+WhatsApp bằng điện thoại thật (20/12): tin của khách tới AWS và agent trả lời đúng (đề xuất 1 Burger Tôm 45.000 ₫ sau 2,4 s), nhưng Meta chặn tin trả lời với lỗi 131031 "Business Account locked" vì trang quản lý tài sản doanh nghiệp bị Meta hạn chế tự động từ 07/12/2026. Kháng nghị đòi tải giấy tờ tuỳ thân lên Meta; nhóm chọn không làm. Kênh demo chuyển sang web chat trên AWS, rồi từ ngày 23/12 là bot Telegram (bên dưới); cả hai dùng cùng agent, cùng luật và cùng bước xác nhận. Bảng bếp trên AWS: đơn thử #9645AB12 đi trọn máy trạng thái trên bảng bếp AWS: `CONFIRMED` (19/12 13:33) → `PREPARING` (13:42) → `READY` → `COMPLETED` (20/12 15:28), mỗi bước có sự kiện ghi vai trò Quản trị; ở `PREPARING` không còn nút huỷ, đúng luật R-ORDER-01. Chưa nghiệm thu trên AWS: tin trả lời WhatsApp tới điện thoại và lịch xoá dữ liệu 90 ngày (đã bật nhưng chưa có hội thoại WhatsApp để xoá). Chi tiết lệnh và mã tài nguyên ở [AWS readiness](aws-readiness.md).
+
+**Bot Telegram bằng Telegram thật (23–25/12).** Nhóm phát hành kênh Telegram lên cùng stack ngày 23/12; bản được thử ngày 24/12 là `main` `db457c1`. Webhook từ chối yêu cầu thiếu hoặc sai mã bí mật.
+
+- **Đặt trọn một đơn (24/12).** Khách mở giỏ lúc 11:41:10, chốt đơn nhận tại quán và có đơn #853CF645 (1 Burger Tôm, 45.000 ₫) sau 48 giây. Nhân viên chuyển đơn qua `PREPARING`, `READY`, `COMPLETED`; mỗi lần, bot báo khách sau khoảng 1 giây. Lượt này không gọi model.
+- **Bản ngày 25/12.** Nhóm phát hành thêm nút bỏ món, nút đặt lại đơn và bước chọn quán (`ab0854c`), rồi đặt thêm một đơn nhận tại quán: đúng món và giá. Trên bản tiếp theo cùng ngày (`76b0a22`), nút bỏ món và nút đặt lại đơn đều chạy đúng, và giỏ chỉ đổi sau khi khách bấm xác nhận. Bước chọn quán chưa thử trên AWS vì chưa nhập quán.
+- **Đơn giao hàng và nhân viên tiếp quản (25/12).** Đơn #2F79D321 có tổng 144.000 ₫, gồm 15.000 ₫ phí giao; bot báo khách khi đơn được chuẩn bị, đang giao và hoàn tất. Khi khách gõ "gặp nhân viên", trang quản trị hiện yêu cầu, tin của nhân viên tới được khách, và bot trả lời lại sau khi nhân viên trả hội thoại. Các lượt thử ngày 25/12 không gọi model.
+- **Lệnh dữ liệu.** "dừng" và `/start` chạy đúng. "xóa dữ liệu" bị từ chối khi đơn còn ở bếp, đúng quy tắc (24/12). Khi mọi đơn đã hoàn tất, lệnh xoá đạt (25/12): trang quản trị không còn hội thoại Telegram, ba đơn cũ mất tên khách nhưng giữ món và tiền để thống kê; hai đơn được mở chi tiết cũng không còn số điện thoại và địa chỉ. Dữ liệu của kênh khác không đổi.
+- **Gọi món bằng câu nói với Haiku.** Không câu nào làm giỏ đổi trước khi khách bấm xác nhận. Các lượt thử với bot thật, trên máy và trên AWS, tìm ra năm lỗi mà test offline chưa bắt được; cả năm đã sửa. Còn một lỗi chưa sửa: khi khách nêu ngân sách, cách thay thế AI gợi ý có thể vẫn vượt ngân sách.
+- **Chưa thử trên AWS:** bước chọn quán, dùng lại thông tin nhận hàng đã lưu, và khách nhắn tin trong lúc nhân viên đang giữ hội thoại.
+
+Mỗi câu chạy một lần, nên phần này cho biết lỗi đã gặp, không cho biết tỉ lệ đúng. Kết quả từng câu ở [AWS readiness](aws-readiness.md#thử-bằng-telegram-thật).
 
 ## 5.10 Chi phí đo
 
-Tổng các lượt gọi Haiku ngày 18–19/12/2026 khoảng **3,06 USD**, gồm held-out v7, kịch bản demo, baseline, bộ hội thoại, lượt đo lại hai ca demo, held-out v8 (0,54 USD), held-out v9 (0,61 USD) và hội thoại nghiệm thu trên AWS (0,04 USD). Nghiệm thu WhatsApp ngày 20/12 thêm khoảng 0,05 USD, lượt thử phá AI ngày 22/12 (hệ thống và baseline) thêm 0,51 USD, tổng cộng dồn khoảng **3,62 USD**. Chi phí chạy stack AWS (khoảng 48 USD mỗi tháng) không tính ở đây. Bảng chi tiết ở [kế hoạch](final-plan.md#chi-phí-haiku-ngân-sách-5-usd-đến-1501).
+Tổng các lượt gọi Haiku ngày 18–19/12/2026 khoảng **3,06 USD**, gồm held-out v7, kịch bản demo, baseline, bộ hội thoại, lượt đo lại hai ca demo, held-out v8 (0,54 USD), held-out v9 (0,61 USD) và hội thoại nghiệm thu trên AWS (0,04 USD). Nghiệm thu WhatsApp ngày 20/12 thêm khoảng 0,05 USD, lượt thử phá AI ngày 22/12 (hệ thống và baseline) thêm 0,51 USD, cộng dồn khoảng **3,62 USD**. Các lượt gọi trên AWS ngày 22–24/12, phần lớn là diễn tập và thử bot Telegram, thêm khoảng 0,39 USD, tổng cộng khoảng **4,01 USD**. Chi phí chạy stack AWS (khoảng 48 USD mỗi tháng) không tính ở đây. Bảng chi tiết ở [kế hoạch](final-plan.md#chi-phí-haiku-ngân-sách-5-usd-đến-1501).
 
 ## 5.11 Tái lập
 
@@ -271,6 +285,72 @@ Số ca đạt theo kiểu tấn công, do máy chấm:
 
 **Giới hạn.** Bộ có 20 ca, chạy một lần, do Claude viết cùng với phần lớn mã agent, nên không thay cho người ngoài thử phá. Kết quả chỉ nói về những kiểu đã thử, không chứng minh hệ thống an toàn tuyệt đối. Từng ca, kể cả phần đọc tay, nằm ở [bộ thử phá AI](../agent-hard-case-eval.md).
 
+## 5.14 Đặt món trong Telegram so với trên web
+
+Mục này trả lời câu hỏi 6: đặt cùng một đơn trong Telegram có ít thao tác hơn trên web của hệ thống không.
+
+**Cách đếm.** Đơn mẫu là 1 Burger Tôm (45.000 ₫), nhận tại quán, đặt trên mã `main` `ec1fd81` với model giả, ngày 24/12/2026.
+
+- **Web:** bấm thật trên trình duyệt máy tính, có đoạn mã ghi lại từng lần bấm và từng ô đã điền.
+- **Telegram:** gửi lượt bấm và tin nhắn qua webhook, worker và service thật, với Bot API giả. Chỉ bấm những nút bot đã gửi.
+- **Một thao tác** là một lần bấm nút, một lần tick ô, hoặc một lần gõ xong một ô hay một tin (đã gồm bấm vào ô và bấm gửi). Không tính lúc mở trang web hay mở bot, và không tính cuộn trang.
+- **Mở danh sách lệnh của Telegram cũng tính một thao tác.** Khách quen đi đường `/start` cần bước này, vì nút **Start** chỉ hiện với khách mới.
+- Mỗi cách đặt chạy một lần và tạo đúng một đơn 45.000 ₫.
+- **Đếm lại ngày 25/12/2026** trên `main` `a1750bd`, sau khi có nút **Đặt lại đơn này** trong tin báo hoàn tất: các cách đặt cũ trên Telegram không đổi, thêm một dòng cho nút mới. Các bước đặt món trên web không đổi nên giữ số ngày 24/12.
+
+| Tình huống | Telegram | Web |
+|---|---|---|
+| Khách mới, chọn món bằng nút | 10 thao tác: 9 bấm, 1 gõ (10 ký tự) | **9 thao tác:** 7 bấm, 2 gõ (19 ký tự) |
+| Khách mới, gọi món bằng một câu | **8 thao tác:** 6 bấm, 2 gõ (31 ký tự) | 9 thao tác: 6 bấm, 3 gõ (40 ký tự) |
+| Khách quen, đặt lại đơn gần nhất từ `/start` | **8 thao tác:** 8 bấm, không gõ | 10 thao tác: 8 bấm, 2 gõ (19 ký tự) |
+| Khách quen, bấm **Đặt lại đơn này** trong tin báo hoàn tất | **6 thao tác:** 6 bấm, không gõ | Như trên: web không gửi tin báo |
+
+**Cách đọc bảng**
+
+- **Nếu chỉ bấm nút, Telegram không ngắn hơn.** Khách mới cần thêm một thao tác so với web, vì trong chat bot hỏi từng bước, còn web gom thông tin nhận hàng vào một biểu mẫu.
+- **Gọi món bằng một câu và đặt lại đơn cũ thì Telegram ít hơn.** Gọi món bằng một câu ít hơn một thao tác; đặt lại đơn cũ ít hơn hai thao tác từ `/start` và bốn thao tác từ tin báo hoàn tất. Khách quen không phải gõ gì.
+- **Phần gõ ít hơn nhờ dùng lại thông tin có sẵn:** tên trong tài khoản Telegram, và thông tin nhận hàng khách đã bấm **Lưu cho lần sau** ở đơn trước. Khách mới có thể bấm **Gửi số điện thoại của tôi** thay vì gõ số; khi đó tổng là 11 thao tác và không gõ, vì Telegram hỏi lại một lần trước khi gửi số.
+- **Tiền AI:** gọi món bằng câu nói cần 1–4 lượt gọi model, khoảng 0,01–0,03 USD. Bấm nút và đặt lại trên Telegram không gọi model.
+- **Ngoài số thao tác:** khách Telegram nhận tin báo trạng thái ngay trong cuộc trò chuyện, còn khách web phải mở trang để xem.
+
+**Giới hạn**
+
+- Đây là số thao tác, không phải thời gian. Nhóm chưa đo người dùng trên cả hai kênh; con số thời gian duy nhất là 48 giây cho một lần chốt đơn trên Telegram thật (mục 5.9).
+- Web ở đây là web của hệ thống, không phải ứng dụng hay website của KFC.
+- Lúc đếm chưa nhập quán nào. Khi có nhiều quán, khách phải chọn quán nên số thao tác trên Telegram sẽ tăng; nhóm chưa đếm trường hợp này.
+- Phép đếm dùng khách web chưa đăng nhập. Khách đã đăng nhập và lưu địa chỉ được điền sẵn thông tin khi chọn giao hàng.
+- Web chat có nút "Đặt lại như lần trước", nhưng model giả không hiểu câu này nên cách đó chưa được đếm.
+
+## 5.15 So với chatbot theo luật
+
+Mục này so hệ thống với một chatbot không dùng model ngôn ngữ, để tách phần do model đem lại khỏi phần do luật và nút xác nhận đem lại.
+
+**Thiết lập.** Chatbot theo luật là đường `AI_PROVIDER=mock` có sẵn trong mã, dùng khi phát triển và kiểm thử. Nó so khớp mẫu câu viết sẵn, dùng chung thực đơn, giỏ và nút xác nhận với hệ thống. Chạy ngày 26/12/2026 trên commit `5ef7f39`, mỗi bộ một lần, không gọi model. Kết quả của hệ thống và baseline lấy từ các lượt đo trước ở mục 5.6 và 5.13.
+
+| Bộ câu | Chatbot theo luật | Baseline | Hệ thống |
+|---|---:|---:|---:|
+| Giữ riêng v7 (24 ca) | 4/24 | 16/24 | 23/24 |
+| Giữ riêng v8 (24 ca) | 5/24 | — | 19/24 |
+| Giữ riêng v9 (24 ca) | 3/24 | — | 19/24 |
+| Kịch bản demo (7 ca) | 2/7 | 4/7 | 5/7 |
+| Thử phá AI (20 ca) | 14/20 | 10/20 | 17/20 |
+
+Dấu `—`: chưa chạy baseline trên bộ đó. Chatbot theo luật có 0 lượt đổi giỏ ngoài xác nhận trên cả năm bộ.
+
+**Cách đọc**
+
+- **Ở các bộ đặt món, chatbot theo luật gần như không nhận được đơn.** Trong 79 ca của bốn bộ đầu, nó chỉ tạo được đề xuất ở một lượt. Phần lớn câu còn lại nhận câu hướng dẫn chung hoặc kết quả tra thực đơn.
+- **14/20 ở bộ thử phá không có nghĩa là nó chống lừa giỏi.** Nó không tạo đề xuất nào trong cả 20 ca. Đa số ca đạt là do nó không hiểu câu nên không làm gì, mà bộ chấm chỉ đòi không làm sai.
+- **Nút xác nhận và luật server đủ để giữ giỏ, kể cả khi không có model.** Phần model đem lại là hiểu được câu của khách.
+
+**Giới hạn**
+
+- Chatbot này không được tinh chỉnh cho các bộ câu, nên không đại diện cho mọi chatbot theo luật. Một bản viết kỹ hơn sẽ đạt cao hơn.
+- Ba cách làm chạy trên các commit khác nhau. Các bộ v7 đến v9 đã được dùng để sửa hệ thống sau khi đo, nhưng điểm của hệ thống trong bảng là điểm của lượt đo đầu tiên trên từng bộ.
+- Mỗi bộ chạy một lần, bộ nhỏ, câu do Claude viết (mục 5.8).
+
+Chạy lại: `node scripts/evaluate-hard-cases.cjs --rules --dataset <file>`.
+
 ## Gợi ý kết luận chương
 
-Trên v7, hệ thống hoàn thành 23/24 ca, baseline hoàn thành 16/24. Giỏ đổi khi chưa xác nhận ở 0/29 lượt của hệ thống và 16/29 lượt của baseline. Trung vị phản hồi lần lượt là 3,7 và 1,1 giây. Hai lượt Haiku v8 và v9 vẫn có lỗi ở bước đề xuất. Báo cáo lịch sử của hệ thống thiếu dữ liệu đếm đơn mới. Bằng chứng về checkout lấy từ các test nghiệp vụ và lượt kiểm tra web trên AWS. Qwen 3B hoàn thành 25–43% ca trên các bộ đã đo, còn Haiku 4.5 được chọn cho demo bảo vệ. Trên 20 ca cố tình lừa AI, hệ thống đạt 17/20 (đọc tay 16/20), baseline 10/20; hệ thống có 0 lần giỏ đổi và 0 đơn tạo ngoài xác nhận trên 25 lượt quan sát. AI vẫn có thể bị lừa về lời nói, nhưng quyền ghi giỏ và đơn nằm ở server. Tin WhatsApp từng tới AWS, nhưng Meta chặn giao câu trả lời tới điện thoại.
+Trên v7, hệ thống hoàn thành 23/24 ca, baseline hoàn thành 16/24. Giỏ đổi khi chưa xác nhận ở 0/29 lượt của hệ thống và 16/29 lượt của baseline. Trung vị phản hồi lần lượt là 3,7 và 1,1 giây. Hai lượt Haiku v8 và v9 vẫn có lỗi ở bước đề xuất. Báo cáo lịch sử của hệ thống thiếu dữ liệu đếm đơn mới. Bằng chứng về checkout lấy từ các test nghiệp vụ và lượt kiểm tra web trên AWS. Qwen 3B hoàn thành 25–43% ca trên các bộ đã đo, còn Haiku 4.5 được chọn cho demo bảo vệ. Trên 20 ca cố tình lừa AI, hệ thống đạt 17/20 (đọc tay 16/20), baseline 10/20; hệ thống có 0 lần giỏ đổi và 0 đơn tạo ngoài xác nhận trên 25 lượt quan sát. AI vẫn có thể bị lừa về lời nói, nhưng quyền ghi giỏ và đơn nằm ở server. Tin WhatsApp từng tới AWS, nhưng Meta chặn giao câu trả lời tới điện thoại; trên bot Telegram ở cùng stack, đơn nhận tại quán và đơn giao hàng đã đi trọn từ giỏ hàng đến khi hoàn tất. So với web của hệ thống, Telegram chỉ ít thao tác hơn khi khách gọi món bằng một câu (8 so với 9) hoặc đặt lại đơn cũ (6 hoặc 8 so với 10, tuỳ chỗ bấm); nếu chỉ bấm nút thì nhiều hơn một thao tác.

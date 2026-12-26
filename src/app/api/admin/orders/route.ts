@@ -39,6 +39,7 @@ export async function PATCH(request: Request) {
     if (channel && updated.status !== order.status) {
       const update = {
         id: updated.id, userId: updated.userId, status: updated.status, fulfillment: updated.fulfillment,
+        ...(updated.store?.id ? { store: { name: updated.store.name, address: updated.store.address } } : {}),
         ...(input.data.cancellationReason ? { cancellationReason: input.data.cancellationReason.trim() } : {}),
       };
       // Xếp lượt gửi theo đơn ngay sau khi lưu trạng thái, dùng khoá riêng với khoá xử lý đơn.

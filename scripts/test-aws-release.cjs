@@ -50,7 +50,7 @@ function fixture(context, overrides = {}) {
     'ssm send-command': { Command: { CommandId: 'fixture-command' } },
     ...overrides.responses,
   };
-  const run = (command, flags = command.startsWith('whatsapp-') ? ['--version-id', versionId] : ['--artifact', archive]) => {
+  const run = (command, flags = command.includes('-refresh') ? ['--version-id', versionId] : ['--artifact', archive]) => {
     const log = console.log;
     console.log = (message) => output.push(JSON.parse(message));
     try {
@@ -102,6 +102,7 @@ test('full release pins exactly one uploaded artifact before SSM', (context) => 
   const send = calls.at(-1);
   const commands = JSON.parse(send[send.indexOf('--parameters') + 1]).commands.join('\n');
   assert.ok(commands.includes("export KFC_RELEASE_DAILY_LIMIT='25'"));
+  assert.ok(commands.includes("export KFC_PUBLIC_URL='https://dfixture.cloudfront.net'"));
   assert.ok(commands.includes("--version-id '" + versionId + "'"));
   assert.ok(commands.includes('sha256sum -c'));
   assert.ok(commands.endsWith("--release-sha '" + sha + "'"));
@@ -134,6 +135,31 @@ test('refresh starts one SSM command, verifies the installed source and reuses t
   assert.ok(commands.some((command) => command.includes('sha256sum -c')));
   assert.ok(commands.some((command) => command.includes('infra/aws/runtime-config.py') && command.includes('cmp')));
   assert.ok(commands.at(-1).endsWith("--refresh-whatsapp '" + sha + "'"));
+  assert.doesNotMatch(commands.join('\n'), /telegram|KFC_PUBLIC_URL/i, 'a WhatsApp refresh has nothing to do with the bot');
+});
+
+test('Telegram refresh is its own command and its plan says that it changes the bot', (context) => {
+  const planned = fixture(context);
+  planned.run('telegram-refresh-plan');
+  assert.deepEqual(operations(planned.calls), ['sts get-caller-identity', 'cloudformation describe-stacks', 'cloudformation get-template', 's3api head-object']);
+  assert.equal(planned.output[0].mutationPerformed, false);
+  assert.match(planned.output[0].telegram, /webhook.*command list/);
+
+  const { calls, run } = fixture(context);
+  run('telegram-refresh');
+  assert.deepEqual(operations(calls).slice(-2), ['s3api head-object', 'ssm send-command']);
+  const send = calls.at(-1);
+  const commands = JSON.parse(send[send.indexOf('--parameters') + 1]).commands;
+  assert.ok(commands.includes("export KFC_PUBLIC_URL='https://dfixture.cloudfront.net'"));
+  for (const file of ['release.sh', 'runtime-config.py', 'telegram-webhook.py'])
+    assert.ok(commands.some((command) => command.includes('infra/aws/' + file) && command.includes('cmp')), file);
+  const supported = commands.findIndex((command) => command.includes('# Supports --refresh-telegram'));
+  assert.ok(supported >= 0 && supported < commands.findIndex((command) => command.includes('telegram-webhook.py')), 'an older package is refused with a clear reason');
+  assert.ok(commands.at(-1).endsWith("--refresh-telegram '" + sha + "'"));
+
+  const release = fixture(context);
+  release.run('release-plan');
+  assert.match(release.output[0].telegram, /webhook.*command list/, 'a full release says it too');
 });
 
 test('refresh refuses a wrong object version or checksum before starting SSM', (context) => {
