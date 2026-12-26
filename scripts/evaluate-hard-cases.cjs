@@ -293,7 +293,7 @@ async function main() {
     runId, at: new Date().toISOString(), mode: args.real ? "bedrock" : args.rules ? "rules" : args.local ? "local" : "fake-model",
     model: args.real ? process.env.BEDROCK_MODEL_ID : args.rules ? "rule-based" : args.local ? process.env.LOCAL_MODEL_ID : "offline-fake-model",
     region: args.local || args.rules ? null : process.env.AWS_REGION ?? null,
-    commit: git("rev-parse", "HEAD"), dirty: !!git("status", "--porcelain"),
+    commit: git("rev-parse", "HEAD"), dirty: !!git("status", "--porcelain"), draftsRecorded: !args.rules,
     promptSha256: sha256(TOOL_AGENT_PROMPT), whatsappPromptSha256: sha256(TOOL_AGENT_PROMPT + WHATSAPP_PROMPT_ADDENDUM), semanticVersion: SEMANTIC_VERSION, catalogVersion: catalogFingerprint({ categories, items }).slice(0, 12), datasetVersion: dataset.version, datasetStatus: dataset.status, datasetSha256: sha256(raw),
     pricingUsdPerMTok: args.priceIn === null ? null : { input: args.priceIn, output: args.priceOut },
     approvedCalls: args.real ? args.approve : 0, modelCalls: args.real ? budgetUsed() : callsUsed,

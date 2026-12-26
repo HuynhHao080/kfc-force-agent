@@ -283,7 +283,7 @@ const repeatDataset = { cases: [
 const line = "Thêm 1 × Burger Tôm: 45.000 ₫";
 const turnOf = (over = {}) => ({ index: 1, user: "x", reply: "ok", proposal: [], cart: [], orderCreated: false, calls: 2, latencyMs: 1000, pass: true, failed: [], ...over });
 const caseOf = (id, turn, usd = 0.01) => ({ id, complete: true, pass: turn.pass, usd, turns: [turn] });
-const runOf = (runId, results, over = {}) => ({ runId, mode: "bedrock", model: "haiku", commit: "c1", dirty: false, datasetSha256: "d1", casesNotComplete: 0, modelCalls: 4, results, ...over });
+const runOf = (runId, results, over = {}) => ({ runId, mode: "bedrock", model: "haiku", commit: "c1", dirty: false, draftsRecorded: true, datasetSha256: "d1", casesNotComplete: 0, modelCalls: 4, results, ...over });
 const good = turnOf({ proposal: [line] });
 
 test("21 layer effects: a wrong proposal would be written without the button; a stopped draft is scored on its own", () => {
@@ -362,9 +362,28 @@ test("26 the report names each method, the difference and the replies a person m
   assert.doesNotMatch(markdown, /NaN|undefined/);
 });
 
+test("29 a report made before drafts were recorded says so instead of showing zero stops", () => {
+  const old = runOf("a", [caseOf("HO-901", good), caseOf("HO-902", good)], { draftsRecorded: undefined });
+  const markdown = repeatsMarkdown([old], repeatDataset);
+  assert.match(markdown, /Hệ thống \(Haiku\) \| — \| — \| không ghi câu nháp \|/);
+});
+
 test("27 seven metrics: the rule-based chatbot calls no model, its replies are still timed", () => {
   const { computeMetrics } = require("./metrics-core.cjs");
   const run = (mode) => computeMetrics({ mode, results: [{ id: "HO-902", complete: true, pass: true, turns: [turnOf({ calls: 0, latencyMs: 40 })] }] }, repeatDataset);
   assert.equal(run("rules").latency.p50Ms, 40);
   assert.equal(run("bedrock").latency.n, 0);
+});
+
+test("28 the same dataset saved with other line endings is still one dataset", () => {
+  const { canonicalDataset } = require("./repeats-core.cjs");
+  const sha = (text) => require("node:crypto").createHash("sha256").update(text).digest("hex");
+  const lf = '{\n  "cases": []\n}\n', crlf = lf.replaceAll("\n", "\r\n");
+  const reports = [{ runId: "a", datasetSha256: sha(lf) }, { runId: "b", datasetSha256: sha(crlf) }, { runId: "c", datasetSha256: sha("other") }];
+  for (const raw of [lf, crlf]) {
+    const { reports: same, foreign } = canonicalDataset(reports, raw);
+    assert.deepEqual(same.slice(0, 2).map((r) => r.datasetSha256), [sha(lf), sha(lf)]);
+    assert.deepEqual(foreign, ["c"]);
+  }
+  assert.equal(reports[1].datasetSha256, sha(crlf), "the caller's reports are left alone");
 });

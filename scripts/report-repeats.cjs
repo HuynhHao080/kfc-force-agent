@@ -8,8 +8,7 @@
  */
 const fs = require("node:fs");
 const path = require("node:path");
-const crypto = require("node:crypto");
-const { checkRuns, repeatsMarkdown } = require("./repeats-core.cjs");
+const { canonicalDataset, checkRuns, repeatsMarkdown } = require("./repeats-core.cjs");
 
 function main() {
   const args = { dataset: null, out: null, files: [] };
@@ -22,10 +21,9 @@ function main() {
   }
   if (!args.dataset || !args.files.length) throw new Error("Cần --dataset <file> và ít nhất một báo cáo.");
   const raw = fs.readFileSync(args.dataset, "utf8");
-  const reports = args.files.map((file) => JSON.parse(fs.readFileSync(file, "utf8")));
-  const sha = crypto.createHash("sha256").update(raw).digest("hex");
+  const { reports, foreign } = canonicalDataset(args.files.map((file) => JSON.parse(fs.readFileSync(file, "utf8"))), raw);
   const problems = checkRuns(reports);
-  if (reports.some((report) => report.datasetSha256 !== sha)) problems.push("Báo cáo không chạy trên file bộ câu đã chỉ định.");
+  if (foreign.length) problems.push(`Lượt ${foreign.join(", ")} không chạy trên file bộ câu đã chỉ định.`);
   if (problems.length) throw new Error("Không gộp được:\n  " + problems.join("\n  "));
   const markdown = repeatsMarkdown(reports, JSON.parse(raw));
   console.log(markdown);

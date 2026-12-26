@@ -4,6 +4,7 @@
  * Runs of the same cases are not independent cases: 3 runs of 50 cases are 50 cases measured 3 times. Intervals
  * therefore use the number of cases, and the difference between two methods resamples whole cases.
  */
+const crypto = require("node:crypto");
 const { computeMetrics, proposalIsWrong } = require("./metrics-core.cjs");
 const { proposalSpecs } = require("./hard-case-eval-core.cjs");
 const { parseSummaryLine } = require("./conversation-eval-core.cjs");
@@ -81,6 +82,18 @@ function layerEffects(report, dataset) {
   return { noConfirm, guard };
 }
 
+/**
+ * Git on Windows rewrites line endings, so one dataset file has two hashes. Reports of either form get the hash of
+ * the LF form, which is the file as stored in Git. `foreign` lists the runs that used another dataset.
+ */
+function canonicalDataset(reports, raw) {
+  const sha = (text) => crypto.createHash("sha256").update(text).digest("hex");
+  const lf = raw.replaceAll("\r\n", "\n"), stored = sha(lf), known = new Set([stored, sha(lf.replaceAll("\n", "\r\n"))]);
+  const isSame = (report) => known.has(report.datasetSha256);
+  return { reports: reports.map((report) => (isSame(report) ? { ...report, datasetSha256: stored } : report)),
+    foreign: reports.filter((report) => !isSame(report)).map((report) => report.runId) };
+}
+
 /** Why these reports may not be put together; an empty list when they may. */
 function checkRuns(reports) {
   const problems = [];
@@ -138,7 +151,7 @@ function aggregateRuns(reports, dataset) {
     unconfirmedCart: { count: total((m) => m.unconfirmedCart.count), n: total((m) => m.unconfirmedCart.n) },
     latency: latencies.length ? { n: latencies.length, p50Ms: at(latencies, 0.5), p95Ms: at(latencies, 0.95) } : null,
     usd, usdPerCase: usd === null ? null : usd / (rates.size * reports.length), usdPerPassedCase: usd === null || !passes ? null : usd / passes,
-    effects,
+    effects, draftsRecorded: reports.every((report) => report.draftsRecorded === true),
   };
 }
 
@@ -193,6 +206,7 @@ function repeatsMarkdown(reports, dataset) {
     out.push("", "## Nếu bỏ bộ kiểm câu trả lời", "",
       "| Cách làm | Lượt đạt khi có bộ kiểm | Lượt đạt khi gửi luôn câu nháp | Lượt bị chặn |", "|---|---:|---:|---:|",
       ...guarded.map((v) => {
+        if (!v.draftsRecorded) return `| ${name(v)} | — | — | không ghi câu nháp |`;
         const sum = (key) => v.effects.reduce((s, e) => s + e.guard[key], 0);
         return `| ${name(v)} | ${sum("passWith")}/${sum("n")} | ${sum("passWithout")}/${sum("n")} | ${v.effects.reduce((s, e) => s + e.guard.stopped.length, 0)} |`;
       }),
@@ -207,4 +221,4 @@ function repeatsMarkdown(reports, dataset) {
   return out.join("\n") + "\n";
 }
 
-module.exports = { wilson, pairedDifference, layerEffects, checkRuns, aggregateRuns, repeatsMarkdown };
+module.exports = { wilson, pairedDifference, layerEffects, canonicalDataset, checkRuns, aggregateRuns, repeatsMarkdown };

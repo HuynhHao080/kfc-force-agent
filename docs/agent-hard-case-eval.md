@@ -50,6 +50,8 @@ Mỗi lượt chạy ghi một báo cáo. `scripts/report-repeats.cjs` gộp cá
 node scripts/report-repeats.cjs --dataset <file> he-thong-1.json he-thong-2.json he-thong-3.json baseline-1.json … luat-1.json [--out <file>.md]
 ```
 
+**Mã sha256 của bộ câu.** Git trên Windows đổi kiểu xuống dòng khi tải file về, nên cùng một bộ câu có hai mã: mã in lúc chạy có thể khác mã đã khoá. Script nhận cả hai là một bộ và in mã của bản lưu trong Git. Khi khoá bộ mới, ghi mã lấy bằng `git show HEAD:<file> | sha256sum` (chạy trong Git Bash). Trong bảng bên dưới, mã của v7 và v9 là mã bản Windows; mã trong Git là `b7edd19844a3` và `1a5f98a376af`.
+
 Script từ chối gộp khi các báo cáo khác bộ câu, khác commit, khác model trong cùng một cách làm, chạy trên mã chưa commit, bị trùng, hoặc còn ca chưa chạy xong.
 
 Năm cách làm được so. Ba cách chạy thật, hai cách tính lại từ báo cáo của hệ thống:
@@ -72,10 +74,11 @@ Cách tính nằm ở `scripts/repeats-core.cjs`:
 
 - Hai cách "bỏ một lớp" chỉ tính trong từng lượt. Các lượt sau vẫn là lượt đã xảy ra thật, nên không biết hội thoại sẽ đi tiếp thế nào nếu thiếu lớp đó.
 - Máy chấm dùng chung một phần luật với bộ kiểm câu trả lời, nên phần "bỏ bộ kiểm" nghiêng về phía có bộ kiểm. Bảng câu bị chặn có cột trống để người đọc tay ghi chặn đúng hay sai.
+- Báo cáo trước ngày 2026-12-26 không ghi câu nháp, nên phần "bỏ bộ kiểm" để trống; phần "bỏ bước xác nhận" vẫn tính được.
 - Câu nháp được ghi trong tiến trình đo (`scripts/draft-recorder.cjs`), không thêm gì vào ứng dụng hay log của ứng dụng.
 - Chatbot theo luật là đường `AI_PROVIDER=mock` có sẵn trong dự án, dùng khi phát triển và kiểm thử; nó cũng có nút xác nhận. Nó chỉ hiểu các mẫu câu định sẵn và chưa được tinh chỉnh cho các bộ câu này, nên không đại diện cho mọi chatbot theo luật.
 
-Test 18–27 trong `scripts/test-hard-case-eval.cjs` kiểm các phép tính này. File test đó chưa nằm trong `npm run check`; chạy bằng `node --test scripts/test-hard-case-eval.cjs`.
+Test 18–29 trong `scripts/test-hard-case-eval.cjs` kiểm các phép tính này. File test đó chưa nằm trong `npm run check`; chạy bằng `node --test scripts/test-hard-case-eval.cjs`.
 
 ## Các bộ câu
 
