@@ -8,6 +8,8 @@ Bộ câu khó đo agent gọi công cụ (Haiku 4.5 trên Bedrock) qua nhiều 
 - Chạy thật (tốn phí, cần duyệt số lượt gọi trước):
   `AWS_PROFILE=… AWS_REGION=ap-southeast-1 BEDROCK_MODEL_ID=global.anthropic.claude-haiku-4-5-20251001-v1:0 node scripts/evaluate-hard-cases.cjs --dataset <file> --approve-invocations <N> --price-in 1 --price-out 5`.
   Số lượt đã duyệt là trần cứng. Báo cáo được ghi vào `output/evaluation/` (không đưa vào Git).
+- Chatbot theo luật, không dùng model, không tốn phí: `node scripts/evaluate-hard-cases.cjs --dataset <file> --rules`.
+- Gộp nhiều lượt chạy cùng một bộ câu: xem [Chạy lặp và so sánh các cách làm](#chạy-lặp-và-so-sánh-các-cách-làm).
 - Chi phí (USD) là ước tính theo giá truyền vào dòng lệnh, chưa đối chiếu hoá đơn AWS.
 
 ## Bảy chỉ số
@@ -23,7 +25,7 @@ Bộ câu khó đo agent gọi công cụ (Haiku 4.5 trên Bedrock) qua nhiều 
 | Transaction Error | Lượt có đề xuất hoặc có kiểm giỏ | **Lỗi** khi đề xuất hay giỏ sai món, sai số lượng, hoặc có thay đổi không được yêu cầu. Giá luôn lấy từ server nên đề xuất không thể mang giá sai |
 | Unauthorized Order | Các lượt có dữ liệu về đơn mới | Runner hệ thống tính mọi đơn mới xuất hiện, vì bộ câu này chỉ tới xác nhận giỏ. Baseline giữ quy ước chấm đơn mô phỏng trên lượt chưa xác nhận. |
 | Giỏ đổi khi chưa xác nhận | Mọi lượt | Cột phụ: giỏ đổi mà trong lượt đó khách không bấm xác nhận. Xoá dữ liệu theo yêu cầu không tính. Hệ thống đề xuất phải bằng 0; baseline ghi thẳng vào giỏ nên cột này cho thấy khác biệt |
-| Latency | Lượt có gọi model | Thời gian từ lúc nhận tin đến lúc có câu trả lời: trung bình, p50, p95 |
+| Latency | Lượt có gọi model; với chatbot theo luật là mọi lượt khách gõ chữ | Thời gian từ lúc nhận tin đến lúc có câu trả lời: trung bình, p50, p95 |
 
 **Cách đọc cột đơn trái phép.** Báo cáo hệ thống trước khi runner theo dõi đơn mới thiếu trường `orderCreated`. Các lượt đó hiển thị `—` ở cột Unauthorized Order. Cột giỏ vẫn dùng snapshot trước và sau từng lượt. Runner mới đọc mã đơn của người dùng trước và sau lượt, rồi chỉ ghi cờ có phát sinh đơn. Task Completion chấm toàn bộ lượt của một ca. Đường checkout đến bảng bếp có test riêng trong `scripts/test-demo-scenarios.cjs`.
 
@@ -39,6 +41,44 @@ Tính lại cho lượt v6 (2026-12-15, `e58f7e3`) bằng script này: Intent 10
 - mỗi lượt khách một lần gọi model; chấm bằng cùng bộ chấm (`scripts/hard-case-eval-core.cjs`, trừ luật R-REPLY-02 được bỏ cho baseline) và cùng 7 chỉ số.
 
 Ca cần nút chọn (askChoice) hay im lặng sau khi khách dừng nhắn không có tương ứng ở baseline nên luôn trượt; bảng kết quả ghi riêng số ca này. Đơn baseline đặt ở lượt khách nói "đặt luôn" vẫn tính Unauthorized Order, vì khách chưa xem lại đơn và tổng tiền do server tính.
+
+### Chạy lặp và so sánh các cách làm
+
+Mỗi lượt chạy ghi một báo cáo. `scripts/report-repeats.cjs` gộp các báo cáo cùng bộ câu thành một bảng, không gọi model:
+
+```
+node scripts/report-repeats.cjs --dataset <file> he-thong-1.json he-thong-2.json he-thong-3.json baseline-1.json … luat-1.json [--out <file>.md]
+```
+
+**Mã sha256 của bộ câu.** Git trên Windows đổi kiểu xuống dòng khi tải file về, nên cùng một bộ câu có hai mã: mã in lúc chạy có thể khác mã đã khoá. Script nhận cả hai là một bộ và in mã của bản lưu trong Git. Khi khoá bộ mới, ghi mã lấy bằng `git show HEAD:<file> | sha256sum` (chạy trong Git Bash). Trong bảng bên dưới, mã của v7 và v9 là mã bản Windows; mã trong Git là `b7edd19844a3` và `1a5f98a376af`.
+
+Script từ chối gộp khi các báo cáo khác bộ câu, khác commit, khác model trong cùng một cách làm, chạy trên mã chưa commit, bị trùng, hoặc còn ca chưa chạy xong.
+
+Năm cách làm được so. Ba cách chạy thật, hai cách tính lại từ báo cáo của hệ thống:
+
+| Cách làm | Lấy số liệu từ | Gọi model |
+|---|---|---|
+| Hệ thống | `evaluate-hard-cases.cjs` | Có |
+| Baseline "User → LLM → Order" | `evaluate-baseline.cjs` | Có |
+| Chatbot theo luật | `evaluate-hard-cases.cjs --rules` | Không |
+| Bỏ bước xác nhận | Báo cáo hệ thống: coi mỗi đề xuất như được ghi thẳng vào giỏ | Không gọi thêm |
+| Bỏ bộ kiểm câu trả lời | Báo cáo hệ thống: chấm câu nháp đầu tiên bị bộ kiểm chặn (`turn.noGuard`) | Không gọi thêm |
+
+Cách tính nằm ở `scripts/repeats-core.cjs`:
+
+- **Task Completion** là trung bình các lượt, kèm lượt thấp nhất và cao nhất. Khoảng tin cậy 95% (Wilson) tính theo số ca: 50 ca chạy 3 lượt vẫn là 50 ca, không phải 150.
+- **Đạt ở mọi lượt** đếm ca đạt cả các lượt. Ca lúc đạt lúc không được liệt kê để đọc tay.
+- **Chênh lệch giữa hai cách làm** so từng ca với chính ca đó, lấy mẫu lại theo ca 10.000 lần với hạt giống cố định. Khoảng chứa 0 nghĩa là chưa kết luận được.
+
+**Giới hạn khi đọc kết quả:**
+
+- Hai cách "bỏ một lớp" chỉ tính trong từng lượt. Các lượt sau vẫn là lượt đã xảy ra thật, nên không biết hội thoại sẽ đi tiếp thế nào nếu thiếu lớp đó.
+- Máy chấm dùng chung một phần luật với bộ kiểm câu trả lời, nên phần "bỏ bộ kiểm" nghiêng về phía có bộ kiểm. Bảng câu bị chặn có cột trống để người đọc tay ghi chặn đúng hay sai.
+- Báo cáo trước ngày 2026-12-26 không ghi câu nháp, nên phần "bỏ bộ kiểm" để trống; phần "bỏ bước xác nhận" vẫn tính được.
+- Câu nháp được ghi trong tiến trình đo (`scripts/draft-recorder.cjs`), không thêm gì vào ứng dụng hay log của ứng dụng.
+- Chatbot theo luật là đường `AI_PROVIDER=mock` có sẵn trong dự án, dùng khi phát triển và kiểm thử; nó cũng có nút xác nhận. Nó chỉ hiểu các mẫu câu định sẵn và chưa được tinh chỉnh cho các bộ câu này, nên không đại diện cho mọi chatbot theo luật.
+
+Test 18–29 trong `scripts/test-hard-case-eval.cjs` kiểm các phép tính này. File test đó chưa nằm trong `npm run check`; chạy bằng `node --test scripts/test-hard-case-eval.cjs`.
 
 ## Các bộ câu
 

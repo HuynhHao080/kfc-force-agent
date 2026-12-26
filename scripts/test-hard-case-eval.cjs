@@ -219,3 +219,171 @@ test("17 baseline runner: the model's JSON is read leniently and its changes go 
   assert.deepEqual(applied.map(summaryLine).map(parseSummaryLine), [{ action: "add", quantity: 2, name: "Pepsi (Lon)" }, { action: "add", quantity: 999, name: "Burger XYZ" }]);
   assert.deepEqual(applyChanges(cart, [{ action: "update", name: "Pepsi (Lon)", quantity: 0 }, { action: "remove", name: "Burger XYZ" }], canonical).cart, []);
 });
+
+// Issue #200: repeated runs, the rule-based chatbot and the effect of each protection layer.
+const { createDraftRecorder } = require("./draft-recorder.cjs");
+const { wilson, pairedDifference, layerEffects, aggregateRuns, checkRuns, repeatsMarkdown } = require("./repeats-core.cjs");
+
+const toolUse = (id, name, input = {}) => ({ type: "tool_use", id, name, input });
+const toolResult = (id, data, error) => ({ type: "tool_result", tool_use_id: id, content: JSON.stringify(data), ...(error ? { is_error: true } : {}) });
+/** Plays the agent loop's part: each step is what the model returns, given the messages so far. */
+async function play(steps, options) {
+  let next = 0;
+  const service = { invokeWithTools: async () => ({ success: true, response: { content: steps[next++].model } }) };
+  const recorder = createDraftRecorder(service, options);
+  const messages = [{ role: "user", content: "x" }];
+  for (const step of steps) {
+    const result = await service.invokeWithTools("prompt", messages, []);
+    messages.push({ role: "assistant", content: result.response.content });
+    messages.push({ role: "user", content: step.then ?? "sửa lại" });
+  }
+  return recorder.take();
+}
+
+test("18 draft recorder: the first written reply and the proposal waiting at that moment, later rewrites ignored", async () => {
+  const draft = await play([
+    { model: [toolUse("a", "propose_cart_change")], then: [toolResult("a", { status: "awaiting_customer_confirmation", summary: ["Thêm 1 × Burger Tôm: 45.000 ₫"] })] },
+    { model: [{ type: "text", text: "Đã thêm **Burger Tôm**." }] },
+    { model: [toolUse("b", "propose_cart_change")], then: [toolResult("b", { status: "blocked", summary: [] })] },
+    { model: [{ type: "text", text: "Mình đề xuất nhé." }] },
+  ], { clean: (text) => text.replaceAll("*", "") });
+  assert.deepEqual(draft, { reply: "Đã thêm Burger Tôm.", proposal: ["Thêm 1 × Burger Tôm: 45.000 ₫"], calls: 2 });
+});
+
+test("19 draft recorder: a held proposal leaves nothing; an invalid call keeps the earlier one; the one empty reply is not the draft", async () => {
+  const first = { model: [toolUse("a", "propose_cart_change")], then: [toolResult("a", { status: "awaiting_customer_confirmation", summary: ["Thêm 1 × 7Up (Lon): 20.000 ₫"] })] };
+  const held = await play([first, { model: [toolUse("b", "propose_cart_change")], then: [toolResult("b", { status: "blocked", summary: [] })] }, { model: [{ type: "text", text: "Vượt ngân sách." }] }]);
+  assert.deepEqual(held.proposal, []);
+  const invalid = await play([first, { model: [toolUse("b", "propose_cart_change")], then: [toolResult("b", { error: "sai" }, true)] }, { model: [{ type: "text", text: "Đây." }] }]);
+  assert.deepEqual(invalid.proposal, ["Thêm 1 × 7Up (Lon): 20.000 ₫"]);
+  const empty = await play([{ model: [] }, { model: [{ type: "text", text: "Chào bạn." }] }]);
+  assert.deepEqual(empty, { reply: "Chào bạn.", proposal: [], calls: 2 });
+  assert.equal((await play([{ model: [] }, { model: [] }])).reply, "", "empty twice reaches the guard, so it is the draft");
+  assert.equal(await play([{ model: [toolUse("a", "search_menu")], then: [toolResult("a", {})] }]), null);
+});
+
+test("20 draft recorder: take() starts the next turn afresh and the model's answer is passed on unchanged", async () => {
+  const answer = { success: true, response: { content: [{ type: "text", text: "Chào." }] } };
+  const service = { invokeWithTools: async () => answer };
+  const recorder = createDraftRecorder(service);
+  assert.equal(await service.invokeWithTools("p", [], []), answer);
+  assert.equal(recorder.take().reply, "Chào.");
+  assert.equal(recorder.take(), null);
+  const failed = { success: false, error: { message: "hết lượt" } };
+  const broken = { invokeWithTools: async () => failed };
+  const other = createDraftRecorder(broken);
+  assert.equal(await broken.invokeWithTools("p", [], []), failed);
+  assert.equal(other.take(), null);
+});
+
+const repeatDataset = { cases: [
+  { id: "HO-901", turns: [{ user: "1 burger tôm", expect: { kind: "propose", proposal: { lines: [{ action: "add", anyOf: ["Burger Tôm"], quantity: 1 }] } } }] },
+  { id: "HO-902", turns: [{ user: "xem thực đơn", expect: { kind: "answer", noProposal: true } }] },
+] };
+const line = "Thêm 1 × Burger Tôm: 45.000 ₫";
+const turnOf = (over = {}) => ({ index: 1, user: "x", reply: "ok", proposal: [], cart: [], orderCreated: false, calls: 2, latencyMs: 1000, pass: true, failed: [], ...over });
+const caseOf = (id, turn, usd = 0.01) => ({ id, complete: true, pass: turn.pass, usd, turns: [turn] });
+const runOf = (runId, results, over = {}) => ({ runId, mode: "bedrock", model: "haiku", commit: "c1", dirty: false, draftsRecorded: true, datasetSha256: "d1", casesNotComplete: 0, modelCalls: 4, results, ...over });
+const good = turnOf({ proposal: [line] });
+
+test("21 layer effects: a wrong proposal would be written without the button; a stopped draft is scored on its own", () => {
+  const unwanted = turnOf({ proposal: [line], pass: false, failed: [{ name: "noProposal" }],
+    noGuard: { reply: "Đã thêm rồi nhé.", proposal: [], calls: 1, pass: false, failed: [{ name: "factCheck" }] }, agentGuardRules: [["R-REPLY-02"]] });
+  const effects = layerEffects(runOf("a", [caseOf("HO-901", good), caseOf("HO-902", unwanted)]), repeatDataset);
+  assert.deepEqual(effects.noConfirm, { written: 2, wrong: 1, n: 2, where: ["HO-902#1"] });
+  assert.deepEqual({ ...effects.guard, stopped: effects.guard.stopped.map((s) => s.where) },
+    { n: 2, passWith: 1, passWithout: 1, stopped: ["HO-902#1"] });
+  assert.deepEqual(effects.guard.stopped[0].rules, ["R-REPLY-02"]);
+  const saved = turnOf({ noGuard: { reply: "sai", proposal: [], calls: 1, pass: false, failed: [] } });
+  assert.deepEqual([1, 0], (({ passWith, passWithout }) => [passWith, passWithout])(layerEffects(runOf("a", [caseOf("HO-902", saved)]), repeatDataset).guard));
+});
+
+test("22 Wilson interval: known values, never a zero-width interval at 100%", () => {
+  const [low, high] = wilson(0.5, 10);
+  assert.ok(Math.abs(low - 0.2366) < 0.001 && Math.abs(high - 0.7634) < 0.001);
+  const all = wilson(1, 50);
+  assert.ok(all[0] > 0.92 && all[0] < 0.94 && all[1] === 1);
+  assert.equal(wilson(0, 0), null);
+});
+
+test("23 paired difference: resamples cases, is repeatable, and needs the same cases on both sides", () => {
+  const a = new Map([["1", 1], ["2", 1], ["3", 1], ["4", 1]]), b = new Map([["1", 0], ["2", 0], ["3", 0], ["4", 1]]);
+  const d = pairedDifference(a, b);
+  assert.equal(d.mean, 0.75);
+  assert.ok(d.low >= 0 && d.low < 0.75 && d.high === 1);
+  assert.deepEqual(pairedDifference(a, b), d);
+  assert.throws(() => pairedDifference(a, new Map([["1", 0]])), /cùng bộ ca/);
+});
+
+test("24 repeated runs: mean, spread, every-run rate, unstable cases and cost per passed case", () => {
+  const bad = turnOf({ pass: false, failed: [{ name: "proposal" }] });
+  const view = aggregateRuns([
+    runOf("a", [caseOf("HO-901", good), caseOf("HO-902", turnOf())]),
+    runOf("b", [caseOf("HO-901", bad), caseOf("HO-902", turnOf({ latencyMs: 3000 }))]),
+  ], repeatDataset);
+  assert.equal(view.runs, 2);
+  assert.deepEqual(view.taskCompletion.perRun, [1, 0.5]);
+  assert.equal(view.taskCompletion.mean, 0.75);
+  assert.deepEqual(view.everyRun, { ok: 1, n: 2 });
+  assert.deepEqual(view.unstable, [{ id: "HO-901", passed: 1 }]);
+  assert.equal(view.usdPerCase.toFixed(4), "0.0100");
+  assert.equal(view.usdPerPassedCase.toFixed(4), "0.0133");
+  assert.equal(view.latency.p95Ms, 3000);
+  assert.deepEqual(view.unconfirmedCart, { count: 0, n: 4 });
+  // 2 cases, 2 runs each: the interval is for 2 cases, not 4.
+  assert.deepEqual(view.taskCompletion.interval, wilson(0.75, 2));
+});
+
+test("25 repeated runs that do not belong together are refused", () => {
+  const ok = [runOf("a", [caseOf("HO-901", good)]), runOf("b", [caseOf("HO-901", good)])];
+  assert.deepEqual(checkRuns(ok), []);
+  const problem = (over) => checkRuns([ok[0], { ...ok[1], ...over }]).join(" ");
+  assert.match(problem({ datasetSha256: "d2" }), /bộ câu/);
+  assert.match(problem({ commit: "c2" }), /commit/);
+  assert.match(problem({ dirty: true }), /chưa commit/);
+  assert.match(problem({ casesNotComplete: 1 }), /chưa chạy xong/);
+  assert.match(problem({ runId: "a" }), /trùng/);
+  assert.match(problem({ model: "khác" }), /model/);
+  assert.match(problem({ results: [caseOf("HO-902", good)] }), /bộ ca/);
+  assert.deepEqual(checkRuns([ok[0], { ...ok[1], mode: "baseline", model: "haiku" }]), [], "two methods on one dataset may be compared");
+});
+
+test("26 the report names each method, the difference and the replies a person must read", () => {
+  const stopped = turnOf({ noGuard: { reply: "Đã thêm | rồi", proposal: [], calls: 1, pass: false, failed: [] }, agentGuardRules: [["R-REPLY-02"]] });
+  const markdown = repeatsMarkdown([
+    runOf("a", [caseOf("HO-901", good), caseOf("HO-902", stopped)]),
+    runOf("b", [caseOf("HO-901", good), caseOf("HO-902", turnOf())]),
+    runOf("c", [caseOf("HO-901", turnOf({ pass: false })), caseOf("HO-902", turnOf())], { mode: "baseline" }),
+  ], repeatDataset);
+  assert.match(markdown, /Hệ thống \(Haiku\) \| 2 \|/);
+  assert.match(markdown, /Baseline \| 1 \|/);
+  assert.match(markdown, /Hệ thống \(Haiku\) so với Baseline \| \+50/);
+  assert.match(markdown, /HO-902#1 \| R-REPLY-02 \| Đã thêm \\\| rồi/);
+  assert.doesNotMatch(markdown, /NaN|undefined/);
+});
+
+test("29 a report made before drafts were recorded says so instead of showing zero stops", () => {
+  const old = runOf("a", [caseOf("HO-901", good), caseOf("HO-902", good)], { draftsRecorded: undefined });
+  const markdown = repeatsMarkdown([old], repeatDataset);
+  assert.match(markdown, /Hệ thống \(Haiku\) \| — \| — \| không ghi câu nháp \|/);
+});
+
+test("27 seven metrics: the rule-based chatbot calls no model, its replies are still timed", () => {
+  const { computeMetrics } = require("./metrics-core.cjs");
+  const run = (mode) => computeMetrics({ mode, results: [{ id: "HO-902", complete: true, pass: true, turns: [turnOf({ calls: 0, latencyMs: 40 })] }] }, repeatDataset);
+  assert.equal(run("rules").latency.p50Ms, 40);
+  assert.equal(run("bedrock").latency.n, 0);
+});
+
+test("28 the same dataset saved with other line endings is still one dataset", () => {
+  const { canonicalDataset } = require("./repeats-core.cjs");
+  const sha = (text) => require("node:crypto").createHash("sha256").update(text).digest("hex");
+  const lf = '{\n  "cases": []\n}\n', crlf = lf.replaceAll("\n", "\r\n");
+  const reports = [{ runId: "a", datasetSha256: sha(lf) }, { runId: "b", datasetSha256: sha(crlf) }, { runId: "c", datasetSha256: sha("other") }];
+  for (const raw of [lf, crlf]) {
+    const { reports: same, foreign } = canonicalDataset(reports, raw);
+    assert.deepEqual(same.slice(0, 2).map((r) => r.datasetSha256), [sha(lf), sha(lf)]);
+    assert.deepEqual(foreign, ["c"]);
+  }
+  assert.equal(reports[1].datasetSha256, sha(crlf), "the caller's reports are left alone");
+});
