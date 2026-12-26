@@ -1,6 +1,11 @@
 # Kế hoạch hoàn thiện agent đến ngày bảo vệ
 
-Cập nhật ngày 25/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo vệ ngày 23/01/2027. Ba lớp semantic layer, context layer và rule engine được mô tả trong [kiến trúc](architecture.md#semantic-layer-context-layer-và-rule-engine). Một mục chỉ được đánh dấu `[x]` khi đã có bằng chứng; ghi kèm PR, commit hoặc file kết quả.
+Cập nhật ngày 26/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo vệ ngày 23/01/2027. Ba lớp semantic layer, context layer và rule engine được mô tả trong [kiến trúc](architecture.md#semantic-layer-context-layer-và-rule-engine). Một mục chỉ được đánh dấu `[x]` khi đã có bằng chứng; ghi kèm PR, commit hoặc file kết quả.
+
+## Đề xuất ngày 26/12/2026: ưu tiên chiều sâu và thực nghiệm
+
+- Giảng viên hướng dẫn góp ý ngày 25/12: hướng làm phù hợp; cần làm rõ thuật toán, phần tự xây, chạy thực nghiệm nhiều lần, có so sánh, và hoàn thiện cơ sở dữ liệu, bảo mật. Không cần nhiều chức năng mới.
+- [Kế hoạch chi tiết đến 15/01](lecturer-feedback-plan.md) đang chờ nhóm duyệt, gồm đề xuất thêm tối đa 7 USD cho Haiku. Ngân sách 5 USD ở dưới giữ nguyên cho tới khi VINO duyệt.
 
 ## Quyết định ngày 23/12/2026: hoàn thiện Telegram
 
