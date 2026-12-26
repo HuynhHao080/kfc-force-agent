@@ -214,3 +214,56 @@ Theo đề cương, ảnh phải chụp từ bản chạy thật và không lộ
 - Không có thanh toán trực tuyến, không nối POS; giá là giá demo.
 - Bản AWS dùng tạm token người dùng gia hạn khoảng 60 ngày thay cho System User token (mục C-SEC-3 trong [bảng tuân thủ](../compliance.md)).
 - Không có WAF phía trước CloudFront; ghi là giới hạn kèm các lớp bảo vệ thay thế.
+
+## 4.13 Phần có sẵn và phần của đề tài
+
+| Nguồn | Gồm những gì | Đề tài dùng thế nào |
+|---|---|---|
+| Anthropic | Model Claude Haiku 4.5: hiểu câu, chọn tool, viết câu trả lời | Dùng nguyên bản, không huấn luyện hay tinh chỉnh |
+| AWS | Bedrock (gọi model), EC2, EBS, CloudFront, Secrets Manager, S3, SSM, CloudFormation | Dùng dịch vụ có sẵn; template và script triển khai thuộc đề tài |
+| Nền tảng nhắn tin | Telegram Bot API, WhatsApp Cloud API | Gọi qua HTTP |
+| Thư viện | Next.js, React, Tailwind CSS, Zod, AWS SDK | Dùng nguyên bản |
+| Dữ liệu thực đơn | Tên món, mô tả và giá của 101 món, lấy từ website công khai của KFC Việt Nam | Chỉ dùng cho nghiên cứu, xem [NOTICE.md](../../NOTICE.md) |
+
+Vòng lặp agent không dùng framework agent có sẵn như LangChain, và không dùng dịch vụ agent của Bedrock. Nhóm từng thử Bedrock AgentCore trong tháng 11; mã thử còn trong kho nhưng bản đang chạy không dùng.
+
+**Phần của đề tài:**
+
+| Phần | Việc nó làm | Ở đâu |
+|---|---|---|
+| Vòng lặp agent và prompt | Giới hạn 4 lần gọi, trả kết quả tool, cho model sửa câu bị chặn, viết câu dự phòng | `src/lib/agent/tool-agent/agent.ts` |
+| 9 tool | Khai báo, kiểm tham số, trả dữ liệu; không tool nào ghi giỏ hay tạo đơn | `src/lib/agent/tool-agent/tools.ts` |
+| Từ vựng tiếng Việt | Cỡ món, đơn vị, cách gọi | `src/lib/semantic/` |
+| 29 luật nghiệp vụ | Kiểm đề xuất, giỏ, giá, đơn, quán và câu trả lời | [business-rules.md](../business-rules.md) |
+| Đề xuất và xác nhận | Đề xuất có mã, hạn và chủ; giỏ chỉ đổi sau khi khách bấm nút | `src/lib/agent/confirmation.ts` |
+| Bộ kiểm câu trả lời | Đối chiếu giá, tên món và lời hứa với dữ liệu trước khi gửi | `src/lib/agent/tool-agent/reply-guard.ts` |
+| Giỏ, đơn, bảng bếp, quản trị | Chống đặt trùng, chụp giá, trạng thái đơn, nhân viên tiếp quản | `src/lib/services/`, `src/components/admin/` |
+| Kênh nhắn tin | Nhận tin, gộp tin, đồng ý và xoá dữ liệu, chốt đơn bằng nút | `src/lib/channels/` |
+| Bộ đo | Bộ câu, máy chấm, baseline, gộp nhiều lượt chạy | `scripts/`, `tests/data/agent-hard/` |
+
+"Phần của đề tài" nghĩa là phần được thiết kế và viết riêng cho đề tài này, không phải do nhóm gõ tay toàn bộ. Mục 4.14 nói rõ phần do công cụ AI viết.
+
+## 4.14 Công cụ AI hỗ trợ lập trình
+
+Nhóm dùng công cụ AI trong suốt quá trình làm, và ghi lại ở đây để người đọc đánh giá đúng phần việc của nhóm. Haiku 4.5 (mục 4.13) là model chạy trong sản phẩm; các công cụ dưới đây chỉ dùng khi phát triển.
+
+| Việc | Công cụ AI làm | Nhóm làm |
+|---|---|---|
+| Mã nguồn | Claude Code viết phần lớn mã agent, kênh nhắn tin và test. Một phần PR của Hào làm trên nhánh có tên `codex/…` **[Hào xác nhận công cụ đã dùng]** | Nêu yêu cầu, chọn hướng làm, thử trên bản chạy thật, quyết định merge và phát hành |
+| Bộ câu đánh giá | Claude viết các bộ từ v3 tới v9, bộ thử phá AI và phần lớn bộ v2 | Viết một phần bộ v2 (HO-75 đến HO-88); duyệt ngân sách và từng lượt chạy model |
+| Đọc kết quả | Claude đọc tay câu trả lời sau mỗi lượt đo và đề xuất bản sửa | **[Ghi rõ ai trong nhóm đã đọc lại, và đọc bộ nào]** |
+| Báo cáo | Claude soạn bản nháp các chương | Biên tập lại theo lời của mình, chịu trách nhiệm về nội dung |
+
+Các quyết định chính thuộc về nhóm: dùng Haiku 4.5 và không tinh chỉnh, bỏ AgentCore, giữ nút xác nhận cho mọi thay đổi giỏ, chuyển kênh demo sang Telegram sau khi Meta chặn chiều gửi, và phạm vi của từng lần phát hành.
+
+**Mã do AI viết được kiểm bằng cách nào**
+
+- Mỗi PR chạy lint, kiểm kiểu, test offline, build và smoke test trên Ubuntu và Windows (mục 4.10).
+- Bộ câu được khoá mã sha256 trước lượt đo đầu, nên nếu bộ câu bị đổi sau đó thì phát hiện được.
+- Các luồng chính được thử trên bot Telegram thật và web trên AWS (mục 5.9).
+
+**Giới hạn của việc kiểm**
+
+- Tính đến ngày 26/12/2026, 151 PR đã được merge và GitHub chưa ghi lượt duyệt (Approve) nào của thành viên khác, dù quy trình nhóm yêu cầu có. Mã vì vậy chủ yếu được kiểm bằng test tự động và thử tay.
+- Claude viết cả mã, test và phần lớn bộ câu, nên có thể bỏ sót cùng một kiểu lỗi ở cả ba chỗ. Bộ v10 do thành viên nhóm tự viết được lên kế hoạch để giảm rủi ro này.
+- Lịch sử Git không ghi đủ phần của AI: chỉ các commit thời gian đầu có dòng ghi công cho Claude.

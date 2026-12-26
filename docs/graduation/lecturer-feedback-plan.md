@@ -24,8 +24,8 @@ Ngày 25/12 cô nhận xét hướng làm phù hợp, và việc dùng model có
 
 Phụ trách: VINO. Hạn: 02/01. Không tốn phí.
 
-- [ ] A1. Chương 3: thêm mã giả và sơ đồ của một lượt xử lý, viết theo mã thật trong `src/lib/agent/tool-agent/agent.ts`. Phải nêu được: tối đa 4 lượt gọi model mỗi tin; khi nào gọi tool, khi nào dừng; câu trả lời bị chặn thì model được sửa ra sao; khi nào khách nhận câu dự phòng.
-- [ ] A2. Chương 3: thêm bảng điều phối 9 tool: khi nào model gọi, đầu vào, server kiểm gì, kết quả đi đâu. Ghi rõ không tool nào ghi giỏ hay đặt đơn.
+- [x] A1. Chương 3: thêm mã giả và sơ đồ của một lượt xử lý, viết theo mã thật trong `src/lib/agent/tool-agent/agent.ts`. Phải nêu được: tối đa 4 lượt gọi model mỗi tin; khi nào gọi tool, khi nào dừng; câu trả lời bị chặn thì model được sửa ra sao; khi nào khách nhận câu dự phòng.
+- [x] A2. Chương 3: thêm bảng điều phối 9 tool: khi nào model gọi, đầu vào, server kiểm gì, kết quả đi đâu. Ghi rõ không tool nào ghi giỏ hay đặt đơn.
 - [ ] A3. Đi hết một ví dụ thật qua thuật toán, từ câu khách tới giỏ hàng, kèm trace ở tab Giám sát AI.
 - [ ] A4. Chương 2: thêm 5–8 công trình về agent gọi công cụ, chèn lệnh (prompt injection), con người duyệt và đánh giá agent. Mỗi công trình phải có người trong nhóm mở đọc, và nêu nó khác đề tài ở đâu.
 
@@ -35,9 +35,9 @@ Phụ trách: VINO. Hạn: 02/01. Không tốn phí.
 
 Phụ trách: cả nhóm, VINO viết. Hạn: 05/01. Không tốn phí.
 
-- [ ] B1. Bảng so sánh ba loại: chatbot theo từ khoá, chatbot chỉ gọi API, và hệ thống này. Tiêu chí: hiểu câu tự nhiên, nguồn của giá, ai được ghi giỏ, chống lừa, truy vết. Tiêu chí nào có số đo ở phần C thì dùng số đo.
-- [ ] B2. Bảng ranh giới: phần của Anthropic (model Haiku 4.5), phần của thư viện và AWS, phần của đề tài (prompt, tool, từ vựng, 25 luật, bước xác nhận, bộ kiểm câu trả lời, kênh, bộ đo).
-- [ ] B3. Chương 4: thêm một mục về công cụ AI hỗ trợ lập trình. Ghi đúng rằng phần lớn mã agent do Claude viết theo yêu cầu và quyết định của nhóm, và nhóm đã kiểm lại bằng cách nào. Phải khớp với mục 5.8 và 5.13.
+- [x] B1. Bảng so sánh ba loại: chatbot theo từ khoá, chatbot chỉ gọi API, và hệ thống này. Tiêu chí: hiểu câu tự nhiên, nguồn của giá, ai được ghi giỏ, chống lừa, truy vết. Tiêu chí nào có số đo ở phần C thì dùng số đo.
+- [x] B2. Bảng ranh giới: phần của Anthropic (model Haiku 4.5), phần của thư viện và AWS, phần của đề tài (prompt, tool, từ vựng, 29 luật, bước xác nhận, bộ kiểm câu trả lời, kênh, bộ đo).
+- [x] B3. Chương 4: thêm một mục về công cụ AI hỗ trợ lập trình. Ghi đúng rằng phần lớn mã agent do Claude viết theo yêu cầu và quyết định của nhóm, và nhóm đã kiểm lại bằng cách nào. Phải khớp với mục 5.8 và 5.13.
 - [ ] B4. Mỗi thành viên tự giải thích được, không nhìn tài liệu: vòng lặp agent, bước xác nhận, và một luật kèm test của luật đó. Tập hỏi đáp chéo ngày 14/01.
 
 ## C. Thực nghiệm (góp ý 3 và 4)

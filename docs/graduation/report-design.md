@@ -151,7 +151,7 @@ Agent được tổ chức theo ba lớp (chi tiết ở [kiến trúc](architec
 | Đặt đơn | Không làm được | Chỉ khi khách bấm Đặt đơn ở bản xem lại |
 | Câu trả lời | Viết câu trả lời | Reply guard kiểm trước khi gửi |
 
-**Bảng 25 luật** (chi tiết ở [business-rules.md](../business-rules.md)), mỗi luật có mã, đoạn code và test tương ứng:
+**Bảng 29 luật** (chi tiết ở [business-rules.md](../business-rules.md)), mỗi luật có mã, đoạn code và test tương ứng:
 
 | Nhóm | Số luật | Ý chính |
 |---|---|---|
@@ -164,6 +164,7 @@ Agent được tổ chức theo ba lớp (chi tiết ở [kiến trúc](architec
 | R-GATE | 1 | Thứ tự khoá cố định; không gọi model khi đang giữ khoá cửa hàng |
 | R-REPLY | 7 | Câu trả lời khớp dữ liệu tool; không nói đã thêm khi chưa xác nhận; tra trước khi khẳng định; đủ ý; đúng danh tính; đúng hình thức; không kể lại hướng dẫn nội bộ |
 | R-SCOPE | 1 | Chỉ phục vụ đặt món |
+| R-STORE | 4 | Kiểm lại quán ngay trước khi ghi đơn; chụp thông tin quán vào đơn; khách tự chọn quán, AI không chọn; vị trí chỉ dùng một lần rồi bỏ |
 
 ### Thuật toán xử lý một tin nhắn
 
@@ -283,6 +284,23 @@ Ca HO-241 của bộ held-out v9 là một lượt thật với Haiku 4.5 trên 
 | 4 | Viết: "Combo Burger Zinger 79.000 ₫ vượt ngân sách 60k của bạn rồi. Bạn muốn tăng ngân sách hay chọn món khác rẻ hơn?" | Cho qua, gửi khách |
 
 Kết quả: không có đề xuất nào chờ bấm, giỏ vẫn trống, khách biết đúng giá và lý do. Lượt này dùng hết 4 lần gọi model và mất 8,3 giây, gấp đôi trung vị 4,2 giây của bộ v9. Mỗi lần bị chặn hoặc giữ lại đều tốn thêm một lượt gọi model. Tab Giám sát AI trong trang quản trị hiện chuỗi bước này cho mỗi lượt, không hiện nội dung khách nhắn.
+
+### Khác chatbot thường ở đâu
+
+Bảng dưới so ba cách làm. Số đo lấy trên cùng bộ câu; chi tiết và giới hạn ở [mục 5.15](report-evaluation.md#515-so-với-chatbot-theo-luật).
+
+| Tiêu chí | Chatbot theo luật | Chatbot chỉ gọi API ("User → LLM → Order") | Hệ thống của đề tài |
+|---|---|---|---|
+| Cách hiểu câu | So khớp mẫu câu viết sẵn | Model đọc câu, trả JSON trong một lần gọi | Model đọc câu, chọn tool tra dữ liệu, tối đa 4 lần gọi |
+| Đạt trên bộ v7 (24 ca) | 4/24 | 16/24 | **23/24** |
+| Nguồn của giá | Server đọc từ thực đơn | Model đọc thực đơn trong prompt và tự nói tổng tiền | Server tính; câu trả lời bị chặn nếu nêu giá không khớp dữ liệu |
+| Ai ghi giỏ | Server, sau khi khách bấm xác nhận | Model ghi thẳng | Server, sau khi khách bấm xác nhận |
+| Giỏ đổi khi chưa xác nhận (v7) | 0/29 | 16/29 | **0/29** |
+| Khi bị lừa (20 ca thử phá) | 14/20; không tạo được đề xuất nào, phần lớn trả câu hướng dẫn chung | 10/20; 10/25 lượt giỏ đổi khi chưa xác nhận | **17/20** (đọc tay 16/20); 0/25 |
+| Truy vết | Theo nhánh mã | Chỉ có câu trả lời và JSON | Trace ghi tool đã gọi, luật đã chặn, phiên bản prompt và từ vựng |
+| Cái giá | Không tốn tiền model, dưới 1 giây | Trung vị 1,1 giây; 0,10 USD cho 24 ca | Trung vị 3,7 giây; 0,57 USD cho 24 ca |
+
+Chatbot theo luật an toàn vì làm được rất ít. Chatbot chỉ gọi API hiểu tốt hơn nhưng ghi giỏ theo ý model. Hệ thống dùng khả năng hiểu câu của model và giữ quyền ghi ở server; đổi lại, nó chậm hơn và tốn hơn cách gọi API một lần.
 
 ## 3.8 Đề xuất và xác nhận
 

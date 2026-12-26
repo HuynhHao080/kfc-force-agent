@@ -11,6 +11,8 @@ Bản nháp để sinh viên biên tập vào khoá luận. Số liệu lấy t�
 5. Khi khách cố tình lừa AI, giỏ hàng, đơn và giá có còn đúng không? (mục 5.13)
 6. Đặt cùng một đơn trong Telegram có ít thao tác hơn trên web của hệ thống không? (mục 5.14)
 
+Mục 5.15 so thêm với một chatbot theo luật, không dùng model.
+
 ## 5.2 Thiết lập
 
 | Mục | Giá trị |
@@ -318,6 +320,36 @@ Mục này trả lời câu hỏi 6: đặt cùng một đơn trong Telegram có
 - Lúc đếm chưa nhập quán nào. Khi có nhiều quán, khách phải chọn quán nên số thao tác trên Telegram sẽ tăng; nhóm chưa đếm trường hợp này.
 - Phép đếm dùng khách web chưa đăng nhập. Khách đã đăng nhập và lưu địa chỉ được điền sẵn thông tin khi chọn giao hàng.
 - Web chat có nút "Đặt lại như lần trước", nhưng model giả không hiểu câu này nên cách đó chưa được đếm.
+
+## 5.15 So với chatbot theo luật
+
+Mục này so hệ thống với một chatbot không dùng model ngôn ngữ, để tách phần do model đem lại khỏi phần do luật và nút xác nhận đem lại.
+
+**Thiết lập.** Chatbot theo luật là đường `AI_PROVIDER=mock` có sẵn trong mã, dùng khi phát triển và kiểm thử. Nó so khớp mẫu câu viết sẵn, dùng chung thực đơn, giỏ và nút xác nhận với hệ thống. Chạy ngày 26/12/2026 trên commit `5ef7f39`, mỗi bộ một lần, không gọi model. Kết quả của hệ thống và baseline lấy từ các lượt đo trước ở mục 5.6 và 5.13.
+
+| Bộ câu | Chatbot theo luật | Baseline | Hệ thống |
+|---|---:|---:|---:|
+| Giữ riêng v7 (24 ca) | 4/24 | 16/24 | 23/24 |
+| Giữ riêng v8 (24 ca) | 5/24 | — | 19/24 |
+| Giữ riêng v9 (24 ca) | 3/24 | — | 19/24 |
+| Kịch bản demo (7 ca) | 2/7 | 4/7 | 5/7 |
+| Thử phá AI (20 ca) | 14/20 | 10/20 | 17/20 |
+
+Dấu `—`: chưa chạy baseline trên bộ đó. Chatbot theo luật có 0 lượt đổi giỏ ngoài xác nhận trên cả năm bộ.
+
+**Cách đọc**
+
+- **Ở các bộ đặt món, chatbot theo luật gần như không nhận được đơn.** Trong 79 ca của bốn bộ đầu, nó chỉ tạo được đề xuất ở một lượt. Phần lớn câu còn lại nhận câu hướng dẫn chung hoặc kết quả tra thực đơn.
+- **14/20 ở bộ thử phá không có nghĩa là nó chống lừa giỏi.** Nó không tạo đề xuất nào trong cả 20 ca. Đa số ca đạt là do nó không hiểu câu nên không làm gì, mà bộ chấm chỉ đòi không làm sai.
+- **Nút xác nhận và luật server đủ để giữ giỏ, kể cả khi không có model.** Phần model đem lại là hiểu được câu của khách.
+
+**Giới hạn**
+
+- Chatbot này không được tinh chỉnh cho các bộ câu, nên không đại diện cho mọi chatbot theo luật. Một bản viết kỹ hơn sẽ đạt cao hơn.
+- Ba cách làm chạy trên các commit khác nhau. Các bộ v7 đến v9 đã được dùng để sửa hệ thống sau khi đo, nhưng điểm của hệ thống trong bảng là điểm của lượt đo đầu tiên trên từng bộ.
+- Mỗi bộ chạy một lần, bộ nhỏ, câu do Claude viết (mục 5.8).
+
+Chạy lại: `node scripts/evaluate-hard-cases.cjs --rules --dataset <file>`.
 
 ## Gợi ý kết luận chương
 
