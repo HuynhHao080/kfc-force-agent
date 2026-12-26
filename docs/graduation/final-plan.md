@@ -1,6 +1,11 @@
 # Kế hoạch hoàn thiện agent đến ngày bảo vệ
 
-Cập nhật ngày 25/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo vệ ngày 23/01/2027. Ba lớp semantic layer, context layer và rule engine được mô tả trong [kiến trúc](architecture.md#semantic-layer-context-layer-và-rule-engine). Một mục chỉ được đánh dấu `[x]` khi đã có bằng chứng; ghi kèm PR, commit hoặc file kết quả.
+Cập nhật ngày 26/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo vệ ngày 23/01/2027. Ba lớp semantic layer, context layer và rule engine được mô tả trong [kiến trúc](architecture.md#semantic-layer-context-layer-và-rule-engine). Một mục chỉ được đánh dấu `[x]` khi đã có bằng chứng; ghi kèm PR, commit hoặc file kết quả.
+
+## Đề xuất ngày 26/12/2026: ưu tiên chiều sâu và thực nghiệm
+
+- Giảng viên hướng dẫn góp ý ngày 25/12: hướng làm phù hợp; cần làm rõ thuật toán, phần tự xây, chạy thực nghiệm nhiều lần, có so sánh, và hoàn thiện cơ sở dữ liệu, bảo mật. Không cần nhiều chức năng mới.
+- [Kế hoạch chi tiết đến 15/01](lecturer-feedback-plan.md) đang chờ nhóm duyệt. VINO đã duyệt thêm tối đa 7 USD cho Haiku ngày 26/12, dùng cho đợt đo trong kế hoạch đó; tổng trần là 12 USD, từng lượt chạy vẫn duyệt riêng.
 
 ## Quyết định ngày 23/12/2026: hoàn thiện Telegram
 
@@ -38,7 +43,7 @@ Cập nhật ngày 25/12/2026. Đóng băng hệ thống ngày 15/01/2027, bảo
 - **Ưu tiên:** hoàn thiện agent để làm đúng các tác vụ và thao tác trước. Đợt thử với 5 người thật để sau, chỉ làm nếu phần D xong kịp.
 - **Kênh chính khi bảo vệ:** WhatsApp. Web chat giữ lại cho nhân viên và để dự phòng. *(Thay bằng quyết định ngày 20/12: demo bằng web chat.)*
 - **Kiến trúc:** giữ Next.js một tiến trình gọi thẳng Bedrock (Haiku 4.5). AgentCore ghi là hướng mở rộng, không làm trong khoá luận.
-- **Ngân sách Haiku:** tối đa 5 USD đến 15/01/2027. Trước mỗi lượt chạy, báo số lượt gọi tối đa và chi phí ước tính rồi mới chạy; ghi lại vào bảng chi phí bên dưới.
+- **Ngân sách Haiku:** tối đa 5 USD đến 15/01/2027 (ngày 26/12 nâng lên 12 USD, xem trên). Trước mỗi lượt chạy, báo số lượt gọi tối đa và chi phí ước tính rồi mới chạy; ghi lại vào bảng chi phí bên dưới.
 - **Deploy và ghi lên AWS:** vẫn phải duyệt riêng từng lần.
 - **Phân công:** Hào phụ trách kênh WhatsApp và AWS; VINO phụ trách agent, đo đánh giá và báo cáo. Từ ngày 19/12, VINO phụ trách cả AWS (xem quyết định ở trên).
 
