@@ -54,11 +54,18 @@ export function AdminConsole() {
   const [audit, setAudit] = useState<CatalogAuditEntry[]>([]);
   const [selected, setSelectedState] = useState<OrderDetail | null>(null);
   const selectedId = useRef<string | null>(null);
+  const orderDetailHeading = useRef<HTMLHeadingElement>(null);
+  const focusOrderId = useRef<string | null>(null);
   const refreshVersion = useRef(0);
   const setSelected = useCallback((value: OrderDetail | null) => {
     selectedId.current = value?.id ?? null;
     setSelectedState(value);
   }, []);
+  useEffect(() => {
+    if (!selected || focusOrderId.current !== selected.id) return;
+    focusOrderId.current = null;
+    if (tab === "orders") orderDetailHeading.current?.focus();
+  }, [selected, tab]);
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [fulfillment, setFulfillment] = useState("all");
@@ -134,6 +141,7 @@ export function AdminConsole() {
     setCategoryEditor(null);
     setCategoryError("");
     setAuth({ configured: true, authenticated: false });
+    focusOrderId.current = null;
     setSelected(null);
     setDashboard(emptyDashboard);
     setMenu({ items: [], categories: [] });
@@ -212,6 +220,20 @@ export function AdminConsole() {
       setBusy(false);
     }
   };
+  const openOrder = (id: string, fromKitchen = false) =>
+    run(async () => {
+      const detail = await api<OrderDetail>("/api/admin/orders?orderId=" + encodeURIComponent(id));
+      focusOrderId.current = detail.id;
+      setSelected(detail);
+      if (fromKitchen) {
+        setFilter("all");
+        setSearch("");
+        setFulfillment("all");
+        setFrom("");
+        setTo("");
+        setTab("orders");
+      }
+    });
   const changeStatus = (nextStatus: OrderStatus) =>
     run(async () => {
       if (!selected) return;
@@ -702,15 +724,7 @@ export function AdminConsole() {
                       className={`order-card ${selected?.id === order.id ? "selected" : ""}`}
                       disabled={busy}
                       key={order.id}
-                      onClick={() =>
-                        run(async () =>
-                          setSelected(
-                            await api<OrderDetail>(
-                              `/api/admin/orders?orderId=${order.id}`,
-                            ),
-                          ),
-                        )
-                      }
+                      onClick={() => void openOrder(order.id)}
                     >
                       <span>
                         <strong>
@@ -744,7 +758,7 @@ export function AdminConsole() {
                   ) : (
                     <>
                       <div className="section-heading">
-                        <h2>#{selected.id.slice(-8).toUpperCase()}</h2>
+                        <h2 ref={orderDetailHeading} tabIndex={-1}>#{selected.id.slice(-8).toUpperCase()}</h2>
                         <span className="status-badge">
                           {orderStatusLabels[selected.status]}
                         </span>
@@ -1037,12 +1051,7 @@ export function AdminConsole() {
             {tab === "shop" && <StoresPanel onExpired={clearStaffView} onChanged={announce} />}
             {tab === "kitchen" && <KitchenBoardPanel onExpired={clearStaffView} locked={busy}
               onMenuChanged={() => { announce(); void refresh().catch(() => undefined); }}
-              onOpenOrder={(id) => void run(async () => {
-                const detail = await api<OrderDetail>("/api/admin/orders?orderId=" + encodeURIComponent(id));
-                setSelected(detail);
-                setFilter("all"); setSearch(""); setFulfillment("all"); setFrom(""); setTo("");
-                setTab("orders");
-              })} />}
+              onOpenOrder={id => void openOrder(id, true)} />}
             {tab === "audit" && <CatalogAuditPanel entries={audit} />}
             {tab === "promotions" && (
               <PromotionPanel onExpired={clearStaffView} onChanged={announce} />
