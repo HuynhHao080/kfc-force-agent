@@ -47,7 +47,7 @@ export function AdminConsole() {
   } | null>(null);
   const [dashboard, setDashboard] = useState(emptyDashboard);
   const [menu, setMenu] = useState<AdminCatalog>({ items: [], categories: [] });
-  const [tab, setTab] = useState<
+  const [tab, setTabState] = useState<
     "orders" | "menu" | "reports" | "audit" | "promotions" | "kitchen" | "shop" | "feedback" | "conversations" | "monitor"
   >("orders");
   const [audit, setAudit] = useState<CatalogAuditEntry[]>([]);
@@ -55,7 +55,18 @@ export function AdminConsole() {
   const selectedId = useRef<string | null>(null);
   const orderDetailHeading = useRef<HTMLHeadingElement>(null);
   const focusOrderId = useRef<string | null>(null);
+  const pendingOrderOpen = useRef<AbortController | null>(null);
   const refreshVersion = useRef(0);
+  const cancelOrderOpen = useCallback(() => {
+    pendingOrderOpen.current?.abort();
+    focusOrderId.current = null;
+  }, []);
+  useEffect(() => cancelOrderOpen, [cancelOrderOpen]);
+  const setTab = (next: typeof tab) => {
+    if (next === tab) return;
+    cancelOrderOpen();
+    setTabState(next);
+  };
   const setSelected = useCallback((value: OrderDetail | null) => {
     selectedId.current = value?.id ?? null;
     setSelectedState(value);
@@ -140,13 +151,13 @@ export function AdminConsole() {
     setCategoryEditor(null);
     setCategoryError("");
     setAuth({ configured: true, authenticated: false });
-    focusOrderId.current = null;
+    cancelOrderOpen();
     setSelected(null);
     setDashboard(emptyDashboard);
     setMenu({ items: [], categories: [] });
     setEditor(null);
     setEditorError("");
-  }, [setSelected]);
+  }, [cancelOrderOpen, setSelected]);
   useEffect(() => {
     if (!auth?.authenticated) return;
     let stopped = false;
@@ -221,7 +232,21 @@ export function AdminConsole() {
   };
   const openOrder = (id: string, fromKitchen = false) =>
     run(async () => {
-      const detail = await api<OrderDetail>("/api/admin/orders?orderId=" + encodeURIComponent(id));
+      const request = new AbortController();
+      pendingOrderOpen.current = request;
+      let detail: OrderDetail;
+      try {
+        detail = await api<OrderDetail>("/api/admin/orders?orderId=" + encodeURIComponent(id), {
+          signal: AbortSignal.any([request.signal, AbortSignal.timeout(20000)]),
+        });
+      } catch (err) {
+        if (request.signal.aborted && !(err instanceof RequestError && err.status === 401)) return;
+        throw err;
+      } finally {
+        pendingOrderOpen.current = null;
+      }
+      // A completed response may already be queued when the user changes tabs.
+      if (request.signal.aborted) return;
       focusOrderId.current = detail.id;
       setSelected(detail);
       if (fromKitchen) {
@@ -230,7 +255,7 @@ export function AdminConsole() {
         setFulfillment("all");
         setFrom("");
         setTo("");
-        setTab("orders");
+        setTabState("orders");
       }
     });
   const changeStatus = (nextStatus: OrderStatus) =>
