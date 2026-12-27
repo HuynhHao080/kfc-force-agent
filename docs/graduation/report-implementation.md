@@ -161,7 +161,7 @@ Trang `/admin` đăng nhập bằng một mật khẩu quản trị (trên AWS s
 
 Bản chạy chính lưu toàn bộ dữ liệu trong một file JSON (`store.json`) trên đĩa. Mỗi lần ghi, dữ liệu được viết ra file tạm rồi đổi tên (`renameSync`) đè file cũ, nên file không bị ghi dở khi tiến trình dừng giữa chừng. Khoá theo khách (`withUserLock`) và khoá `SHOP_ORDER_GATE` là khoá **trong tiến trình**.
 
-Vì vậy hệ thống được thiết kế cho **một tiến trình**: không chạy nhiều bản cùng lúc trên cùng dữ liệu. Ngân sách lượt gọi Bedrock và hàng đợi WhatsApp cũng nằm trong tiến trình đó. Repo có adapter DynamoDB (`dynamodb-repository.ts`, cùng script tạo bảng và test riêng) cho hướng mở rộng nhiều tiến trình, nhưng chưa được nghiệm thu giao dịch tương đương và bản AWS không dùng nó.
+Vì vậy hệ thống được thiết kế cho **một tiến trình**: không chạy nhiều bản cùng lúc trên cùng dữ liệu. Ngân sách lượt gọi Bedrock và hàng đợi WhatsApp cũng nằm trong tiến trình đó. Repo có adapter DynamoDB (`dynamodb-repository.ts`, cùng script tạo bảng và test riêng) cho hướng mở rộng nhiều tiến trình, nhưng mới nghiệm thu phần chat, giỏ và đặt đơn ([kết quả](../dynamodb-acceptance.md)); bản AWS đang chạy không dùng nó.
 
 Có script sao lưu và khôi phục dữ liệu demo (`data:backup`, `data:verify`, `data:restore`). Hội thoại WhatsApp và Telegram cũ hơn 90 ngày được xoá tự động trong tiến trình (`CHANNEL_PURGE_AUTO=1`).
 
@@ -209,7 +209,7 @@ Theo đề cương, ảnh phải chụp từ bản chạy thật và không lộ
 
 ## 4.12 Giới hạn của bản cài đặt
 
-- Một tiến trình, dữ liệu JSON và khoá trong bộ nhớ; chưa thử tải.
+- Một tiến trình, dữ liệu JSON và khoá trong bộ nhớ; đã [thử tải và tắt đột ngột](store-measurements.md) trên laptop, chưa thử trên AWS.
 - Hàng đợi của WhatsApp và Telegram nằm trong tiến trình: tắt tiến trình khi còn tin chờ gộp thì mất các tin đó.
 - Không có thanh toán trực tuyến, không nối POS; giá là giá demo.
 - Bản AWS dùng tạm token người dùng gia hạn khoảng 60 ngày thay cho System User token (mục C-SEC-3 trong [bảng tuân thủ](../compliance.md)).
