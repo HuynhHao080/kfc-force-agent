@@ -4771,8 +4771,13 @@ dialog::backdrop {
      Khi chốt đơn, biểu mẫu thay giỏ nên giữ chiều cao hội thoại ban đầu. */
   .conversation-view .chat-window:has(> .conversation-cart) .chat-log {
     --chat-reserved: 476px;
-    min-height: 120px;
+    min-height: 150px;
     max-height: calc(100dvh - var(--chat-reserved) - env(safe-area-inset-bottom));
+  }
+
+  /* Khi chat cuộn tới cuối, ưu tiên đề xuất mới hơn các thẻ đơn đang xử lý. */
+  .conversation-view .pending-action.conversation-card {
+    order: 1;
   }
 
   .conversation-view .agent-welcome {
@@ -5021,7 +5026,20 @@ dialog::backdrop {
 @media (max-width: 800px) and (max-height: 740px) {
   .conversation-view .chat-window:has(> .conversation-cart) .chat-log {
     --chat-reserved: 448px;
-    padding-block: 8px;
+    padding-block: 4px;
+  }
+
+  .conversation-view .pending-action.conversation-card {
+    padding: 6px 10px;
+  }
+
+  .conversation-view .pending-action :is(p, ul) {
+    margin-bottom: 4px;
+    line-height: 1.35;
+  }
+
+  .conversation-view .pending-action .small {
+    font-size: 12px;
   }
 
   .storefront:not(.purchase-storefront) .conversation-heading {
@@ -5059,6 +5077,15 @@ dialog::backdrop {
 }
 
 @media (max-width: 800px) and (max-height: 640px) {
+  .storefront .main-shell:has(.conversation-view) {
+    padding-top: 4px;
+  }
+
+  .storefront .main-shell:has(.conversation-view) .customer-toolbar {
+    margin-block: 0 4px;
+    padding-block: 3px;
+  }
+
   .conversation-view .agent-welcome > p {
     display: none;
   }
