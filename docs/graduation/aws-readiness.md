@@ -28,7 +28,7 @@ Bản AWS luôn chạy `AI_PROVIDER=bedrock`, không có chế độ mock; phầ
 
 ## Bot Telegram trên AWS
 
-**Bản đang chạy: `main` `76b0a22`, phát hành ngày 25/12/2026 lúc 12:39 (giờ Việt Nam).** Website, webhook WhatsApp và bot Telegram chạy chung một tiến trình trên stack ở mục trên, không thêm tài nguyên AWS. Người dùng duyệt riêng từng lần phát hành.
+**Bản đang chạy: `main` `c44b058`, phát hành ngày 25/12/2026 lúc 14:06 (giờ Việt Nam).** Website, webhook WhatsApp và bot Telegram chạy chung một tiến trình trên stack ở mục trên, không thêm tài nguyên AWS. Người dùng duyệt riêng từng lần phát hành.
 
 | Lần | Giờ Việt Nam | `main` | Nội dung | Gói | S3 version |
 | --- | --- | --- | --- | --- | --- |
@@ -38,13 +38,16 @@ Bản AWS luôn chạy `AI_PROVIDER=bedrock`, không có chế độ mock; phầ
 | 4 | 24/12 11:22 | `db457c1` | Kiểm số tiền còn dư trong câu gợi ý (#173, #174) | `ea35afe9…` | `FrPA9lUsSUJzRXqE64hMXPO4ZQBoX4z4` |
 | 5 | 25/12 11:06 | `ab0854c` | Nút bỏ món và nút đặt lại đơn (#177); chọn quán trong chat, có câu xin phép dùng vị trí (#181, #183, #184, #185, #187) | `4ea4f045…` | `3oqGVdeUwpLdCIYalKYLwj2JdLWUWlew` |
 | 6 | 25/12 12:39 | `76b0a22` | Web ghi rõ đây là khoá luận, không phải kênh của KFC (#191); ba hình món tự vẽ (#192). Bot không đổi | `5e7e0d6c…` | `rBYLKR0LKOfxllOvLaBat6CnlVyW7u99` |
+| 7 | 25/12 14:06 | `c44b058` | Trang quản trị ghi rõ đơn đã xoá thông tin khách hoặc địa chỉ giao hàng (#195). Bot và trang khách không đổi | `d3a4bf13…` | `4NBvYteb6Q9u45jkQi45Wcr49SvcgCPk` |
 
-- **Cả sáu lần:** quét gói không thấy secret, lệnh SSM Success, host báo `WhatsApp: configured`, `Telegram: configured` và đã đặt webhook. 16/16 phép kiểm HTTPS không gọi AI đạt: health, thực đơn, `/chat`, `/admin`, `/privacy`; API quản trị đòi đăng nhập; webhook Telegram từ chối yêu cầu thiếu hoặc sai mã bí mật và body 300 KB; webhook WhatsApp từ chối verify token sai.
+- **Cả bảy lần:** quét gói không thấy secret, lệnh SSM Success, host báo `WhatsApp: configured`, `Telegram: configured` và đã đặt webhook. 16/16 phép kiểm HTTPS không gọi AI đạt: health, thực đơn, `/chat`, `/admin`, `/privacy`; API quản trị đòi đăng nhập; webhook Telegram từ chối yêu cầu thiếu hoặc sai mã bí mật và body 300 KB; webhook WhatsApp từ chối verify token sai.
 - **Ở lần 2,** vài phép kiểm phải chạy lại vì mất kết nối từ máy của nhóm tới CloudFront, giống hiện tượng ngày 22/12 ở bảng trên.
 - **Ở lần 6,** nhóm mở thêm trang thật ở khổ máy tính và điện thoại: dải thông báo và ba hình mới hiện đúng, file hình trùng với `main`.
+- **Ở lần 7,** gói chỉ khác lần 6 ở hai file mã của trang quản trị (và file kê khai gói). Chưa ai mở trang quản trị trên AWS để xem nhãn mới.
+- **`main` có một thay đổi web chưa phát hành:** lời hướng dẫn khi mất kết nối lúc đặt đơn (#197, vào `main` ngày 26/12).
 - **Chọn quán chưa hiện trên bot AWS:** trên đó chưa nhập quán nào, nên bot bỏ qua bước này.
-- **`whatsapp-refresh` và `telegram-refresh` từ nay dùng gói lần 6,** SHA256 `5e7e0d6c2853c6b225d11c379a7957bf0b04675867199c5ed561b40d2e4d51bd`.
-- **Nếu phải quay lại bản trước:** gói lần 5, SHA256 `4ea4f0459c8a89b0d229099c7aabc3ffb9db14a04b0391a5965becef044a45e4`.
+- **`whatsapp-refresh` và `telegram-refresh` từ nay dùng gói lần 7,** SHA256 `d3a4bf132b272885ff5678ef737063c7f49e11ea3c7d7b2c053d424066555851`.
+- **Nếu phải quay lại bản trước:** gói lần 6, SHA256 `5e7e0d6c2853c6b225d11c379a7957bf0b04675867199c5ed561b40d2e4d51bd`.
 
 ### Thử bằng Telegram thật
 
@@ -73,7 +76,7 @@ Tin gửi từ tài khoản Telegram của người dùng tới bot trên AWS; r
 | 13:22 | **Chốt đơn**, giao hàng, tên, số điện thoại và địa chỉ giả, **Đặt đơn** | Đạt: đơn #2F79D321, 129.000 ₫ + phí giao 15.000 ₫ = 144.000 ₫ |
 | 13:24 | Chuyển đơn #2F79D321: `PREPARING`, `DELIVERING`, `COMPLETED` | Đạt: bot báo khách đủ ba tin |
 | 13:24–13:25 | "gặp nhân viên"; trong `/admin`, **Tiếp quản**, gửi một tin, **Trả lại AI**; rồi `/giohang` | Đạt: admin hiện "Khách gọi nhân viên", tin nhân viên tới Telegram, sau đó bot trả lời lại. Chưa thử khách nhắn trong lúc nhân viên đang giữ hội thoại |
-| Chiều 25/12 | "xóa dữ liệu", bấm xác nhận, khi mọi đơn đã hoàn tất | Đạt, đối chiếu trong `/admin`: hội thoại Telegram không còn; ba đơn Telegram mất tên khách nhưng giữ món và tiền; hai đơn của ngày 25/12 (đã mở chi tiết) không còn số điện thoại và địa chỉ; hội thoại WhatsApp và hai đơn web còn nguyên. Trang **Đơn hàng** ghi nhầm "Khách tự đến lấy" ở đơn giao hàng đã xoá địa chỉ, sửa ở PR #195 |
+| Chiều 25/12 | "xóa dữ liệu", bấm xác nhận, khi mọi đơn đã hoàn tất | Đạt, đối chiếu trong `/admin`: hội thoại Telegram không còn; ba đơn Telegram mất tên khách nhưng giữ món và tiền; hai đơn của ngày 25/12 (đã mở chi tiết) không còn số điện thoại và địa chỉ; hội thoại WhatsApp và hai đơn web còn nguyên. Trang **Đơn hàng** ghi nhầm "Khách tự đến lấy" ở đơn giao hàng đã xoá địa chỉ, sửa ở PR #195 (phát hành lần 7) |
 
 Mỗi câu chạy một lần, nên bảng này cho thấy lỗi đã gặp chứ không phải tỉ lệ đúng. Không có câu nào làm giỏ đổi trước khi khách bấm xác nhận.
 
