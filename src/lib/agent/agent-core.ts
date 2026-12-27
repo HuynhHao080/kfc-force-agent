@@ -23,7 +23,7 @@ import { normalizeVietnamese, MenuService } from "@/lib/services/menu-service";
 import { CartDomainError, CartService, type CartView } from "@/lib/services/cart-service";
 import { OrderService } from "@/lib/services/order-service";
 import { createRepositories } from "@/lib/db/repositories/repositories";
-import { MenuTool } from "@/lib/agent/tools/menu-tool";
+import { emptyMenuResult, MenuTool } from "@/lib/agent/tools/menu-tool";
 import { CartTool } from "@/lib/agent/tools/cart-tool";
 import { BedrockService } from "@/lib/aws/bedrock";
 import { LocalModelService } from "@/lib/ai/local-model";
@@ -1181,7 +1181,8 @@ async function executeAction(
     };
   }
 
-  if (!result.success) {
+  const notFound = mapping.tool === "menu" ? emptyMenuResult(result.error) : undefined;
+  if (!result.success && !notFound) {
     return {
       actionId: action.id,
       actionType: action.type,
@@ -1198,7 +1199,7 @@ async function executeAction(
     decision: "ALLOW",
     executed: true,
     reason: "Đã thực hiện thành công.",
-    data: result.data,
+    data: notFound ?? result.data,
   };
 }
 

@@ -159,11 +159,15 @@ type MenuToolOutput = {
 - **Get Bundle with Items**: Retrieves bundle and its component items
 
 ### Error Handling
-- **INVALID_INPUT**: Missing required parameters
+- **INVALID_INPUT**: Missing required parameters, or a parameter of the wrong type
 - **INVALID_OPERATION**: Unsupported operation
 - **MENU_ITEM_NOT_FOUND**: Item doesn't exist or is unavailable
 - **MENU_CATEGORY_NOT_FOUND**: Category doesn't exist or is inactive
 - **BUNDLE_NOT_FOUND**: Bundle doesn't exist or is unavailable
+
+Any other failure (for example an unreadable store) is reported as `TOOL_EXECUTION_FAILED`, the code shared by all tools.
+
+In chat, the three "not found" codes are a finished lookup with an empty result: `emptyMenuResult` in `menu-tool.ts` turns them into the answer the customer reads. The nine tools of the Haiku agent and `GET /api/menu` do not go through MenuTool and are not affected.
 
 ## API Layer
 

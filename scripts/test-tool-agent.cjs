@@ -3289,3 +3289,65 @@ test("126 a correct list under \"Bạn chọn được:\" reaches a chat custome
   assert.equal(model.calls.length, 2, "no rewrite was asked for");
   assert.match(result.reply.normalize("NFC"), /Bạn chọn được:[\s\S]*Cơm trắng/);
 });
+
+test("127 the menu tool reports the five documented error codes", async () => {
+  const { MenuTool } = require("../src/lib/agent/tools/menu-tool.ts");
+  const { MenuService } = require("../src/lib/services/menu-service.ts");
+  const { createMemoryRepositories } = require("../src/lib/db/repositories/implementations/mock-repository.ts");
+  const { menuRepository } = createMemoryRepositories();
+  const menu = new MenuTool(new MenuService(menuRepository));
+  const run = (input) => menu.execute(input, { userId: "u", sessionId: "s" });
+  const fails = async (code, input) => {
+    const result = await run(input);
+    assert.deepEqual([result.success, result.error?.code, result.data], [false, code, undefined], JSON.stringify(input));
+    assert.ok(result.error.message);
+  };
+
+  await fails("INVALID_OPERATION", { operation: "delete_item" });
+  await fails("INVALID_INPUT", {});
+  await fails("INVALID_INPUT", { operation: "search", query: 5 });
+  for (const operation of ["get_item", "get_options", "get_item_with_options"]) {
+    await fails("INVALID_INPUT", { operation });
+    await fails("MENU_ITEM_NOT_FOUND", { operation, itemId: "missing" });
+  }
+  for (const operation of ["get_bundle", "get_bundle_with_items"]) {
+    await fails("INVALID_INPUT", { operation });
+    await fails("BUNDLE_NOT_FOUND", { operation, bundleId: "missing" });
+  }
+  for (const operation of ["list_items", "search"])
+    await fails("MENU_CATEGORY_NOT_FOUND", { operation, categoryId: "missing" });
+
+  // A product, combo or category the shop turned off is not found either.
+  const [item] = await menuRepository.getAvailableMenuItems();
+  const [bundle] = (await menuRepository.getProductBundles()).filter((row) => row.isActive && row.isAvailable);
+  const [category] = await menuRepository.getActiveCategories();
+  for (const operation of ["get_item", "get_options", "get_item_with_options"])
+    assert.equal((await run({ operation, itemId: item.id })).success, true, operation);
+  for (const operation of ["get_bundle", "get_bundle_with_items"])
+    assert.equal((await run({ operation, bundleId: bundle.id })).success, true, operation);
+  assert.equal((await run({ operation: "list_items", categoryId: category.id })).success, true);
+  const off = (row) => async () => ({ ...row, isActive: false });
+  Object.assign(menuRepository, { getMenuItemById: off(item), getProductBundleById: off(bundle), getCategoryById: off(category) });
+  await fails("MENU_ITEM_NOT_FOUND", { operation: "get_item", itemId: item.id });
+  await fails("BUNDLE_NOT_FOUND", { operation: "get_bundle", bundleId: bundle.id });
+  await fails("MENU_CATEGORY_NOT_FOUND", { operation: "list_items", categoryId: category.id });
+
+  // A broken store is still a failure of the tool, never "not found".
+  menuRepository.getMenuItemById = async () => { throw new Error("disk"); };
+  await fails("TOOL_EXECUTION_FAILED", { operation: "get_item", itemId: item.id });
+});
+
+test("128 a product that is not found stays a finished lookup in chat", async () => {
+  const previous = services.llmProvider;
+  services.llmProvider = { generateResponse: async () => ({ success: true, response: {
+    intent: "GET_MENU_ITEM", message: "", requiresConfirmation: false,
+    actions: [{ id: "look", type: "GET_MENU_ITEM", parameters: { itemId: "missing" }, requiresConfirmation: false }],
+  } }) };
+  try {
+    const result = await services.chatService.processChat({ platform: "web", userId: user(), sessionId: "s", message: "xem chi tiết món số chín mươi" });
+    const [step] = result.execution;
+    assert.deepEqual([step.decision, step.executed, step.data.item], ["ALLOW", true, null]);
+    assert.match(result.reply.normalize("NFC"), /Món ăn không tồn tại hoặc không có sẵn\./);
+    assert.doesNotMatch(result.reply.normalize("NFC"), /Mình chưa thể thực hiện/);
+  } finally { services.llmProvider = previous; }
+});
