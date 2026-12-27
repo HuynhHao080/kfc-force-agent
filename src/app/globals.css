@@ -4759,9 +4759,18 @@ dialog::backdrop {
     font-size: 10px;
   }
 
+  /* Nút “Về tin mới nhất” lấy chỗ từ vùng tin nhắn để ô nhập đứng yên. */
+  .conversation-view .chat-window:has(> .conversation-cart):has(> .chat-log + button.text-button) {
+    --chat-jump-height: 40px;
+  }
+
+  .conversation-view .chat-window > .chat-log + button.text-button {
+    height: var(--chat-jump-height, auto);
+  }
+
   .storefront:not(.purchase-storefront) .conversation-view .chat-log {
     /* 48px: hai dòng của .thesis-notice, để ô nhập không bị đẩy xuống. */
-    height: clamp(280px, calc(52dvh - 48px), 500px);
+    height: calc(clamp(280px, 52dvh - 48px, 500px) - var(--chat-jump-height, 0px));
     min-height: 280px;
     padding: 14px;
     background: #f6f7f9;
@@ -4771,8 +4780,8 @@ dialog::backdrop {
      Khi chốt đơn, biểu mẫu thay giỏ nên giữ chiều cao hội thoại ban đầu. */
   .conversation-view .chat-window:has(> .conversation-cart) .chat-log {
     --chat-reserved: 476px;
-    min-height: 150px;
-    max-height: calc(100dvh - var(--chat-reserved) - env(safe-area-inset-bottom));
+    min-height: calc(150px - var(--chat-jump-height, 0px));
+    max-height: calc(100dvh - var(--chat-reserved) - env(safe-area-inset-bottom) - var(--chat-jump-height, 0px));
   }
 
   /* Khi chat cuộn tới cuối, ưu tiên đề xuất mới hơn các thẻ đơn đang xử lý. */
