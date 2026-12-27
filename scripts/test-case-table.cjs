@@ -3,9 +3,11 @@ require("./offline-network-guard.cjs");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { COLUMNS, QUOTA, checkTables, report } = require("./check-case-table.cjs");
+const { spawnSync } = require("node:child_process");
+const { COLUMNS, QUOTA, checkTables, report, datasetFile, earlierSentences } = require("./check-case-table.cjs");
 const { validateHardDataset, scoreHardTurn } = require("./hard-case-eval-core.cjs");
 
 const item = (name, onSale = true) => ({ name, isActive: onSale, isAvailable: onSale });
@@ -193,4 +195,54 @@ test("19 clearing the cart, and an empty cart after the button", () => {
   assert.deepEqual(problems, []);
   assert.deepEqual(dataset.cases[0].turns[0].expect.proposal, { lines: [{ action: "clear" }] });
   assert.equal(dataset.cases[0].turns[1].expect.cart, "empty");
+});
+
+test("20 the dataset file names the locked tables and has the line endings Git keeps", () => {
+  const result = run(twoTurns);
+  const text = datasetFile(result);
+  const saved = JSON.parse(text);
+  assert.deepEqual(saved.tables, { "bang.csv": result.files[0].sha256 });
+  assert.deepEqual(saved.cases, result.dataset.cases);
+  assert.deepEqual(validateHardDataset(saved, MENU), []);
+  assert.equal(text.includes("\r"), false);
+  assert.ok(text.endsWith("}\n"));
+});
+
+test("21 once the v10 dataset is in the repo, its own sentences are not 'old'", () => {
+  const say = (id, user) => ({ id, turns: [{ user }, { confirm: true }] });
+  assert.deepEqual(earlierSentences([{ cases: [say("HO-276", "câu cũ"), say("HC-01", "câu khác")] }, { cases: [say("HO-277", "câu v10"), say("HO-326", "câu v10 cuối")] }]),
+    ["câu cũ", "câu khác"]);
+});
+
+test("22 --json writes a complete set once, and nothing when the set is not ready", () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "kfc-table-json-"));
+  try {
+    let id = 277;
+    const rows = Object.entries(QUOTA).flatMap(([group, count]) => Array.from({ length: count }, () => {
+      const first = { ...good, id: `HO-${id}`, group, user: `câu bí mật số ${id++}` };
+      return group === "nhiều lượt" ? [first, { id: first.id, turn: "2", user: "thêm 1 pepsi lon", expect: "đề xuất", items: "thêm 1 x Pepsi (Lon)" }] : [first];
+    }).flat());
+    const csv = path.join(folder, "bang.csv"), out = path.join(folder, "v10.json");
+    const cli = (...args) => spawnSync(process.execPath, [path.join(__dirname, "check-case-table.cjs"), ...args], { encoding: "utf8" });
+
+    fs.writeFileSync(csv, table(rows.slice(1)));
+    assert.equal(cli("--final", "--json", out, csv).status, 1);
+    assert.equal(fs.existsSync(out), false);
+
+    fs.writeFileSync(csv, table(rows));
+    assert.equal(cli("--json", out, csv).status, 2, "--json needs --final");
+    assert.equal(cli("--final", csv, "--json").status, 2, "--json needs a file name");
+    assert.equal(fs.existsSync(out), false);
+
+    const written = cli("--final", "--json", out, csv);
+    assert.equal(written.status, 0, written.stdout + written.stderr);
+    assert.equal(JSON.parse(fs.readFileSync(out, "utf8")).cases.length, 50);
+    assert.doesNotMatch(written.stdout + written.stderr, /bí mật|burger|pepsi/i);
+
+    fs.writeFileSync(out, "đã có");
+    const again = cli("--final", "--json", out, csv);
+    assert.equal(again.status, 2);
+    assert.match(again.stderr, /đã có/);
+    assert.equal(fs.readFileSync(out, "utf8"), "đã có");
+  } finally { fs.rmSync(folder, { recursive: true, force: true }); }
 });
