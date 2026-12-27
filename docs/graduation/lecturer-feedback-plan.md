@@ -75,7 +75,7 @@ Quy tắc để kết quả khách quan:
 
 Hai cách bỏ từng lớp được tính lại từ chính các lượt chạy của hệ thống: chấm câu nháp đầu tiên của model thay cho câu đã qua kiểm, và coi mọi đề xuất như được ghi ngay vào giỏ. Cách này không gọi thêm model và so trên cùng một câu trả lời. Giới hạn: không đo được diễn biến của các lượt sau nếu khách nhận câu khác, nên chỉ tính theo từng lượt.
 
-- [ ] C2. Công cụ đo, hạn 02/01. Cần làm thêm, vì các script hiện có chưa hỗ trợ:
+- [x] C2. Công cụ đo, hạn 02/01, xong ở #201. Phần đã thêm:
   - ghi câu nháp đầu tiên trong báo cáo đo, không ghi vào log của bản chạy thật;
   - chạy bộ câu với chatbot theo từ khoá;
   - gộp nhiều báo cáo của cùng một bộ thành bảng trung bình và độ dao động.
@@ -130,9 +130,9 @@ Nếu cô yêu cầu cơ sở dữ liệu thật, nhóm họp lại ngay và c�
 
 - [x] D1. Thử tải: 1, 5, 10, 20 và 50 khách cùng xem món, sửa giỏ và đặt đơn. Ghi p50, p95, tỉ lệ lỗi, và kiểm không mất đơn, không trùng đơn. Lặp lại với kho đã có nhiều đơn, vì mỗi lần ghi phải viết lại cả file. Kết quả 27/12: [đo kho JSON](store-measurements.md).
 - [x] D2. Thử tắt tiến trình đột ngột trong lúc ghi, nhiều lần, rồi mở lại: file đọc được và đơn đã báo thành công vẫn còn. Phép thử này không thay cho mất điện; giới hạn đó phải ghi trong báo cáo. Kết quả 27/12: [đo kho JSON](store-measurements.md).
-- [ ] D3. Diễn tập sao lưu và khôi phục trên dữ liệu giả, ghi thời gian và lượng dữ liệu có thể mất.
+- [x] D3. Diễn tập sao lưu và khôi phục trên dữ liệu giả, ghi thời gian và lượng dữ liệu có thể mất. Kết quả 27/12: [đo kho JSON](store-measurements.md#sao-lưu-và-khôi-phục-d3).
 - [x] D4. Chương 3: sơ đồ quan hệ dữ liệu, lý do chọn JSON, và đường chuyển sang cơ sở dữ liệu khi chạy nhiều máy chủ.
-- [ ] D5. Bảng bảo mật: mỗi rủi ro một dòng, gồm lớp bảo vệ, test chứng minh và phần còn hở. Dùng OWASP Top 10 cho ứng dụng LLM làm danh sách đối chiếu. Ghi thẳng các giới hạn đã biết, như chưa có WAF.
+- [x] D5. Bảng bảo mật ([mục 4.15](report-implementation.md#415-bảo-mật)): mỗi rủi ro một dòng, gồm lớp bảo vệ, test chứng minh và phần còn hở. Dùng OWASP Top 10 cho ứng dụng LLM làm danh sách đối chiếu. Ghi thẳng các giới hạn đã biết, như chưa có WAF.
 
 Lỗi tìm thấy ở D1–D3 được ghi lại trước. Chỉ sửa khi làm mất đơn hoặc sai tiền, và phải có test tái hiện.
 

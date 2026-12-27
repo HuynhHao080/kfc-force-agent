@@ -133,6 +133,9 @@ Dùng khi bot Telegram không chạy được trong ngày bảo vệ. Quay trên
 1. Mở `/chat` trong một cửa sổ trình duyệt ẩn danh (phiên khách mới, giỏ trống) và `/admin` → **Bảng bếp** trong cửa sổ khác, đặt cạnh nhau.
 2. Trên `/admin`: huỷ các đơn thử cũ để bảng bếp sạch; tạo trước một mã giảm giá cho cảnh 9 (tab Khuyến mãi).
 3. Trần trên AWS là **40 lượt gọi model mỗi ngày**; một lần quay khoảng 25–40 lượt (dưới 0,3 USD), nên mỗi ngày quay được khoảng một lần. Muốn quay lại nhiều lần trong ngày thì báo agent nâng trần (phải phát hành lại, cần duyệt). Ghi chi phí vào bảng của kế hoạch.
+   **Từ bản phát hành có #215** (tới 27/12/2026 chưa lên AWS), chat web còn hai giới hạn:
+   - Web ngừng gọi AI khi cả hệ thống đã dùng 24 trong 40 lượt của ngày, nên **không đủ cho một lần quay**. Phải nâng trần trước ngày quay (cần duyệt).
+   - Mỗi khách tối đa 10 tin gõ trong 10 phút; bấm nút không tính. Kịch bản dưới gõ 9 tin, nên gõ lại hai tin là bị chặn. Khi đó chờ đủ 10 phút, hoặc mở cửa sổ ẩn danh mới (giỏ và hội thoại bắt đầu lại từ đầu).
 4. Chuẩn bị sẵn ảnh cho cảnh 10 (xem bên dưới).
    Từ bản phát hành có tab **Giám sát AI**: mở thêm `/admin` → **Giám sát AI** cạnh cửa sổ chat ở các cảnh 1 đến 6 để người xem thấy AI đề xuất, máy chủ kiểm tra và giỏ chỉ đổi khi khách bấm. Tab trống sau mỗi lần khởi động lại và khi chạy AI giả lập. Haiku thường làm đúng nên các cảnh này có thể không có lượt nào bị chặn; muốn cho thấy máy chủ chặn thì dùng [cảnh riêng](#cảnh-riêng-máy-chủ-chặn-ai) bên dưới.
 5. Không để lộ: mật khẩu admin, token, số tài khoản AWS, số điện thoại thật.
