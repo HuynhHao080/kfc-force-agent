@@ -4818,6 +4818,9 @@ dialog::backdrop {
     width: 40px;
     height: 40px;
     border-radius: 50%;
+  }
+
+  .storefront:not(.purchase-storefront) .conversation-view .chat-input button[type="submit"] {
     background: var(--red);
   }
 
