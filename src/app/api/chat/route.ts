@@ -4,6 +4,7 @@ import { chatRequestSchema } from "@/lib/validation/chat";
 import { services } from "@/lib/agent/agent-core";
 import { ApiError, customerApi, readJson } from "@/lib/server/api";
 import { invalidateProposal } from "@/lib/server/invalidate-proposal";
+import { consumeWebChatTurn } from "@/lib/server/web-chat-limit";
 export async function POST(request: Request) {
   return customerApi(request, async (userId) => {
     const body = await readJson(request);
@@ -15,6 +16,8 @@ export async function POST(request: Request) {
     });
     if (!parsed.success)
       throw new ApiError(400, parsed.error.issues[0].message);
+    // Buttons (confirm, picked item) are not counted: a customer who reached the limit can still finish.
+    if (!parsed.data.confirm && !parsed.data.selectedProduct) consumeWebChatTurn(userId);
     return NextResponse.json(
       await services.chatService.processChat(parsed.data),
     );

@@ -244,6 +244,53 @@ check("InvocationBudget: vượt limit thì ném lỗi", () => {
   }
 });
 
+// #212: web chat must not use up the AI calls that the messaging channels share.
+function withWebBudget({ provider = "bedrock", limit = 40, used = 0 }, run) {
+  const names = ["AI_PROVIDER", "BEDROCK_DAILY_REQUEST_LIMIT", "LOCAL_DATA_DIR", "PERSISTENCE_DRIVER", "BEDROCK_BUDGET_STORE"];
+  const saved = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "kfc-web-limit-"));
+  try {
+    delete process.env.PERSISTENCE_DRIVER;
+    delete process.env.BEDROCK_BUDGET_STORE;
+    Object.assign(process.env, { AI_PROVIDER: provider, BEDROCK_DAILY_REQUEST_LIMIT: String(limit), LOCAL_DATA_DIR: directory });
+    const setUsed = (count) => fs.writeFileSync(path.join(directory, "bedrock-usage.json"),
+      JSON.stringify({ day: new Date().toISOString().slice(0, 10), used: count }));
+    setUsed(used);
+    run(require("../src/lib/server/web-chat-limit.ts").consumeWebChatTurn, setUsed);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+    for (const name of names) if (saved[name] === undefined) delete process.env[name]; else process.env[name] = saved[name];
+  }
+}
+const blocked = (pattern) => (error) => error.code === "CHAT_LIMIT" && error.status === 429 && pattern.test(error.message);
+
+check("Web chat: the 11th message in 10 minutes is refused, then allowed again; other customers are not affected", () => withWebBudget({}, (consume) => {
+  const start = Date.parse("2026-12-28T03:00:00Z"), at = (minutes) => new Date(start + minutes * 60_000);
+  for (let i = 0; i < 10; i++) consume("web-a", at(0));
+  assert.throws(() => consume("web-a", at(9)), blocked(/ít phút/));
+  consume("web-b", at(9));
+  consume("web-a", at(11));
+}));
+
+check("Web chat: 40 messages a day for one customer, counted by the Vietnamese day", () => withWebBudget({}, (consume) => {
+  const start = Date.parse("2026-12-28T01:00:00Z"), at = (minutes) => new Date(start + minutes * 60_000);
+  for (let i = 0; i < 40; i++) consume("web-day", at(i * 5));
+  assert.throws(() => consume("web-day", at(300)), blocked(/Hôm nay/));
+  consume("web-day", new Date("2026-12-28T17:00:01Z"));
+}));
+
+check("Web chat: stops when 40% of the shared daily limit is left, also for a new cookie", () => withWebBudget({ used: 23 }, (consume, setUsed) => {
+  consume("web-c", new Date());
+  setUsed(24);
+  assert.throws(() => consume("web-c", new Date()), blocked(/chat trên web/));
+  assert.throws(() => consume("web-new-cookie", new Date()), blocked(/chat trên web/));
+}));
+
+check("Web chat: no limit with the mock AI; AI switched off keeps its own message", () => {
+  withWebBudget({ provider: "mock", used: 40 }, (consume) => { for (let i = 0; i < 60; i++) consume("web-mock", new Date()); });
+  withWebBudget({ limit: 0 }, (consume) => consume("web-off", new Date()));
+});
+
 check("Budget-only model responses preserve validated task metadata without transaction claims", async () => {
   const { BedrockLLMProvider } = require("../src/lib/agent/providers/bedrock-llm-provider.ts");
   const service = new BedrockService({ modelId: "global.anthropic.claude-haiku-5-5" }, {
