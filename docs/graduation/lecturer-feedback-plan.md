@@ -128,8 +128,8 @@ Phụ trách: Hào, VINO hỗ trợ. Hạn: 08/01. Chạy trên máy cá nhân b
 
 Nếu cô yêu cầu cơ sở dữ liệu thật, nhóm họp lại ngay và cắt việc khác; không làm chen vào kế hoạch này.
 
-- [ ] D1. Thử tải: 1, 5, 10, 20 và 50 khách cùng xem món, sửa giỏ và đặt đơn. Ghi p50, p95, tỉ lệ lỗi, và kiểm không mất đơn, không trùng đơn. Lặp lại với kho đã có nhiều đơn, vì mỗi lần ghi phải viết lại cả file.
-- [ ] D2. Thử tắt tiến trình đột ngột trong lúc ghi, nhiều lần, rồi mở lại: file đọc được và đơn đã báo thành công vẫn còn. Phép thử này không thay cho mất điện; giới hạn đó phải ghi trong báo cáo.
+- [x] D1. Thử tải: 1, 5, 10, 20 và 50 khách cùng xem món, sửa giỏ và đặt đơn. Ghi p50, p95, tỉ lệ lỗi, và kiểm không mất đơn, không trùng đơn. Lặp lại với kho đã có nhiều đơn, vì mỗi lần ghi phải viết lại cả file. Kết quả 27/12: [đo kho JSON](store-measurements.md).
+- [x] D2. Thử tắt tiến trình đột ngột trong lúc ghi, nhiều lần, rồi mở lại: file đọc được và đơn đã báo thành công vẫn còn. Phép thử này không thay cho mất điện; giới hạn đó phải ghi trong báo cáo. Kết quả 27/12: [đo kho JSON](store-measurements.md).
 - [ ] D3. Diễn tập sao lưu và khôi phục trên dữ liệu giả, ghi thời gian và lượng dữ liệu có thể mất.
 - [ ] D4. Chương 3: sơ đồ quan hệ dữ liệu, lý do chọn JSON, và đường chuyển sang cơ sở dữ liệu khi chạy nhiều máy chủ.
 - [ ] D5. Bảng bảo mật: mỗi rủi ro một dòng, gồm lớp bảo vệ, test chứng minh và phần còn hở. Dùng OWASP Top 10 cho ứng dụng LLM làm danh sách đối chiếu. Ghi thẳng các giới hạn đã biết, như chưa có WAF.
