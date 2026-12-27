@@ -43,7 +43,7 @@ Các đóng góp dưới đây là đóng góp **kỹ thuật** có bằng chứ
 
 ## 6.5 Giới hạn
 
-- **Một tiến trình:** dữ liệu JSON, khoá và hàng đợi của các kênh nhắn tin nằm trong bộ nhớ; chưa chạy nhiều bản song song, chưa thử tải.
+- **Một tiến trình:** dữ liệu JSON, khoá và hàng đợi của các kênh nhắn tin nằm trong bộ nhớ; chưa chạy nhiều bản song song. Đã [thử tải](store-measurements.md) trên laptop, chưa thử trên AWS; kho càng nhiều đơn thì ghi càng chậm.
 - **Bộ đánh giá nhỏ và do người làm đề tài viết;** mỗi ca chạy một lần nên chưa đo độ dao động giữa các lần chạy. Câu chưa phải câu của khách thật.
 - **Luật chỉ chặn những cách nói mà nó nhận ra:** mỗi lượt đo mới vẫn tìm thấy vài cách nói chưa xử lý (ví dụ "chỉ còn 70 nghìn" ở v8). Các đề xuất sai này vẫn phải chờ khách bấm xác nhận nên giỏ không đổi, nhưng khách nhận đề xuất chưa đúng ý.
 - **Prompt và luật lớn dần** theo các ca lỗi đã gặp; điểm trên các bộ đã dùng để sửa lạc quan hơn thực tế.
@@ -53,7 +53,7 @@ Các đóng góp dưới đây là đóng góp **kỹ thuật** có bằng chứ
 
 ## 6.6 Hướng phát triển
 
-- **Chạy nhiều tiến trình:** chuyển sang kho dữ liệu có giao dịch có điều kiện (adapter DynamoDB đã có) và hàng đợi ngoài (adapter SQS đã có); kèm nghiệm thu giao dịch tương đương bản hiện tại.
+- **Chạy nhiều tiến trình:** chuyển sang kho dữ liệu có giao dịch có điều kiện (adapter DynamoDB đã có) và hàng đợi ngoài (adapter SQS đã có); kèm nghiệm thu giao dịch tương đương bản hiện tại (các bước ở [mục 3.14](report-design.md#đường-chuyển-sang-cơ-sở-dữ-liệu)).
 - **Thử với người dùng thật** theo kịch bản 5 người đã soạn, dùng hội thoại thật (đã che thông tin) làm bộ câu đánh giá độc lập.
 - **Model local tốt hơn:** thử model lớn hơn (khoảng 7B) trên GPU mạnh hơn, hoặc viết prompt và ví dụ riêng cho model nhỏ, để giảm chi phí và giữ dữ liệu trên máy; bản 3B trên GTX 1650 mới đạt 25–43% ca ([mục 5.12](report-evaluation.md#512-so-sánh-với-model-chạy-trên-máy-e2)).
 - **Tinh chỉnh (fine-tune) một model nhỏ** từ hội thoại thật đã che thông tin, rồi đo trên bộ giữ riêng chưa dùng. Khoá luận chưa làm vì chưa có dữ liệu thật và không nằm trong đề cương; luật server và bước xác nhận vẫn giữ nguyên dù dùng model nào.

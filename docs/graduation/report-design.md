@@ -374,7 +374,7 @@ Hệ thống dùng hai loại khoá, cả hai đều nằm **trong bộ nhớ c�
 
 Thứ tự khoá luôn là khách trước, cổng cửa hàng sau (R-GATE-01), để tránh deadlock; không gọi model khi đang giữ cổng cửa hàng vì lượt gọi model có thể mất vài giây.
 
-Đây **không** phải giao dịch phân tán. Nếu chạy hai tiến trình trên cùng dữ liệu, hai khoá ở hai bộ nhớ khác nhau không thấy nhau và có thể ghi đè. Muốn chạy nhiều tiến trình cần kho dữ liệu có giao dịch hoặc điều kiện ghi (ví dụ DynamoDB `TransactWrite` với điều kiện revision) và hàng đợi ngoài (ví dụ SQS FIFO). Repo có adapter cho cả hai nhưng chưa nghiệm thu, nên được ghi là hướng mở rộng.
+Đây **không** phải giao dịch phân tán. Nếu chạy hai tiến trình trên cùng dữ liệu, hai khoá ở hai bộ nhớ khác nhau không thấy nhau và có thể ghi đè. Muốn chạy nhiều tiến trình cần kho dữ liệu có giao dịch hoặc điều kiện ghi (ví dụ DynamoDB `TransactWrite` với điều kiện revision) và hàng đợi ngoài (ví dụ SQS FIFO). Repo có adapter cho cả hai. Adapter DynamoDB mới được nghiệm thu một phần ([mục 3.14](#đường-chuyển-sang-cơ-sở-dữ-liệu)), nên cả hai được ghi là hướng mở rộng.
 
 ## 3.13 Kênh WhatsApp
 
@@ -410,24 +410,136 @@ Thiết kế kênh tuân theo các ràng buộc của Meta và quy tắc riêng 
 
 ## 3.14 Mô hình dữ liệu
 
+Kho dữ liệu có 27 nhóm bản ghi, chia cho bảy repository: tài khoản, người dùng, phiên chat, kênh nhắn tin, thực đơn, giỏ và đơn. Hai sơ đồ dưới đây vẽ các nhóm chính, chỉ ghi khoá và những trường quyết định nghiệp vụ. `PK` là khoá chính, `FK` là trường trỏ sang bản ghi khác.
+
+**Phần đặt món:**
+
 ```mermaid
 erDiagram
-  CUSTOMER_ACCOUNT ||--o{ AUTH_SESSION : owns
-  OWNER_IDENTITY ||--o| CUSTOMER_ACCOUNT : account_for
-  OWNER_IDENTITY ||--o{ CART : owns
-  OWNER_IDENTITY ||--o{ ORDER : places
+  CUSTOMER ||--o{ CART : owns
+  CUSTOMER ||--o{ ORDER : places
   MENU_CATEGORY ||--o{ MENU_ITEM : groups
   CART ||--o{ CART_ITEM : contains
   MENU_ITEM ||--o{ CART_ITEM : references
   CART ||--o| ORDER : checked_out_as
   ORDER ||--|{ ORDER_ITEM : snapshots
   ORDER ||--|{ ORDER_EVENT : records
-  OWNER_IDENTITY ||--o{ CHAT_SESSION : converses
-  CHAT_SESSION ||--o{ MESSAGE : stores
-  CHAT_SESSION ||--o| CONVERSATION_CONTEXT : keeps
+  STORE |o--o{ ORDER : copied_into
+  PROMOTION |o--o{ ORDER : copied_into
+  CART {
+    string id PK
+    string userId FK
+    string status
+    int total
+    string revision
+  }
+  CART_ITEM {
+    string id PK
+    string cartId FK
+    string menuItemId FK
+    int unitPrice
+    int quantity
+  }
+  MENU_ITEM {
+    string id PK
+    string categoryId FK
+    int price
+    boolean isAvailable
+  }
+  ORDER {
+    string id PK
+    string userId FK
+    string cartId FK
+    string status
+    int total
+    json store
+    json promotion
+  }
+  ORDER_ITEM {
+    string id PK
+    string orderId FK
+    string nameSnapshot
+    int unitPrice
+    int quantity
+  }
+  ORDER_EVENT {
+    string id PK
+    string orderId FK
+    string type
+    string createdAt
+  }
+  STORE {
+    string id PK
+    string name
+    string revision
+  }
+  PROMOTION {
+    string code PK
+    string discountType
+    string revision
+  }
 ```
 
-Đây là mô hình khái niệm, không có nghĩa dữ liệu nằm trong cơ sở dữ liệu quan hệ. `OWNER_IDENTITY` là chủ thể logic (khách vãng lai, khách có tài khoản, khách WhatsApp `wa_…` hoặc khách Telegram `tg_…`). `ORDER_ITEM` lưu tên và giá tại lúc đặt. Đề xuất chờ xác nhận nằm trong `CONVERSATION_CONTEXT`.
+**Phần hội thoại:**
+
+```mermaid
+erDiagram
+  CUSTOMER ||--o| CUSTOMER_ACCOUNT : account_for
+  CUSTOMER_ACCOUNT ||--o{ AUTH_SESSION : owns
+  CUSTOMER ||--o{ CHAT_SESSION : converses
+  CHAT_SESSION ||--o{ MESSAGE : stores
+  CHAT_SESSION ||--o| CONVERSATION_CONTEXT : keeps
+  CUSTOMER ||--o| CHANNEL_CONVERSATION : chats_through
+  CUSTOMER ||--o{ COMPLIANCE_EVENT : logged_for
+  CUSTOMER_ACCOUNT {
+    string id PK
+    string email
+    string passwordHash
+  }
+  AUTH_SESSION {
+    string id PK
+    string accountId FK
+    int expires
+  }
+  CHAT_SESSION {
+    string id PK
+    string userId FK
+    string platform
+    string status
+  }
+  MESSAGE {
+    string id PK
+    string sessionId FK
+    string role
+    string content
+  }
+  CONVERSATION_CONTEXT {
+    string sessionId PK
+    json context
+    string updatedAt
+  }
+  CHANNEL_CONVERSATION {
+    string channel PK
+    string customerId PK
+    string mode
+    json checkout
+    string revision
+  }
+  COMPLIANCE_EVENT {
+    string id PK
+    string customerId FK
+    string type
+    string at
+  }
+```
+
+Cách đọc hai sơ đồ:
+
+- **`CUSTOMER` là chủ thể logic, không phải một bảng.** Đó là mã của khách vãng lai, khách có tài khoản, khách WhatsApp (`wa_…`) hoặc khách Telegram (`tg_…`).
+- **Mỗi giỏ thành nhiều nhất một đơn.** Đặt đơn chỉ thành công khi giỏ còn `ACTIVE` và `revision` chưa đổi.
+- **Đơn giữ bản chụp.** `ORDER_ITEM` lưu tên và giá lúc đặt; `ORDER.store` và `ORDER.promotion` là bản sao thông tin quán và mã giảm giá. Sau này đổi giá hay đổi quán thì đơn cũ không đổi.
+- **Đề xuất chờ xác nhận** nằm trong `CONVERSATION_CONTEXT`, không nằm trong giỏ.
+- **Khoá ngoại do code kiểm, không do kho dữ liệu kiểm.** File JSON không có ràng buộc như cơ sở dữ liệu quan hệ.
 
 | Nhóm | Thuộc tính chính | Vai trò |
 |---|---|---|
@@ -439,6 +551,46 @@ erDiagram
 | Trace mỗi lượt | kênh, phiên bản prompt, model, phiên bản từ vựng, luật đã chặn | Truy vết; không chứa nội dung tin hay số điện thoại |
 
 Từ điển đầy đủ ở [data-dictionary.md](../data-dictionary.md).
+
+### Vì sao lưu bằng JSON
+
+Đề tài nghiên cứu cách agent đặt món an toàn, và bản demo chạy một tiến trình trên một máy chủ. Bảng dưới so các lựa chọn theo nhu cầu đó.
+
+| Lựa chọn | Được | Mất | Phù hợp khi |
+|---|---|---|---|
+| **File JSON (đang dùng)** | Không cài thêm dịch vụ; test chạy với kho riêng, không cần mạng; sao lưu là chép một file | Mỗi lần ghi viết lại cả file; một tiến trình; không có ràng buộc và truy vấn | Demo, vài trăm đơn |
+| **SQLite** | Vẫn là một file, có giao dịch, ràng buộc và chỉ mục; chỉ ghi phần thay đổi | Phải viết adapter và chuyển dữ liệu; mỗi lúc chỉ một tiến trình ghi | Một máy chủ, nhiều đơn |
+| **PostgreSQL** | Giao dịch, ràng buộc, truy vấn báo cáo; nhiều máy chủ cùng dùng | Thêm một dịch vụ phải vận hành, sao lưu và trả phí | Chuỗi cửa hàng thật |
+| **DynamoDB** | Ghi có điều kiện, nhiều máy chủ, không quản lý máy; repo đã có adapter | Truy vấn phải thiết kế trước; khó làm báo cáo tuỳ ý | Tải lớn trên AWS |
+
+JSON đủ cho phạm vi demo, nhưng không phải lựa chọn tốt nhất về kỹ thuật lưu trữ: SQLite cũng chạy bằng một file mà có thêm giao dịch và ràng buộc. Nhóm giữ JSON vì phần đặt đơn đã được kiểm thử kỹ trên kho này, còn đổi kho sát ngày bảo vệ có thể gây lỗi ở đúng phần quan trọng nhất.
+
+**Kho JSON bảo đảm được gì:**
+
+| Tính chất | Cách làm | Giới hạn |
+|---|---|---|
+| Ghi trọn vẹn | Đơn, dòng hàng, sự kiện và trạng thái giỏ được ghi trong một lần (`completeCheckout`). Ghi lỗi thì dữ liệu trong bộ nhớ trở về như cũ | Hai lần gọi repository là hai lần ghi riêng |
+| Nhất quán | Code kiểm `revision`, trạng thái và chủ sở hữu trước khi ghi | Kho không tự kiểm |
+| Tách biệt | Khoá theo khách, cổng cửa hàng và khoá ghi file | Chỉ đúng trong một tiến trình |
+| Bền vững | Ghi file tạm rồi đổi tên, nên file chính không bị ghi dở | Không gọi `fsync`; chưa chứng minh được khi mất điện |
+
+Kết quả đo ngày 27/12/2026 trên laptop ([chi tiết](store-measurements.md)):
+
+- **Tắt đột ngột 65 lần:** không mất đơn đã xác nhận, không trùng đơn, không hỏng file. Hai lần không tính là đạt vì không có đơn nào được đặt trước lúc tắt.
+- **Thử tải:** 630 đơn trong 15 trường hợp đều đủ và đúng tiền.
+- **Tốc độ giảm khi kho lớn:** với 50 khách cùng lúc, một nửa số lượt đặt đơn xong trong 0,7 giây khi kho trống, và 3,2 giây khi đã có 2.000 đơn.
+
+### Đường chuyển sang cơ sở dữ liệu
+
+Cần chuyển khi có một trong ba dấu hiệu: phải chạy nhiều máy chủ, kho lên tới hàng nghìn đơn, hoặc cần báo cáo trên toàn bộ lịch sử. Các service chỉ gọi interface repository, nên phần đổi nằm ở lớp lưu trữ, khoá và hàng đợi:
+
+1. **Chọn kho và viết adapter** theo bảy interface repository. Với DynamoDB, adapter đã có.
+2. **Thay khoá trong bộ nhớ bằng ghi có điều kiện.** Các lệnh ghi giỏ, đơn và hội thoại đã mang `revision` hoặc trạng thái mong đợi. Riêng cổng `SHOP_ORDER_GATE` cần cách thay thế, ví dụ kiểm phiên bản quán và giá ngay trong giao dịch đặt đơn.
+3. **Đưa hàng đợi tin nhắn ra ngoài,** ví dụ SQS FIFO, để tin của một khách vẫn được xử lý theo thứ tự.
+4. **Chuyển dữ liệu** từ `store.json` khi máy chủ đã dừng, rồi so số bản ghi và tổng tiền hai bên.
+5. **Nghiệm thu lại** bằng các test đặt trùng, sửa giỏ đồng thời và tắt đột ngột, lần này với hai tiến trình.
+
+Adapter DynamoDB đã qua 7/7 test ngày 17/11/2026, cả trên DynamoDB Local lẫn bảng thật: chat, sửa giỏ đồng thời, đặt đơn không trùng và bộ đếm lượt gọi AI ([kết quả](../dynamodb-acceptance.md)). Bảy test đó chưa gồm hội thoại Telegram, chọn quán, trang quản trị và xoá dữ liệu, nên chưa thể coi là thay được kho đang chạy.
 
 ## 3.15 Đường đi khi lỗi
 
@@ -462,7 +614,7 @@ Từ điển đầy đủ ở [data-dictionary.md](../data-dictionary.md).
 |---|---|---|
 | Model chỉ đề xuất, khách xác nhận bằng nút | Không có giỏ đổi hay đơn tạo khi khách chưa đồng ý (chương 5: 0 so với 16/29 lượt ở baseline) | Thêm một bước bấm; chậm hơn khoảng 3 lần |
 | Ứng dụng nhiều lớp, một tiến trình | Dễ kiểm chứng, chi phí thấp | Không chạy nhiều bản song song |
-| Dữ liệu JSON cục bộ | Không cần cơ sở dữ liệu, dễ sao lưu | Chi phí ghi tăng theo dữ liệu; một tiến trình |
+| Dữ liệu JSON cục bộ (so sánh ở mục 3.14) | Không cần cơ sở dữ liệu, dễ sao lưu | Chi phí ghi tăng theo dữ liệu; một tiến trình |
 | Model giả mặc định khi test | Test tái lập, miễn phí | Phải đo riêng với model thật (chương 5) |
 | Luật viết bằng code, có mã và test | Truy được luật nào chặn, đổi luật có test bảo vệ | Luật chỉ chặn được cách nói nó nhận ra |
 | Một bảng từ vựng có phiên bản | Không có định nghĩa trùng ở nhiều nơi | Thêm cách nói mới phải sửa bảng và chạy lại test |
