@@ -50,15 +50,15 @@ Health chỉ cho biết provider, nên model, phiên bản và hạn mức cần
 ## Đối chiếu cùng Vĩ
 
 Lượt Haiku ngày 22/12 chạy qua API trên bản `a59c17f`. Bản đối chiếu cho buổi diễn tập lấy từ
-[hồ sơ phát hành lần 6](https://github.com/HuynhHao080/kfc-force-agent/blob/9880ca59db3ca8615ef798543524145d96e9e3da/docs/graduation/aws-readiness.md?plain=1#L29-L46), ngày 25/12/2026 lúc 12:39 (giờ Việt Nam).
-Đối chiếu commit và S3 VersionId ở dòng số 6 của bảng với SHA-256 đầy đủ bên dưới bảng.
+[hồ sơ phát hành lần 7](https://github.com/HuynhHao080/kfc-force-agent/blob/46c1253fbcb8f9428a7501043a1d93b6f729d153/docs/graduation/aws-readiness.md?plain=1#L29-L49), ngày 25/12/2026 lúc 14:06 (giờ Việt Nam).
+Đọc commit và S3 VersionId ở dòng số 7 của bảng. SHA-256 đầy đủ nằm ở dòng ghi gói lần 7 dùng cho `whatsapp-refresh` và `telegram-refresh`.
 Web và Telegram dùng chung gói. Vĩ vẫn cần xác nhận gói và image thực tế trên host.
 
 | Thông tin trong hồ sơ ngày 25/12 | Giá trị |
 | --- | --- |
-| Commit Git | `76b0a22` |
-| SHA-256 gói | `5e7e0d6c2853c6b225d11c379a7957bf0b04675867199c5ed561b40d2e4d51bd` |
-| S3 VersionId | `rBYLKR0LKOfxllOvLaBat6CnlVyW7u99` |
+| Commit Git | `c44b058` |
+| SHA-256 gói | `d3a4bf132b272885ff5678ef737063c7f49e11ea3c7d7b2c053d424066555851` |
+| S3 VersionId | `4NBvYteb6Q9u45jkQi45Wcr49SvcgCPk` |
 | Đích | `kfc-graduation-pilot`, tài khoản đuôi `0407`, vùng `ap-southeast-1` |
 
 1. Vĩ kiểm tra hồ sơ của lần phát hành gần nhất. Nếu có bản mới, dùng **commit, SHA-256 đầy đủ và S3 VersionId của cùng lần phát hành**.
@@ -124,7 +124,7 @@ Ghi kèm commit Git và S3 VersionId từ **cùng hồ sơ phát hành**. Kết 
 còn commit và VersionId được đối chiếu với hồ sơ.
 
 3. Chốt với Vĩ số lượt còn lại trong ngày UTC và phạm vi cho buổi thử. Ca đề xuất dùng một phiên khách,
-   một tin đổi món và tối đa bốn lượt gọi model ở bản `76b0a22`. Dừng nếu SHA hoặc model lệch, chưa có lượt được duyệt,
+   một tin đổi món và tối đa bốn lượt gọi model trên bản vừa đối chiếu. Dừng nếu SHA hoặc model lệch, chưa có lượt được duyệt,
    hoặc Vĩ chưa mở phiên bảng bếp. Ghi model và số lượt thật từ log sau khi thử.
 
 Hồ sơ đã ghi thông tin gói. Nhóm còn chờ Vĩ kiểm trực tiếp trên host và thử ca HO-222 trên giao diện web.
