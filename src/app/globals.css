@@ -4768,9 +4768,14 @@ dialog::backdrop {
     height: var(--chat-jump-height, auto);
   }
 
+  /* Chừa hai dòng cho trạng thái nghe hoặc hướng dẫn cấp quyền micro. */
+  .conversation-view .chat-window:has(> .voice-status) {
+    --chat-voice-space: 36px;
+  }
+
   .storefront:not(.purchase-storefront) .conversation-view .chat-log {
     /* 48px: hai dòng của .thesis-notice, để ô nhập không bị đẩy xuống. */
-    height: calc(clamp(280px, 52dvh - 48px, 500px) - var(--chat-jump-height, 0px));
+    height: calc(clamp(280px, 52dvh - 48px, 500px) - var(--chat-log-offset, 0px));
     min-height: 280px;
     padding: 14px;
     background: #f6f7f9;
@@ -4780,8 +4785,9 @@ dialog::backdrop {
      Khi chốt đơn, biểu mẫu thay giỏ nên giữ chiều cao hội thoại ban đầu. */
   .conversation-view .chat-window:has(> .conversation-cart) .chat-log {
     --chat-reserved: 476px;
-    min-height: calc(150px - var(--chat-jump-height, 0px));
-    max-height: calc(100dvh - var(--chat-reserved) - env(safe-area-inset-bottom) - var(--chat-jump-height, 0px));
+    --chat-log-offset: calc(var(--chat-jump-height, 0px) + var(--chat-voice-space, 0px));
+    min-height: calc(150px - var(--chat-log-offset));
+    max-height: calc(100dvh - var(--chat-reserved) - env(safe-area-inset-bottom) - var(--chat-log-offset));
   }
 
   /* Khi chat cuộn tới cuối, ưu tiên đề xuất mới hơn các thẻ đơn đang xử lý. */
