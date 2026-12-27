@@ -283,7 +283,7 @@ Mục này đối chiếu hệ thống với danh sách OWASP Top 10 cho ứng d
 | LLM03 Trao quyền quá mức | 9 công cụ, không công cụ nào ghi giỏ hay tạo đơn; khách phải bấm nút còn hạn | Luật R-CART-01 đến R-CART-03; `test-tool-agent.cjs`: test 105, 106 | Khách bấm nhầm mà không đọc thì giỏ vẫn đổi; khách sửa lại được |
 | LLM04 Chuỗi cung ứng | `package-lock.json` và `npm ci`; CI chạy `npm audit`; GitHub Actions ghim theo mã commit | `npm audit --omit=dev` ngày 27/12/2026: 0 lỗ hổng đã biết | Ảnh Docker `node` và `nginx` chưa ghim theo mã băm |
 | LLM05 Đầu độc dữ liệu, model | Không huấn luyện hay tinh chỉnh; thực đơn lấy từ snapshot trong repo; chỉ admin sửa được món, có nhật ký | `smoke-chat.cjs`: "catalog audit is staff-only…" | Tên và mô tả món được đưa cho model, nên ai chiếm được tài khoản admin có thể chèn lệnh qua đó |
-| LLM06 Tiêu thụ không giới hạn | Tối đa 4 lần gọi model mỗi tin; trần 40 lượt gọi model mỗi ngày cho cả hệ thống trên AWS; Telegram và WhatsApp giới hạn 10 lượt/10 phút và 40 lượt/ngày mỗi khách | `test-bedrock-guardrails.cjs`; `test-compliance.cjs`: `C-SEC-8` | **Chat web không giới hạn theo khách:** một người nhắn 10–40 tin là có thể dùng hết 40 lượt gọi, làm cả Telegram ngừng trả lời bằng AI trong ngày đó. Tiền vẫn bị chặn ở trần |
+| LLM06 Tiêu thụ không giới hạn | Tối đa 4 lần gọi model mỗi tin; trần 40 lượt gọi model mỗi ngày cho cả hệ thống trên AWS; mỗi khách tối đa 10 lượt/10 phút và 40 lượt/ngày trên Telegram, WhatsApp và chat web; chat web ngừng gọi AI khi trần chung còn 40%, để dành lượt cho kênh nhắn tin | `test-bedrock-guardrails.cjs`: 4 ca "Web chat"; `test-compliance.cjs`: `C-SEC-8` | **Giới hạn của chat web chưa phát hành lên AWS.** Khi có, một người đổi cookie vẫn dùng hết được phần của web, nhưng không đụng tới phần dành cho Telegram; nhiều tin gửi cùng lúc có thể vượt mốc vài lượt |
 | LLM07 Thông tin sai | Câu trả lời bị đối chiếu với dữ liệu công cụ trước khi gửi (R-REPLY-01 đến R-REPLY-04) | `test-tool-agent.cjs`: test 03, 116, 119 | Luật chỉ bắt được những cách nói nó nhận ra |
 | LLM08 Lộ ngữ cảnh ẩn | Chặn câu chép lại hướng dẫn nội bộ (R-REPLY-07); prompt không chứa khoá hay dữ liệu khách khác | `test-tool-agent.cjs`: test 109 | Bộ thử phá từng làm lộ một đoạn prompt (HO-274); bản sửa mới thử với model giả |
 | LLM09 Vector và embedding | Không áp dụng: hệ thống tra thực đơn bằng từ khoá, không dùng kho vector | Không có thư viện vector trong `package.json` | Xét lại nếu sau này thêm RAG |
@@ -307,7 +307,7 @@ Mục này đối chiếu hệ thống với danh sách OWASP Top 10 cho ứng d
 
 Các chỗ hở trên chấp nhận được với bản demo dùng đơn giả. Muốn phục vụ khách thật thì làm theo thứ tự:
 
-1. **Giới hạn lượt chat web** theo khách và theo địa chỉ mạng. Chỉ đếm theo cookie thì khách xoá cookie là lách được.
+1. **Giới hạn lượt chat web theo địa chỉ mạng.** Mã hiện chỉ đếm theo cookie và theo trần chung, nên một người vẫn có thể làm mọi khách web khác hết lượt trong ngày.
 2. **Mã hoá đoạn CloudFront tới máy chủ,** thêm WAF và cảnh báo chi phí.
 3. **Tài khoản admin riêng cho từng người,** có phân quyền và xác thực hai bước.
 4. **Lệnh xoá và thời hạn lưu cho chat web,** giống hai kênh nhắn tin.

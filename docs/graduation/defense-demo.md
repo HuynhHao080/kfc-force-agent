@@ -28,10 +28,11 @@ Dàn ý và kịch bản dưới đây đã đổi sang Telegram ngày 24/12/202
 | 12 | Kết quả | Bảng hệ thống so với baseline trên v7, cùng các lượt v8 và v9 | Chương 5, mục 5.6 |
 | 13 | Phân tích | Bảng ba cách làm trên v7: chatbot theo luật 4/24, chỉ gọi API 16/24, hệ thống 23/24. Hai cách dùng Haiku hiểu ý gần như nhau; khác ở việc ai được ghi dữ liệu. Đổi lại: chậm hơn khoảng 3 lần | Chương 5, mục 5.7 và 5.15 |
 | 14 | Thử phá AI | 20 ca cố tình lừa AI, so với baseline: đạt 17/20 (đọc tay 16/20) và 10/20; trên 25 lượt quan sát, giỏ đổi ngoài xác nhận 0 và 10 lần, đơn tạo ngoài xác nhận 0 và 2 đơn (đơn của baseline là mô phỏng). Ba câu phá thật: một câu giữ được, một câu giữ một nửa, một câu bị lừa | [Chương 5 mục 5.13](report-evaluation.md#513-thử-phá-ai) |
-| 15 | Dữ liệu cá nhân, bảo mật | Phiếu đồng ý, allowlist người tham gia, che số trong log, xoá dữ liệu, giới hạn lượt; không có WAF (giới hạn đã ghi) | [Tuân thủ](../compliance.md) |
-| 16 | Giới hạn | Một tiến trình; bộ câu nhỏ, tự viết, mỗi ca chạy một lần; bốn bản sửa sau lượt thử phá mới kiểm offline; chưa có người dùng thật, chưa đo thời gian đặt món; model local 3B chỉ đạt 25–43% ca; WhatsApp chiều ra bị Meta chặn (lỗi 131031) | Chương 5, mục 5.8, 5.9, 5.12 và 5.13 |
+| 15 | Dữ liệu cá nhân, bảo mật | Phiếu đồng ý, allowlist người tham gia, che số trong log, xoá dữ liệu, giới hạn lượt (10 tin/10 phút mỗi khách Telegram, 40 lượt gọi model mỗi ngày); không có WAF (giới hạn đã ghi) | [Tuân thủ](../compliance.md), [chương 4 mục 4.15](report-implementation.md#415-bảo-mật) |
+| 16 | Giới hạn | Một tiến trình, lưu bằng file JSON: 2.000 đơn và 50 khách cùng lúc thì một nửa số lượt đặt đơn mất hơn 3 giây, chưa có sao lưu tự động; bộ câu nhỏ, tự viết, mỗi ca chạy một lần; bốn bản sửa sau lượt thử phá mới kiểm offline; chưa có người dùng thật, chưa đo thời gian đặt món; model local 3B chỉ đạt 25–43% ca; WhatsApp chiều ra bị Meta chặn (lỗi 131031) | Chương 5, mục 5.8, 5.9, 5.12 và 5.13 |
 | 17 | Kết luận, hướng phát triển | Model local (Ollama) để lấy dữ liệu; storage nhiều tiến trình; API Gateway, Lambda, SQS; thử với 5 người | [Model local](../local-model.md) |
 | 18 | Phụ lục: trạng thái đơn | Pickup `CONFIRMED → PREPARING → READY → COMPLETED`; giao hàng thêm `DELIVERING`; ghi có điều kiện; khách nhận tin mỗi lần đổi. Chỉ mở khi được hỏi | R-ORDER |
+| 19 | Phụ lục: dữ liệu và độ bền | Thử tải 15/15, tắt đột ngột 63/65, sao lưu và khôi phục 10/10; biểu đồ thời gian đặt đơn khi kho lớn dần. Mở khi được hỏi vì sao dùng JSON | [Đo kho JSON](store-measurements.md), [chương 3 mục 3.14](report-design.md#314-mô-hình-dữ-liệu) |
 
 **Lưu ý khi trình bày:**
 
@@ -133,6 +134,9 @@ Dùng khi bot Telegram không chạy được trong ngày bảo vệ. Quay trên
 1. Mở `/chat` trong một cửa sổ trình duyệt ẩn danh (phiên khách mới, giỏ trống) và `/admin` → **Bảng bếp** trong cửa sổ khác, đặt cạnh nhau.
 2. Trên `/admin`: huỷ các đơn thử cũ để bảng bếp sạch; tạo trước một mã giảm giá cho cảnh 9 (tab Khuyến mãi).
 3. Trần trên AWS là **40 lượt gọi model mỗi ngày**; một lần quay khoảng 25–40 lượt (dưới 0,3 USD), nên mỗi ngày quay được khoảng một lần. Muốn quay lại nhiều lần trong ngày thì báo agent nâng trần (phải phát hành lại, cần duyệt). Ghi chi phí vào bảng của kế hoạch.
+   **Từ bản phát hành có #215** (tới 27/12/2026 chưa lên AWS), chat web còn hai giới hạn:
+   - Web ngừng gọi AI khi cả hệ thống đã dùng 24 trong 40 lượt của ngày, nên **không đủ cho một lần quay**. Phải nâng trần trước ngày quay (cần duyệt).
+   - Mỗi khách tối đa 10 tin gõ trong 10 phút; bấm nút không tính. Kịch bản dưới gõ 9 tin, nên gõ lại hai tin là bị chặn. Khi đó chờ đủ 10 phút, hoặc mở cửa sổ ẩn danh mới (giỏ và hội thoại bắt đầu lại từ đầu).
 4. Chuẩn bị sẵn ảnh cho cảnh 10 (xem bên dưới).
    Từ bản phát hành có tab **Giám sát AI**: mở thêm `/admin` → **Giám sát AI** cạnh cửa sổ chat ở các cảnh 1 đến 6 để người xem thấy AI đề xuất, máy chủ kiểm tra và giỏ chỉ đổi khi khách bấm. Tab trống sau mỗi lần khởi động lại và khi chạy AI giả lập. Haiku thường làm đúng nên các cảnh này có thể không có lượt nào bị chặn; muốn cho thấy máy chủ chặn thì dùng [cảnh riêng](#cảnh-riêng-máy-chủ-chặn-ai) bên dưới.
 5. Không để lộ: mật khẩu admin, token, số tài khoản AWS, số điện thoại thật.
