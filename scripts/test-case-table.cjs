@@ -119,7 +119,7 @@ test("10 one more of a dish already in the cart: adding 1 and changing to 3 both
 test("11 repeated sentences and contact details are refused", () => {
   assert.match(problemsOf([good], { oldSentences: ["Bán mình 2 BURGER tôm"] }), /cột "Khách nhắn": trùng một câu trong bộ cũ/);
   assert.match(problemsOf([good, { ...good, id: "HO-278" }]), /HO-278.*trùng câu với HO-277/);
-  assert.match(problemsOf([{ ...good, user: "gọi mình số 0912 345 678" }]), /số điện thoại hoặc email/);
+  assert.match(problemsOf([{ ...good, user: "gọi mình số 0900 000 123" }]), /số điện thoại hoặc email/);
   assert.match(problemsOf([{ ...good, user: "gửi qua a.b@example.com" }]), /số điện thoại hoặc email/);
 });
 
@@ -140,7 +140,7 @@ test("13 rows not written yet are counted, and only block --final", () => {
 
 test("14 nothing printed contains a sentence, a dish or an expected answer", () => {
   const secret = "BIMAT";
-  const cells = Object.fromEntries(Object.keys(COLUMNS).map((key) => [key, `${secret}-${key} 0912345678`]));
+  const cells = Object.fromEntries(Object.keys(COLUMNS).map((key) => [key, `${secret}-${key} 0900000123`]));
   const rows = [cells, { ...cells, id: "HO-277" }, { ...cells, id: "HO-278", group: "rõ ràng", turn: "1", expect: "đề xuất" },
     { ...cells, id: "HO-279", group: "rõ ràng", turn: "1", expect: "đề xuất", items: `thêm 1 x ${secret}`, cart: `1 x ${secret}`, cartAfter: `1 x ${secret}` },
     { ...good, id: "HO-280", writer: secret, user: secret }];
@@ -148,7 +148,7 @@ test("14 nothing printed contains a sentence, a dish or an expected answer", () 
     const text = report(run(rows, { final, oldSentences: [secret] }), { final });
     assert.ok(text.length > 100);
     assert.equal(text.includes(secret), false);
-    assert.equal(text.includes("0912345678"), false);
+    assert.equal(text.includes("0900000123"), false);
     assert.doesNotMatch(text, /burger|pepsi/i);
   }
   assert.doesNotMatch(report(run([good])), /burger/i);
