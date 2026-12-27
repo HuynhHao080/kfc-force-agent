@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- Standalone Node HTTP integration test. */
 const { spawn } = require("node:child_process");
 const path = require("node:path");
-const { mkdtempSync } = require("node:fs");
+const { mkdirSync, mkdtempSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const assert = require("node:assert/strict");
 const { once } = require("node:events");
@@ -3097,10 +3097,9 @@ async function main() {
         ).data;
         assert.deepEqual(recovered.products, report.products);
         assert.equal(recovered.net, report.net);
-        require("node:fs").writeFileSync(
-          path.resolve("output/verification/sales-report-demo.json"),
-          JSON.stringify(recovered, null, 2) + "\n",
-        );
+        const reportPath = path.resolve("output/verification/sales-report-demo.json");
+        mkdirSync(path.dirname(reportPath), { recursive: true });
+        writeFileSync(reportPath, JSON.stringify(recovered, null, 2) + "\n");
       },
     );
     let cancellationOwner, cancellationOrder, cancellationStaff;
