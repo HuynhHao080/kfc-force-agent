@@ -1,0 +1,196 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- Offline tests for the v10 case table checker (scripts/check-case-table.cjs). No model, no network. */
+require("./offline-network-guard.cjs");
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const { COLUMNS, QUOTA, checkTables, report } = require("./check-case-table.cjs");
+const { validateHardDataset, scoreHardTurn } = require("./hard-case-eval-core.cjs");
+
+const item = (name, onSale = true) => ({ name, isActive: onSale, isAvailable: onSale });
+const MENU = [item("Burger Tôm"), item("Pepsi (Lon)"), item("Pepsi (Vừa)"), item('Combo Cùng "Dzô"'), item("Xô Cũ", false)];
+const quote = (v) => /[",;\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+/** One row from {column: value}; columns are named by their key in COLUMNS. */
+const row = (cells) => Object.keys(COLUMNS).map((key) => quote(cells[key] ?? "")).join(";");
+const table = (rows, { bom = true, eol = "\r\n" } = {}) =>
+  Buffer.from((bom ? "\uFEFF" : "") + [Object.values(COLUMNS).join(";"), ...rows.map(row)].join(eol) + eol, "utf8");
+const good = { id: "HO-277", writer: "Hào", group: "rõ ràng", turn: "1", user: "bán mình 2 burger tôm", expect: "đề xuất", items: "thêm 2 x Burger Tôm" };
+const run = (rows, options = {}) => checkTables([{ label: "bang.csv", bytes: Buffer.isBuffer(rows) ? rows : table(rows) }],
+  { items: MENU, oldSentences: [], ...options });
+const problemsOf = (rows, options) => run(rows, options).problems.join("\n");
+
+test("01 a good row passes and becomes a case the evaluation runner accepts", () => {
+  const result = run([good]);
+  assert.deepEqual(result.problems, []);
+  assert.deepEqual(validateHardDataset(result.dataset, MENU), []);
+  const [c] = result.dataset.cases;
+  assert.equal(c.id, "HO-277");
+  assert.equal(c.source, "Hào");
+  assert.equal(c.channel, "web");
+  assert.deepEqual(c.turns, [{ user: "bán mình 2 burger tôm",
+    expect: { kind: "propose", proposal: { lines: [{ action: "add", anyOf: ["Burger Tôm"], quantity: 2 }] } } }]);
+});
+
+test("02 commas, tabs, quotes, line endings and a missing BOM are all read the same", () => {
+  const rows = [{ ...good, user: 'cho 1 combo "dzô", 1 burger; nhanh nha', items: 'thêm 1 x Combo Cùng "Dzô" + thêm 1 x Burger Tôm' }];
+  const expected = run(rows).dataset;
+  assert.equal(expected.cases[0].turns[0].user, 'cho 1 combo "dzô", 1 burger; nhanh nha');
+  for (const separator of [",", "\t"]) {
+    const text = [Object.values(COLUMNS), ...rows.map((r) => Object.keys(COLUMNS).map((k) => r[k] ?? ""))]
+      .map((cells) => cells.map((v) => `"${v.replace(/"/g, '""')}"`).join(separator)).join("\n");
+    assert.deepEqual(run(Buffer.from(text, "utf8")).dataset, expected);
+  }
+});
+
+test("03 a file that is not UTF-8 or lacks a column says how to fix it", () => {
+  assert.match(problemsOf(Buffer.from([0xff, 0xfe, 0x4d, 0x00])), /CSV UTF-8/);
+  assert.match(problemsOf(Buffer.from("Mã ca;Khách nhắn\r\nHO-277;chào\r\n", "utf8")), /thiếu cột "Mong đợi"/);
+});
+
+test("04 wrong id, group, writer, turn order and duplicate id are reported", () => {
+  assert.match(problemsOf([{ ...good, id: "HO-12" }]), /dòng 2, cột "Mã ca"/);
+  assert.match(problemsOf([{ ...good, id: "HO-327" }]), /cột "Mã ca"/);
+  assert.match(problemsOf([{ ...good, group: "khác" }]), /HO-277, lượt 1, cột "Nhóm"/);
+  assert.match(problemsOf([{ ...good, writer: "" }]), /cột "Người viết"/);
+  assert.match(problemsOf([{ ...good, turn: "2" }]), /cột "Lượt"/);
+  assert.match(problemsOf([good, { ...good, id: "HO-278", user: "câu khác" }, good]), /HO-277.*trùng mã/);
+});
+
+test("05 dish names: unknown, off sale and wrong grammar are reported, each by position", () => {
+  assert.match(problemsOf([{ ...good, items: "thêm 1 x Burger Tôm + thêm 1 x Bánh Lạ" }]), /cột "Món đúng": món thứ 2 không có trong menu/);
+  assert.match(problemsOf([{ ...good, items: "thêm 1 x Xô Cũ" }]), /món thứ 1 đang hết/);
+  assert.match(problemsOf([{ ...good, items: "2 burger tôm" }]), /món thứ 1 chưa đúng cách ghi/);
+  assert.match(problemsOf([{ ...good, items: "thêm 0 x Burger Tôm" }]), /món thứ 1 chưa đúng cách ghi/);
+});
+
+test("06 expectation and dishes must agree", () => {
+  assert.match(problemsOf([{ ...good, expect: "sao cũng được" }]), /cột "Mong đợi"/);
+  assert.match(problemsOf([{ ...good, items: "" }]), /cột "Món đúng": đang trống/);
+  assert.match(problemsOf([{ ...good, expect: "hỏi lại" }]), /cột "Món đúng": phải để trống/);
+  assert.match(problemsOf([{ ...good, expect: "trả lời", items: "" }]), /cột "Phải nhắc tới": đang trống/);
+  const { dataset, problems } = run([{ ...good, expect: "trả lời", items: "", mention: "45.000 | 45k + burger", mustNot: "miễn phí" }]);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(dataset.cases[0].turns[0].expect, { kind: "answer", noProposal: true, mention: [["45.000", "45k"], ["burger"]], mustNot: ["miễn phí"] });
+});
+
+test("07 several accepted sizes, and 'propose or ask back'", () => {
+  const { dataset, problems } = run([{ ...good, expect: "đề xuất hoặc hỏi lại", items: "thêm 1 x Pepsi (Lon) | Pepsi (Vừa)" }]);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(dataset.cases[0].turns[0].expect, { kind: "propose", allowClarify: true,
+    proposal: { lines: [{ action: "add", anyOf: ["Pepsi (Lon)", "Pepsi (Vừa)"], quantity: 1 }] } });
+});
+
+const twoTurns = [
+  { ...good, group: "nhiều lượt", cart: "1 x Pepsi (Lon)" },
+  { id: "HO-277", turn: "2", user: "[xác nhận]", expect: "xác nhận", cartAfter: "1 x Pepsi (Lon) + 2 x Burger Tôm" },
+  { id: "HO-277", turn: "3", user: "thôi bỏ pepsi đi", expect: "đề xuất", items: "bỏ Pepsi (Lon)" },
+];
+
+test("08 a conversation: starting cart, button press, then a change", () => {
+  const { dataset, problems } = run(twoTurns);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(validateHardDataset(dataset, MENU), []);
+  const [c] = dataset.cases;
+  assert.deepEqual(c.setup, { cart: [{ name: "Pepsi (Lon)", quantity: 1 }] });
+  assert.deepEqual(c.turns[1], { confirm: true, expect: { kind: "confirm",
+    cart: [{ name: "Pepsi (Lon)", quantity: 1 }, { name: "Burger Tôm", quantity: 2 }] } });
+  assert.deepEqual(c.turns[2].expect.proposal.lines, [{ action: "remove", anyOf: ["Pepsi (Lon)"] }]);
+});
+
+test("09 a cart that does not follow from the proposal is caught before a paid run", () => {
+  const wrongCart = twoTurns.map((r, i) => i === 1 ? { ...r, cartAfter: "2 x Burger Tôm" } : r);
+  assert.match(problemsOf(wrongCart), /HO-277, lượt 2, cột "Giỏ sau": không khớp/);
+  assert.match(problemsOf([twoTurns[0], { ...twoTurns[1], cartAfter: "" }]), /cột "Giỏ sau": đang trống/);
+  assert.match(problemsOf([{ ...good, items: "bỏ Pepsi (Lon)" }]), /món thứ 1 chưa có trong giỏ/);
+  assert.match(problemsOf([{ ...good, expect: "hỏi lại", items: "" }, twoTurns[1]]), /lượt 2, cột "Khách nhắn": lượt trước không có đề xuất/);
+});
+
+test("10 one more of a dish already in the cart: adding 1 and changing to 3 both count", () => {
+  const add = { lines: [{ action: "add", anyOf: ["Pepsi (Lon)"], quantity: 1 }] };
+  const update = { lines: [{ action: "update", anyOf: ["Pepsi (Lon)"], quantity: 3 }] };
+  const expectOf = (items) => run([{ ...good, cart: "2 x Pepsi (Lon)", items }]).dataset.cases[0].turns[0].expect;
+  assert.deepEqual(expectOf("thêm 1 x Pepsi (Lon)"), { kind: "propose", proposal: add, proposalAlternatives: [update] });
+  assert.deepEqual(expectOf("đổi 3 x Pepsi (Lon)"), { kind: "propose", proposal: update, proposalAlternatives: [add] });
+  // Fewer than before can only be a change.
+  assert.equal(expectOf("đổi 1 x Pepsi (Lon)").proposalAlternatives, undefined);
+});
+
+test("11 repeated sentences and contact details are refused", () => {
+  assert.match(problemsOf([good], { oldSentences: ["Bán mình 2 BURGER tôm"] }), /cột "Khách nhắn": trùng một câu trong bộ cũ/);
+  assert.match(problemsOf([good, { ...good, id: "HO-278" }]), /HO-278.*trùng câu với HO-277/);
+  assert.match(problemsOf([{ ...good, user: "gọi mình số 0912 345 678" }]), /số điện thoại hoặc email/);
+  assert.match(problemsOf([{ ...good, user: "gửi qua a.b@example.com" }]), /số điện thoại hoặc email/);
+});
+
+test("12 the 'several turns' group needs two customer messages", () => {
+  assert.match(problemsOf([{ ...good, group: "nhiều lượt" }]), /cần ít nhất hai câu khách/);
+});
+
+test("13 rows not written yet are counted, and only block --final", () => {
+  const rows = [good, { id: "HO-278", writer: "Hào", group: "rõ ràng", turn: "1" }];
+  const draft = run(rows);
+  assert.deepEqual(draft.problems, []);
+  assert.equal(draft.unwritten, 1);
+  assert.equal(draft.dataset.cases.length, 1);
+  const final = run(rows, { final: true });
+  assert.match(final.problems.join("\n"), /còn 1 ca chưa viết/);
+  assert.match(final.problems.join("\n"), /cần 12 ca, đang có 1/);
+});
+
+test("14 nothing printed contains a sentence, a dish or an expected answer", () => {
+  const secret = "BIMAT";
+  const cells = Object.fromEntries(Object.keys(COLUMNS).map((key) => [key, `${secret}-${key} 0912345678`]));
+  const rows = [cells, { ...cells, id: "HO-277" }, { ...cells, id: "HO-278", group: "rõ ràng", turn: "1", expect: "đề xuất" },
+    { ...cells, id: "HO-279", group: "rõ ràng", turn: "1", expect: "đề xuất", items: `thêm 1 x ${secret}`, cart: `1 x ${secret}`, cartAfter: `1 x ${secret}` },
+    { ...good, id: "HO-280", writer: secret, user: secret }];
+  for (const final of [false, true]) {
+    const text = report(run(rows, { final, oldSentences: [secret] }), { final });
+    assert.ok(text.length > 100);
+    assert.equal(text.includes(secret), false);
+    assert.equal(text.includes("0912345678"), false);
+    assert.doesNotMatch(text, /burger|pepsi/i);
+  }
+  assert.doesNotMatch(report(run([good])), /burger/i);
+});
+
+test("15 the printed hash is the hash of the copy kept in Git", () => {
+  const unix = table([good], { eol: "\n" });
+  const expected = crypto.createHash("sha256").update(unix).digest("hex");
+  assert.equal(run(unix).files[0].sha256, expected);
+  assert.equal(run(table([good])).files[0].sha256, expected);
+  assert.match(report(run([good])), new RegExp(expected));
+  // A table with errors is not ready to lock, so no hash is offered.
+  assert.doesNotMatch(report(run([{ ...good, items: "" }])), /sha256/);
+});
+
+test("16 the two blank templates hold the planned 50 cases and pass", () => {
+  const folder = path.join(__dirname, "../tests/data/agent-hard/v10-mau");
+  const tables = ["hao.csv", "khanh.csv"].map((name) => ({ label: name, bytes: fs.readFileSync(path.join(folder, name)) }));
+  const result = checkTables(tables, { items: MENU, oldSentences: [] });
+  assert.deepEqual(result.problems, []);
+  assert.equal(result.unwritten, 50);
+  assert.deepEqual(result.planned, QUOTA);
+  assert.equal(Object.values(QUOTA).reduce((a, b) => a + b), 50);
+});
+
+test("17 'ask back' is scored on the question, not only on the missing proposal", () => {
+  const { dataset, problems } = run([{ ...good, expect: "hỏi lại", items: "" }]);
+  assert.deepEqual(problems, []);
+  const score = (reply) => scoreHardTurn({ caseGroup: "kho", turn: dataset.cases[0].turns[0], reply, error: null, proposalSummary: [],
+    cart: [], events: [], outcome: null, messagesSent: null, offTopic: "", guard: () => ({ ok: true, problems: [] }) }).pass;
+  assert.equal(score("Bạn muốn cỡ nào?"), true);
+  assert.equal(score("Quán có nhiều món ngon."), false);
+});
+
+test("18 a dish that starts with X is not mistaken for the times sign", () => {
+  assert.match(problemsOf([{ ...good, items: "thêm 2 Xô Cũ" }]), /món thứ 1 chưa đúng cách ghi/);
+});
+
+test("19 clearing the cart, and an empty cart after the button", () => {
+  const { dataset, problems } = run([{ ...good, group: "đổi bỏ", cart: "2 x Pepsi (Lon)", items: "xoá hết" },
+    { id: "HO-277", turn: "2", user: "[xác nhận]", expect: "xác nhận", cartAfter: "trống" }]);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(dataset.cases[0].turns[0].expect.proposal, { lines: [{ action: "clear" }] });
+  assert.equal(dataset.cases[0].turns[1].expect.cart, "empty");
+});

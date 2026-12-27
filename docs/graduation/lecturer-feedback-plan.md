@@ -46,7 +46,7 @@ Phụ trách: cả nhóm, VINO viết. Hạn: 05/01. Không tốn phí.
 
 ### Bộ câu v10
 
-- [ ] C1. 50 ca mới, mã bắt đầu từ HO-277. Hào và Khánh viết, hạn 31/12.
+- [ ] C1. 50 ca mới, mã bắt đầu từ HO-277. Hào và Khánh viết, hạn 31/12. Mẫu bảng, cách ghi và lệnh tự kiểm: [hướng dẫn viết câu v10](../v10-case-writing.md).
 
 | Nhóm câu | Số ca |
 |---|---:|
