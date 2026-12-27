@@ -1,6 +1,6 @@
-# Thử tải và thử tắt đột ngột kho dữ liệu JSON
+# Thử tải, tắt đột ngột và khôi phục kho dữ liệu JSON
 
-Đo ngày 27/12/2026 cho mục D1 và D2 của [kế hoạch theo góp ý giảng viên](lecturer-feedback-plan.md). Câu hỏi: kho JSON chịu được bao nhiêu khách, và có mất hay trùng đơn khi máy chủ bị tắt giữa chừng không?
+Đo ngày 27/12/2026 cho mục D1, D2 và D3 của [kế hoạch theo góp ý giảng viên](lecturer-feedback-plan.md). Câu hỏi: kho JSON chịu được bao nhiêu khách, và có mất hay trùng đơn khi máy chủ bị tắt giữa chừng không, và khôi phục được gì khi file hỏng?
 
 ## Cách đo
 
@@ -18,6 +18,9 @@ node scripts/measure-local-store.cjs load  --out output/load.json
 node scripts/measure-local-store.cjs crash --out output/crash.json
 node scripts/measure-local-store.cjs crash --customers 60 --out output/crash-60.json
 node scripts/measure-local-store.cjs crash --orders 1040 --customers 60 --rounds 5 --out output/crash-1040.json
+node scripts/measure-local-store.cjs restore --out output/restore.json
+node scripts/measure-local-store.cjs restore --orders 12500 --rounds 1 --out output/restore-12500.json
+node scripts/measure-local-store.cjs restore --orders 13000 --rounds 1 --out output/restore-13000.json
 node --test scripts/test-measure-local-store.cjs
 ```
 
@@ -58,6 +61,31 @@ Khi các khách đang đặt đơn, công cụ chờ có đơn đầu tiên đư
 
 **Nguyên nhân chưa xác định.** Máy đo có thể bị nghẽn tạm thời, nhưng không có số liệu CPU hay ổ đĩa lúc đó để chứng minh. Đã thử hai cách mà không tái hiện được: chạy 60 khách trong 26 giây (không yêu cầu nào lỗi, không kết nối nào bị kẹt), và chạy bổ sung 5 lần ở cùng cỡ kho.
 
+## Sao lưu và khôi phục (D3)
+
+Mỗi vòng dùng đúng công cụ `scripts/local-data.cjs` trong [hướng dẫn sao lưu](../local-backup.md), chạy với máy chủ thật:
+
+1. 10 khách đặt đơn. Dừng máy chủ, sao lưu có mã hoá, mở lại.
+2. Mỗi khách đặt thêm một đơn. Tắt máy chủ rồi cắt mất nửa file dữ liệu.
+3. Khôi phục sang thư mục mới, mở lại máy chủ, rồi kiểm đơn, cho khách xem lại đơn cũ, gửi lại yêu cầu cũ và đặt đơn mới.
+
+Thời gian là giá trị giữa của 3 vòng; riêng 12.500 đơn chạy một vòng.
+
+| Đơn có sẵn | Cỡ file | Ngừng để sao lưu | Khôi phục đến khi chạy lại | Đơn trước lúc sao lưu | Đơn đặt sau lúc sao lưu | Vòng đạt |
+|---:|---:|---:|---:|---|---|---:|
+| 500 | 0,92 MB | 1,9 giây | 1,9 giây | còn đủ | mất hết | 3/3 |
+| 2.000 | 3,41 MB | 2,1 giây | 2,1 giây | còn đủ | mất hết | 3/3 |
+| 10.000 | 16,72 MB | 2,5 giây | 2,8 giây | còn đủ | mất hết | 3/3 |
+| 12.500 | 20,92 MB | 2,9 giây | 3,1 giây | còn đủ | mất hết | 1/1 |
+| 13.000 | 21,76 MB | — | — | — | — | **không sao lưu được** |
+
+- **Đơn có trước lúc sao lưu:** cả 10 vòng, file khôi phục giống từng byte với lúc sao lưu. Khách cũ vẫn xem được đơn, gửi lại yêu cầu cũ nhận lại đúng đơn cũ, và đặt được đơn mới.
+- **Lượng dữ liệu có thể mất là mọi thứ ghi sau lần sao lưu cuối.** Mã nguồn không có lịch sao lưu tự động, nên con số này tuỳ vào lần cuối có người chạy lệnh. Khách vẫn giữ lời báo "đã đặt" của những đơn bị mất, nên sau khi khôi phục, nhân viên phải đối chiếu với tin nhắn đã gửi.
+- **Thời gian trên chỉ tính phần máy làm.** Phát hiện sự cố, tìm bản sao và nhập mật khẩu là việc của người trực, không đo ở đây.
+- **File hỏng không bị ghi đè.** Thử mở máy chủ trên file bị cắt ở 4 cỡ kho: ứng dụng không phục vụ được trong 8 giây chờ, và file hỏng giữ nguyên.
+
+**Giới hạn tìm thấy:** công cụ sao lưu từ chối file lớn hơn 20 MiB (20,97 MB), tương đương khoảng 12.500 đơn mẫu trong phép thử này. Nó báo lỗi và không tạo bản sao, nhưng ứng dụng không tự cảnh báo khi kho gần chạm mức đó. Chưa sửa, vì kho demo nhỏ hơn mức này nhiều.
+
 ## Hai lỗi của chính phép đo, đã sửa
 
 1. **Lượt tắt đầu tiên báo 30/30 đạt nhưng không có đơn nào được đặt,** vì máy chủ bị tắt quá sớm. Kết quả đó bị bỏ. Công cụ giờ chờ có đơn, và lần nào không có đơn thì không đạt.
@@ -70,4 +98,5 @@ Lỗi thứ hai có thể xảy ra giữa proxy và ứng dụng trên AWS khi m
 - Giết tiến trình không giống mất điện. Kho ghi ra file tạm rồi đổi tên, nhưng không gọi `fsync`, nên chưa chứng minh được dữ liệu còn nguyên khi mất điện.
 - Mỗi trường hợp tải chạy một lượt, 40–50 đơn. Khách giả lập dùng chung CPU với máy chủ, nên thời gian chỉ để so sánh các trường hợp với nhau.
 - Đơn có sẵn là bản sao của một đơn, không đa dạng như đơn thật.
+- Diễn tập khôi phục chạy trên cùng một máy, cùng phiên bản ứng dụng. Chưa thử mất cả ổ đĩa, chuyển bản sao sang máy khác, hay khôi phục trên AWS ở bản đang chạy.
 - Chưa đo nhiều tiến trình; kho JSON chỉ thiết kế cho một tiến trình.

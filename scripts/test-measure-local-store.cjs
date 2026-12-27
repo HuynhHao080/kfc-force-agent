@@ -2,7 +2,7 @@
 require("./offline-network-guard.cjs");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { percentile, auditOrders, auditOk, roundOk, growStore } = require("./measure-local-store.cjs");
+const { percentile, auditOrders, auditOk, roundOk, restoreOk, growStore } = require("./measure-local-store.cjs");
 
 const order = (id, cartId = "cart-" + id, total = 40_000) => ({ id, cartId, userId: "u-" + id, subtotal: total, total, status: "CONFIRMED", createdAt: "2026-12-27T05:00:00.000Z" });
 const storeOf = (...orders) => ({
@@ -64,4 +64,19 @@ test("07 a crash round with no confirmed order is not a pass", () => {
   assert.equal(roundOk({ ...round, placed: 0 }), false);
   assert.equal(roundOk({ ...round, readable: false }), false);
   assert.equal(roundOk({ ...round, refused: 1 }), false);
+});
+
+test("08 a restore drill passes only when every order from before the backup is back and usable", () => {
+  const audit = auditOrders(storeOf(a), { accepted: told(a) });
+  const row = { customers: 2, placedBefore: 2, placedSince: 2, lostSince: 2, sameBytes: true, audit, sees: 2, sameOnRetry: 2, placedAfter: 2, final: audit };
+  assert.equal(restoreOk(row), true);
+  assert.equal(restoreOk({ ...row, backupError: "too large" }), false);
+  assert.equal(restoreOk({ ...row, placedBefore: 1 }), false, "a customer without an order proves nothing");
+  assert.equal(restoreOk({ ...row, placedSince: 0, lostSince: 0 }), false, "no order after the backup: the loss was not tested");
+  assert.equal(restoreOk({ ...row, lostSince: 1 }), false, "an order from after the backup cannot be in it");
+  assert.equal(restoreOk({ ...row, sameBytes: false }), false);
+  assert.equal(restoreOk({ ...row, audit: auditOrders(storeOf(a), { accepted: told(a, b) }) }), false);
+  assert.equal(restoreOk({ ...row, sees: 1 }), false);
+  assert.equal(restoreOk({ ...row, sameOnRetry: 1 }), false);
+  assert.equal(restoreOk({ ...row, placedAfter: 1 }), false);
 });
