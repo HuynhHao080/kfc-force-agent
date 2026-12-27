@@ -4,6 +4,7 @@ Bộ câu khó đo agent gọi công cụ (Haiku 4.5 trên Bedrock) qua nhiều 
 
 ## Cách chạy
 
+- Viết câu mới bằng bảng CSV và tự kiểm trước khi khoá: xem [hướng dẫn viết câu v10](v10-case-writing.md).
 - Kiểm tra bộ câu, không gọi model: `node scripts/evaluate-hard-cases.cjs --dataset <file> --dry-run`.
 - Chạy thật (tốn phí, cần duyệt số lượt gọi trước):
   `AWS_PROFILE=… AWS_REGION=ap-southeast-1 BEDROCK_MODEL_ID=global.anthropic.claude-haiku-4-5-20251001-v1:0 node scripts/evaluate-hard-cases.cjs --dataset <file> --approve-invocations <N> --price-in 1 --price-out 5`.
