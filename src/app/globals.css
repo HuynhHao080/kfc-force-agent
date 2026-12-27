@@ -4767,6 +4767,23 @@ dialog::backdrop {
     background: #f6f7f9;
   }
 
+  /* Chừa chỗ cho đầu trang, giỏ, ô nhập và thanh điều hướng cố định.
+     Khi chốt đơn, biểu mẫu thay giỏ nên giữ chiều cao hội thoại ban đầu. */
+  .conversation-view .chat-window:has(> .conversation-cart) .chat-log {
+    --chat-reserved: 476px;
+    min-height: 120px;
+    max-height: calc(100dvh - var(--chat-reserved) - env(safe-area-inset-bottom));
+  }
+
+  .conversation-view .agent-welcome {
+    margin-block: auto;
+    padding: 0;
+  }
+
+  .conversation-view .agent-welcome-symbol {
+    display: none;
+  }
+
   .storefront:not(.purchase-storefront) .conversation-view .chat-message {
     max-width: 88%;
     padding: 10px 13px;
@@ -4998,6 +5015,56 @@ dialog::backdrop {
 
   .storefront .customer-toolbar > div {
     max-width: 100%;
+  }
+}
+
+@media (max-width: 800px) and (max-height: 740px) {
+  .conversation-view .chat-window:has(> .conversation-cart) .chat-log {
+    --chat-reserved: 448px;
+    padding-block: 8px;
+  }
+
+  .storefront:not(.purchase-storefront) .conversation-heading {
+    padding-block: 6px;
+  }
+
+  .storefront:not(.purchase-storefront) .conversation-cart {
+    padding-block: 4px;
+  }
+
+  .storefront:not(.purchase-storefront) .conversation-view .chat-input {
+    margin-block: 4px;
+  }
+}
+
+@media (max-width: 360px), (max-width: 800px) and (max-height: 740px) {
+  .conversation-view .agent-welcome h3 {
+    font-size: 18px;
+  }
+
+  .conversation-view .agent-welcome > p {
+    margin: 6px 0 10px;
+    line-height: 1.5;
+  }
+
+  .conversation-view .agent-task-examples {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .conversation-view .agent-task-examples button {
+    gap: 4px;
+    padding: 10px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 800px) and (max-height: 640px) {
+  .conversation-view .agent-welcome > p {
+    display: none;
+  }
+
+  .conversation-view .agent-task-examples {
+    margin-top: 10px;
   }
 }
 
