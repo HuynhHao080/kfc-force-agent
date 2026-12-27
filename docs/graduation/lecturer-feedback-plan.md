@@ -81,7 +81,14 @@ Hai cách bỏ từng lớp được tính lại từ chính các lượt chạy
   - gộp nhiều báo cáo của cùng một bộ thành bảng trung bình và độ dao động.
 
   Làm offline, có test, không đổi hành vi của agent. Mở issue trước khi viết mã.
-- [ ] C3. Thử toàn bộ quy trình bằng `--dry-run` và `--fake-model` trước khi tốn phí.
+- [x] C3. Thử toàn bộ quy trình bằng `--dry-run` và `--fake-model` trước khi tốn phí. Đã thử ngày 27/12 trên commit `307837d`, không có thông tin đăng nhập AWS và không gọi Bedrock:
+  - một bảng giả 50 ca đúng số ca từng nhóm đi qua lệnh kiểm tra cuối, thành JSON, rồi chạy đủ 3 lượt cho mỗi dòng của C4 và 1 lượt chatbot theo từ khoá;
+  - 13 lượt đều chạy hết ca, và gộp được thành các bảng của chương 5;
+  - công cụ từ chối gộp khi báo cáo bị trùng, khác bộ câu hoặc còn ca chưa chạy xong; chạy thật mà thiếu số lượt được duyệt cũng bị từ chối;
+  - **lỗi tìm thấy:** trần 60 lượt của baseline v10 quá thấp, xem cách tính trần ở C4;
+  - **còn thiếu:** repo chưa có lệnh ghi bảng đã khoá ra JSON. Lần thử dùng một script tạm gọi hàm `checkTables`.
+
+  Điểm số của lần thử không có ý nghĩa, vì model giả chỉ để thử công cụ.
 
 ### Chạy bằng Haiku
 
@@ -89,11 +96,18 @@ Hai cách bỏ từng lớp được tính lại từ chính các lượt chạy
 
 | Bộ câu | Phương pháp | Lượt gọi tối đa mỗi lượt chạy | Ước tính 3 lượt |
 |---|---|---:|---:|
-| v10 (50 ca) | Hệ thống | 230 | 3,8 USD |
-| v10 (50 ca) | Baseline | 60 | 0,6 USD |
+| v10 (50 ca) | Hệ thống | tính sau khi khoá | 3,8 USD |
+| v10 (50 ca) | Baseline | tính sau khi khoá | 0,6 USD |
 | Thử phá AI v1 (20 ca) | Hệ thống | 100 | 1,3 USD |
 | Thử phá AI v1 (20 ca) | Baseline | 30 | 0,3 USD |
-| **Tổng ba lượt** | | **1.260** | **khoảng 6 USD** |
+| **Tổng ba lượt** | | | **khoảng 6 USD** |
+
+Trần của v10 phụ thuộc số câu hai bạn viết, nên lấy từ `--dry-run` sau khi khoá bộ câu rồi mới xin VINO duyệt:
+
+- **Hệ thống:** 4 × số câu khách. Công cụ chỉ nhận trần tới 300, tức tối đa 75 câu khách.
+- **Baseline:** số câu khách cộng số lần bấm nút, vì baseline gọi model cả ở lượt xác nhận.
+
+Bảng giả của C3 có 56 câu khách và 6 lần bấm nút, nên cần 224 và 62 lượt. Đặt trần thấp hơn thì lượt chạy dừng giữa chừng, vẫn tốn phí mà không gộp được. Trần chỉ để chặn, không làm tăng chi phí dự kiến.
 
 Ước tính lấy từ chi phí mỗi ca ở v7, v9 và lượt thử phá AI, nên có thể lệch. Chạy lượt đầu của cả bốn dòng rồi dừng lại xem chi phí thật; nếu dự kiến vượt 7 USD thì hỏi lại VINO.
 
