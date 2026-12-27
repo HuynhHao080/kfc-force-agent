@@ -56,7 +56,7 @@ CLI nạp .env theo project hiện tại. Môi trường phải tương ứng v�
 
 Khôi phục chỉ chấp nhận đích **chưa tồn tại**, kể cả thư mục rỗng đã tồn tại cũng bị từ chối. Công cụ giải mã/kiểm tra trước, ghi vào thư mục staging riêng cạnh đích, kiểm tra byte/hash và đổi tên staging sang đích. Không xoá hoặc thay thư mục nguồn. Không dùng đích bên trong src/public/docs/scripts/tests; giữ dữ liệu dưới .local hoặc thư mục dữ liệu riêng.
 
-Tên file được allowlist; archive không thể chỉ định ../ hoặc đường dẫn tuỳ ý. Snapshot được kiểm tra cấu trúc repository/Map, không phải một bộ kiểm chứng mọi ràng buộc nghiệp vụ. Giới hạn 20 MiB mỗi file, 64 MiB archive. Các phiên bản định dạng khác bị từ chối.
+Tên file được allowlist; archive không thể chỉ định ../ hoặc đường dẫn tuỳ ý. Snapshot được kiểm tra cấu trúc repository/Map, không phải một bộ kiểm chứng mọi ràng buộc nghiệp vụ. Giới hạn 20 MiB mỗi file, 64 MiB archive; kho vượt mức này thì không sao lưu được, xem [kết quả diễn tập](graduation/store-measurements.md#sao-lưu-và-khôi-phục-d3). Các phiên bản định dạng khác bị từ chối.
 
 ## Chạy bản đã khôi phục
 

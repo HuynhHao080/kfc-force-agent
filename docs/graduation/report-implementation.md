@@ -163,7 +163,7 @@ Bản chạy chính lưu toàn bộ dữ liệu trong một file JSON (`store.js
 
 Vì vậy hệ thống được thiết kế cho **một tiến trình**: không chạy nhiều bản cùng lúc trên cùng dữ liệu. Ngân sách lượt gọi Bedrock và hàng đợi WhatsApp cũng nằm trong tiến trình đó. Repo có adapter DynamoDB (`dynamodb-repository.ts`, cùng script tạo bảng và test riêng) cho hướng mở rộng nhiều tiến trình, nhưng mới nghiệm thu phần chat, giỏ và đặt đơn ([kết quả](../dynamodb-acceptance.md)); bản AWS đang chạy không dùng nó.
 
-Có script sao lưu và khôi phục dữ liệu demo (`data:backup`, `data:verify`, `data:restore`). Hội thoại WhatsApp và Telegram cũ hơn 90 ngày được xoá tự động trong tiến trình (`CHANNEL_PURGE_AUTO=1`).
+Có script sao lưu và khôi phục dữ liệu demo (`data:backup`, `data:verify`, `data:restore`), chạy bằng tay. Đã [diễn tập trên máy](store-measurements.md#sao-lưu-và-khôi-phục-d3): đơn có trước lúc sao lưu còn đủ, đơn đặt sau đó thì mất. Hội thoại WhatsApp và Telegram cũ hơn 90 ngày được xoá tự động trong tiến trình (`CHANNEL_PURGE_AUTO=1`).
 
 ## 4.9 Triển khai trên AWS
 
