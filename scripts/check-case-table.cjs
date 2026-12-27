@@ -2,6 +2,7 @@
 // Usage (guide for the writers: docs/v10-case-writing.md):
 //   node scripts/check-case-table.cjs <table.csv> [<other table.csv>]           # check while writing
 //   node scripts/check-case-table.cjs --final <table 1.csv> <table 2.csv>       # check before locking the set
+//   node scripts/check-case-table.cjs --final --json <dataset.json> <table 1.csv> <table 2.csv>   # after locking: write the dataset
 //   node scripts/check-case-table.cjs --menu                                    # exact dish names on sale
 // The set must stay unread until it is locked, so the output holds only case ids, column names and kinds of
 // error: never a customer sentence, a dish or an expected answer. Test 14 in test-case-table.cjs guards this.
@@ -263,14 +264,34 @@ function report(result, { final = false } = {}) {
   return out.join("\n");
 }
 
+/** The dataset as a file for the evaluation runners. It names the tables it came from by the hash posted at locking. */
+function datasetFile(result) {
+  return JSON.stringify({ ...result.dataset, tables: Object.fromEntries(result.files.map((f) => [f.label, f.sha256])) }, null, 2) + "\n";
+}
+
+/** Customer sentences of the sets before v10. The v10 set itself is left out, or its table would clash with its own dataset. */
+function earlierSentences(datasets) {
+  const isV10 = (id) => { const number = Number(/^HO-(\d{3})$/.exec(id)?.[1]); return number >= FIRST_ID && number <= LAST_ID; };
+  return datasets.flatMap((d) => d.cases.filter((c) => !isV10(c.id)).flatMap((c) => c.turns.map((t) => t.user).filter(Boolean)));
+}
+
 async function main(argv) {
   require("./offline-network-guard.cjs");
   const fs = require("node:fs");
   const os = require("node:os");
   const path = require("node:path");
   const root = path.resolve(__dirname, "..");
-  const paths = argv.filter((a) => !a.startsWith("--"));
-  const unknown = argv.filter((a) => a.startsWith("--") && !["--final", "--menu"].includes(a));
+  const jsonAt = argv.indexOf("--json"), out = jsonAt < 0 ? null : argv[jsonAt + 1];
+  const paths = argv.filter((a, i) => !a.startsWith("--") && (jsonAt < 0 || i !== jsonAt + 1));
+  const unknown = argv.filter((a) => a.startsWith("--") && !["--final", "--menu", "--json"].includes(a));
+  if (jsonAt >= 0 && (!out || out.startsWith("--") || !argv.includes("--final"))) {
+    console.error("--json cần tên file, và chỉ dùng cùng --final, sau khi đã khoá bộ câu.");
+    return 2;
+  }
+  if (out && fs.existsSync(out)) {
+    console.error(`File ${path.basename(out)} đã có. Lệnh không ghi đè, hãy chọn tên khác.`);
+    return 2;
+  }
   if (unknown.length || (!paths.length && !argv.includes("--menu"))) {
     console.error("Cách dùng: node scripts/check-case-table.cjs [--final] <bảng.csv> [<bảng khác.csv>], hoặc --menu để xem tên món.");
     return 2;
@@ -295,11 +316,15 @@ async function main(argv) {
       catch { console.error(`Không mở được ${path.basename(file)}. Kiểm lại đường dẫn, và đóng file trong Excel nếu đang mở.`); return 2; }
     }
     const folder = path.join(root, "tests/data/agent-hard");
-    const oldSentences = fs.readdirSync(folder).filter((f) => f.endsWith(".json"))
-      .flatMap((f) => JSON.parse(fs.readFileSync(path.join(folder, f), "utf8")).cases.flatMap((c) => c.turns.map((t) => t.user).filter(Boolean)));
+    const oldSentences = earlierSentences(fs.readdirSync(folder).filter((f) => f.endsWith(".json"))
+      .map((f) => JSON.parse(fs.readFileSync(path.join(folder, f), "utf8"))));
     const final = argv.includes("--final");
     const result = checkTables(tables, { items, oldSentences, final });
     console.log(report(result, { final }));
+    if (out && !result.problems.length) {
+      fs.writeFileSync(out, datasetFile(result), { flag: "wx" });
+      console.log(`\nĐã ghi ${result.dataset.cases.length} ca vào ${path.basename(out)}.`);
+    }
     return result.problems.length ? 1 : 0;
   } finally { fs.rmSync(dataDir, { recursive: true, force: true }); }
 }
@@ -308,4 +333,4 @@ if (require.main === module) main(process.argv.slice(2)).then((code) => { proces
   // The message of an unexpected error may quote the table, so only its kind is shown.
   (error) => { console.error(`Lệnh kiểm tra gặp lỗi (${error?.name ?? "Error"}). Báo VINO, đừng gửi kèm bảng.`); process.exitCode = 2; });
 
-module.exports = { COLUMNS, QUOTA, checkTables, report };
+module.exports = { COLUMNS, QUOTA, checkTables, report, datasetFile, earlierSentences };

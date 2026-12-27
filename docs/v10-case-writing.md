@@ -101,6 +101,12 @@ Các câu này chỉ để minh hoạ cách ghi, đừng dùng lại. Cột khô
 
 3. Khi lệnh báo **Đủ điều kiện khoá**, đăng hai mã sha256 vào issue #205. Từ lúc này không sửa bảng, và cả nhóm không sửa agent cho tới khi đo xong.
 4. Đưa hai bảng vào repo bằng một PR. Chạy lại lệnh trên bản trong repo, hai mã phải giống mã đã đăng.
-5. Claude chuyển bảng sang JSON. Người viết đối chiếu lại từng ca trước khi đo.
+5. Chuyển hai bảng trong repo sang JSON bằng lệnh dưới, rồi người viết đối chiếu lại từng ca trước khi đo:
+
+   ```
+   node scripts/check-case-table.cjs --final --json tests/data/agent-hard/holdout-v10.vi.json <bảng của Hào> <bảng của Khánh>
+   ```
+
+   Lệnh không ghi khi bảng còn lỗi, và không ghi đè file đã có. File JSON ghi kèm mã sha256 của hai bảng để so với mã đã đăng.
 
 Lệnh chỉ kiểm được cách ghi. Kết quả mong đợi có hợp lý hay không thì hai người phải tự đọc lại.
