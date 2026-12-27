@@ -1,6 +1,6 @@
 # Kế hoạch làm theo góp ý của giảng viên hướng dẫn
 
-Ngày 26/12/2026. Đóng băng mã 15/01/2027, bảo vệ 23/01/2027. Người đọc: VINO, Hào, Khánh. **Trạng thái: ngân sách Haiku đã duyệt (26/12); phần còn lại chờ nhóm duyệt; chưa việc nào dưới đây được làm.** Tên người phụ trách là đề xuất.
+Ngày 26/12/2026. Đóng băng mã 15/01/2027, bảo vệ 23/01/2027. Người đọc: VINO, Hào, Khánh. **Trạng thái ngày 27/12: 12/19 việc đã xong, xem các ô đánh dấu bên dưới; phần đo bằng Haiku chờ bộ câu v10.** Tên người phụ trách là đề xuất.
 
 ## Cô góp ý gì
 
@@ -26,7 +26,7 @@ Phụ trách: VINO. Hạn: 02/01. Không tốn phí.
 
 - [x] A1. Chương 3: thêm mã giả và sơ đồ của một lượt xử lý, viết theo mã thật trong `src/lib/agent/tool-agent/agent.ts`. Phải nêu được: tối đa 4 lượt gọi model mỗi tin; khi nào gọi tool, khi nào dừng; câu trả lời bị chặn thì model được sửa ra sao; khi nào khách nhận câu dự phòng.
 - [x] A2. Chương 3: thêm bảng điều phối 9 tool: khi nào model gọi, đầu vào, server kiểm gì, kết quả đi đâu. Ghi rõ không tool nào ghi giỏ hay đặt đơn.
-- [ ] A3. Đi hết một ví dụ thật qua thuật toán, từ câu khách tới giỏ hàng, kèm trace ở tab Giám sát AI.
+- [ ] A3. Đi hết một ví dụ thật qua thuật toán, từ câu khách tới giỏ hàng, kèm trace ở tab Giám sát AI. Đã viết hai ví dụ thật ở mục 3.7 (HO-241 và HO-263). **Còn thiếu ảnh tab Giám sát AI**; chụp khi có lượt Haiku được duyệt trên AWS.
 - [ ] A4. Chương 2: thêm 5–8 công trình về agent gọi công cụ, chèn lệnh (prompt injection), con người duyệt và đánh giá agent. Mỗi công trình phải có người trong nhóm mở đọc, và nêu nó khác đề tài ở đâu.
 
 **Xong khi:** một thành viên không viết phần này đọc xong vẽ lại được vòng lặp và chỉ đúng đoạn mã tương ứng.
