@@ -124,7 +124,7 @@ Trong các công trình ở mục này, chưa bài nào xét cùng lúc hội th
 
 ## Tài liệu tham khảo
 
-Các nguồn 1–7 là tài liệu kỹ thuật. Nguồn 8–10 và 14–21 là công trình nghiên cứu; các nguồn ghi arXiv là bản công bố trước, chưa chắc đã qua bình duyệt. Nguồn 11–12 là thông tin công khai về dự án tham khảo. Nguồn 13 là tài liệu kỹ thuật của Telegram.
+Các nguồn 1–7 và 22 là tài liệu kỹ thuật. Nguồn 8–10 và 14–21 là công trình nghiên cứu; các nguồn ghi arXiv là bản công bố trước, chưa chắc đã qua bình duyệt. Nguồn 11–12 là thông tin công khai về dự án tham khảo. Nguồn 13 là tài liệu kỹ thuật của Telegram.
 
 1. Next.js — Route Handlers. https://nextjs.org/docs/app/getting-started/route-handlers
 2. Node.js — crypto (scrypt, HMAC, timingSafeEqual). https://nodejs.org/api/crypto.html
@@ -147,3 +147,4 @@ Các nguồn 1–7 là tài liệu kỹ thuật. Nguồn 8–10 và 14–21 là 
 19. Debenedetti, E. và cộng sự (2025). [Defeating Prompt Injections by Design](https://arxiv.org/abs/2503.18813v2). arXiv:2503.18813, bản 2 ngày 24/06/2025.
 20. Mozannar, H. và cộng sự (2025). [Magentic-UI: Towards Human-in-the-loop Agentic Systems](https://arxiv.org/abs/2507.22358). arXiv:2507.22358.
 21. Miller, E. (2024). [Adding Error Bars to Evals: A Statistical Approach to Language Model Evaluations](https://arxiv.org/abs/2411.00640). arXiv:2411.00640.
+22. OWASP. [Top 10 for LLM Applications 2026](https://genai.owasp.org/top-10-for-llm-applications-2026/). Đọc ngày 27/12/2026.

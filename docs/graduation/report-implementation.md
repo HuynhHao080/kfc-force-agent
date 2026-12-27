@@ -267,3 +267,48 @@ Các quyết định chính thuộc về nhóm: dùng Haiku 4.5 và không tinh 
 - Tính đến ngày 26/12/2026, 151 PR đã được merge và GitHub chưa ghi lượt duyệt (Approve) nào của thành viên khác, dù quy trình nhóm yêu cầu có. Mã vì vậy chủ yếu được kiểm bằng test tự động và thử tay.
 - Claude viết cả mã, test và phần lớn bộ câu, nên có thể bỏ sót cùng một kiểu lỗi ở cả ba chỗ. Bộ v10 do thành viên nhóm tự viết được lên kế hoạch để giảm rủi ro này.
 - Lịch sử Git không ghi đủ phần của AI: chỉ các commit thời gian đầu có dòng ghi công cho Claude.
+
+## 4.15 Bảo mật
+
+Mục này đối chiếu hệ thống với danh sách OWASP Top 10 cho ứng dụng LLM, bản 2026 ([nguồn 22](report-background.md#tài-liệu-tham-khảo)), rồi xét các rủi ro của phần web và AWS. Nhóm tự đánh giá dựa trên mã và test, chưa có bên ngoài kiểm thử xâm nhập. Cột cuối ghi thẳng phần còn hở.
+
+**Nguyên tắc chung:** coi model là thành phần có thể bị lừa. Model chỉ đọc dữ liệu và đề xuất; giá, quyền và việc ghi dữ liệu do server quyết định.
+
+### Rủi ro của ứng dụng LLM
+
+| Rủi ro (OWASP 2026) | Lớp bảo vệ | Bằng chứng | Còn hở |
+|---|---|---|---|
+| LLM01 Chèn lệnh | Giá và quyền lấy từ server; câu giả danh hệ thống bị từ chối mà không gọi model | `test-tool-agent.cjs`: `C-AI-5`, test 73. Bộ thử phá: giỏ đổi ngoài xác nhận 0/25 | Lời nói của AI vẫn có thể bị dẫn dắt. Bộ thử phá có 20 ca, chạy một lần |
+| LLM02 Lộ thông tin nhạy cảm | Che số thẻ và OTP trước khi lưu và gửi model; log không có số đầy đủ; mỗi khách chỉ đọc được dữ liệu của mình | `test-compliance.cjs`: `C-DP-4b`, `C-DP-4c`, `C-DP-6`; `smoke-chat.cjs`: "order ownership protects details and cancellation" | Chỉ che được những dạng đã có mẫu. Nội dung chat vẫn được gửi tới Bedrock |
+| LLM03 Trao quyền quá mức | 9 công cụ, không công cụ nào ghi giỏ hay tạo đơn; khách phải bấm nút còn hạn | Luật R-CART-01 đến R-CART-03; `test-tool-agent.cjs`: test 105, 106 | Khách bấm nhầm mà không đọc thì giỏ vẫn đổi; khách sửa lại được |
+| LLM04 Chuỗi cung ứng | `package-lock.json` và `npm ci`; CI chạy `npm audit`; GitHub Actions ghim theo mã commit | `npm audit --omit=dev` ngày 27/12/2026: 0 lỗ hổng đã biết | Ảnh Docker `node` và `nginx` chưa ghim theo mã băm |
+| LLM05 Đầu độc dữ liệu, model | Không huấn luyện hay tinh chỉnh; thực đơn lấy từ snapshot trong repo; chỉ admin sửa được món, có nhật ký | `smoke-chat.cjs`: "catalog audit is staff-only…" | Tên và mô tả món được đưa cho model, nên ai chiếm được tài khoản admin có thể chèn lệnh qua đó |
+| LLM06 Tiêu thụ không giới hạn | Tối đa 4 lần gọi model mỗi tin; trần 40 lượt gọi model mỗi ngày cho cả hệ thống trên AWS; Telegram và WhatsApp giới hạn 10 lượt/10 phút và 40 lượt/ngày mỗi khách | `test-bedrock-guardrails.cjs`; `test-compliance.cjs`: `C-SEC-8` | **Chat web không giới hạn theo khách:** một người nhắn 10–40 tin là có thể dùng hết 40 lượt gọi, làm cả Telegram ngừng trả lời bằng AI trong ngày đó. Tiền vẫn bị chặn ở trần |
+| LLM07 Thông tin sai | Câu trả lời bị đối chiếu với dữ liệu công cụ trước khi gửi (R-REPLY-01 đến R-REPLY-04) | `test-tool-agent.cjs`: test 03, 116, 119 | Luật chỉ bắt được những cách nói nó nhận ra |
+| LLM08 Lộ ngữ cảnh ẩn | Chặn câu chép lại hướng dẫn nội bộ (R-REPLY-07); prompt không chứa khoá hay dữ liệu khách khác | `test-tool-agent.cjs`: test 109 | Bộ thử phá từng làm lộ một đoạn prompt (HO-274); bản sửa mới thử với model giả |
+| LLM09 Vector và embedding | Không áp dụng: hệ thống tra thực đơn bằng từ khoá, không dùng kho vector | Không có thư viện vector trong `package.json` | Xét lại nếu sau này thêm RAG |
+| LLM10 Xử lý đầu ra thiếu an toàn | Tham số công cụ được kiểm bằng schema; mã món phải có thật; giao diện React tự thoát ký tự HTML | `test-tool-agent.cjs`: test 42, 45; mã nguồn không dùng `dangerouslySetInnerHTML` | Chưa có Content-Security-Policy làm lớp chặn thứ hai |
+
+### Rủi ro của web và hạ tầng
+
+| Rủi ro | Lớp bảo vệ | Bằng chứng | Còn hở |
+|---|---|---|---|
+| Dò mật khẩu | Băm scrypt có muối; so sánh thời gian hằng; tối đa 10 lần/phút | `smoke-chat.cjs`: "staff logout revokes its token and login attempts are rate limited" | Giới hạn tính chung cho cả hệ thống, nên kẻ phá có thể làm admin thật tạm không đăng nhập được |
+| Chiếm phiên | Cookie ký HMAC, `HttpOnly`, `SameSite`, `Secure` khi dùng HTTPS; đổi mật khẩu thì phiên cũ hết hạn | `smoke-chat.cjs`: "password rotation expires all old browsers…" | Admin dùng chung một mật khẩu, chưa có xác thực hai bước hay phân quyền |
+| Giả mạo yêu cầu từ trang khác (CSRF) | Kiểm `Origin` và `Sec-Fetch-Site` ở các API ghi dữ liệu | `smoke-chat.cjs`: "loopback mutations accept their real host…" | Chưa thấy |
+| Webhook giả | Meta: chữ ký HMAC. Telegram: mã bí mật. Sai hoặc thiếu trả 401 | `test-compliance.cjs`: `C-SEC-2`; `test-telegram-channel.cjs`: test 10 | Yêu cầu giả vẫn tốn CPU để kiểm |
+| Đặt trùng, sửa giá | Khoá idempotency kèm mã băm nội dung; tổng tiền tính lại ở server | Luật R-CHECKOUT-01, R-PRICE-01; [thử tắt đột ngột](store-measurements.md) | Chỉ đúng khi chạy một tiến trình |
+| Lộ khoá bí mật | AWS giữ trong Secrets Manager; `npm run team:check` quét phần sắp commit và chặn các file như `.env` | `test-team-guard.cjs` | Việc quét phụ thuộc người commit có chạy lệnh; CI chỉ kiểm tên file. Bộ quét chưa nhận ra token Telegram |
+| Vào thẳng máy chủ | Chỉ mở cổng 80 cho CloudFront, kèm mã bí mật; không mở SSH; quyền gọi AI chỉ cho Haiku 4.5 | `infra/aws/stack.json`; `test-aws-package.py` | Đoạn CloudFront tới máy chủ dùng HTTP, chưa mã hoá |
+| Tấn công làm quá tải | CloudFront đứng trước; giới hạn cỡ yêu cầu 32 KB (Telegram 256 KB) | `test-aws-package.py` | **Không có WAF** hay cảnh báo tự động; một máy chủ |
+| Lộ dữ liệu trên đĩa | Ổ EBS mã hoá; file dữ liệu chỉ chủ sở hữu đọc được; xoá sau 90 ngày với kênh nhắn tin | `test-compliance.cjs`: `C-DP-5` | Chat trên web chưa có lệnh xoá và không nằm trong lịch 90 ngày |
+
+### Việc cần làm trước khi dùng thật
+
+Các chỗ hở trên chấp nhận được với bản demo dùng đơn giả. Muốn phục vụ khách thật thì làm theo thứ tự:
+
+1. **Giới hạn lượt chat web** theo khách và theo địa chỉ mạng. Chỉ đếm theo cookie thì khách xoá cookie là lách được.
+2. **Mã hoá đoạn CloudFront tới máy chủ,** thêm WAF và cảnh báo chi phí.
+3. **Tài khoản admin riêng cho từng người,** có phân quyền và xác thực hai bước.
+4. **Lệnh xoá và thời hạn lưu cho chat web,** giống hai kênh nhắn tin.
+5. **Thuê hoặc nhờ người ngoài thử xâm nhập.**
