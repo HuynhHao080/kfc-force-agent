@@ -3,10 +3,12 @@ import type { ConversationTurn } from "@/lib/types/agent";
 import { CHANNEL_CHOICE, ERASURE_CONFIRM, OFF_TOPIC } from "@/lib/channels/notices";
 import { isChatAppChannel, type ChatAppChannel } from "@/lib/channels/channel-ids";
 import { normalizeVietnamese } from "@/lib/menu-search";
-import { SHORT_COUNT_WORDS, UNIT_WORDS, wordAlternation } from "@/lib/semantic/vocabulary";
-import { namedProductFamilies, resolveMenuMention } from "@/lib/agent/understanding/menu-resolver";
+import {
+  SHORT_COUNT_WORDS, SIZE_ALIAS_RULES, SIZE_CODES, SIZE_TOKENS, sizeCodeTokens, UNIT_WORDS, wordAlternation,
+} from "@/lib/semantic/vocabulary";
+import { accentMismatches, namedProductFamilies, resolveMenuMention, type MenuResolution } from "@/lib/agent/understanding/menu-resolver";
 import { parseCartDecrease } from "@/lib/agent/providers/mock-message";
-import { extractVndAmounts, parsePriceConstraint, vndAmountsInClauses } from "@/lib/agent/understanding/vietnamese-input";
+import { extractVndAmounts, foldText, parsePriceConstraint, vndAmountsInClauses } from "@/lib/agent/understanding/vietnamese-input";
 import { chosenVariant, mentionedItems, turnContext } from "./item-ids";
 import { checkClarification, checkReply, pendingChoiceQuestion, type Evidence, type PendingChoice, type ReplyRule } from "./reply-guard";
 import { serverStep, TOOL_LABELS, type AgentTurnStep } from "../turn-steps";
@@ -161,12 +163,27 @@ const cartLabel = (name: string) => name.normalize("NFC").toLowerCase().trim().r
 const needsExactLabel = (name: string) =>
   /[\p{N}&"!.]/u.test(name) || /\bkhong duong\b/.test(normalizeVietnamese(name));
 
-function canShortenLabel(query: string, name: string) {
+function canShortenLabel(query: string, item: MenuResolution["items"][number]) {
+  const { name } = item;
   // Never reduce a whole bundle for a request about one of its components.
   const bundle = /^(combo|deal|xo)\b/.exec(normalizeVietnamese(name));
   if (bundle && normalizeVietnamese(query).split(" ")[0] !== bundle[1]) return false;
   // A volume suffix alone still allows "Pepsi" → "Pepsi 1.5L".
-  return !needsExactLabel(name.replace(/\s+\d+(?:[.,]\d+)?(?:ml|l)$/iu, ""));
+  if (needsExactLabel(name.replace(/\s+\d+(?:[.,]\d+)?(?:ml|l)$/iu, ""))) return false;
+
+  // Search can correct "trứng" to "trắng". A cart edit needs literal product
+  // words, even when the resolver found just one candidate. Keep size aliases.
+  let folded = foldText(query);
+  for (const [pattern, size] of SIZE_ALIAS_RULES) folded = folded.replace(pattern, size);
+  const words = folded.split(" ");
+  const codes = sizeCodeTokens(name);
+  const label = new Set([...foldText(name).split(" "), ...codes]);
+  if (!words.every(word => label.has(word))) return false;
+  if (words.every(word => SIZE_TOKENS.has(word) || SIZE_CODES.has(word.toUpperCase()) || UNIT_WORDS.includes(word))) return false;
+  // Accept omitted accents, but not an explicitly different word ("bò" vs "bơ").
+  // A size written out as "lớn" may be printed as (L) on the cart line.
+  const mismatches = accentMismatches(query, [{ ...item, isActive: true, isAvailable: true }]);
+  return mismatches.every(word => codes.includes(foldText(word)));
 }
 
 /** Resolve the customer's words against their cart only. Never guess a variant or clamp an overdraw to zero. */
@@ -182,7 +199,7 @@ export function planCartDecrease(
     const match = resolveMenuMention(query, lines.map(line => ({
       id: line.item_id, name: line.name, price: line.unit_price, isActive: true, isAvailable: true,
     })));
-    if (match.status === "resolved" && canShortenLabel(query, match.items[0].name)) {
+    if (match.status === "resolved" && canShortenLabel(query, match.items[0])) {
       matches = lines.filter(line => line.item_id === match.items[0].id);
     }
   }

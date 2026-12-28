@@ -1812,6 +1812,18 @@ async function main() {
       assert.equal((await basket())?.items.length ?? 0, 0);
     },
   );
+  await check("VI-045 asks again instead of correcting a misspelled cart item", async () => {
+    const owner = crypto.randomUUID();
+    const pepsi = menu.find(entry => entry.name === "Pepsi 1.5L");
+    await services.cartService.addMenuItem(owner, pepsi, 3);
+    const basket = () => services.cartService.getCartView(owner);
+    const before = await basket();
+    const result = await send("Giảm pesi bớt 1", false, owner);
+    assert.equal(result.requiresConfirmation, false);
+    assert.deepEqual(result.actions, []);
+    assert.match(result.reply, /ghi rõ tên món/i);
+    assert.equal((await basket()).signature, before.signature);
+  });
   await check("catalog numbers belong to the name, not the requested decrease", async () => {
     const owner = crypto.randomUUID();
     const pepsi = menu.find(entry => entry.name === "Pepsi 1.5L");

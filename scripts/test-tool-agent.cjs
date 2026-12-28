@@ -1645,6 +1645,34 @@ test("VI-045 resolves only one owned variant and computes the proposal without a
   assert.equal(model.calls.length, 0);
 });
 
+test("VI-045 requires a product name, not a spelling guess or a size alone", async () => {
+  const model = scripted([]);
+  for (const [name, unclear, clear] of [
+    ["Cơm trắng", ["trứng", "cơm trứng"], "com trang"],
+    ["Khoai Lắc Bơ Tỏi (L)", ["bò", "khoai lắc bò tỏi", "L"], "Khoai lắc bơ tỏi lớn"],
+    ["Khoai Tây Chiên (Lớn)", ["lon", "lớn", "size L"], "Khoai Tây Chiên lớn"],
+    ["Pepsi (Vừa)", ["size M", "vừa", "pesi size M"], "Pepsi size M"],
+    ["Pepsi (Lon)", ["lon", "pesi", "Pepsi lớn"], "Pepsi lon"],
+  ]) {
+    const owner = user();
+    await services.cartService.addMenuItem(owner, await catalogItem(name), 3);
+    const basket = () => services.cartService.getCartView(owner);
+    const before = await basket();
+    const edit = await turn(model, owner, "Giảm " + clear + " bớt 1");
+    assert.ok(edit.pendingConfirmation, clear);
+    assert.deepEqual(edit.actions[0].parameters, { itemId: before.items[0].id, quantity: 2 }, clear);
+    for (const query of unclear) {
+      const result = await turn(model, owner, "Giảm " + query + " bớt 1");
+      assert.equal(result.requiresConfirmation, false, query);
+      assert.deepEqual(result.actions, [], query);
+      assert.match(result.reply, /ghi rõ tên món/i, query);
+    }
+    await press(owner, edit.pendingConfirmation.id);
+    assert.equal((await basket()).signature, before.signature, name);
+  }
+  assert.equal(model.calls.length, 0);
+});
+
 test("VI-045 only decreases the exact cart line for numbers, symbols and Không Đường", async () => {
   const owner = user(), model = scripted([]);
   const names = ["1 Bánh Trứng", "4 Bánh Trứng", "Pepsi (Lon)", "Pepsi Không Đường (Lon)",
