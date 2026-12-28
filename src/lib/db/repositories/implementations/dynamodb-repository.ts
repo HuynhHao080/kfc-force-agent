@@ -59,7 +59,7 @@ const TABLE = () => process.env.DYNAMODB_TABLE_NAME || "KfcForceAgent";
  *   demo stores    PK = STORES                 SK = <storeId>
  *   menu options   PK = MENU_ITEM#<itemId>     SK = OPTION#<optionId>
  *   option values  PK = OPTION#<optionId>      SK = VALUE#<valueId>
- *   bundles        PK = BUNDLE                 SK = <bundleId>
+ *   bundles        PK = BUNDLE                 SK = BUNDLE#<bundleId>
  *   bundle items   PK = BUNDLE#<bundleId>      SK = ITEM#<bundleItemId>
  *   carts          PK = CART#<cartId>          SK = ACTIVE
  *   cart lookup    PK = USER#<userId>          SK = CART#ACTIVE
@@ -812,16 +812,20 @@ export class DynamoDBMenuRepository implements IMenuRepository {
       },
     });
     const response = await getClient().send(command);
-    return stripKeysList<MenuItemOption>(response.Items, ["PK", "SK"]);
+    return stripKeysList<MenuItemOption>(response.Items, ["PK", "SK"]).sort(
+      (a, b) => a.displayOrder - b.displayOrder || a.id.localeCompare(b.id),
+    );
+  }
+
+  // Options are stored under their item, so an id alone is not a key. The menu is
+  // bounded and no request path looks options up by id: read them all, keep no copy.
+  private async getAllItemOptions(): Promise<MenuItemOption[]> {
+    const items = await this.getMenuItems();
+    return (await Promise.all(items.map((item) => this.getItemOptions(item.id)))).flat();
   }
 
   async getItemOptionById(optionId: string): Promise<MenuItemOption | null> {
-    const command = new GetCommand({
-      TableName: TABLE(),
-      Key: { PK: "MENU_ITEM_OPTION", SK: optionId },
-    });
-    const response = await getClient().send(command);
-    return stripKeys<MenuItemOption>(response.Item, ["PK", "SK"]);
+    return (await this.getAllItemOptions()).find((option) => option.id === optionId) ?? null;
   }
 
   async getOptionValues(optionId: string): Promise<OptionValue[]> {
@@ -834,16 +838,15 @@ export class DynamoDBMenuRepository implements IMenuRepository {
       },
     });
     const response = await getClient().send(command);
-    return stripKeysList<OptionValue>(response.Items, ["PK", "SK"]);
+    return stripKeysList<OptionValue>(response.Items, ["PK", "SK"]).sort(
+      (a, b) => a.displayOrder - b.displayOrder || a.id.localeCompare(b.id),
+    );
   }
 
   async getOptionValueById(valueId: string): Promise<OptionValue | null> {
-    const command = new GetCommand({
-      TableName: TABLE(),
-      Key: { PK: "OPTION_VALUE", SK: valueId },
-    });
-    const response = await getClient().send(command);
-    return stripKeys<OptionValue>(response.Item, ["PK", "SK"]);
+    const options = await this.getAllItemOptions();
+    const values = await Promise.all(options.map((option) => this.getOptionValues(option.id)));
+    return values.flat().find((value) => value.id === valueId) ?? null;
   }
 
   async getProductBundles(): Promise<ProductBundle[]> {

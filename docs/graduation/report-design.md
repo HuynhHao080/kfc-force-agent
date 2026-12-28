@@ -608,7 +608,7 @@ Cần chuyển khi có một trong ba dấu hiệu: phải chạy nhiều máy c
 4. **Chuyển dữ liệu** từ `store.json` khi máy chủ đã dừng, rồi so số bản ghi và tổng tiền hai bên.
 5. **Nghiệm thu lại** bằng các test đặt trùng, sửa giỏ đồng thời và tắt đột ngột, lần này với hai tiến trình.
 
-Adapter DynamoDB đã qua 7/7 test ngày 17/11/2026, cả trên DynamoDB Local lẫn bảng thật: chat, sửa giỏ đồng thời, đặt đơn không trùng và bộ đếm lượt gọi AI ([kết quả](../dynamodb-acceptance.md)). Bảy test đó chưa gồm hội thoại Telegram, chọn quán, trang quản trị và xoá dữ liệu, nên chưa thể coi là thay được kho đang chạy.
+Adapter DynamoDB đã qua 7/7 test ngày 17/11/2026, cả trên DynamoDB Local lẫn bảng thật: chat, sửa giỏ đồng thời, đặt đơn không trùng và bộ đếm lượt gọi AI ([kết quả](../dynamodb-acceptance.md)). Ngày 28/12/2026, phần thực đơn đạt 6/6 trên DynamoDB Local, sau khi sửa ba lỗi về tùy chọn món mà phép thử tìm ra. Các test này chưa gồm hội thoại Telegram, chọn quán, trang quản trị và xoá dữ liệu, nên chưa thể coi là thay được kho đang chạy.
 
 ## 3.15 Đường đi khi lỗi
 

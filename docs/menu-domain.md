@@ -87,10 +87,10 @@ Production-ready DynamoDB implementation:
 - **PK/SK Patterns**: 
   - Categories: `PK = "MENU", SK = "CATEGORY#<categoryId>"`
   - Items: `PK = "MENU", SK = "ITEM#<itemId>"`
-  - Options: `PK = "MENU_ITEM_OPTION", SK = <optionId>`
-  - Option Values: `PK = "OPTION_VALUE", SK = <valueId>`
-  - Bundles: `PK = "BUNDLE", SK = <bundleId>`
-  - Bundle Items: `PK = "BUNDLE#<bundleId>", SK = "ITEM#<itemId>"`
+  - Options: `PK = "MENU_ITEM#<itemId>", SK = "OPTION#<optionId>"`
+  - Option Values: `PK = "OPTION#<optionId>", SK = "VALUE#<valueId>"`
+  - Bundles: `PK = "BUNDLE", SK = "BUNDLE#<bundleId>"`
+  - Bundle Items: `PK = "BUNDLE#<bundleId>", SK = "ITEM#<bundleItemId>"`
 
 ## MenuService
 
@@ -261,10 +261,10 @@ All menu entities stored in the existing `KfcForceAgent` table:
 #### PK/SK Patterns
 - **Categories**: `PK = "MENU", SK = "CATEGORY#<categoryId>"`
 - **Items**: `PK = "MENU", SK = "ITEM#<itemId>"`
-- **Item Options**: `PK = "MENU_ITEM_OPTION", SK = <optionId>`
-- **Option Values**: `PK = "OPTION_VALUE", SK = <valueId>`
-- **Bundles**: `PK = "BUNDLE", SK = <bundleId>`
-- **Bundle Items**: `PK = "BUNDLE#<bundleId>", SK = "ITEM#<itemId>"`
+- **Item Options**: `PK = "MENU_ITEM#<itemId>", SK = "OPTION#<optionId>"`
+- **Option Values**: `PK = "OPTION#<optionId>", SK = "VALUE#<valueId>"`
+- **Bundles**: `PK = "BUNDLE", SK = "BUNDLE#<bundleId>"`
+- **Bundle Items**: `PK = "BUNDLE#<bundleId>", SK = "ITEM#<bundleItemId>"`
 
 #### Access Patterns
 - **Category Lookup**: Direct Get by PK/SK

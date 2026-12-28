@@ -3351,3 +3351,13 @@ test("128 a product that is not found stays a finished lookup in chat", async ()
     assert.doesNotMatch(result.reply.normalize("NFC"), /Mình chưa thể thực hiện/);
   } finally { services.llmProvider = previous; }
 });
+test("129 the menu tool returns the options of a product in display order", async () => {
+  const { MenuTool } = require("../src/lib/agent/tools/menu-tool.ts");
+  const { MenuService } = require("../src/lib/services/menu-service.ts");
+  const { createMemoryRepositories } = require("../src/lib/db/repositories/implementations/mock-repository.ts");
+  const menu = new MenuTool(new MenuService(createMemoryRepositories().menuRepository));
+  for (const operation of ["get_options", "get_item_with_options"]) {
+    const result = await menu.execute({ operation, itemId: "item_burger_001" }, { userId: "u", sessionId: "s" });
+    assert.deepEqual(result.data.options.map((option) => option.id), ["option_spicy_level_001", "option_size_002"], operation);
+  }
+});
