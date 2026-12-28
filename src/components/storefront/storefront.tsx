@@ -584,10 +584,8 @@ export function Storefront() {
   const sendMessage = async (message: string, confirmation?: PendingConfirmation, selectedProduct?: { itemId: string; quantity: number }) => {
     let accepted = false;
     await run(async () => {
-      setMessages((previous) => [
-        ...previous,
-        { role: "user", content: message },
-      ]);
+      const outgoing: ChatTurn = { role: "user", content: message };
+      setMessages((previous) => [...previous, outgoing]);
       setChatBusy(true);
       try {
         const response = await customerRequest<ChatResponse>("/api/chat", {
@@ -610,6 +608,12 @@ export function Storefront() {
         await refresh();
         accepted = !response.failureCode;
       } catch (err) {
+        if (err instanceof RequestError && err.code === "CHAT_LIMIT") {
+          // A personal limit and the shared web threshold both return CHAT_LIMIT.
+          setMessages((previous) => previous.filter((turn) => turn !== outgoing));
+          setAssistantUsage(undefined);
+          await refresh().catch(() => {});
+        }
         if (!(err instanceof RequestError) || err.status >= 500) {
           setPending(null);
           await refresh().catch(() => {});
@@ -1335,6 +1339,7 @@ export function Storefront() {
           <ConversationView
             key={conversationOwner ?? "loading"}
             messages={messages}
+            usage={assistantUsage}
             pending={pending}
             busy={chatBusy}
             disabled={disabled || !!clearCartDraft}
