@@ -1,12 +1,12 @@
 # Kế hoạch làm theo góp ý của giảng viên hướng dẫn
 
-Ngày 26/12/2026. Đóng băng mã 15/01/2027, bảo vệ 23/01/2027. Người đọc: VINO, Hào, Khánh. **Trạng thái ngày 27/12: 12/19 việc đã xong, xem các ô đánh dấu bên dưới; phần đo bằng Haiku chờ bộ câu v10.** Tên người phụ trách là đề xuất.
+Ngày 26/12/2026. Đóng băng mã 15/01/2027, bảo vệ 23/01/2027. Người đọc: VINO, Hào, Khánh. **Trạng thái ngày 28/12: 12/19 việc đã xong, xem các ô đánh dấu bên dưới; phần đo bằng Haiku chờ bộ câu v10.** Tên người phụ trách là đề xuất.
 
 ## Cô góp ý gì
 
 Ngày 25/12 cô nhận xét hướng làm phù hợp, và việc dùng model có sẵn qua API không phải vấn đề. Cô không cần thêm nhiều chức năng; cô cần chiều sâu kỹ thuật và chất lượng thực nghiệm.
 
-| Góp ý | Đã có | Còn thiếu | Việc |
+| Góp ý | Đã có (lúc 26/12) | Còn thiếu (lúc 26/12) | Việc |
 |---|---|---|---|
 | 1. Lý thuyết, kiến trúc, thuật toán, điều phối công cụ | Chương 2 (gọi công cụ, ReAct), mục 3.7 (ba lớp, bảng luật) | Thuật toán của vòng lặp agent; phần nghiên cứu liên quan còn mỏng | A |
 | 2. Phần nhóm tự xây, khác chatbot thường | Mục 6.4 | Bảng so sánh; nói rõ phần của Haiku, của nhóm và của công cụ AI hỗ trợ viết mã | B |
@@ -26,7 +26,7 @@ Phụ trách: VINO. Hạn: 02/01. Không tốn phí.
 
 - [x] A1. Chương 3: thêm mã giả và sơ đồ của một lượt xử lý, viết theo mã thật trong `src/lib/agent/tool-agent/agent.ts`. Phải nêu được: tối đa 4 lượt gọi model mỗi tin; khi nào gọi tool, khi nào dừng; câu trả lời bị chặn thì model được sửa ra sao; khi nào khách nhận câu dự phòng.
 - [x] A2. Chương 3: thêm bảng điều phối 9 tool: khi nào model gọi, đầu vào, server kiểm gì, kết quả đi đâu. Ghi rõ không tool nào ghi giỏ hay đặt đơn.
-- [ ] A3. Đi hết một ví dụ thật qua thuật toán, từ câu khách tới giỏ hàng, kèm trace ở tab Giám sát AI. Đã viết hai ví dụ thật ở mục 3.7 (HO-241 và HO-263). **Còn thiếu ảnh tab Giám sát AI**; chụp khi có lượt Haiku được duyệt trên AWS.
+- [ ] A3. Đi hết một ví dụ thật qua thuật toán, từ câu khách tới giỏ hàng, kèm trace ở tab Giám sát AI. Đã viết hai ví dụ thật ở mục 3.7 (HO-241 và HO-263). Bản Word đã có hai ảnh tab Giám sát AI từ lần diễn tập 22/12, nhưng của câu khác. **Còn thiếu ảnh của đúng hai ví dụ này**; chụp khi có lượt Haiku được duyệt trên AWS.
 - [ ] A4. Chương 2: thêm 5–8 công trình về agent gọi công cụ, chèn lệnh (prompt injection), con người duyệt và đánh giá agent. Mỗi công trình phải có người trong nhóm mở đọc, và nêu nó khác đề tài ở đâu.
 
 **Xong khi:** một thành viên không viết phần này đọc xong vẽ lại được vòng lặp và chỉ đúng đoạn mã tương ứng.
@@ -86,7 +86,7 @@ Hai cách bỏ từng lớp được tính lại từ chính các lượt chạy
   - 13 lượt đều chạy hết ca, và gộp được thành các bảng của chương 5;
   - công cụ từ chối gộp khi báo cáo bị trùng, khác bộ câu hoặc còn ca chưa chạy xong; chạy thật mà thiếu số lượt được duyệt cũng bị từ chối;
   - **lỗi tìm thấy:** trần 60 lượt của baseline v10 quá thấp, xem cách tính trần ở C4;
-  - **còn thiếu:** repo chưa có lệnh ghi bảng đã khoá ra JSON. Lần thử dùng một script tạm gọi hàm `checkTables`.
+  - lệnh ghi bảng đã khoá ra JSON khi đó chưa có; đã thêm ở #221 (`check-case-table.cjs --final --json`).
 
   Điểm số của lần thử không có ý nghĩa, vì model giả chỉ để thử công cụ.
 
@@ -159,7 +159,7 @@ Lỗi tìm thấy ở D1–D3 được ghi lại trước. Chỉ sửa khi làm 
 | 28/12–02/01 | Công cụ đo (C2, C3), thuật toán và lý thuyết (A) | VINO |
 | 02/01 | Khoá v10, ngừng sửa agent | Cả nhóm |
 | 03–05/01 | Chạy Haiku (C4); bảng so sánh (B1–B3) | VINO |
-| 03–08/01 | Thử tải, tắt đột ngột, sao lưu, bảo mật (D) | Hào |
+| Xong 27/12 | Thử tải, tắt đột ngột, sao lưu, bảo mật (D) | VINO |
 | 06–07/01 | Đọc tay (C5) | Hào, Khánh |
 | 08–10/01 | Viết lại chương 5 và 6 | VINO |
 | 11–13/01 | Cập nhật Word, slide, trang giới thiệu, video | Khánh, VINO |
@@ -171,5 +171,5 @@ Nếu trễ, cắt theo thứ tự: chạy lại bộ thử phá AI, D3, rồi g
 ## Việc khác xếp sau
 
 - **Cửa hàng KFC tham chiếu ([#190](https://github.com/HuynhHao080/kfc-force-agent/issues/190)):** Hào đã đồng ý ngày 25/12. VINO vẫn kiểm 4 địa chỉ trước 31/12. Chỉ viết mã sau khi chạy xong C4, và chỉ khi A–D đúng lịch; nếu không thì ghi vào hướng phát triển.
-- **11 PR đang mở của Hào:** nhóm chọn trước 02/01. PR có đụng tới agent phải vào trước khi khoá v10, hoặc để sau đợt đo.
+- **15 PR đang mở của Hào (28/12):** nhóm chọn trước 02/01. PR có đụng tới agent phải vào trước khi khoá v10, hoặc để sau đợt đo.
 - Không thêm chức năng mới nào khác trước ngày bảo vệ.
