@@ -509,7 +509,7 @@ export class MockMenuRepository implements IMenuRepository {
 
     // Menu Item Options
     const option1 = "option_spicy_level_001";
-    this.itemOptions.set(option1, [
+    this.itemOptions.set(item1, [
       {
         id: option1,
         menuItemId: item1,
@@ -533,7 +533,7 @@ export class MockMenuRepository implements IMenuRepository {
     ]);
 
     const option2 = "option_drink_size_003";
-    this.itemOptions.set(option2, [
+    this.itemOptions.set(item4, [
       {
         id: option2,
         menuItemId: item4,

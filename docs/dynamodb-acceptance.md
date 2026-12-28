@@ -1,6 +1,6 @@
 # Nghiệm thu DynamoDB cho agent trên AgentCore
 
-Trạng thái: **đã nghiệm thu trên DynamoDB Local (7/7, 2 lần) và trên bảng thật AWS `KfcForceAgent` ở `ap-southeast-1` (7/7, 17/11/2026, được duyệt bởi người phụ trách AWS). Chưa deploy AgentCore.**
+Trạng thái: **đã nghiệm thu trên DynamoDB Local (7/7, 2 lần) và trên bảng thật AWS `KfcForceAgent` ở `ap-southeast-1` (7/7, 17/11/2026, được duyệt bởi người phụ trách AWS). Phần thực đơn đạt 6/6 trên DynamoDB Local ngày 28/12/2026, chưa thử trên bảng thật. Chưa deploy AgentCore.**
 
 ## Bảng thật trên AWS (17/11/2026)
 
@@ -23,6 +23,33 @@ Trạng thái: **đã nghiệm thu trên DynamoDB Local (7/7, 2 lần) và trên
 | 7 | Client thứ hai đọc đúng dữ liệu | ✅ |
 
 Lỗi gặp trong lúc viết test đều ở phía test (truyền ID thay vì object món vào `addMenuItem`; ký tự no-break space trong định dạng tiền), không phát hiện lỗi nào trong adapter DynamoDB.
+
+## Phần thực đơn (28/12/2026, DynamoDB Local)
+
+`scripts/test-dynamodb-menu.cjs` nạp cùng dữ liệu vào kho mẫu và DynamoDB rồi so kết quả. Phép thử tự tạo và xoá bảng riêng, chỉ nhận địa chỉ trên máy đang chạy, và không nằm trong CI.
+
+| # | Test | Kết quả |
+|---|---|---|
+| 1 | Danh mục, món, món đang bán và tìm món giống kho mẫu | ✅ |
+| 2 | Tùy chọn món và giá trị tùy chọn giống kho mẫu, đúng thứ tự hiển thị, tìm được theo mã | ✅ sau khi sửa |
+| 3 | Combo và món trong combo giống kho mẫu | ✅ |
+| 4 | Chín thao tác của công cụ thực đơn và năm mã lỗi giống nhau | ✅ |
+| 5 | Đổi giá, ẩn món, ẩn danh mục có hiệu lực và ghi nhật ký | ✅ |
+| 6 | Nhật ký trùng bị từ chối, giá món không đổi | ✅ |
+
+Phép thử tìm ra ba lỗi, đã sửa cùng lúc:
+
+- DynamoDB tìm tùy chọn theo mã ở một vị trí không có gì ghi vào, nên luôn trả về rỗng.
+- DynamoDB trả tùy chọn theo thứ tự mã, không theo thứ tự hiển thị.
+- Kho mẫu lưu tùy chọn theo mã tùy chọn thay vì mã món, nên hỏi tùy chọn của một món luôn ra rỗng.
+
+Thực đơn KFC đang bán không có tùy chọn món, nên khách không bị ảnh hưởng.
+
+**Giới hạn:** ứng dụng chưa có chức năng ghi tùy chọn và combo; phép thử tự ghi theo đúng khoá đã mô tả trong mã. Danh sách món từ DynamoDB xếp theo mã món, khác thứ tự nạp của kho mẫu. Một lần đọc danh sách chỉ lấy tối đa 1 MB; thực đơn 101 món nhỏ hơn nhiều.
+
+```bash
+DYNAMODB_ENDPOINT=http://127.0.0.1:8000 node scripts/test-dynamodb-menu.cjs
+```
 
 ## Vì sao cần
 
