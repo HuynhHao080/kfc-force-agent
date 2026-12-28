@@ -110,5 +110,7 @@ def parse_catalog(response):
 
 
 if __name__ == '__main__':
+    # sync-kfc-menu.cjs reads UTF-8; Python on Windows may default to a code page.
+    sys.stdout.reconfigure(encoding='utf-8')
     result = parse_catalog(json.loads(Path(sys.argv[1]).read_text(encoding='utf-8-sig')))
     print(json.dumps(result, ensure_ascii=False))

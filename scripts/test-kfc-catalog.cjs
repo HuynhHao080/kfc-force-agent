@@ -278,6 +278,8 @@ async function main() {
       );
       const result = spawnSync("python", ["scripts/parse-kfc-menu.py", file], {
         cwd: root,
+        // The default output encoding of Python on Windows cannot write Vietnamese.
+        env: { ...process.env, PYTHONUTF8: "0", PYTHONIOENCODING: "cp1252" },
         encoding: "utf8",
         windowsHide: true,
       });

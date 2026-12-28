@@ -889,6 +889,17 @@ nav button.active {
   border-radius: 10px;
   font-size: 23px;
 }
+.assistant-heading .assistant-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+.assistant-heading .assistant-avatar i {
+  width: 4px;
+  height: 18px;
+  background: var(--red);
+}
 .chat-log {
   padding: 16px;
   display: flex;
@@ -1098,6 +1109,13 @@ nav button.active {
 }
 .order-detail {
   margin-top: 22px;
+}
+.order-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  margin-top: 12px;
 }
 .order-detail > ul {
   padding: 0;
@@ -3450,6 +3468,7 @@ dialog::backdrop {
 }
 
 .storefront .service-strip {
+  padding-inline: 24px;
   border: 1px solid #e9ddcc;
   border-radius: 18px;
   background: #fffaf1;

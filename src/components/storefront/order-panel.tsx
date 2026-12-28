@@ -139,7 +139,7 @@ export function OrderPanel({
       {selected && (
         <article className="panel order-detail">
           <div className="section-heading">
-            <h3>Chi tiết #{selected.id.slice(-8).toUpperCase()}</h3>
+            <h3 id="order-detail-title">Chi tiết #{selected.id.slice(-8).toUpperCase()}</h3>
             <span
               className={`status-badge ${selected.status === "CANCELLED" ? "cancelled" : ""}`}
             >
@@ -147,22 +147,24 @@ export function OrderPanel({
             </span>
           </div>
           <p className="muted small">Đơn demo · Chưa gửi đến nhà hàng</p>
-          <button
-            className="button secondary"
-            disabled={busy}
-            onClick={() => onReorder(selected.id)}
-          >
-            Đặt lại món trong đơn này
-          </button>
-          <Link
-            className="text-button"
-            href={"/orders/" + encodeURIComponent(selected.id) + "/receipt"}
-            target="_blank"
-            rel="noopener noreferrer"
-            prefetch={false}
-          >
-            Xem / In phiếu đơn ↗
-          </Link>
+          <div className="order-detail-actions">
+            <button
+              className="button secondary"
+              disabled={busy}
+              onClick={() => onReorder(selected.id)}
+            >
+              Đặt lại món trong đơn này
+            </button>
+            <Link
+              className="text-button"
+              href={"/orders/" + encodeURIComponent(selected.id) + "/receipt"}
+              target="_blank"
+              rel="noopener noreferrer"
+              prefetch={false}
+            >
+              Xem / In phiếu đơn ↗
+            </Link>
+          </div>
           <ul>
             {selected.items.map((item) => (
               <li key={item.id}>

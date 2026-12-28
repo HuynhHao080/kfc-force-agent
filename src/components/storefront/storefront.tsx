@@ -877,12 +877,19 @@ export function Storefront() {
       });
     };
   }, [ready]);
+  // The hero sits above the orders, so opening them has to bring them into view.
+  // A new object each time: pressing the button again scrolls again.
+  const [orderScroll, setOrderScroll] = useState<{ targetId: string } | null>(null);
+  useEffect(() => {
+    if (orderScroll) document.getElementById(orderScroll.targetId)?.scrollIntoView({ block: "start" });
+  }, [orderScroll]);
   const openOrder = (id: string) =>
     run(async () => {
       const order = await customerRequest<OrderDetail>(`/api/orders?orderId=${encodeURIComponent(id)}`);
       selectedId.current = order.id;
       setSelected(order);
       setTab("orders");
+      setOrderScroll({ targetId: "order-detail-title" });
     });
   const checkoutUnavailable = !purchaseAssistant && (!shop || (!shop.availability.canPickup && !shop.availability.canDelivery));
   // Purchase-assistant mode has its own menu-first layout and no in-app checkout.
@@ -968,6 +975,7 @@ export function Storefront() {
   const switchCustomerTab = (nextTab: "chat" | "menu" | "orders") => {
     if (nextTab !== "chat" && checkoutMode === "conversation") setCheckoutMode(null);
     setTab(nextTab);
+    if (nextTab === "orders") setOrderScroll({ targetId: "orders-title" });
   };
   const switchMobileTab = (nextTab: "chat" | "menu" | "orders") => {
     setCartOpen(false);
