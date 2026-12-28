@@ -570,6 +570,77 @@ Cách đọc hai sơ đồ:
 
 Từ điển đầy đủ ở [data-dictionary.md](../data-dictionary.md).
 
+### Dữ liệu thực đơn
+
+Thực đơn là nguồn sự thật duy nhất về món và giá: model chỉ được nói những gì tra ra từ đây. Dữ liệu gồm sáu thực thể:
+
+```mermaid
+erDiagram
+  MENU_CATEGORY ||--o{ MENU_ITEM : groups
+  MENU_ITEM ||--o{ MENU_ITEM_OPTION : offers
+  MENU_ITEM_OPTION ||--o{ OPTION_VALUE : has
+  PRODUCT_BUNDLE ||--o{ BUNDLE_ITEM : contains
+  MENU_ITEM ||--o{ BUNDLE_ITEM : included_in
+  MENU_CATEGORY {
+    string id PK
+    string name
+    int displayOrder
+    boolean isActive
+  }
+  MENU_ITEM {
+    string id PK
+    string categoryId FK
+    string name
+    int price
+    boolean isActive
+    boolean isAvailable
+  }
+  MENU_ITEM_OPTION {
+    string id PK
+    string menuItemId FK
+    string name
+    boolean required
+  }
+  OPTION_VALUE {
+    string id PK
+    string optionId FK
+    string name
+    int priceDelta
+    boolean isAvailable
+  }
+  PRODUCT_BUNDLE {
+    string id PK
+    string name
+    int price
+    boolean isActive
+    boolean isAvailable
+  }
+  BUNDLE_ITEM {
+    string id PK
+    string bundleId FK
+    string menuItemId FK
+    int quantity
+  }
+```
+
+| Thực thể | Ý nghĩa | Ví dụ |
+|---|---|---|
+| Danh mục (`MenuCategory`) | Nhóm món, có thứ tự hiển thị | Đồ uống |
+| Món (`MenuItem`) | Món bán được, có một giá | Burger Tôm 45.000 ₫ |
+| Tùy chọn (`MenuItemOption`) | Điều khách phải hoặc có thể chọn thêm cho món | Cấp độ cay |
+| Giá trị tùy chọn (`OptionValue`) | Một lựa chọn và phần tiền cộng thêm | Cay vừa |
+| Combo (`ProductBundle`) | Gói nhiều món với giá riêng | Combo Gia Đình |
+| Món trong combo (`BundleItem`) | Món nào, mấy phần trong combo | 1 dòng cho mỗi món |
+
+Bốn nguyên tắc khiến phần này có hành vi xác định, tức là cùng dữ liệu và cùng câu hỏi thì luôn ra cùng kết quả:
+
+- **Giá là số nguyên đồng.** Không dùng số thập phân nên cộng tiền không bị sai số làm tròn.
+- **Ẩn khác với hết hàng.** `isActive` cho biết món còn trong thực đơn hay không; `isAvailable` cho biết lúc này có bán hay không. Khách chỉ thấy món đạt cả hai.
+- **Thiếu dữ liệu thì báo không có.** Tra không ra món thì trả mã lỗi hoặc danh sách rỗng, không đoán món hay giá.
+- **Kho thay được.** Service chỉ gọi interface `IMenuRepository`, nên đổi giữa kho đang chạy và DynamoDB mà không sửa luật nghiệp vụ.
+
+Thực đơn KFC dùng cho demo có 9 danh mục và 101 món. Trong dữ liệu này, combo là một món có giá riêng và không có tùy chọn. Ba thực thể tùy chọn, giá trị tùy chọn và món trong combo hiện chỉ có dữ liệu ở bộ mẫu nhỏ dùng để kiểm thử.
+
 ### Vì sao lưu bằng JSON
 
 Đề tài nghiên cứu cách agent đặt món an toàn, và bản demo chạy một tiến trình trên một máy chủ. Bảng dưới so các lựa chọn theo nhu cầu đó.
