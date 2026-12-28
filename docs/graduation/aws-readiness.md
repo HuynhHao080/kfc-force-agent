@@ -28,7 +28,7 @@ Bản AWS luôn chạy `AI_PROVIDER=bedrock`, không có chế độ mock; phầ
 
 ## Bot Telegram trên AWS
 
-**Bản đang chạy: `main` `c44b058`, phát hành ngày 25/12/2026 lúc 14:06 (giờ Việt Nam).** Website, webhook WhatsApp và bot Telegram chạy chung một tiến trình trên stack ở mục trên, không thêm tài nguyên AWS. Người dùng duyệt riêng từng lần phát hành.
+**Bản đang chạy: `main` `c6582e7`, phát hành ngày 28/12/2026 lúc 11:13 (giờ Việt Nam).** Website, webhook WhatsApp và bot Telegram chạy chung một tiến trình trên stack ở mục trên, không thêm tài nguyên AWS. Người dùng duyệt riêng từng lần phát hành.
 
 | Lần | Giờ Việt Nam | `main` | Nội dung | Gói | S3 version |
 | --- | --- | --- | --- | --- | --- |
@@ -39,15 +39,18 @@ Bản AWS luôn chạy `AI_PROVIDER=bedrock`, không có chế độ mock; phầ
 | 5 | 25/12 11:06 | `ab0854c` | Nút bỏ món và nút đặt lại đơn (#177); chọn quán trong chat, có câu xin phép dùng vị trí (#181, #183, #184, #185, #187) | `4ea4f045…` | `3oqGVdeUwpLdCIYalKYLwj2JdLWUWlew` |
 | 6 | 25/12 12:39 | `76b0a22` | Web ghi rõ đây là khoá luận, không phải kênh của KFC (#191); ba hình món tự vẽ (#192). Bot không đổi | `5e7e0d6c…` | `rBYLKR0LKOfxllOvLaBat6CnlVyW7u99` |
 | 7 | 25/12 14:06 | `c44b058` | Trang quản trị ghi rõ đơn đã xoá thông tin khách hoặc địa chỉ giao hàng (#195). Bot và trang khách không đổi | `d3a4bf13…` | `4NBvYteb6Q9u45jkQi45Wcr49SvcgCPk` |
+| 8 | 28/12 11:13 | `c6582e7` | Lời hướng dẫn khi mất kết nối lúc đặt đơn (#197); giới hạn lượt AI của chat web (#215); đủ 5 mã lỗi của công cụ thực đơn (#224); mở đơn trên máy tính thấy ngay đơn và ba lỗi hiển thị (#228) | `79dded7e…` | `hi_rU9_Kj4GGDHdYs1gj70KnXWHL7RmK` |
 
-- **Cả bảy lần:** quét gói không thấy secret, lệnh SSM Success, host báo `WhatsApp: configured`, `Telegram: configured` và đã đặt webhook. 16/16 phép kiểm HTTPS không gọi AI đạt: health, thực đơn, `/chat`, `/admin`, `/privacy`; API quản trị đòi đăng nhập; webhook Telegram từ chối yêu cầu thiếu hoặc sai mã bí mật và body 300 KB; webhook WhatsApp từ chối verify token sai.
+- **Cả tám lần:** quét gói không thấy secret, lệnh SSM Success, host báo `WhatsApp: configured`, `Telegram: configured` và đã đặt webhook.
+- **Ở bảy lần đầu,** 16/16 phép kiểm HTTPS không gọi AI đạt: health, thực đơn, `/chat`, `/admin`, `/privacy`; API quản trị đòi đăng nhập; webhook Telegram từ chối yêu cầu thiếu hoặc sai mã bí mật và body 300 KB; webhook WhatsApp từ chối verify token sai.
 - **Ở lần 2,** vài phép kiểm phải chạy lại vì mất kết nối từ máy của nhóm tới CloudFront, giống hiện tượng ngày 22/12 ở bảng trên.
 - **Ở lần 6,** nhóm mở thêm trang thật ở khổ máy tính và điện thoại: dải thông báo và ba hình mới hiện đúng, file hình trùng với `main`.
 - **Ở lần 7,** gói chỉ khác lần 6 ở hai file mã của trang quản trị (và file kê khai gói). Chưa ai mở trang quản trị trên AWS để xem nhãn mới.
-- **`main` có một thay đổi web chưa phát hành:** lời hướng dẫn khi mất kết nối lúc đặt đơn (#197, vào `main` ngày 26/12).
+- **Ở lần 8,** lệnh SSM `f76092a7…` chạy 67 giây. Bộ kiểm HTTPS được viết lại và đạt 17/17: các mục như trên, thêm webhook WhatsApp từ chối tin thiếu chữ ký và trang tải đúng mã mới. Trên Chrome ở máy tính, giỏ hàng có từ trước vẫn còn, nút **Đơn của tôi** cuộn đúng chỗ và biểu tượng khung chat hiện đúng. **Chưa thử trên AWS:** xem chi tiết một đơn, giới hạn chat web, mã lỗi thực đơn, tin Telegram và màn hình điện thoại.
+- **Từ lần 8, chat web ngừng gọi AI khi cả hệ thống đã dùng 24 trong 40 lượt của ngày** (#215); 16 lượt còn lại dành cho Telegram và WhatsApp.
 - **Chọn quán chưa hiện trên bot AWS:** trên đó chưa nhập quán nào, nên bot bỏ qua bước này.
-- **`whatsapp-refresh` và `telegram-refresh` từ nay dùng gói lần 7,** SHA256 `d3a4bf132b272885ff5678ef737063c7f49e11ea3c7d7b2c053d424066555851`.
-- **Nếu phải quay lại bản trước:** gói lần 6, SHA256 `5e7e0d6c2853c6b225d11c379a7957bf0b04675867199c5ed561b40d2e4d51bd`.
+- **`whatsapp-refresh` và `telegram-refresh` từ nay dùng gói lần 8,** SHA256 `79dded7e24a8924c0c780a5fa6ae21875e3d749526df3b45351e0b751f4ba751`.
+- **Nếu phải quay lại bản trước:** gói lần 7, SHA256 `d3a4bf132b272885ff5678ef737063c7f49e11ea3c7d7b2c053d424066555851`.
 
 ### Thử bằng Telegram thật
 
