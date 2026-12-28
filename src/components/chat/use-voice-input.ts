@@ -95,6 +95,7 @@ export function useVoiceInput(
     };
     current.onerror = (event) => {
       if (!detachRecognition(current)) return;
+      current.abort();
       setListening(false);
       const errors: Record<string, string> = {
         "not-allowed":
