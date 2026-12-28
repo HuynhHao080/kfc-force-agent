@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>G11 · Thời gian đặt món</title>
+<style>
+  :root { --red:#c8102e; --ink:#1b1b20; --gray:#606169; --line:#e4e3e1; --paper:#f6f5f2 }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.5 "Segoe UI",Arial,sans-serif }
+  h1,h2,p,fieldset { margin:0 }
+  header { background:white; border-bottom:1px solid var(--line) }
+  .wrap { width:min(1060px,92%); margin:auto }
+  .bar,.brand,.row,button,.signal,label,footer { display:flex; align-items:center; gap:9px }
+  .bar { height:68px; gap:24px }
+  .brand { margin-right:auto; font:italic 900 18px Arial,sans-serif; letter-spacing:-.8px }
+  .stripes { width:34px; height:26px; background:repeating-linear-gradient(90deg,var(--red) 0 7px,transparent 7px 13px); transform:skew(-9deg) }
+  .tag { font:700 12px "Segoe UI",sans-serif; padding:3px 8px; background:#ffeaee; color:#a41027; border-radius:6px; letter-spacing:.5px }
+  .signal { color:#17654b; font-weight:600; font-size:14px }
+  .signal::before { content:""; width:8px; height:8px; background:#158259; border-radius:50% }
+  svg { width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round; flex:none }
+  button,label { cursor:pointer; font:inherit; font-weight:600; justify-content:center; color:inherit; border-radius:10px }
+  button { border:1px solid #d9d9d9; background:white; padding:10px 14px; min-height:44px; touch-action:manipulation }
+  button:enabled:hover { background:#f2f2f2 }
+  button:disabled { cursor:default; opacity:.55 }
+  button:focus-visible,label:has(:focus-visible) { outline:3px solid #1576c5; outline-offset:3px }
+  [hidden] { display:none!important }
+  h1 { font-size:clamp(28px,4vw,40px); line-height:1.25; letter-spacing:-1.2px; margin:36px 0 8px }
+  .subtitle,.hint,footer { color:var(--gray) }
+  .subtitle { font-size:16px; margin-bottom:26px }
+  .subtitle b { color:var(--ink) }
+  .grid { display:grid; grid-template-columns: .95fr 1.05fr; gap:22px }
+  section,dialog { background:white; border-radius:20px; padding:26px; border:1px solid var(--line); box-shadow:0 4px 12px #21120005; min-width:0 }
+  h2 { font-size:21px; letter-spacing:-.45px }
+  .row { justify-content:space-between }
+  fieldset { padding:0; border:0; min-width:0 }
+  fieldset fieldset { margin-top:12px }
+  legend { font-weight:600; font-size:14px; padding:0; margin:0 0 7px }
+  .options { display:flex; gap:8px }
+  label { flex:1; min-height:44px; border:1px solid #d9d9d9 }
+  input[type=radio] { position:absolute; opacity:0; width:1px; height:1px }
+  label:has(:checked) { color:#b40b25; border-color:var(--red); background:#fff3f4; box-shadow:inset 0 0 0 .5px var(--red) }
+  fieldset:disabled label { cursor:default }
+  .mode { background:#f1f1f0; padding:4px; border-radius:12px; gap:1px; margin-top:16px }
+  .mode label { font-size:14px; border:none; min-height:38px; color:var(--gray) }
+  .mode label:has(:checked) { background:white; color:var(--ink); box-shadow:0 1px 5px #1818181c }
+  .timer { background:#1e1e23; color:white; border-radius:15px; text-align:center; margin:20px 0 14px; padding:20px 10px; overflow:hidden }
+  #phase { color:#e2e1e3; text-transform:uppercase; font-size:12px; font-weight:700; letter-spacing:1.5px }
+  #digits { font-weight:650; font-size:clamp(42px,6vw,70px); line-height:1.3; font-variant-numeric:tabular-nums; letter-spacing:-2px }
+  #decimal { color:#c6c5cb; font-size:.66em; letter-spacing:-1px }
+  .ruler { background:repeating-linear-gradient(to right,#77777d 0 1px,transparent 1px 10px); height:7px; width:min(80%,301px); margin:9px auto 14px; position:relative }
+  .ruler::after { content:""; position:absolute; width:3px; height:15px; left:calc(50% - 1.5px); bottom:0; background:#ff4155 }
+  #cue { font-size:14px; color:#efeff2 }
+  .actions { display:flex; gap:10px; flex-wrap:wrap }
+  .actions button { flex:1; white-space:nowrap }
+  button.primary { background:var(--red); color:white; border:none; font-size:17px; min-height:51px; flex:2 }
+  button.primary:enabled:hover { background:#a20c25 }
+  .hint { font-size:14px; margin-top:11px }
+  #feedback { min-height:21px; text-align:center }
+  .card { display:flex; flex-direction:column }
+  #count { font-weight:600; font-size:14px; white-space:nowrap }
+  progress { width:100%; height:6px; margin:16px 0; border:none; border-radius:3px; background:#efeeee; accent-color:var(--red) }
+  progress::-webkit-progress-bar { background:#efeeee; border-radius:3px }
+  progress::-webkit-progress-value { background:var(--red); border-radius:3px }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; text-align:right }
+  thead { color:var(--gray); font-size:14px }
+  th,td { border-bottom:1px solid var(--line); height:55px; padding:0 3px }
+  thead th { height:38px; font-weight:600 }
+  tr th:first-child { text-align:left }
+  tbody th span { display:inline-grid; place-items:center; height:31px; width:31px; background:#f1f1f0; border-radius:50% }
+  td:empty::before { content:"—"; color:#909197 }
+  td button { padding:0; border:none; margin-left:auto; text-decoration:underline dotted #999; text-underline-offset:4px; font-variant-numeric:tabular-nums }
+  .median { background:#f6f5f2; border-radius:12px; margin:18px 0; padding:14px 16px }
+  .median .hint { margin-top:5px }
+  #median { font-weight:700; white-space:nowrap }
+  .files { margin-top:auto }
+  .files button { font-size:14px; padding:9px }
+  .files button:last-child { background:var(--ink); color:white; border-color:var(--ink) }
+  .files button:last-child:enabled:hover { background:#414148 }
+  #notice:not(:empty),#warning:not(:empty) { background:#fff4dc; color:#734406; border-radius:10px; padding:12px; margin:10px 0 }
+  footer { font-size:13px; padding:18px 0 30px }
+  dialog { width:min(92vw,490px); color:inherit }
+  dialog::backdrop { background:#16151a80 }
+  dialog p,li { margin:12px 0 }
+  ol { padding-left:22px }
+  .danger { color:var(--red) }
+  @media (max-width:920px) {
+    .grid { grid-template-columns:1fr; gap:16px }
+    .wrap { max-width:590px }
+    #digits { font-size:clamp(44px,14vw,70px) }
+    h1 { margin-top:23px }
+    .subtitle { margin-bottom:18px }
+  }
+  @media (max-width:530px) {
+    section,dialog { padding:16px }
+    .signal { display:none }
+    .bar { height:58px; gap:6px }
+    .brand { font-size:16px; gap:7px }
+    .bar button { font-size:13px; padding:6px; min-height:38px }
+    .subtitle { font-size:14px }
+    .files { display:grid; grid-template-columns:1fr 1fr }
+    #combine { grid-column:1/-1 }
+    .hint,thead { font-size:13px }
+    h2 { font-size:19px }
+    table { font-size:14px }
+    th,td { padding:0 1px }
+    .timer { margin-top:16px; padding:16px 6px }
+    .median { padding:12px 10px; font-size:14px }
+    .median .row { flex-wrap:wrap }
+    .actions button { padding-inline:7px }
+  }
+  @media (max-width:360px) {
+    .brand .tag,.bar button svg { display:none }
+    table { font-size:12px }
+    label { font-size:14px }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap bar">
+    <div class="brand"><span class="stripes"></span>FORCE AGENT <span class="tag">G11</span></div>
+    <span class="signal">Ngoại tuyến</span>
+    <button id="help"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1.5 1-1.5 1.5-1.5 2M12 16.5h.01"/></svg>Hướng dẫn</button>
+  </div>
+</header>
+<main class="wrap">
+  <h1>Thời gian đặt món</h1>
+  <p class="subtitle"><b>1 Burger Tôm</b> · Nhận tại quán · Chọn món bằng nút</p>
+  <p id="warning" role="alert"></p>
+  <div class="grid">
+    <section aria-labelledby="clock-title">
+      <h2 id="clock-title">Bấm giờ</h2>
+      <fieldset id="selection" aria-label="Thiết lập lượt đo">
+        <div class="options mode" role="radiogroup" aria-label="Chế độ">
+          <label><input type="radio" name="mode" value="practice" checked>Tập thử</label>
+          <label><input type="radio" name="mode" value="official">Đo chính thức</label>
+        </div>
+        <fieldset>
+          <legend>Mã người đo</legend>
+          <div class="options">
+            <label><input type="radio" name="person" value="A" checked>A</label>
+            <label><input type="radio" name="person" value="B">B</label>
+            <label><input type="radio" name="person" value="C">C</label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Kênh đặt món</legend>
+          <div class="options">
+            <label><input type="radio" name="channel" value="telegram" checked>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.5 3 18 21l-7-5-4 3v-6l-5-2zM7 13l9-6-5 9"/></svg>Telegram
+            </label>
+            <label><input type="radio" name="channel" value="web">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>Web
+            </label>
+          </div>
+        </fieldset>
+      </fieldset>
+      <div class="timer">
+        <p id="phase" role="status">Sẵn sàng</p>
+        <div id="digits" role="timer"><span id="clock">00:00</span><span id="decimal">.00</span></div>
+        <div class="ruler"></div>
+        <p id="cue">Bắt đầu khi bấm nút đầu tiên</p>
+      </div>
+      <div class="actions">
+        <button class="primary" id="action">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path id="icon" fill="currentColor" d="M6 4v16l13-8Z"/></svg>
+          <span id="action-text">Bắt đầu</span>
+        </button>
+        <button id="discard" hidden>Bỏ lượt</button>
+      </div>
+      <p id="feedback" class="hint" role="status"></p>
+    </section>
+
+    <section class="card" aria-labelledby="results-title">
+      <div class="row"><h2 id="results-title">Kết quả theo cặp</h2><span id="count">0/3 cặp</span></div>
+      <progress max="3" value="0" aria-label="Số cặp đủ cả hai kênh"></progress>
+      <table aria-label="Thời gian theo giây. Chọn số đo để xem lại.">
+        <thead><tr><th scope="col">Mã</th><th scope="col">Telegram</th><th scope="col">Web</th><th scope="col">T − W</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="median">
+        <div class="row"><strong>Trung vị chênh lệch</strong><span id="median">—</span></div>
+        <p class="hint">Telegram trừ Web, tính bằng giây. Số âm nghĩa là đặt trên Telegram nhanh hơn.</p>
+        <p class="hint" id="sample"></p>
+      </div>
+      <div class="actions files">
+        <input type="file" accept=".json,application/json" multiple hidden id="files">
+        <button id="combine"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>Ghép JSON</button>
+        <button id="json" disabled>Xuất JSON</button>
+        <button id="csv" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Xuất CSV</button>
+      </div>
+      <p class="hint">JSON có mốc giờ, chỉ dùng để ghép trong nhóm. CSV chỉ có mã A, B, C và số giây.</p>
+      <p id="notice" role="status"></p>
+    </section>
+  </div>
+  <footer>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg>
+    Dữ liệu ở trên máy này. Hãy xuất JSON sau khi đo để giữ bản sao trong nhóm.
+  </footer>
+</main>
+<dialog id="guide" aria-labelledby="guide-title">
+  <h2 id="guide-title">Đo cùng một đơn trên hai kênh</h2>
+  <ol>
+    <li>Thống nhất mã A, B, C. Mỗi người giữ một mã cho cả hai kênh. Chỉ dùng tên và số điện thoại giả khi đặt món.</li>
+    <li>Tập bấm giờ trước. Khi sẵn sàng, chọn <b>Đo chính thức</b>, kiểm tra mã và kênh. Mở sẵn bot hoặc web với giỏ trống.</li>
+    <li>Bấm <b>Bắt đầu</b> cùng lúc với thao tác đầu tiên. Chọn 1 Burger Tôm bằng nút, nhận tại quán. Không dùng chức năng đặt lại.</li>
+    <li>Bấm <b>Đã thấy mã đơn</b> ngay khi mã hiện ra. Kiểm tra hai mốc giờ rồi lưu. Làm lại trên kênh còn thiếu.</li>
+    <li>Xuất JSON cho nhóm ghép. Bấm vào số giây trong bảng để xem lại hoặc bỏ lượt sai. Xuất CSV cho báo cáo khi đủ ba cặp.</li>
+  </ol>
+  <button id="close-guide">Đã hiểu</button>
+</dialog>
+<dialog id="details" aria-labelledby="detail-title">
+  <h2 id="detail-title"></h2>
+  <p id="start"></p><p id="end"></p>
+  <p class="hint">Múi giờ Việt Nam (UTC+7). Chỉ bỏ lượt nếu đo sai.</p>
+  <div class="row"><button id="remove" class="danger">Bỏ lượt đã lưu</button><button id="close-details">Đóng</button></div>
+</dialog>
+<script id="g11-core">
+"use strict";
+const G11 = (() => {
+  const people = ["A", "B", "C"];
+  const channels = ["telegram", "web"];
+  const format = "g11-order-v1";
+  const maxBytes = 8192;
+  const exact = (obj, keys) => obj !== null && typeof obj === "object" &&
+    !Array.isArray(obj) && Object.keys(obj).length === keys.length &&
+    keys.every(key => Object.hasOwn(obj, key));
+
+  function validate(record) {
+    if (!exact(record, ["person", "channel", "start", "end"]) ||
+        !people.includes(record.person) || !channels.includes(record.channel)) {
+      throw Error("Chỉ nhận mã A, B, C, kênh đo và hai mốc giờ theo mẫu G11.");
+    }
+    const { start, end } = record;
+    if (![start, end].every(Number.isSafeInteger) || start < Date.UTC(2026, 0) ||
+        end >= Date.UTC(2100, 0) || end <= start || end - start >= 3600000) {
+      throw Error("Kiểm tra ngày giờ trên máy. Một lượt phải dài hơn 0 và dưới 60 phút.");
+    }
+    return record;
+  }
+
+  function finish(person, channel, start, end, elapsed) {
+    if (!Number.isFinite(elapsed) || elapsed <= 0 || Math.abs(end - start - elapsed) > 1000) {
+      throw Error("Đồng hồ máy bị lệch trong lúc đo. Hãy kiểm tra lại trước khi đo tiếp.");
+    }
+    return validate({ person, channel, start, end });
+  }
+
+  const find = (records, person, channel) =>
+    records.find(r => r.person === person && r.channel === channel);
+
+  // Build a new array. A conflict anywhere in the batch leaves the previous one intact.
+  function merge(current, incoming) {
+    const result = [...current];
+    for (const r of incoming) {
+      validate(r);
+      const old = find(result, r.person, r.channel);
+      if (old) {
+        if (old.start === r.start && old.end === r.end) continue;
+        throw Error("Có hai lượt khác nhau cho " + r.person + " trên " + r.channel + ". Hãy đối chiếu tệp.");
+      }
+      if (result.some(x => x.person === r.person && r.start < x.end && x.start < r.end)) {
+        throw Error("Hai kênh của " + r.person + " trùng thời gian. Kiểm tra mã người đo và giờ máy.");
+      }
+      result.push(r);
+    }
+    return result;
+  }
+
+  const encode = records => JSON.stringify({ format, records: merge([], records) }, null, 2);
+
+  function decode(text) {
+    let file;
+    try { file = JSON.parse(text); }
+    catch { throw Error("Không đọc được JSON. Chọn lại tệp xuất từ G11."); }
+    if (!exact(file, ["format", "records"]) || file.format !== format ||
+        !Array.isArray(file.records) || file.records.length > people.length * channels.length) {
+      throw Error("Sai định dạng. Chỉ nhận tệp JSON của G11 với tối đa 6 lượt.");
+    }
+    return merge([], file.records);
+  }
+
+  function summarize(records) {
+    const rows = people.map(person => {
+      const [telegram, web] = channels.map(channel => {
+        const r = find(records, person, channel);
+        return r ? r.end - r.start : null;
+      });
+      const delta = telegram === null || web === null ? null : telegram - web;
+      return { person, telegram, web, delta };
+    });
+    const values = rows.map(row => row.delta).filter(x => x !== null).sort((a, b) => a - b);
+    const count = values.length;
+    const median = count ? (values[Math.floor((count - 1) / 2)] + values[Math.floor(count / 2)]) / 2 : null;
+    return { rows, count, median };
+  }
+
+  function csv(records) {
+    const { rows } = summarize(merge([], records));
+    const lines = rows.map(({ person, telegram, web, delta }) =>
+      [person, ...[telegram, web, delta].map(ms => ms === null ? "" : (ms / 1000).toFixed(3))].join(","));
+    return "\uFEFFma,telegram_giay,web_giay,telegram_tru_web_giay\r\n" + lines.join("\r\n") + "\r\n";
+  }
+
+  return { people, channels, format, maxBytes, finish, find, merge, encode, decode, summarize, csv };
+})();
+</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const selected = key => document.querySelector('input[name="' + key + '"]:checked').value;
+const channelName = key => key === "telegram" ? "Telegram" : "Web";
+const title = r => r.person + " · " + channelName(r.channel);
+const vn = new Intl.DateTimeFormat("vi-VN", {
+  timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3
+});
+const seconds = ms => (ms / 1000).toLocaleString("vi-VN", { maximumFractionDigits: 4 });
+const signed = ms => (ms > 0 ? "+" : "") + seconds(ms);
+let records = [];
+let snapshot = null;
+let memoryOnly = false;
+let run = null;
+let importing = false;
+let detail;
+let frame;
+
+function warnStorage() {
+  memoryOnly = true;
+  $("warning").textContent = "Không thể cập nhật bộ nhớ trình duyệt. Giữ trang này mở và xuất JSON trước khi thoát.";
+}
+
+try {
+  snapshot = localStorage.getItem(G11.format);
+  if (snapshot !== null) records = G11.decode(snapshot);
+} catch {
+  warnStorage();
+}
+
+function replaceRecords(next) {
+  if (!memoryOnly) {
+    try {
+      if (snapshot !== localStorage.getItem(G11.format)) {
+        warnStorage();
+        $("warning").textContent = "Dữ liệu đã đổi ở tab khác. Hãy xuất JSON ở đây rồi ghép vào tab đó.";
+      } else {
+        snapshot = G11.encode(next);
+        localStorage.setItem(G11.format, snapshot);
+      }
+    } catch {
+      warnStorage();
+    }
+  }
+  records = next;
+}
+
+function showDetails(record) {
+  detail = record;
+  $("detail-title").textContent = title(record) + " · " + seconds(record.end - record.start) + " giây";
+  $("start").textContent = "Bắt đầu lúc " + vn.format(record.start);
+  $("end").textContent = "Thấy mã đơn lúc " + vn.format(record.end);
+  $("details").showModal();
+}
+
+function renderTable(locked) {
+  const { rows, count, median } = G11.summarize(records);
+  $("count").textContent = count + "/3 cặp";
+  document.querySelector("progress").value = count;
+  $("median").textContent = median === null ? "—" : signed(median) + " giây";
+  $("sample").textContent = count === 0 ? "Chưa có ai đo đủ hai kênh." :
+    "Đã tính trên " + count + " cặp đủ hai kênh. Bấm số đo để xem lại.";
+  $("rows").replaceChildren();
+  for (const row of rows) {
+    const tr = $("rows").insertRow();
+    const th = document.createElement("th");
+    th.scope = "row";
+    th.appendChild(document.createElement("span")).textContent = row.person;
+    tr.append(th);
+    for (const channel of G11.channels) {
+      const cell = tr.insertCell();
+      if (row[channel] === null) continue;
+      const record = G11.find(records, row.person, channel);
+      const button = document.createElement("button");
+      button.textContent = seconds(row[channel]);
+      button.setAttribute("aria-label", title(record) + ", " + button.textContent + " giây, xem lại");
+      button.disabled = locked;
+      button.onclick = () => showDetails(record);
+      cell.append(button);
+    }
+    tr.insertCell().textContent = row.delta === null ? "" : signed(row.delta);
+  }
+}
+
+function display(ms) {
+  const two = n => String(Math.floor(n)).padStart(2, "0");
+  $("clock").textContent = two(ms / 60000) + ":" + two(ms / 1000 % 60);
+  $("decimal").textContent = "." + two(ms / 10 % 100);
+}
+
+function tick() {
+  display(performance.now() - run.tick);
+  frame = requestAnimationFrame(tick);
+}
+
+function currentRecord() {
+  return selected("mode") === "official" && G11.find(records, selected("person"), selected("channel"));
+}
+
+function render(message) {
+  const locked = importing || !!run;
+  const practice = selected("mode") === "practice";
+  const existing = currentRecord();
+  $("selection").disabled = locked && !(run?.practice && run.result);
+  $("combine").disabled = locked;
+  $("json").disabled = $("csv").disabled = locked || records.length === 0;
+  $("discard").hidden = !run || !!(run.result && practice);
+  $("action").disabled = importing;
+  let label = "Bắt đầu";
+  let icon = "M6 4v16l13-8Z";
+  let phase = "Sẵn sàng";
+  let cue = "Bắt đầu khi bấm nút đầu tiên";
+  let hint = practice ? "Lượt tập không lưu vào bảng kết quả." : "Dừng khi thấy mã đơn, sau đó kiểm tra và lưu.";
+  if (run && !run.result) {
+    label = "Đã thấy mã đơn";
+    icon = "M5 5h14v14H5Z";
+    phase = practice ? "Đang tập" : "Đang đo";
+    cue = "Dừng ngay khi mã đơn hiện ra";
+    hint = title(run) + " · Bắt đầu lúc " + vn.format(run.start);
+  } else if (run || existing) {
+    const record = run ? run.result : existing;
+    phase = run ? (practice ? "Đã tập xong" : "Chờ lưu") : "Đã lưu";
+    cue = title(record) + " · " + seconds(record.end - record.start) + " giây";
+    label = run ? (practice ? "Kết thúc tập" : "Lưu lượt đo") : "Xem lượt đã lưu";
+    icon = "M5 12l5 5L20 7";
+    if (!practice) hint = vn.format(record.start) + " → " + vn.format(record.end) + " (UTC+7)";
+    display(record.end - record.start);
+  } else {
+    display(0);
+  }
+  $("action-text").textContent = label;
+  $("icon").setAttribute("d", icon);
+  $("phase").textContent = phase;
+  $("cue").textContent = cue;
+  $("feedback").textContent = message || hint;
+  renderTable(locked);
+}
+
+$("action").onkeydown = event => {
+  if (event.repeat && event.key === "Enter") event.preventDefault();
+};
+$("action").onclick = event => {
+  // A double click on Stop must not also confirm the pending result.
+  if (event.detail > 1) return;
+  $("notice").textContent = "";
+  if (!run) {
+    const existing = currentRecord();
+    if (existing) return showDetails(existing);
+    run = { person: selected("person"), channel: selected("channel"),
+      start: Date.now(), tick: performance.now(), practice: selected("mode") === "practice" };
+    render();
+    tick();
+    return;
+  }
+  if (!run.result) {
+    cancelAnimationFrame(frame);
+    try {
+      run.result = G11.finish(run.person, run.channel, run.start, Date.now(), performance.now() - run.tick);
+    } catch (error) {
+      run = null;
+      return render(error.message);
+    }
+    return render();
+  }
+  if (run.practice) {
+    run = null;
+    return render();
+  }
+  try {
+    replaceRecords(G11.merge(records, [run.result]));
+  } catch (error) {
+    return render(error.message);
+  }
+  const saved = title(run);
+  const next = G11.channels.find(c => !G11.find(records, run.person, c));
+  run = null;
+  if (next) document.querySelector('input[value="' + next + '"]').checked = true;
+  render(next ? "Đã lưu " + saved + ". Tiếp theo đo trên " + channelName(next) + "." : undefined);
+};
+
+$("selection").onchange = () => {
+  if (run?.practice && run.result) run = null;
+  render();
+};
+$("discard").onclick = () => {
+  if (!run.practice && !confirm("Bỏ lượt đang đo của " + title(run) + "?")) return;
+  cancelAnimationFrame(frame);
+  run = null;
+  render("Đã bỏ lượt. Bảng kết quả giữ nguyên.");
+};
+$("remove").onclick = () => {
+  if (!confirm("Bỏ kết quả " + title(detail) + " trên máy này để đo lại?")) return;
+  replaceRecords(records.filter(r => r !== detail));
+  $("notice").textContent = "";
+  $("details").close();
+  render("Đã bỏ lượt " + title(detail) + ".");
+};
+$("help").onclick = () => $("guide").showModal();
+$("close-guide").onclick = () => $("guide").close();
+$("close-details").onclick = () => $("details").close();
+$("combine").onclick = () => $("files").click();
+$("files").onchange = async () => {
+  const files = Array.from($("files").files);
+  $("files").value = "";
+  if (!files.length || run || importing) return;
+  importing = true;
+  render();
+  try {
+    if (files.length > 6 || files.some(f => f.size > G11.maxBytes)) {
+      throw Error("Chọn tối đa 6 tệp JSON, mỗi tệp không quá 8 KB.");
+    }
+    const texts = await Promise.all(files.map(f => f.text()));
+    const next = G11.merge(records, texts.flatMap(G11.decode));
+    const added = next.length - records.length;
+    if (added) replaceRecords(next);
+    $("notice").textContent = added ? "Đã ghép thêm " + added + " lượt." : "Không có lượt mới để ghép.";
+  } catch (error) {
+    $("notice").textContent = (error instanceof DOMException ? "Không đọc được tệp." : error.message) +
+      " Bảng kết quả giữ nguyên.";
+  } finally {
+    importing = false;
+    render();
+  }
+};
+
+function download(ext, type, text) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([text], { type }));
+  link.download = "g11-" + [...new Set(records.map(r => r.person))].sort().join("") + "." + ext;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
+
+$("json").onclick = () => download("json", "application/json", G11.encode(records));
+$("csv").onclick = () => download("csv", "text/csv;charset=utf-8", G11.csv(records));
+window.addEventListener("beforeunload", event => {
+  if ((run && !run.practice) || (memoryOnly && records.length)) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+});
+render();
+</script>
+</body>
+</html>
