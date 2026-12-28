@@ -44,6 +44,57 @@ Quy ước: chú thích, tài liệu và thông báo cho khách viết tiếng V
 - **Web chat** (`/chat`), WhatsApp và Telegram dùng chung `ChatService` và nghiệp vụ giỏ, xác nhận, đặt đơn. Mỗi kênh có cách hiển thị và quy tắc giao tiếp riêng. Kênh demo khi bảo vệ là bot Telegram trên AWS; web chat là kênh dự phòng.
 - **Chức năng phụ:** sổ địa chỉ, món yêu thích, đặt lại đơn cũ, mã giảm giá, đánh giá đơn đã xong.
 
+### Phân hệ dữ liệu thực đơn
+
+Đề tài bắt đầu từ phần này, và mọi kênh đều đọc món và giá từ đây. Thiết kế dữ liệu ở [mục 3.14](report-design.md#dữ-liệu-thực-đơn). Mã nguồn chia thành bốn lớp:
+
+- **Kho dữ liệu.** Interface `IMenuRepository` có hai bản cài đặt: trong bộ nhớ và DynamoDB. Bản đang chạy dùng bản trong bộ nhớ và ghi dữ liệu ra file JSON sau mỗi lần sửa (mục 4.8).
+- **`MenuService`** giữ luật nghiệp vụ: bỏ món đã ẩn hoặc đang hết, tìm kiếm, lọc theo danh mục và khoảng giá, sắp xếp.
+- **`MenuTool`** gói service thành công cụ có hợp đồng đầu vào và đầu ra, kiểm bằng Zod.
+- **`/api/menu`** đưa cùng dữ liệu đó ra HTTP.
+
+**Tìm kiếm tiếng Việt.** Câu tìm và tên món đều được đưa về chữ thường không dấu trước khi so, nên "ga ran" tìm được "Gà Rán":
+
+```ts
+export function normalizeVietnamese(value: string): string {
+  return value.toLowerCase().normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d")
+    .replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+}
+```
+
+`MenuService` tìm theo ba bước: lấy các món đang bán; so khớp có hiểu tên gọi khác và lỗi gõ (`matchMenuItems`); nếu không ra thì so theo đầu từ, để "bur" vẫn tìm được "Burger". Sau đó mới lọc theo danh mục, khoảng giá và sắp xếp. Khi sắp theo giá hoặc tên, hai món bằng nhau được xếp tiếp theo mã, nên thứ tự luôn giống nhau.
+
+**Chín thao tác của `MenuTool`:**
+
+| Thao tác | Trả về |
+|---|---|
+| `list_categories` | Các danh mục đang dùng |
+| `list_items` | Món đang bán, lọc theo danh mục và giá |
+| `search` | Món khớp từ khoá; không có thì danh sách rỗng kèm câu báo |
+| `get_item` | Một món |
+| `get_options` | Các tùy chọn của món |
+| `get_item_with_options` | Món kèm tùy chọn |
+| `list_bundles` | Các combo đang bán |
+| `get_bundle` | Một combo |
+| `get_bundle_with_items` | Combo kèm các món bên trong |
+
+**Năm mã lỗi:** mỗi lỗi có mã riêng để nơi gọi xử lý đúng, không phải đọc câu chữ.
+
+| Mã lỗi | Khi nào |
+|---|---|
+| `INVALID_INPUT` | Thiếu thao tác, thiếu mã món, hoặc tham số sai kiểu |
+| `INVALID_OPERATION` | Thao tác không nằm trong chín thao tác trên |
+| `MENU_ITEM_NOT_FOUND` | Món không tồn tại, đã ẩn hoặc đang hết |
+| `MENU_CATEGORY_NOT_FOUND` | Danh mục không tồn tại hoặc đã ẩn |
+| `BUNDLE_NOT_FOUND` | Combo không tồn tại, đã ẩn hoặc đang hết |
+
+**`/api/menu`** nhận từ khoá, danh mục, khoảng giá, cách sắp xếp, số kết quả, hoặc mã của một món hay combo. Tham số sai trả lỗi 400, không tìm thấy trả 404. Đọc thực đơn không cần đăng nhập.
+
+**Agent dùng phần này thế nào.** Agent chạy Haiku gọi tool `search_menu` (mục 4.4), tool này dùng chung hàm tìm kiếm của `MenuService`. `MenuTool` phục vụ luồng hiểu câu theo luật, là luồng chạy khi dùng model giả. Hai luồng vì vậy đọc cùng một nguồn món và giá.
+
+**Kiểm chứng.** Ngày 28/12/2026, sáu phép thử so kết quả của kho DynamoDB với kho mẫu trên DynamoDB Local, gồm đủ chín thao tác và năm mã lỗi. Lần chạy đầu đạt 5/6 vì ba lỗi về tùy chọn món; sau khi sửa thì đạt 6/6 ([kết quả](../dynamodb-acceptance.md)). Phần thực đơn chưa thử trên bảng DynamoDB thật của AWS.
+
 ## 4.4 Agent và tool
 
 Web, WhatsApp và Telegram đều đi qua `agent-core.ts`. Khi đặt `KFC_AGENT_MODE=tools` với provider `bedrock` hoặc `local`, agent có thể gọi tool để lấy dữ liệu hoặc lập đề xuất. Việc ghi giỏ và tạo đơn do server xử lý sau khi khách xác nhận.
@@ -148,20 +199,43 @@ Khách Telegram đặt được trọn đơn chỉ bằng nút (`browse-flow.ts`
 
 Nhóm đã thử với bot thật: trên máy với model giả (đơn nhận tại quán ngày 21/12; đơn giao hàng và nhân viên tiếp quản ngày 23/12), rồi trên AWS (23–25/12), nơi đơn nhận tại quán và đơn giao hàng đi trọn tới khi hoàn tất, và nhân viên tiếp quản được hội thoại. Kết quả ở [chương 5 mục 5.9](report-evaluation.md#59-nghiệm-thu-trên-aws), số thao tác so với web ở [mục 5.14](report-evaluation.md#514-đặt-món-trong-telegram-so-với-trên-web), từng việc đã thử ở [kênh Telegram](../telegram-channel.md#đã-thử-với-bot-thật).
 
+### Chọn quán khi chốt đơn
+
+Khi quản trị viên đã nhập và bật các quán, khách Telegram chọn quán ở bước chốt đơn (`store-step.ts`). Khách có hai cách: gửi vị trí để xem ba quán gần nhất, hoặc chọn theo khu vực.
+
+- **Server xếp quán, khách chọn, AI không tham gia.** Khoảng cách tính theo đường chim bay bằng công thức haversine. Nếu cả ba quán gần nhất đều không nhận đơn, danh sách có thêm quán gần nhất đang nhận.
+- **Vị trí chỉ dùng một lần.** Bot xin phép ngay cạnh nút gửi. Toạ độ không được lưu, không ghi log và không gửi cho model.
+- **Quán được kiểm lại lúc đặt.** Nếu quán vừa đóng, bị ẩn hoặc đổi thông tin thì server từ chối và khách chọn lại. Đơn giữ bản chụp tên và địa chỉ quán.
+- **Chưa có quán nào thì bỏ bước này,** đơn vào điểm nhận món chung.
+
+Bước này đã có test và đã thử với bot thật trên máy ngày 24/12/2026. Trên AWS chưa nhập quán nào nên chưa thử.
+
+### Quyền dữ liệu của khách
+
+Khách nhắn "xóa dữ liệu" thì bot hỏi lại bằng hai nút **Xóa dữ liệu** và **Giữ lại**. Khi khách xác nhận, `CustomerErasureService` xử lý như sau:
+
+- **Xoá:** hội thoại, ngữ cảnh chat, món trong giỏ và thông tin nhận hàng đã lưu của kênh đó.
+- **Ẩn danh:** đơn cũ chuyển sang mã `erased_…`, mất tên, số điện thoại, địa chỉ, ghi chú và đánh giá, nhưng giữ món và tiền để thống kê.
+- **Giữ:** nhật ký tuân thủ, chỉ có mã băm và mã lý do, làm bằng chứng đã xoá.
+- **Từ chối tạm thời:** còn đơn đang xử lý thì chưa xoá, vì bếp cần thông tin để giao món.
+
+Hội thoại không có tin mới quá 90 ngày cũng được xoá theo cách này. Lệnh đã thử trên AWS ngày 24 và 25/12/2026 (mục 5.9). Web chat chưa có lệnh xoá.
+
 ## 4.7 Quản trị và vận hành
 
-Trang `/admin` đăng nhập bằng một mật khẩu quản trị (trên AWS sinh ngẫu nhiên, nằm trong Secrets Manager). Các tab: **Đơn hàng**, **Thực đơn**, **Báo cáo**, **Nhật ký**, **Khuyến mãi**, **Bảng bếp**, **Cửa hàng**, **Đánh giá**, **Hội thoại**.
+Trang `/admin` đăng nhập bằng một mật khẩu quản trị (trên AWS sinh ngẫu nhiên, nằm trong Secrets Manager). Các tab: **Đơn hàng**, **Thực đơn**, **Báo cáo**, **Nhật ký**, **Khuyến mãi**, **Bảng bếp**, **Cửa hàng**, **Đánh giá**, **Hội thoại**, **Giám sát AI**.
 
 - **Bảng bếp** hiện đơn theo trạng thái; nhân viên chuyển bước hoặc huỷ đơn kèm lý do.
 - **Thực đơn:** sửa món, giá, ẩn hoặc đánh dấu hết hàng; mọi thay đổi có phiên bản nội dung để hai người sửa cùng lúc không ghi đè nhau.
 - **Cửa hàng:** bật hoặc tắt nhận đơn, nhận tại quán, giao hàng, thông báo chung; đặt đơn kiểm cài đặt này trong cùng khoá `SHOP_ORDER_GATE`.
 - **Hội thoại:** xem và tiếp quản hội thoại WhatsApp và Telegram. Giao diện hiển thị tên kênh cùng số hoặc chat ID đã che.
+- **Giám sát AI:** hiện 50 lượt gần nhất của agent theo từng bước: công cụ đã gọi, luật đã chặn kèm lời giải thích, khách có bấm xác nhận không, giỏ có đổi không. Tab không hiện lời khách hay thông tin liên hệ. Dữ liệu chỉ nằm trong bộ nhớ nên mất khi khởi động lại, và tab trống khi chạy model giả.
 
 ## 4.8 Lưu trữ
 
 Bản chạy chính lưu toàn bộ dữ liệu trong một file JSON (`store.json`) trên đĩa. Mỗi lần ghi, dữ liệu được viết ra file tạm rồi đổi tên (`renameSync`) đè file cũ, nên file không bị ghi dở khi tiến trình dừng giữa chừng. Khoá theo khách (`withUserLock`) và khoá `SHOP_ORDER_GATE` là khoá **trong tiến trình**.
 
-Vì vậy hệ thống được thiết kế cho **một tiến trình**: không chạy nhiều bản cùng lúc trên cùng dữ liệu. Ngân sách lượt gọi Bedrock và hàng đợi WhatsApp cũng nằm trong tiến trình đó. Repo có adapter DynamoDB (`dynamodb-repository.ts`, cùng script tạo bảng và test riêng) cho hướng mở rộng nhiều tiến trình, nhưng mới nghiệm thu phần chat, giỏ và đặt đơn ([kết quả](../dynamodb-acceptance.md)); bản AWS đang chạy không dùng nó.
+Vì vậy hệ thống được thiết kế cho **một tiến trình**: không chạy nhiều bản cùng lúc trên cùng dữ liệu. Ngân sách lượt gọi Bedrock và hàng đợi WhatsApp cũng nằm trong tiến trình đó. Repo có adapter DynamoDB (`dynamodb-repository.ts`, cùng script tạo bảng và test riêng) cho hướng mở rộng nhiều tiến trình, nhưng mới nghiệm thu phần chat, giỏ, đặt đơn, và phần thực đơn trên DynamoDB Local ([kết quả](../dynamodb-acceptance.md)); bản AWS đang chạy không dùng nó.
 
 Có script sao lưu và khôi phục dữ liệu demo (`data:backup`, `data:verify`, `data:restore`), chạy bằng tay. Đã [diễn tập trên máy](store-measurements.md#sao-lưu-và-khôi-phục-d3): đơn có trước lúc sao lưu còn đủ, đơn đặt sau đó thì mất. Hội thoại WhatsApp và Telegram cũ hơn 90 ngày được xoá tự động trong tiến trình (`CHANNEL_PURGE_AUTO=1`).
 
