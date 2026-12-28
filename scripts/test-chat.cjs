@@ -1812,6 +1812,27 @@ async function main() {
       assert.equal((await basket())?.items.length ?? 0, 0);
     },
   );
+  await check("catalog numbers belong to the name, not the requested decrease", async () => {
+    const owner = crypto.randomUUID();
+    const pepsi = menu.find(entry => entry.name === "Pepsi 1.5L");
+    await services.cartService.addMenuItem(owner, pepsi, 4);
+    const basket = () => services.cartService.getCartView(owner);
+    const before = await basket();
+    for (const name of ["Pepsi 1.5", "Pepsi 1.5L & Burger", "Pepsi 2L", "Pepsi Không Đường"]) {
+      const result = await send("Giảm " + name + " bớt 1", false, owner);
+      assert.equal(result.requiresConfirmation, false, name);
+      assert.deepEqual(result.actions, [], name);
+    }
+    for (const command of ["Giảm Pepsi không bớt 1", "Giảm Pepsi 1.5L bớt 1.5", "Giảm Pepsi 1.5L bớt hai"]) {
+      assert.deepEqual((await parseLanguage(command)).actions, [], command);
+    }
+    const result = await send("Giảm Pepsi 1.5L bớt 1", false, owner);
+    assert.ok(result.pendingConfirmation);
+    assert.deepEqual(result.actions[0].parameters, { itemId: before.items[0].id, quantity: 3 });
+    assert.equal((await basket()).signature, before.signature);
+    await send("Xác nhận", true, owner);
+    assert.equal((await basket()).items[0].quantity, 3);
+  });
   await check(
     "Vietnamese number words preserve quantities, including compound tens and the hundred boundary",
     async () => {

@@ -157,6 +157,18 @@ export interface ToolAgentResult {
 
 const DECREASE_COUNTS = SHORT_COUNT_WORDS;
 const SHORT_COUNTS = Object.keys(SHORT_COUNT_WORDS).join("|");
+const cartLabel = (name: string) => name.normalize("NFC").toLowerCase().trim().replace(/\s+/g, " ");
+const needsExactLabel = (name: string) =>
+  /[\p{N}&"!.]/u.test(name) || /\bkhong duong\b/.test(normalizeVietnamese(name));
+
+function canShortenLabel(query: string, name: string) {
+  // Never reduce a whole bundle for a request about one of its components.
+  const bundle = /^(combo|deal|xo)\b/.exec(normalizeVietnamese(name));
+  if (bundle && normalizeVietnamese(query).split(" ")[0] !== bundle[1]) return false;
+  // A volume suffix alone still allows "Pepsi" → "Pepsi 1.5L".
+  return !needsExactLabel(name.replace(/\s+\d+(?:[.,]\d+)?(?:ml|l)$/iu, ""));
+}
+
 /** Resolve the customer's words against their cart only. Never guess a variant or clamp an overdraw to zero. */
 export function planCartDecrease(
   query: string,
@@ -164,10 +176,16 @@ export function planCartDecrease(
   lines: Pick<CartResult["lines"][number], "item_id" | "name" | "quantity" | "unit_price">[],
 ): { clarification: string } | { itemId: string; keep: number } {
   if (!lines.length) return { clarification: "Giỏ của bạn đang trống. Bạn muốn thêm món gì?" };
-  const match = resolveMenuMention(query, lines.map(line => ({
-    id: line.item_id, name: line.name, price: line.unit_price, isActive: true, isAvailable: true,
-  })));
-  const matches = match.status === "resolved" ? lines.filter(line => line.item_id === match.items[0].id) : [];
+  const target = cartLabel(query);
+  let matches = lines.filter(line => cartLabel(line.name) === target);
+  if (!matches.length && !needsExactLabel(query)) {
+    const match = resolveMenuMention(query, lines.map(line => ({
+      id: line.item_id, name: line.name, price: line.unit_price, isActive: true, isAvailable: true,
+    })));
+    if (match.status === "resolved" && canShortenLabel(query, match.items[0].name)) {
+      matches = lines.filter(line => line.item_id === match.items[0].id);
+    }
+  }
   if (matches.length !== 1)
     return { clarification: "Bạn muốn bớt món nào trong giỏ? Hãy ghi rõ tên món và kích cỡ nhé." };
   const [line] = matches;

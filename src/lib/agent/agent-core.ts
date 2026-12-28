@@ -914,9 +914,11 @@ async function runAgentCore(
       // Only the offline parser emits a relative count. Resolve it under the
       // shop gate so the pending action is pinned to this cart and quantity.
       const [edit] = remainingActions;
-      if (services.llmProvider instanceof MockLLMProvider && edit?.type === "UPDATE_CART" &&
+      if (services.llmProvider instanceof MockLLMProvider && remainingActions.length === 1 && edit?.type === "UPDATE_CART" &&
           typeof edit.parameters.query === "string" && typeof edit.parameters.decreaseBy === "number") {
-        const plan = planCartDecrease(edit.parameters.query, edit.parameters.decreaseBy,
+        // Preserve the original label, including pack counts and punctuation.
+        const { query, decreaseBy } = edit.parameters;
+        const plan = planCartDecrease(query, decreaseBy,
           (quoteBasket?.items ?? []).map(line => ({
             item_id: line.id, name: line.nameSnapshot, quantity: line.quantity, unit_price: line.unitPrice,
           })));

@@ -36,7 +36,7 @@ function parseMessage(message: string): AgentResponse {
     return response(
       "Mình sẽ kiểm tra số lượng trong giỏ trước khi đề xuất thay đổi.",
       "UPDATE_CART",
-      { query: decrease.query, decreaseBy: decrease.decreaseBy },
+      decrease,
     );
   }
   const prepared = prepareMockMessage(message);

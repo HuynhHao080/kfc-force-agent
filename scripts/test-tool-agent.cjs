@@ -1645,6 +1645,40 @@ test("VI-045 resolves only one owned variant and computes the proposal without a
   assert.equal(model.calls.length, 0);
 });
 
+test("VI-045 only decreases the exact cart line for numbers, symbols and Không Đường", async () => {
+  const owner = user(), model = scripted([]);
+  const names = ["1 Bánh Trứng", "4 Bánh Trứng", "Pepsi (Lon)", "Pepsi Không Đường (Lon)",
+    'Combo Cùng "Dzô"', "Combo Mì Ý & Gà Tenders", "Deal 99K Yay!"];
+  for (const name of names) await services.cartService.addMenuItem(owner, await catalogItem(name), 4);
+  const basket = () => services.cartService.getCartView(owner);
+  const before = await basket();
+  for (const name of ["2 Bánh Trứng", "Pepsi Không Đường", "Pepsi Không Đường (Đại)",
+    "Pepsi & 1 Bánh Trứng", 'Combo Cùng "Dzô" & Pepsi', "Deal 99K Yay", "Deal 99K Ya!"]) {
+    const result = await turn(model, owner, "Giảm " + name + " bớt 1");
+    assert.equal(result.requiresConfirmation, false, name);
+    assert.deepEqual(result.actions, [], name);
+  }
+  for (const name of names) {
+    const line = before.items.find(i => i.nameSnapshot.normalize("NFC") === name);
+    const edit = await turn(model, owner, "Giảm " + name.toLowerCase().normalize("NFD") + " bớt 1");
+    assert.ok(edit.pendingConfirmation, name);
+    assert.equal(edit.actions.length, 1);
+    assert.deepEqual(edit.actions[0].parameters, { itemId: line.id, quantity: 3 }, name);
+    assert.equal((await basket()).signature, before.signature);
+  }
+  const { planCartDecrease } = require("../src/lib/agent/tool-agent/agent.ts");
+  const duplicate = { item_id: "a", name: names[0], unit_price: 10000, quantity: 2 };
+  assert.ok(planCartDecrease(names[0], 1, [duplicate, { ...duplicate, item_id: "b" }]).clarification);
+  for (const [name, short] of [
+    ["1 Bánh Trứng", "Bánh Trứng"], ["Pepsi Không Đường (Lon)", "Pepsi"],
+    ["Combo Burger Tôm", "Burger Tôm"],
+    ['Combo Cùng "Dzô"', "Combo Cùng Dzô"], ["Combo Mì Ý & Gà Tenders", "Combo Mì Ý Gà Tenders"],
+  ]) {
+    assert.ok(planCartDecrease(short, 1, [{ ...duplicate, name }]).clarification, name);
+  }
+  assert.equal(model.calls.length, 0);
+});
+
 test("71 HC-38/40/42, HO-37: three channel-request tools on WhatsApp only; the turn ends with the choice question and the request", async () => {
   const notices = require("../src/lib/channels/notices.ts");
   const model = scripted([tool("stop_messages", {})]);

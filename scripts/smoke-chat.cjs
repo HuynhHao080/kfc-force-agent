@@ -2761,6 +2761,12 @@ async function main() {
         assert.equal((await add(1)).status, 201);
         assert.equal((await confirm(owner, stale.pendingConfirmation.id)).data.execution.length, 0);
         assert.equal(await read(), 4);
+        const byName = await request(owner, "/api/chat", "POST", { message: "Giảm " + pepsi.name + " bớt 2" });
+        assert.equal(byName.status, 200);
+        assert.equal(byName.data.actions[0].parameters.quantity, 2);
+        assert.equal(await read(), 4);
+        assert.equal((await confirm(owner, byName.data.pendingConfirmation.id)).status, 200);
+        assert.equal(await read(), 2);
       },
     );
     const languageSend = (message, confirmationId) =>
