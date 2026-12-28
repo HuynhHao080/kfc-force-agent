@@ -67,6 +67,11 @@ const itemNamed = (result, name) => {
   assert.ok(item, `search result has ${name}; got ${(result.items ?? []).map((i) => i.name).join(", ")}`);
   return item;
 };
+function assertFinalTotal(reply, total) {
+  const amount = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(total);
+  const totals = reply.split("\n").filter((line) => line.startsWith("Tổng cộng:"));
+  assert.deepEqual(totals, [`Tổng cộng: ${amount}`], "only the final server cart total belongs in the reply");
+}
 let model = null;
 function script(steps) {
   if (model) assert.equal(model.steps.length, 0, "the previous turn used every scripted step");
@@ -176,13 +181,16 @@ test("Web defense: replace two sodas, reject the old cart, and place one kitchen
   assert.deepEqual(await services.orderService.getUserOrders(userId), []);
 
   noModel();
-  await services.chatService.processChat({
+  const confirmed = await services.chatService.processChat({
     ...chat, message: "Xác nhận", confirm: true, confirmationId: proposed.pendingConfirmation.id,
   });
   const current = await services.cartService.getCartView(userId);
   assert.deepEqual(current.items.map(({ menuItemId, quantity }) => [menuItemId, quantity]), [[sevenUp.id, 2]]);
   assert.equal(current.cart.total, original.cart.total);
   assert.notEqual(current.signature, original.signature);
+  assert.match(confirmed.reply, /Đã xóa/);
+  assert.match(confirmed.reply, /Đã thêm 2 × 7Up/);
+  assertFinalTotal(confirmed.reply, current.cart.total);
 
   const purchase = createOrderSchema.parse({
     cartId: current.cart.id, cartSignature: current.signature, customerName: "Khách thử web", phone: "0900000001",
@@ -236,6 +244,35 @@ test("Demo 2: add a Pepsi (the size is asked), then 'à thôi bỏ Pepsi' remove
   assert.deepEqual(await cartOf(waId), ["Pepsi (Lon) ×1"], "still a proposal until the button");
   await press(waId, button(removal, "confirm:"));
   assert.deepEqual(await cartOf(waId), []);
+});
+
+test("Web cart: keep a real zero total after removing the last item and reject a repeated confirmation", async () => {
+  const userId = "web-total-" + crypto.randomUUID();
+  const chat = { platform: "web", userId, sessionId: userId };
+  const pepsi = itemNamed({ items: await services.menuService.getMenuItems() }, "Pepsi (Lon)");
+  noModel();
+  const add = await services.chatService.processChat({
+    ...chat, message: "Thêm 1 Pepsi (Lon)", selectedProduct: { itemId: pepsi.id, quantity: 1 },
+  });
+  const added = await services.chatService.processChat({
+    ...chat, message: "Xác nhận", confirm: true, confirmationId: add.pendingConfirmation.id,
+  });
+  assertFinalTotal(added.reply, pepsi.price);
+
+  script([
+    tool("view_cart", {}),
+    tool("propose_cart_change", { changes: [{ action: "remove", item_id: pepsi.id }] }),
+    text("Mình đề xuất bỏ Pepsi (Lon) khỏi giỏ, bạn bấm “Xác nhận thao tác” nhé."),
+  ]);
+  const remove = await services.chatService.processChat({ ...chat, message: "Bỏ Pepsi khỏi giỏ" });
+  const confirmation = { ...chat, message: "Xác nhận", confirm: true, confirmationId: remove.pendingConfirmation.id };
+  noModel();
+  const removed = await services.chatService.processChat(confirmation);
+  assert.deepEqual((await services.cartService.getCartView(userId)).items, []);
+  assertFinalTotal(removed.reply, 0);
+  const repeated = await services.chatService.processChat(confirmation);
+  assert.deepEqual(repeated.execution, []);
+  assert.doesNotMatch(repeated.reply, /Đã xóa|Tổng cộng:/);
 });
 
 test("Demo 3: 'Burger XYZ' is not on the menu; even a model that invents it cannot put it in the cart", async () => {

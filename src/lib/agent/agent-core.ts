@@ -1986,10 +1986,15 @@ function composeReply(
         : agentResponse.message;
   // Model prose is not proof of a mutation or an authoritative menu price.
   const lines: string[] = businessMessage ? [businessMessage] : [];
+  // A swap can return a cart after each step. Keep the action messages, but
+  // show items and total only for the last cart the server actually returned.
+  const finalCartStep = execution.findLast(({ executed, data }) =>
+    executed && data !== null && typeof data === "object" && "cart" in data,
+  );
 
   for (const entry of execution) {
     if (entry.executed) {
-      const message = formatToolResult(entry.data);
+      const message = formatToolResult(entry.data, entry === finalCartStep);
       if (message) lines.push(message);
       continue;
     }
@@ -2004,7 +2009,7 @@ function composeReply(
   return lines.join("\n");
 }
 
-function formatToolResult(data: unknown): string | undefined {
+function formatToolResult(data: unknown, showCart: boolean): string | undefined {
   if (!data || typeof data !== "object") return undefined;
   const result = data as {
     message?: string;
@@ -2018,6 +2023,7 @@ function formatToolResult(data: unknown): string | undefined {
     }>;
     cart?: { total: number } | null;
   };
+  if (result.cart && !showCart) return result.message;
   const money = (value: number) =>
     new Intl.NumberFormat("vi-VN", {
       style: "currency",
