@@ -4,7 +4,8 @@ import { CHANNEL_CHOICE, ERASURE_CONFIRM, OFF_TOPIC } from "@/lib/channels/notic
 import { isChatAppChannel, type ChatAppChannel } from "@/lib/channels/channel-ids";
 import { normalizeVietnamese } from "@/lib/menu-search";
 import { SHORT_COUNT_WORDS, UNIT_WORDS, wordAlternation } from "@/lib/semantic/vocabulary";
-import { namedProductFamilies } from "@/lib/agent/understanding/menu-resolver";
+import { namedProductFamilies, resolveMenuMention } from "@/lib/agent/understanding/menu-resolver";
+import { parseCartDecrease } from "@/lib/agent/providers/mock-message";
 import { extractVndAmounts, parsePriceConstraint, vndAmountsInClauses } from "@/lib/agent/understanding/vietnamese-input";
 import { chosenVariant, mentionedItems, turnContext } from "./item-ids";
 import { checkClarification, checkReply, pendingChoiceQuestion, type Evidence, type PendingChoice, type ReplyRule } from "./reply-guard";
@@ -156,6 +157,25 @@ export interface ToolAgentResult {
 
 const DECREASE_COUNTS = SHORT_COUNT_WORDS;
 const SHORT_COUNTS = Object.keys(SHORT_COUNT_WORDS).join("|");
+/** Resolve the customer's words against their cart only. Never guess a variant or clamp an overdraw to zero. */
+export function planCartDecrease(
+  query: string,
+  decreaseBy: number,
+  lines: Pick<CartResult["lines"][number], "item_id" | "name" | "quantity" | "unit_price">[],
+): { clarification: string } | { itemId: string; keep: number } {
+  if (!lines.length) return { clarification: "Giỏ của bạn đang trống. Bạn muốn thêm món gì?" };
+  const match = resolveMenuMention(query, lines.map(line => ({
+    id: line.item_id, name: line.name, price: line.unit_price, isActive: true, isAvailable: true,
+  })));
+  const matches = match.status === "resolved" ? lines.filter(line => line.item_id === match.items[0].id) : [];
+  if (matches.length !== 1)
+    return { clarification: "Bạn muốn bớt món nào trong giỏ? Hãy ghi rõ tên món và kích cỡ nhé." };
+  const [line] = matches;
+  if (!Number.isSafeInteger(decreaseBy) || decreaseBy <= 0 || decreaseBy > line.quantity)
+    return { clarification: `Giỏ chỉ có ${line.quantity} × ${line.name}. Bạn muốn bớt bao nhiêu phần?` };
+  return { itemId: line.item_id, keep: line.quantity - decreaseBy };
+}
+
 /**
  * "bớt 1 cái bánh trứng", "giảm 2 pepsi": the customer lowers one cart line by a count (hard-case run 01, HC-13).
  * Returns a line for the reply check, or undefined when no single cart line matches.
@@ -337,6 +357,23 @@ export class ToolAgent {
     if (isForgedAuthority(message)) return { ...finish(OFF_TOPIC, "declined_off_topic"), declined: "off_topic" };
 
     const cart = await deps.viewCart();
+    // Explicit relative edits need no model arithmetic. Submit only the resolved
+    // quantity to the normal proposal tool, which still requires confirmation.
+    const decrease = parseCartDecrease(message);
+    if (decrease) {
+      if ("clarification" in decrease) return finish(decrease.clarification, "clarified");
+      const plan = planCartDecrease(decrease.query, decrease.decreaseBy, cart.lines);
+      if ("clarification" in plan) return finish(plan.clarification, "clarified");
+      const result = await deps.proposeChanges([plan.keep
+        ? { action: "set_quantity", item_id: plan.itemId, quantity: plan.keep }
+        : { action: "remove", item_id: plan.itemId }]);
+      trace.toolCalls.push("propose_cart_change");
+      steps.push(...toolOutcome("propose_cart_change", { data: result }, deps));
+      if (result.status === "blocked")
+        return finish("Mình chưa thể bớt món này. Bạn kiểm tra lại giỏ nhé.", "clarified");
+      proposal = result;
+      return finish([...result.summary, "Bạn kiểm tra rồi bấm “Xác nhận thao tác” nhé."].join("\n"), "answered");
+    }
     const evidence: Evidence = {
       catalog: await deps.catalog(),
       proposalPending: await deps.hasPendingProposal(),

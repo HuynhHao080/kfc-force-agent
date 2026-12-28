@@ -1774,6 +1774,45 @@ async function main() {
       )
     ).response;
   await check(
+    "VI-045 separates an explicit decrease from an absolute count and rejects unsafe edits",
+    async () => {
+      const relative = await parseLanguage("Giảm Pepsi bớt 1");
+      assert.equal(relative.actions[0].type, "UPDATE_CART");
+      assert.deepEqual(relative.actions[0].parameters, { query: "Pepsi", decreaseBy: 1 });
+      assert.equal(relative.requiresConfirmation, true);
+      const absolute = await parseLanguage("Giảm Pepsi còn 1");
+      assert.equal(absolute.actions[0].parameters.quantity, 1);
+      for (const message of [
+        "Giảm Pepsi bớt 0", "Giảm Pepsi bớt -1", "Giảm Pepsi bớt 1.5",
+        "Giảm Pepsi bớt 1,5", "Giảm Pepsi bớt 101", "Giảm Pepsi bớt 1k",
+        "Giảm giá Pepsi bớt 1", "Đừng giảm Pepsi bớt 1", "Giảm Pepsi và Burger bớt 1",
+        "Giảm Pepsi bớt 1 rồi thêm Burger", "Giảm Pepsi từ 3 bớt 1",
+      ]) {
+        assert.deepEqual((await parseLanguage(message)).actions, [], message);
+      }
+      const owner = crypto.randomUUID();
+      const ask = (message) => send(message, false, owner);
+      assert.equal((await ask("Giảm Pepsi bớt 1")).requiresConfirmation, false);
+      await services.cartService.addMenuItem(owner, item, 4);
+      const basket = () => services.cartService.getCartView(owner);
+      const before = await basket();
+      const edit = await ask("Giảm Pepsi bớt 1");
+      assert.ok(edit.pendingConfirmation);
+      assert.deepEqual(edit.actions[0].parameters, { itemId: before.items[0].id, quantity: 3 });
+      assert.equal((await basket()).signature, before.signature);
+      await send("Xác nhận", true, owner);
+      assert.equal((await basket()).items[0].quantity, 3);
+      const tooMany = await ask("giam pepsi bot 4");
+      assert.equal(tooMany.requiresConfirmation, false);
+      assert.match(tooMany.reply, /chỉ có 3/);
+      const remove = await ask("giam pepsi bot 3");
+      assert.equal(remove.actions[0].type, "REMOVE_FROM_CART");
+      assert.equal((await basket()).items[0].quantity, 3);
+      await send("Xác nhận", true, owner);
+      assert.equal((await basket())?.items.length ?? 0, 0);
+    },
+  );
+  await check(
     "Vietnamese number words preserve quantities, including compound tens and the hundred boundary",
     async () => {
       for (const [word, quantity] of [

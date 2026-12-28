@@ -1616,6 +1616,35 @@ test("70 HC-13: 'bớt 1 cái bánh trứng' on a cart line needs a proposal; th
   assert.equal(r.requiresConfirmation, true);
 });
 
+test("VI-045 resolves only one owned variant and computes the proposal without a model call", async () => {
+  const owner = user(), model = scripted([]);
+  const can = await catalogItem("Pepsi (Lon)"), medium = await catalogItem("Pepsi (Vừa)");
+  await services.cartService.addMenuItem(owner, can, 4);
+  await services.cartService.addMenuItem(owner, medium, 2);
+  const basket = () => services.cartService.getCartView(owner);
+  const before = await basket();
+  for (const message of ["Giảm Pepsi bớt 1", "Giảm Pepsi lon bớt 5", "Giảm Pepsi lon bớt -1", "Giảm Burger bớt 1"]) {
+    const result = await turn(model, owner, message);
+    assert.equal(result.requiresConfirmation, false, message);
+    assert.equal((await basket()).signature, before.signature);
+  }
+  const edit = await turn(model, owner, "Giảm Pepsi (Lon) bớt 2 nhé");
+  assert.ok(edit.pendingConfirmation);
+  assert.equal(edit.actions.length, 1);
+  assert.equal(edit.actions[0].parameters.itemId, before.items.find(i => i.menuItemId === can.id).id);
+  assert.equal(edit.actions[0].parameters.quantity, 2);
+  assert.equal((await basket()).signature, before.signature);
+  await press(owner, edit.pendingConfirmation.id);
+  const remove = await turn(model, owner, "Giảm Pepsi vừa bớt 2");
+  assert.equal(remove.actions[0].type, "REMOVE_FROM_CART");
+  assert.equal((await basket()).items.length, 2);
+  await press(owner, remove.pendingConfirmation.id);
+  const next = await turn(model, owner, "Giảm Pepsi bớt 1");
+  assert.equal(next.actions[0].parameters.quantity, 1);
+  assert.deepEqual((await basket()).items.map(i => [i.menuItemId, i.quantity]), [[can.id, 2]]);
+  assert.equal(model.calls.length, 0);
+});
+
 test("71 HC-38/40/42, HO-37: three channel-request tools on WhatsApp only; the turn ends with the choice question and the request", async () => {
   const notices = require("../src/lib/channels/notices.ts");
   const model = scripted([tool("stop_messages", {})]);

@@ -76,6 +76,25 @@ function alignAccented(masked: string, folded: string, stripped: string): string
   }
   return stripped;
 }
+/** Keep a relative count separate from the final quantity used by UPDATE_CART. */
+export function parseCartDecrease(message: string):
+  | { query: string; decreaseBy: number }
+  | { clarification: string }
+  | null {
+  const text = message.normalize("NFC").trim();
+  if (!/^(?:giảm|giam)\s+.+?\s+(?:bớt|bot)(?:\s|$)/iu.test(text)) return null;
+  const match = /^(?:giảm|giam)[ \t]+([\p{L}\p{N}() \t-]+?)[ \t]+(?:bớt|bot)[ \t]+([1-9]\d{0,2})(?:[ \t]+(?:phần|phan|cái|cai))?(?:[ \t]+(?:nha|nhé|nhe|ạ))?[.!]?$/iu.exec(text);
+  const query = match?.[1].trim();
+  const decreaseBy = Number(match?.[2]);
+  // A written number, negation, mixed instruction or price is not a definite count.
+  if (!query || decreaseBy > 100 ||
+      /\b(?:khong|dung|chua|va|roi|hoac|neu|thay|them|xoa|bot|gia|tang|giam|con|xuong|len)\b/.test(normalizeVietnamese(query)) ||
+      /\b\d+\b/.test(query)) {
+    return { clarification: "Bạn muốn bớt bao nhiêu phần của món nào? Hãy ghi một số nguyên dương, ví dụ “Giảm Pepsi bớt 1”." };
+  }
+  return { query, decreaseBy };
+}
+
 /** Conservative lexical parsing only. No cart reads, arithmetic on cart or execution. */
 export function prepareMockMessage(message: string) {
   const quantities: { value: number | undefined; ambiguous: boolean }[] = [];
