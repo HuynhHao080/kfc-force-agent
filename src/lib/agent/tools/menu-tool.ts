@@ -1,4 +1,4 @@
-import { AgentTool } from "./agent-tool";
+import { AgentTool, ToolFailure } from "./agent-tool";
 import { MenuService } from "@/lib/services/menu-service";
 import {
   MenuCategory,
@@ -10,17 +10,29 @@ import {
 import { z } from "zod";
 import { menuSearchOptionsSchema, type MenuSearchOptions } from "@/lib/validation/menu";
 
+const MENU_OPERATIONS = [
+  "list_categories",
+  "list_items",
+  "search",
+  "get_item",
+  "get_options",
+  "list_bundles",
+  "get_bundle",
+  "get_item_with_options",
+  "get_bundle_with_items",
+] as const;
+
+export type MenuToolErrorCode =
+  | "INVALID_INPUT"
+  | "INVALID_OPERATION"
+  | "MENU_ITEM_NOT_FOUND"
+  | "MENU_CATEGORY_NOT_FOUND"
+  | "BUNDLE_NOT_FOUND";
+
+const menuFailure = (code: MenuToolErrorCode, message: string) => new ToolFailure(code, message);
+
 export interface MenuToolInput extends MenuSearchOptions {
-  operation:
-    | "list_categories"
-    | "list_items"
-    | "search"
-    | "get_item"
-    | "get_options"
-    | "list_bundles"
-    | "get_bundle"
-    | "get_item_with_options"
-    | "get_bundle_with_items";
+  operation: (typeof MENU_OPERATIONS)[number];
   query?: string;
   categoryId?: string;
   itemId?: string;
@@ -51,17 +63,7 @@ export class MenuTool extends AgentTool<MenuToolInput, MenuToolOutput> {
 
   readonly inputSchema = z.object({
     ...menuSearchOptionsSchema.shape,
-    operation: z.enum([
-      "list_categories",
-      "list_items",
-      "search",
-      "get_item",
-      "get_options",
-      "list_bundles",
-      "get_bundle",
-      "get_item_with_options",
-      "get_bundle_with_items",
-    ]),
+    operation: z.enum(MENU_OPERATIONS),
     query: z.string().optional(),
     categoryId: z.string().optional(),
     itemId: z.string().optional(),
@@ -81,6 +83,36 @@ export class MenuTool extends AgentTool<MenuToolInput, MenuToolOutput> {
     message: z.string().optional(),
   });
 
+  /** Thao tác lạ có mã riêng; thiếu thao tác hoặc sai trường khác là INVALID_INPUT. */
+  protected override inputErrorCode(input: unknown): MenuToolErrorCode {
+    const operation = (input as { operation?: unknown } | null | undefined)?.operation;
+    return operation === undefined || (MENU_OPERATIONS as readonly unknown[]).includes(operation)
+      ? "INVALID_INPUT"
+      : "INVALID_OPERATION";
+  }
+
+  private async requireCategory(categoryId: string | undefined): Promise<void> {
+    if (!categoryId) return;
+    const category = await this.menuService.getCategoryById(categoryId);
+    if (!category?.isActive) throw menuFailure("MENU_CATEGORY_NOT_FOUND", "Danh mục không tồn tại hoặc đã ẩn.");
+  }
+
+  private async requireItem(itemId: string | undefined): Promise<MenuItem> {
+    if (!itemId) throw menuFailure("INVALID_INPUT", "Thiếu ID món ăn.");
+    const item = await this.menuService.getMenuItemById(itemId);
+    if (!item?.isActive || !item.isAvailable)
+      throw menuFailure("MENU_ITEM_NOT_FOUND", "Món ăn không tồn tại hoặc không có sẵn.");
+    return item;
+  }
+
+  private async requireBundle(bundleId: string | undefined): Promise<ProductBundle> {
+    if (!bundleId) throw menuFailure("INVALID_INPUT", "Thiếu ID combo.");
+    const bundle = await this.menuService.getProductBundleById(bundleId);
+    if (!bundle?.isActive || !bundle.isAvailable)
+      throw menuFailure("BUNDLE_NOT_FOUND", "Combo không tồn tại hoặc không có sẵn.");
+    return bundle;
+  }
+
   protected async executeInternal(
     input: MenuToolInput,
   ): Promise<MenuToolOutput> {
@@ -90,9 +122,11 @@ export class MenuTool extends AgentTool<MenuToolInput, MenuToolOutput> {
         return { categories };
 
       case "list_items":
+        await this.requireCategory(input.categoryId);
         return { items: await this.menuService.searchMenuItemsForCustomer("", input) };
 
       case "search":
+        await this.requireCategory(input.categoryId);
         const searchResults = await this.menuService.searchMenuItemsForCustomer(
           input.query || "", input,
         );
@@ -105,24 +139,12 @@ export class MenuTool extends AgentTool<MenuToolInput, MenuToolOutput> {
         };
 
       case "get_item":
-        if (!input.itemId) {
-          throw new Error("Thiếu ID món ăn.");
-        }
-        const item = await this.menuService.getMenuItemById(input.itemId);
-        if (!item || !item.isActive || !item.isAvailable) {
-          return {
-            item: null,
-            message: "Món ăn không tồn tại hoặc không có sẵn.",
-          };
-        }
-        return { item };
+        return { item: await this.requireItem(input.itemId) };
 
-      case "get_options":
-        if (!input.itemId) {
-          throw new Error("Thiếu ID món ăn.");
-        }
-        const options = await this.menuService.getItemOptions(input.itemId);
-        return { options };
+      case "get_options": {
+        const { id } = await this.requireItem(input.itemId);
+        return { options: await this.menuService.getItemOptions(id) };
+      }
 
       case "list_bundles":
         const bundles = (await this.menuService.getProductBundles()).filter(
@@ -131,38 +153,39 @@ export class MenuTool extends AgentTool<MenuToolInput, MenuToolOutput> {
         return { bundles };
 
       case "get_bundle":
-        if (!input.bundleId) {
-          throw new Error("Thiếu ID combo.");
-        }
-        const bundle = await this.menuService.getProductBundleById(
-          input.bundleId,
-        );
-        if (!bundle || !bundle.isActive || !bundle.isAvailable) {
-          return {
-            bundle: null,
-            message: "Combo không tồn tại hoặc không có sẵn.",
-          };
-        }
-        return { bundle };
+        return { bundle: await this.requireBundle(input.bundleId) };
 
-      case "get_item_with_options":
-        if (!input.itemId) {
-          throw new Error("Thiếu ID món ăn.");
-        }
-        const { item: menuItemData, options: menuOptionsData } =
-          await this.menuService.getMenuItemWithOptions(input.itemId);
-        return { item: menuItemData, options: menuOptionsData };
+      case "get_item_with_options": {
+        const { id } = await this.requireItem(input.itemId);
+        const { item, options } = await this.menuService.getMenuItemWithOptions(id);
+        return { item, options };
+      }
 
-      case "get_bundle_with_items":
-        if (!input.bundleId) {
-          throw new Error("Thiếu ID combo.");
-        }
-        const { bundle: bundleData, items: bundleItemsData } =
-          await this.menuService.getBundleWithItems(input.bundleId);
-        return { bundle: bundleData, bundleItems: bundleItemsData };
+      case "get_bundle_with_items": {
+        const { id } = await this.requireBundle(input.bundleId);
+        const { bundle, items } = await this.menuService.getBundleWithItems(id);
+        return { bundle, bundleItems: items };
+      }
 
       default:
-        throw new Error(`Không hỗ trợ thao tác menu: ${input.operation}`);
+        throw menuFailure("INVALID_OPERATION", `Không hỗ trợ thao tác menu: ${input.operation}`);
     }
+  }
+}
+
+/**
+ * Tra cứu xong nhưng không có kết quả: với khách đây là câu trả lời, không phải thao tác bị chặn.
+ * Trả undefined cho mọi lỗi khác.
+ */
+export function emptyMenuResult(error: { code: string; message: string } | undefined): MenuToolOutput | undefined {
+  switch (error?.code as MenuToolErrorCode | undefined) {
+    case "MENU_ITEM_NOT_FOUND":
+      return { item: null, message: error?.message };
+    case "BUNDLE_NOT_FOUND":
+      return { bundle: null, message: error?.message };
+    case "MENU_CATEGORY_NOT_FOUND":
+      return { items: [], message: error?.message };
+    default:
+      return undefined;
   }
 }

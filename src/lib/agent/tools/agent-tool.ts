@@ -17,6 +17,14 @@ export interface ToolError {
   message: string;
 }
 
+/** Lỗi công cụ tự nhận ra được, giữ nguyên mã để nơi gọi phân biệt; lỗi khác là TOOL_EXECUTION_FAILED. */
+export class ToolFailure extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message);
+    this.name = "ToolFailure";
+  }
+}
+
 export interface ToolResult<T> {
   success: boolean;
   operation: string;
@@ -42,7 +50,7 @@ export abstract class AgentTool<TInput, TOutput> {
         success: false,
         operation: this.name,
         error: {
-          code: "INVALID_INPUT",
+          code: this.inputErrorCode(input),
           message: `Invalid input: ${validationResult.error.issues.map((i) => i.message).join(", ")}`,
         },
       };
@@ -74,11 +82,17 @@ export abstract class AgentTool<TInput, TOutput> {
         success: false,
         operation: this.name,
         error: {
-          code: "TOOL_EXECUTION_FAILED",
+          code: error instanceof ToolFailure ? error.code : "TOOL_EXECUTION_FAILED",
           message: error instanceof Error ? error.message : "Tool execution failed",
         },
       };
     }
+  }
+
+  /** Mã lỗi khi đầu vào không qua được schema. */
+  protected inputErrorCode(input: unknown): string {
+    void input;
+    return "INVALID_INPUT";
   }
 
   protected abstract executeInternal(
