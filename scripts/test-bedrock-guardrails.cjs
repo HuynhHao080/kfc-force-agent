@@ -9,6 +9,7 @@ require("./register-typescript.cjs");
 
 const { BedrockService } = require("../src/lib/aws/bedrock.ts");
 const { reserveBedrockInvocation } = require("../src/lib/aws/invocation-budget.ts");
+const { webChatBudget } = require("../src/lib/web-chat-budget.ts");
 
 let passed = 0;
 let failed = 0;
@@ -280,11 +281,34 @@ check("Web chat: 40 messages a day for one customer, counted by the Vietnamese d
 }));
 
 check("Web chat: stops when 40% of the shared daily limit is left, also for a new cookie", () => withWebBudget({ used: 23 }, (consume, setUsed) => {
+  const { assistantUsage } = require("../src/lib/server/assistant-usage.ts");
+  assert.deepEqual(webChatBudget(assistantUsage()), { reserved: 16, blocked: false });
   consume("web-c", new Date());
   setUsed(24);
+  assert.equal(assistantUsage().state, "budget_available");
+  assert.deepEqual(webChatBudget(assistantUsage()), { reserved: 16, blocked: true });
   assert.throws(() => consume("web-c", new Date()), blocked(/chat trên web/));
   assert.throws(() => consume("web-new-cookie", new Date()), blocked(/chat trên web/));
+  setUsed(40);
+  assert.equal(assistantUsage().state, "limit_reached");
+  assert.equal(webChatBudget(assistantUsage()).blocked, true);
+  assert.throws(() => consume("web-empty"), blocked(/chat trên web/));
 }));
+
+check("Web chat: the displayed threshold and server round up the messaging reserve together", () => {
+  const { assistantUsage } = require("../src/lib/server/assistant-usage.ts");
+  withWebBudget({ limit: 7, used: 3 }, (consume, setUsed) => {
+    assert.deepEqual(webChatBudget(assistantUsage()), { reserved: 3, blocked: false });
+    consume("web-rounded");
+    setUsed(4);
+    assert.deepEqual(webChatBudget(assistantUsage()), { reserved: 3, blocked: true });
+    assert.throws(() => consume("web-rounded"), blocked(/chat trên web/));
+  });
+  withWebBudget({ limit: 1 }, (consume) => {
+    assert.deepEqual(webChatBudget(assistantUsage()), { reserved: 1, blocked: true });
+    assert.throws(() => consume("web-single"), blocked(/chat trên web/));
+  });
+});
 
 check("Web chat: no limit with the mock AI; AI switched off keeps its own message", () => {
   withWebBudget({ provider: "mock", used: 40 }, (consume) => { for (let i = 0; i < 60; i++) consume("web-mock", new Date()); });
@@ -348,6 +372,7 @@ check("Budget status is read-only, handles UTC rollover and fails closed", () =>
       const status = assistantUsage();
       assert.equal(status.state, "unavailable");
       assert.equal(status.remaining, null);
+      assert.equal(webChatBudget(status), null);
       assert.equal(JSON.stringify(status).includes("private-fixture"), false);
       assert.equal(fs.readFileSync(file, "utf8"), malformed);
     }
@@ -355,8 +380,10 @@ check("Budget status is read-only, handles UTC rollover and fails closed", () =>
     assert.equal(assistantUsage().state, "limit_reached");
     process.env.BEDROCK_DAILY_REQUEST_LIMIT = "0";
     assert.equal(assistantUsage().state, "disabled");
+    assert.equal(webChatBudget(assistantUsage()), null);
     process.env.AI_PROVIDER = "mock";
     assert.equal(assistantUsage().state, "mock");
+    assert.equal(webChatBudget(assistantUsage()), null);
   } finally {
     for (const key of keys) {
       if (previous[key] === undefined) delete process.env[key];

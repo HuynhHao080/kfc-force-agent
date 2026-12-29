@@ -1,9 +1,11 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { AssistantUsage } from "@/components/storefront/assistant-usage";
 import type { PendingConfirmation } from "@/lib/agent/confirmation";
 import { orderStatusLabels } from "@/lib/order-workflow";
 import { money, type ChatTurn } from "@/lib/storefront-types";
+import type { AssistantUsage as Usage } from "@/lib/types/assistant-status";
 import type { Order } from "@/lib/types/order";
 import { ChatWindow } from "./chat-window";
 import { ProposalCard } from "./proposal-card";
@@ -21,6 +23,7 @@ const orderCode = (order: Order) => `#${order.id.slice(-8).toUpperCase()}`;
  */
 export function ConversationView({
   messages,
+  usage,
   pending,
   busy,
   disabled,
@@ -43,6 +46,7 @@ export function ConversationView({
   onOpenMenu,
 }: {
   messages: ChatTurn[];
+  usage?: Usage;
   pending: PendingConfirmation | null;
   busy: boolean;
   disabled: boolean;
@@ -76,6 +80,7 @@ export function ConversationView({
             <i className={shopOpen ? "green-dot" : "closed-dot"} aria-hidden="true" />{" "}
             {busy ? "Trợ lý đang trả lời…" : shopMessage ?? "Nhắn món bạn muốn, mình lo phần còn lại"}
           </p>
+          {usage && <AssistantUsage usage={usage} />}
         </div>
         <button type="button" className="text-button" onClick={onOpenMenu}>
           Xem thực đơn

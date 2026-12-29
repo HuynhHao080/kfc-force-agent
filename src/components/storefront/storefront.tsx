@@ -581,13 +581,23 @@ export function Storefront() {
     setCartOpen(true);
     requestAnimationFrame(() => cartTriggerRef.current?.focus());
   });
+  const syncAfterChat = async (retryServerError = false): Promise<boolean> => {
+    setAssistantUsage(undefined);
+    try {
+      await refresh();
+      return true;
+    } catch (err) {
+      if (err instanceof RequestError && (err.status === 401 || err.code === "IDENTITY_CHANGED")) throw err;
+      // Only retry the read after a server error. Never resend a chat turn or confirmation.
+      if (retryServerError && err instanceof RequestError && err.status >= 500) return syncAfterChat();
+      return false;
+    }
+  };
   const sendMessage = async (message: string, confirmation?: PendingConfirmation, selectedProduct?: { itemId: string; quantity: number }) => {
     let accepted = false;
     await run(async () => {
-      setMessages((previous) => [
-        ...previous,
-        { role: "user", content: message },
-      ]);
+      const outgoing: ChatTurn = { role: "user", content: message };
+      setMessages((previous) => [...previous, outgoing]);
       setChatBusy(true);
       try {
         const response = await customerRequest<ChatResponse>("/api/chat", {
@@ -607,12 +617,21 @@ export function Storefront() {
         setReadOnlyLlm(response.ai?.mode === "read_only");
         checkoutKey.current = null;
         setCheckoutAttempt(null);
-        await refresh();
+        // The chat reply determines whether the composer should restore the draft.
         accepted = !response.failureCode;
+        if (!(await syncAfterChat(true))) {
+          setError(accepted
+            ? "Đã nhận phản hồi. Hãy làm mới dữ liệu để cập nhật giỏ hàng và lượt AI. Bạn không cần gửi lại."
+            : "Chưa cập nhật được giỏ hàng và lượt AI. Hãy làm mới dữ liệu trước khi thử lại.");
+        }
       } catch (err) {
-        if (!(err instanceof RequestError) || err.status >= 500) {
+        setMessages((previous) => previous.filter((turn) => turn !== outgoing));
+        if (err instanceof RequestError && err.code === "CHAT_LIMIT") {
+          // A personal limit and the shared web threshold both return CHAT_LIMIT.
+          await syncAfterChat();
+        } else if (!(err instanceof RequestError) || err.status >= 500) {
           setPending(null);
-          await refresh().catch(() => {});
+          await syncAfterChat();
           throw new Error(
             "Phản hồi chat bị gián đoạn. Kiểm tra giỏ và đề xuất hiện tại trước khi gửi lại yêu cầu.",
           );
@@ -1335,6 +1354,7 @@ export function Storefront() {
           <ConversationView
             key={conversationOwner ?? "loading"}
             messages={messages}
+            usage={assistantUsage}
             pending={pending}
             busy={chatBusy}
             disabled={disabled || !!clearCartDraft}

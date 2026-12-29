@@ -2215,15 +2215,53 @@ body:has(.mobile-assistant-dialog[open]) {
 }
 
 .assistant-usage.usage-limit_reached summary,
+.assistant-usage.usage-web_limit_reached summary,
 .assistant-usage.usage-unavailable summary,
 .assistant-usage.usage-disabled summary {
   color: #8c411c;
 }
 
+.storefront .conversation-view .conversation-heading .assistant-usage p,
 .storefront.purchase-storefront .assistant-usage p {
+  display: block;
   font-size: 11px;
   line-height: 1.6;
   margin: 6px 0;
+}
+
+.conversation-heading .assistant-usage {
+  margin-top: 0;
+  color: #514944;
+}
+
+.conversation-heading .assistant-usage summary {
+  width: fit-content;
+  font-weight: 600;
+}
+
+.conversation-heading:has(.assistant-usage[open]) {
+  align-items: flex-start;
+}
+
+@media (max-width: 800px) {
+  /* Fit the budget into the existing header space above the message list. */
+  .storefront:not(.purchase-storefront) .conversation-heading:has(.assistant-usage) {
+    padding-block: 4px;
+  }
+
+  .conversation-heading:has(.assistant-usage) h1 {
+    line-height: 1.2;
+  }
+
+  .conversation-heading:has(.assistant-usage) p[role="status"] {
+    margin-top: 0;
+  }
+}
+
+@media (max-width: 380px) {
+  .conversation-heading:has(.assistant-usage) .assistant-avatar {
+    display: none;
+  }
 }
 
 .storefront.purchase-storefront .chat-message.chat-message-failure {
