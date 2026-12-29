@@ -137,7 +137,9 @@ test("04 checkout (pickup, Vietnamese number): one order on the kitchen board; p
   const waId = "84900000104";
   await cartWithPepsi(waId);
   const start = await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
-  assert.deepEqual(buttonsOf(start).map((b) => b.id), [BUTTON.pickup, BUTTON.delivery, BUTTON.cancelCheckout]);
+  const { cancelToken } = (await services.channelStateService.get("whatsapp", userOf(waId))).checkout;
+  assert.ok(cancelToken);
+  assert.deepEqual(buttonsOf(start).map((b) => b.id), [BUTTON.pickup, BUTTON.delivery, `${BUTTON.cancelCheckout}:${cancelToken}`]);
   const named = await say(waId, { id: BUTTON.pickup, title: "Nhận tại quán" });
   assert.match(textOf(named), /Tên người nhận: Khách Test/);
   const review = await say(waId, { id: BUTTON.profileName, title: "Dùng tên này" });
@@ -300,9 +302,9 @@ test("07 cancel and empty cart: cancelling keeps the cart; checkout needs items;
   assert.match(textOf(empty), /Giỏ hàng đang trống/);
   const waId = "84900000108";
   await cartWithPepsi(waId);
-  await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
+  const start = await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
   await say(waId, { id: BUTTON.delivery, title: "Giao hàng" });
-  const cancelled = await say(waId, { id: BUTTON.cancelCheckout, title: "Huỷ chốt đơn" });
+  const cancelled = await say(waId, button(start, BUTTON.cancelCheckout));
   assert.match(textOf(cancelled), /Đã huỷ bước chốt đơn/);
   assert.equal((await cartOf(waId)).length, 1);
   assert.equal((await services.channelStateService.get("whatsapp", userOf(waId))).checkout, null);
@@ -313,6 +315,77 @@ test("07 cancel and empty cart: cancelling keeps the cart; checkout needs items;
   assert.match(textOf(stale), /hết hạn hoặc đã thay đổi/);
   const unknown = await say(waId, { id: "confirm:not-a-uuid", title: "x" });
   assert.match(textOf(unknown), /không còn dùng được/);
+});
+
+test("cancel intent: WhatsApp rejects an earlier checkout button without losing the new review", async () => {
+  const waId = "84900000253";
+  const state = () => services.channelStateService.get("whatsapp", userOf(waId));
+  const start = () => say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
+  await cartWithPepsi(waId);
+  const old = button(await start(), BUTTON.cancelCheckout);
+  await say(waId, "Huỷ chốt đơn");
+  const current = button(await start(), BUTTON.cancelCheckout);
+  await say(waId, { id: BUTTON.delivery, title: "Giao hàng" });
+  await say(waId, "Minh Anh");
+  const review = await say(waId, "12 Đường Thử Nghiệm");
+  const before = await state();
+  assert.equal(before.checkout.step, "review");
+  for (const stale of [old, { id: BUTTON.cancelCheckout, title: old.title }]) {
+    const reply = await say(waId, stale);
+    const after = await state();
+    assert.deepEqual(after.checkout, before.checkout);
+    assert.deepEqual(after.agentUsage, before.agentUsage);
+    assert.ok(button(reply, BUTTON.checkout));
+    assert.doesNotMatch(textOf(reply), /Đã huỷ/);
+  }
+  assert.notEqual(old.id, current.id);
+  assert.equal(button(review, BUTTON.cancelCheckout).id, current.id);
+  assert.equal((await cartOf(waId))[0].quantity, 1);
+  assert.deepEqual(await services.orderService.getUserOrders(userOf(waId)), []);
+  const place = button(review, "order:");
+  await say(waId, place);
+  await say(waId, place);
+  assert.equal((await services.orderService.getUserOrders(userOf(waId))).length, 1);
+  assert.doesNotMatch(textOf(await say(waId, current)), /Đã huỷ/);
+});
+
+test("cancel intent: a legacy WhatsApp draft gets a new button without extending its lifetime", async () => {
+  const waId = "84900000254";
+  const state = () => services.channelStateService.get("whatsapp", userOf(waId));
+  await cartWithPepsi(waId);
+  const startedAt = new Date(Date.now() - 60_000).toISOString();
+  const checkout = { step: "name", fulfillment: "delivery", startedAt };
+  await services.channelStateService.update("whatsapp", userOf(waId), () => ({ checkout }));
+  const stale = await say(waId, { id: BUTTON.cancelCheckout, title: "Huỷ chốt đơn" });
+  assert.deepEqual((await state()).checkout, checkout);
+  const resumed = await say(waId, button(stale, BUTTON.checkout));
+  const fresh = button(resumed, BUTTON.cancelCheckout);
+  const migrated = (await state()).checkout;
+  assert.equal(migrated.startedAt, startedAt);
+  assert.ok(migrated.cancelToken);
+  assert.equal(fresh.id, `${BUTTON.cancelCheckout}:${migrated.cancelToken}`);
+  assert.equal(parseButton(fresh.id + ":extra"), null);
+  const expired = { ...migrated, startedAt: new Date(Date.now() - CHECKOUT_TTL_MS - 1000).toISOString() };
+  await services.channelStateService.update("whatsapp", userOf(waId), () => ({ checkout: expired }));
+  assert.doesNotMatch(textOf(await say(waId, fresh)), /Đã huỷ/);
+  assert.equal((await cartOf(waId))[0].quantity, 1);
+});
+
+test("cancel intent: WhatsApp rechecks the draft if it changes just before the write", async (t) => {
+  const waId = "84900000255";
+  await cartWithPepsi(waId);
+  const start = await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
+  const service = services.channelStateService;
+  const update = service.update.bind(service);
+  const replacement = { step: "fulfillment", startedAt: new Date().toISOString(), cancelToken: crypto.randomUUID() };
+  t.mock.method(service, "update", async (channel, customerId, change) => {
+    await update(channel, customerId, () => ({ checkout: replacement }));
+    return update(channel, customerId, change);
+  }, { times: 1 });
+  const reply = await say(waId, button(start, BUTTON.cancelCheckout));
+  assert.deepEqual((await service.get("whatsapp", userOf(waId))).checkout, replacement);
+  assert.ok(button(reply, BUTTON.checkout));
+  assert.doesNotMatch(textOf(reply), /Đã huỷ/);
 });
 
 test("cancel intent: a withdrawal cannot consume a pending WhatsApp cart change", async () => {

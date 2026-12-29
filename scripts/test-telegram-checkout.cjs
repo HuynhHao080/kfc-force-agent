@@ -73,6 +73,43 @@ const button = (out, prefix) => buttonsOf(out).find((entry) => entry.callback_da
 const userOf = (chatId) => telegramUserId(String(chatId), process.env.CHANNEL_ID_SECRET);
 const cartOf = async (chatId) => (await services.cartService.getCartView(userOf(chatId)))?.items ?? [];
 
+test("cancel intent: Telegram ignores old draft buttons and still accepts the current one", async () => {
+  const chat = 555000253;
+  const send = (value) => deliver(textUpdate(chat, value));
+  const state = () => services.channelStateService.get("telegram", userOf(chat));
+  const confirm = button(await send("Thêm 1 Pepsi"), "confirm:");
+  await deliver(tap(chat, confirm.callback_data, confirm.text));
+  const first = await deliver(tap(chat, BUTTON.checkout, "Chốt đơn"));
+  const old = button(first, BUTTON.cancelCheckout);
+  const again = button(await send("Huỷ chốt đơn"), BUTTON.checkout);
+  const start = tap(chat, again.callback_data, again.text);
+  start.callback_query.message.message_id = 2;
+  const current = button(await deliver(start), BUTTON.cancelCheckout);
+  await deliver(tap(chat, BUTTON.delivery, "Giao hàng"));
+  await send("Minh Anh");
+  await send("0900000253");
+  const review = await send("12 Đường Thử Nghiệm");
+  const before = await state();
+  assert.equal(before.checkout.step, "review");
+  for (const id of [old.callback_data, BUTTON.cancelCheckout]) {
+    const reply = await deliver(tap(chat, id, old.text));
+    const after = await state();
+    assert.deepEqual(after.checkout, before.checkout);
+    assert.deepEqual(after.agentUsage, before.agentUsage);
+    assert.ok(button(reply, BUTTON.checkout));
+    assert.doesNotMatch(textOf(reply), /Đã huỷ/);
+  }
+  assert.notEqual(old.callback_data, current.callback_data);
+  assert.ok(Buffer.byteLength(current.callback_data) <= 64);
+  assert.equal(button(review, BUTTON.cancelCheckout).callback_data, current.callback_data);
+  assert.notEqual(before.checkout.cancelToken, before.checkout.review.token);
+  const stopped = await deliver(tap(chat, current.callback_data, current.text));
+  assert.match(textOf(stopped), /Đã huỷ bước chốt đơn/);
+  assert.equal((await state()).checkout, null);
+  assert.equal((await cartOf(chat))[0].quantity, 1);
+  assert.deepEqual(await services.orderService.getUserOrders(userOf(chat)), []);
+});
+
 test("cancel intent: Telegram distinguishes the draft from a placed order at each contact step", async () => {
   const chat = 555000249;
   const send = (value) => deliver(textUpdate(chat, value));
@@ -185,7 +222,9 @@ test("checkout over Telegram asks for the phone and places one order on a double
   const confirm = button(await deliver(textUpdate(chat, "Thêm 1 Pepsi")), "confirm:");
   await deliver(tap(chat, confirm.callback_data, confirm.text));
   const start = await deliver(tap(chat, BUTTON.checkout, "Chốt đơn"));
-  assert.deepEqual(buttonsOf(start).map((entry) => entry.callback_data), [BUTTON.pickup, BUTTON.delivery, BUTTON.cancelCheckout]);
+  const { cancelToken } = (await services.channelStateService.get("telegram", userOf(chat))).checkout;
+  assert.ok(cancelToken);
+  assert.deepEqual(buttonsOf(start).map((entry) => entry.callback_data), [BUTTON.pickup, BUTTON.delivery, `${BUTTON.cancelCheckout}:${cancelToken}`]);
   const named = await deliver(tap(chat, BUTTON.pickup, "Nhận tại quán"));
   assert.match(textOf(named), /Tên người nhận: Vy/);
   const phone = await deliver(tap(chat, BUTTON.profileName, "Dùng tên này"));

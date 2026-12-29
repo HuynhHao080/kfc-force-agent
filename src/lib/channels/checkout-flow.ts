@@ -58,6 +58,23 @@ export function activeCheckout(state: ConversationState, now: Date = new Date())
   return now.getTime() - Date.parse(draft.startedAt) <= CHECKOUT_TTL_MS ? draft : null;
 }
 
+/** Gắn mã sau khi chọn bước tiếp theo, kể cả ở danh sách quán và câu hỏi làm rõ. */
+export function bindCheckoutCancel(state: ConversationState, result: FlowResult): FlowResult {
+  const draft = result.patch && "checkout" in result.patch ? result.patch.checkout : state.checkout;
+  if (!draft || !result.replies.some((reply) => reply.kind === "buttons" && reply.buttons.some((b) => b.id === BUTTON.cancelCheckout)))
+    return result;
+  const cancelToken = draft.cancelToken ?? randomUUID();
+  return {
+    ...result,
+    // Bổ sung mã cho bản nháp cũ ngay trong lần ghi của bước này, giữ nguyên thời điểm bắt đầu.
+    patch: draft.cancelToken ? result.patch : { ...result.patch, checkout: { ...draft, cancelToken } },
+    replies: result.replies.map((reply) => reply.kind !== "buttons" ? reply : {
+      ...reply,
+      buttons: reply.buttons.map((b) => b.id === BUTTON.cancelCheckout ? { ...b, id: `${b.id}:${cancelToken}` } : b),
+    }),
+  };
+}
+
 const validName = (value: string | undefined) => {
   const name = value?.replace(/\s+/g, " ").trim() ?? "";
   return name.length >= 2 && name.length <= 100 && /\p{L}/u.test(name) ? name : null;
@@ -470,6 +487,20 @@ export async function checkoutText(ctx: FlowContext, value: string): Promise<Flo
     if (code) return advance(ctx, { ...draft, promotionCode: code, review: undefined }, appliedNote(code));
   }
   return null;
+}
+
+export function cancelCheckoutFromButton(state: ConversationState, token: string | undefined, now: Date): FlowResult {
+  const draft = activeCheckout(state, now);
+  if (draft && token && token === draft.cancelToken) return cancelCheckout(state.channel, draft.locationKeyboard);
+  const resume: OutboundMessage = draft
+    ? { kind: "buttons", text: "Nút huỷ này đã cũ. Mình vẫn giữ thông tin bạn đang nhập.", buttons: [{ id: BUTTON.checkout, title: "Tiếp tục chốt đơn" }] }
+    : withCheckoutButton("Lần chốt đơn này đã kết thúc hoặc hết hạn.", state.channel);
+  // Khách vừa bấm huỷ nên không để bàn phím xin vị trí tiếp tục hiện dưới ô nhập.
+  if (state.checkout?.locationKeyboard) return {
+    patch: { checkout: draft ? { ...draft, locationKeyboard: undefined } : null },
+    replies: [closeLocationKeyboard("Đã ẩn bàn phím gửi vị trí."), resume],
+  };
+  return { replies: [resume] };
 }
 
 export function cancelCheckout(channel?: ConversationState["channel"], typed = false): FlowResult {

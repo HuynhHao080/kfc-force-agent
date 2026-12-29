@@ -356,15 +356,28 @@ test("18 the location keyboard never outlives the step", async () => {
   const gone = (why) => { assert.equal(vy.keys(), null, why); };
   await checkout(vy);
   await vy.say(ACTION.areas);
-  // Checkout is started again, so the keyboard is back while the older list is still on screen.
+  // Picking a store moves on. The old cancel button is then tried against a different draft.
   const picks = ["Quán demo A", ACTION.cancel].map((label) => vy.press(vy.find(label)));
   for (const [index, pick] of picks.entries()) {
     await vy.say("/giohang");
     await vy.tap("Chốt đơn");
     if ((await vy.state()).checkout.step !== "store") { await vy.tap(ACTION.cancel); await checkout(vy); }
     assert.ok(vy.keys(), "asked again");
+    const before = (await vy.state()).checkout;
     await vy.post([pick]);
     gone(`older button ${index}`);
+    if (index === 1) {
+      const after = (await vy.state()).checkout;
+      assert.ok(before.cancelToken);
+      assert.equal(after.cancelToken, before.cancelToken);
+      assert.equal(after.step, "store");
+      assert.equal(after.fulfillment, before.fulfillment);
+      assert.equal(after.locationKeyboard, undefined);
+      assert.ok(vy.find("Tiếp tục chốt đơn"));
+      await vy.say(ACTION.cancel);
+      assert.equal((await vy.state()).checkout, null);
+      gone("cancelled the current draft");
+    }
   }
   await checkout(vy);
   await vy.say(ACTION.cancel);

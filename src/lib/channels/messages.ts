@@ -89,7 +89,7 @@ export type ButtonAction =
   | { kind: "confirm"; id: string }
   | { kind: "skip"; id: string }
   | { kind: "checkout" }
-  | { kind: "cancelCheckout" }
+  | { kind: "cancelCheckout"; token?: string }
   | { kind: "fulfillment"; value: "pickup" | "delivery" }
   | { kind: "profileName" }
   | { kind: "order"; token: string };
@@ -136,7 +136,12 @@ export function parseButton(replyId: string | undefined): ButtonAction | null {
   if (replyId === BUTTON.keepData) return { kind: "keepData" };
   if (kind === "erase" && UUID.test(value)) return { kind: "erase", token: value };
   if (replyId === BUTTON.checkout) return { kind: "checkout" };
+  // Nút cũ không có mã vẫn được nhận diện để hướng dẫn khách tiếp tục, không dùng để huỷ.
   if (replyId === BUTTON.cancelCheckout) return { kind: "cancelCheckout" };
+  if (replyId.startsWith(BUTTON.cancelCheckout + ":")) {
+    const token = replyId.slice(BUTTON.cancelCheckout.length + 1);
+    return UUID.test(token) ? { kind: "cancelCheckout", token } : null;
+  }
   if (replyId === BUTTON.pickup) return { kind: "fulfillment", value: "pickup" };
   if (replyId === BUTTON.delivery) return { kind: "fulfillment", value: "delivery" };
   if (replyId === BUTTON.profileName) return { kind: "profileName" };

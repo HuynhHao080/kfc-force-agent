@@ -148,5 +148,7 @@ export interface CheckoutDraft {
   promotionCode?: string;
   /** Có ở bước review: khoá idempotency của đơn và dữ liệu giỏ/tổng tiền khách đã xem. */
   review?: { token: string; cartId: string; cartSignature: string; expectedTotal: number; shopRevision: string; promotionRevision?: string; storeRevision?: string };
+  /** Mã riêng cho nút huỷ bản nháp, độc lập với mã đặt đơn. Bản nháp cũ chưa có trường này. */
+  cancelToken?: string;
   startedAt: string;
 }
