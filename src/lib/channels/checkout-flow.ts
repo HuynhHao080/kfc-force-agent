@@ -528,20 +528,34 @@ const WHOLE_CART = /^(?:xem|kiem tra|(?:xoa|bo|don)(?: (?:toan bo|tat ca|het))?|
 const CART_ACTION = /^(?:cho (?:minh|toi|em) |(?:minh|toi|em) muon )?(?:them|bot|giam|tang|doi|bo|xoa)(?: |$)/;
 const ITEM_COUNT = /^\d+ (?:phan|ly|lon|mieng|combo|ga|pepsi|burger)(?: |$)/;
 
-function cartRequest(text: string): boolean {
-  return WHOLE_CART.test(text) || CART_ACTION.test(text) || ITEM_COUNT.test(text);
+// Giữ dấu để phân biệt "Tầng 2" với "tăng 2", "Lý" với "ly" và "Phan" với "phần".
+const FLOOR = /^tầng\s+\d/iu;
+const NUMBERED_STREET = /^\d+\s+(?:phan|lý)\s+\p{L}+\s+\p{L}+/iu;
+const FAMILY_NAME = /^(?:Dương|Ngô)\s/iu;
+const TANG_NAME = /^tăng(?:\s+\p{L}+){2,4}$/iu;
+
+function cartRequest(line: string): boolean {
+  const text = normalizeVietnamese(line);
+  return !FLOOR.test(line) && (WHOLE_CART.test(text) || CART_ACTION.test(text) || ITEM_COUNT.test(text));
+}
+
+// Cả tin riêng và tin gộp đều có thể chứa chữ khách gõ theo nhãn trên nút.
+function checkoutCommand(line: string): boolean {
+  const text = normalizeVietnamese(line).replace(/^(?:(?:cho|giup) (?:minh|toi|em) |(?:minh|toi|em) muon )/, "");
+  return /^(?:chot don|dat don|dat hang|xac nhan|sua thong tin|chon theo khu vuc|nhan tai quan|giao hang|xem thuc don|xem menu|bo qua|bo ma)(?: |$)/.test(text)
+    || /^(?:tang so luong|tang them|huy giup|huy bo|huy thao tac)(?: |$)/.test(text)
+    || /^(?:ok|menu)$/.test(text) || /^h(?:ủy|uỷ)(?:\s|$)/iu.test(line);
 }
 
 function contactCommand(line: string): boolean {
-  const text = normalizeVietnamese(line);
   return !!(checkoutCancelIntent(line) || parsePromotionRemoval(line) || promotionCodeMention(line)
     || asksAboutPromotions(line) || asksToShareLocation(line) || asksAboutStores(line) || gateKeyword(line)
-    || /^(?:chot don|dat don|xac nhan|sua thong tin|chon theo khu vuc|nhan tai quan|giao hang|huy|bo ma)(?: |$)/.test(text)
-    || cartRequest(text));
+    || checkoutCommand(line));
 }
 
-function clarify(): FlowResult {
-  return { replies: [ask("Mình chưa lưu thông tin vừa rồi. Bạn gửi riêng từng thông tin hoặc yêu cầu nhé.",
+function clarify(missing?: string): FlowResult {
+  const hint = missing ? "Bạn gửi riêng " + missing + " để tiếp tục chốt đơn nhé." : "Bạn gửi riêng từng thông tin hoặc yêu cầu nhé.";
+  return { replies: [ask("Mình chưa lưu thông tin vừa rồi. " + hint,
     [{ id: BUTTON.checkout, title: "Tiếp tục chốt đơn" }])] };
 }
 
@@ -554,14 +568,20 @@ function inlineContact(value: string): string[] | null {
   return [before, match[0], after].filter(Boolean);
 }
 
-function mixedDetails(value: string): boolean {
-  return PHONE_FIELD.test(value) || /\b(?:(?:them|bot|giam|tang|doi|bo|xoa) \d+|bo ma|huy chot don)\b/.test(normalizeVietnamese(value))
-    || value.split(/[,;|]/).slice(1).some((part) => contactCommand(part.trim()));
+async function mixedDetails(ctx: FlowContext, value: string): Promise<boolean> {
+  const text = normalizeVietnamese(value.replace(/(?<!\p{L})tầng(?=\s+\d)/giu, ""));
+  if (PHONE_FIELD.test(value) || /\b(?:(?:them|bot|giam|tang|doi|bo|xoa) \d+|bo ma|huy chot don)\b/.test(text)) return true;
+  for (const part of value.split(/[,;|]/).slice(1)) {
+    const segment = part.trim();
+    if (contactCommand(segment) || (await classifyCartLine(ctx, segment, "address")) !== "contact") return true;
+  }
+  return false;
 }
 
 // Chỉ chuyển câu sửa giỏ đứng riêng cho agent. Phần ngoài động từ và số lượng
 // phải khớp tên món trên máy chủ, tránh gửi kèm lời nhắn hoặc thông tin giao hàng.
-async function standaloneCartRequest(ctx: FlowContext, value: string, text: string): Promise<boolean> {
+async function standaloneCartRequest(ctx: FlowContext, value: string): Promise<boolean> {
+  const text = normalizeVietnamese(value);
   if (!/^[\p{L}\p{M}\d\s().!?-]+$/u.test(value)) return false;
   if (WHOLE_CART.test(text)) return true;
   const items = text.replace(CART_ACTION, "").replace(/ (?:khoi|trong|vao) gio(?: hang)?$/, "")
@@ -577,6 +597,19 @@ async function standaloneCartRequest(ctx: FlowContext, value: string, text: stri
   return matches();
 }
 
+// "2 Phan Ga Ran" vẫn là yêu cầu giỏ. Chỉ nhận tên hoặc đường trùng từ khoá
+// sau khi đã đối chiếu phần đầu với giỏ và thực đơn, không đưa địa chỉ vào agent.
+async function classifyCartLine(ctx: FlowContext, value: string, step: CheckoutDraft["step"]) {
+  if (!cartRequest(value)) return "contact";
+  const first = value.split(/[,;|]/, 1)[0].trim();
+  if (await standaloneCartRequest(ctx, first))
+    return first === value ? "cart" : "unclear";
+  if (step === "name" && TANG_NAME.test(value)) return "contact";
+  const streetSpelling = /\p{M}/u.test(first.normalize("NFD")) || /^\d+\s+Phan\s+\p{Lu}\p{L}*\s+\p{Lu}/u.test(first);
+  if (NUMBERED_STREET.test(first) && streetSpelling) return "contact";
+  return "unclear";
+}
+
 /** Các tin đến sát nhau có thể thành một lượt. Chỉ nhận trọn nhóm khi xác định được từng trường. */
 async function contactBatch(ctx: FlowContext, draft: CheckoutDraft, lines: string[]): Promise<FlowResult> {
   const next = { ...draft };
@@ -588,14 +621,14 @@ async function contactBatch(ctx: FlowContext, draft: CheckoutDraft, lines: strin
       next.phone = phone;
       continue;
     }
-    if (PHONE_IN_LINE.test(line) || mixedDetails(line)) return clarify();
+    if (PHONE_IN_LINE.test(line) || await mixedDetails(ctx, line)) return clarify();
     const hasAddressLabel = ADDRESS_LABEL.test(line);
     const hasNameLabel = NAME_LABEL.test(line);
     const value = line.replace(hasAddressLabel ? ADDRESS_LABEL : NAME_LABEL, "").trim();
-    if (!value || contactCommand(value)) return clarify();
+    if (!value || contactCommand(value) || (await classifyCartLine(ctx, value, draft.step)) !== "contact") return clarify();
     const folded = normalizeVietnamese(value);
     // Chỉ coi "Phường", "Quận" là phần nối tiếp để tránh nhầm tên như Phương Anh.
-    const street = STREET.test(folded) && !/^Dương /iu.test(value);
+    const street = FLOOR.test(value) || (STREET.test(folded) && !FAMILY_NAME.test(value));
     if (!hasNameLabel && (hasAddressLabel || street || (parts.length && LOCALITY.test(folded)))) {
       if (draft.fulfillment !== "delivery" || draft.address || !/\p{L}/u.test(value)) return clarify();
       if (parts.length && (hasAddressLabel || street)) return clarify();
@@ -624,6 +657,7 @@ async function contactBatch(ctx: FlowContext, draft: CheckoutDraft, lines: strin
 export async function checkoutText(ctx: FlowContext, value: string): Promise<FlowResult | null> {
   const draft = activeCheckout(ctx.state, ctx.now?.());
   if (draft && (draft.step === "name" || draft.step === "phone" || draft.step === "address")) {
+    value = value.normalize("NFC").trim();
     // Bộ lọc riêng tư có thể đã che cả số điện thoại và số nhà viết sát nhau.
     if (value.includes(REDACTED)) return clarify();
     const lines = value.split(/[\r\n]+/).map((line) => line.trim()).filter(Boolean);
@@ -667,7 +701,7 @@ export async function checkoutText(ctx: FlowContext, value: string): Promise<Flo
     const typed = await typedStore(ctx, value);
     if (typed) return typed;
   }
-  // Hỏi có quán nào, ở đâu: máy chủ trả lời từ danh sách quán rồi hỏi lại bước đang dở. Ở bước địa chỉ thì mọi chữ là địa chỉ.
+  // Ở bước địa chỉ, tên quán có thể là mốc giao hàng.
   if (draft?.step !== "address" && asksAboutStores(value)) {
     const views = await activeStores(ctx);
     if (views.length) return draft ? advance(ctx, draft, storeAnswer(views)) : { replies: [await storesOutsideCheckout(ctx, storeAnswer(views))] };
@@ -688,9 +722,13 @@ export async function checkoutText(ctx: FlowContext, value: string): Promise<Flo
   if (ctx.commerce.runningPromotions && asksAboutPromotions(value))
     return advance(ctx, draft, promotionListText(await ctx.commerce.runningPromotions(), "checkout"));
   if (draft.step === "name" || draft.step === "phone" || draft.step === "address") {
-    const folded = normalizeVietnamese(value);
-    if (cartRequest(folded)) return await standaloneCartRequest(ctx, value, folded) ? null : clarify();
-    if (mixedDetails(value)) return clarify();
+    if (checkoutCommand(value)) {
+      const missing = { name: "tên người nhận", phone: "số điện thoại", address: "địa chỉ giao hàng" };
+      return clarify(missing[draft.step]);
+    }
+    const kind = await classifyCartLine(ctx, value, draft.step);
+    if (kind === "cart") return null;
+    if (kind === "unclear" || await mixedDetails(ctx, value)) return clarify();
     if (NAME_LABEL.test(value) || ADDRESS_LABEL.test(value)) return contactBatch(ctx, draft, [value]);
   }
   if (draft.step === "name") {
