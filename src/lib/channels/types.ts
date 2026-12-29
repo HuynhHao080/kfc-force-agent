@@ -73,7 +73,7 @@ export interface ConversationState {
   /** Đơn vừa đặt từ nút "Đặt đơn": bấm lại cùng nút trả về đúng đơn này, không tạo đơn mới. */
   lastOrder?: { token: string; orderId: string; total: number; placedAt: string } | null;
   /** Thông tin nhận hàng khách bấm "Lưu cho lần sau" (Telegram); xoá cùng hội thoại (C-DP-3, C-DP-5) hoặc khi khách bấm xoá. */
-  savedContact?: { customerName: string; phone: string; address?: string; storeId?: string; savedAt: string };
+  savedContact?: { customerName: string; phone: string; address?: string; storeId?: string; savedAt: string; revision?: string };
   /** Lượt bấm vừa xử lý: bấm đúp cùng nút trên cùng tin thì bỏ qua, không đè kết quả khách đang xem. */
   lastTap?: { messageId: string; replyId: string; at: string };
   /** Ai tiếp quản / trả lại AI và lúc nào (giai đoạn 6); giữ 20 sự kiện gần nhất. */
@@ -136,6 +136,8 @@ export interface CheckoutDraft {
   step: "fulfillment" | "store" | "contact" | "name" | "phone" | "address" | "review";
   /** Khách đã trả lời bước contact: không hỏi lại trong lần chốt đơn này. */
   contactAsked?: true;
+  /** Chỉ có khi hỏi lại thông tin đã lưu. Mã nút và phiên bản thông tin không chứa dữ liệu liên hệ. */
+  contactOffer?: { token: string; revision: string };
   fulfillment?: "pickup" | "delivery";
   /** Quán khách chọn (R-STORE-03). Không có khi chưa bật quán nào. Vị trí của khách không bao giờ nằm ở đây. */
   storeId?: string;
@@ -148,5 +150,7 @@ export interface CheckoutDraft {
   promotionCode?: string;
   /** Có ở bước review: khoá idempotency của đơn và dữ liệu giỏ/tổng tiền khách đã xem. */
   review?: { token: string; cartId: string; cartSignature: string; expectedTotal: number; shopRevision: string; promotionRevision?: string; storeRevision?: string };
+  /** Mã riêng cho nút huỷ bản nháp, độc lập với mã đặt đơn. Bản nháp cũ chưa có trường này. */
+  cancelToken?: string;
   startedAt: string;
 }

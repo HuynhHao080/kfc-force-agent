@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { orderCode } from "@/lib/channels/checkout-flow";
 import { orderStatusLabels } from "@/lib/order-workflow";
-import { normalizeVietnamese } from "@/lib/services/menu-service";
+import type { CancelOrderRequest } from "./order-cancel-request";
 import { money } from "@/lib/storefront-types";
 import type { Order } from "@/lib/types/order";
 import { CONFIRMATION_TTL_MS, type PendingConfirmation } from "./confirmation";
@@ -28,23 +28,7 @@ export function readPendingOrderCancel(context?: Record<string, unknown>): Pendi
   return parsed.success ? parsed.data : null;
 }
 
-const NEGATED = /\b(?:khong|dung|chua|ko|k)\s+(?:muon\s+|can\s+)?(?:huy|cancel)\b/;
-const CANCEL_ORDER = /\b(?:huy|cancel)\s+(?:cai\s+|luon\s+)?(?:don|order)\b/;
-
-/** Câu khách có phải yêu cầu huỷ đơn đã đặt không. "Huỷ chốt đơn" là bỏ bước chốt đơn, không phải huỷ đơn. */
-export interface CancelOrderRequest {
-  /** Các chuỗi 8 ký tự hex trong câu, dạng mã đơn "#XXXXXXXX" (mã đơn có thể toàn số nên không đoán theo dạng chữ). */
-  codes: string[];
-  /** Khách viết rõ "#XXXXXXXX": nếu không khớp đơn nào thì báo không tìm thấy thay vì tự chọn đơn khác. */
-  explicit: boolean;
-}
-
-export function cancelOrderRequest(message: string): CancelOrderRequest | null {
-  const text = normalizeVietnamese(message);
-  if (!CANCEL_ORDER.test(` ${text} `) || NEGATED.test(` ${text} `) || /\bhuy\s+chot\s+don\b/.test(text)) return null;
-  const codes = [...message.matchAll(/(?:^|[^0-9a-z])#?\s*([0-9a-f]{8})(?![0-9a-z])/gi)].map((match) => `#${match[1].toUpperCase()}`);
-  return { codes: [...new Set(codes)], explicit: /#\s*[0-9a-f]{8}(?![0-9a-z])/i.test(message) };
-}
+export { cancelOrderRequest, type CancelOrderRequest } from "./order-cancel-request";
 
 export type OrderCancelPlan =
   | { kind: "propose"; order: Order; itemCount: number; reply: string; confirmation: PendingConfirmation; pending: PendingOrderCancel }
@@ -57,10 +41,13 @@ export function planOrderCancel(
   itemCounts: Map<string, number>,
   now = Date.now(),
 ): OrderCancelPlan {
+  if (request.codes.length > 1 || (request.explicit && !request.codes.length))
+    return { kind: "reply", reply: "Bạn nhắn “huỷ đơn” kèm đúng một mã đơn gồm 8 ký tự trên phiếu nhé. Mình chưa huỷ đơn nào." };
   const newestFirst = [...orders].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const named = newestFirst.find((entry) => request.codes.includes(orderCode(entry.id)));
   if (named) return named.status === "CONFIRMED" ? propose(named, itemCounts, now) : { kind: "reply", reply: notCancellable(named) };
-  if (request.explicit)
+  // Mã không khớp, kể cả khi thiếu dấu #, không được thay bằng một đơn khác.
+  if (request.codes.length)
     return { kind: "reply", reply: `Mình không tìm thấy đơn ${request.codes[0]} của bạn. Bạn kiểm tra lại mã đơn giúp mình nhé.` };
   const cancellable = newestFirst.filter((order) => order.status === "CONFIRMED");
   if (cancellable.length === 1) return propose(cancellable[0], itemCounts, now);

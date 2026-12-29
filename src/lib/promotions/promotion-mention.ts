@@ -6,8 +6,9 @@ import { normalizeVietnamese } from "@/lib/services/menu-service";
  * (`checkout-flow.ts`) và cho agent khi khách gửi mã giữa cuộc chat.
  */
 const CODE = /^[A-Za-z0-9_-]{3,24}$/;
+const isCodeToken = (token: string) => CODE.test(token) && /[A-Za-z0-9]/.test(token);
 /** Mã hợp lệ theo schema (`promotionCode`): chữ in hoa hoặc có số, để "mã nào", "mã giảm giá" không bị coi là mã. */
-const looksLikeCode = (token: string) => CODE.test(token) && (/\d/.test(token) || token === token.toUpperCase()) && /[A-Za-z0-9]/.test(token);
+const looksLikeCode = (token: string) => isCodeToken(token) && (/\d/.test(token) || token === token.toUpperCase());
 
 const LEAD = /^(?:cho minh |minh co |toi co |em co |co |dung |ap |ap dung |nhap |them )?(?:ma giam gia|ma khuyen mai|ma|voucher|coupon|code)\s*[:\-]?\s*$/;
 const TAIL = /^(?:duoc khong|duoc ko|khong|ko|nhe|nha|a|di|voi)?$/;
@@ -49,8 +50,26 @@ export function asksAboutPromotions(message: string): boolean {
   return (rest !== text || short) && rest.split(/\s+/).filter(Boolean).every((word) => QUESTION_WORDS.has(word));
 }
 
-/** "bỏ mã", "không dùng mã nữa": bỏ mã đã áp ở bước xem lại đơn. */
+const REMOVE_LEAD = /^(?:bo|xoa|huy|khong dung|thoi khong dung) (?:ma|ma giam gia|ma khuyen mai|voucher|coupon|code)$/;
+const REMOVE_TAIL = /^(?:(?:nua|di|giup minh|gium minh|duoc khong|duoc ko)(?: |$))?(?:nhe|nha|di|a)?$/;
+const isRemovalTail = (words: string[]) => words.every((word) => /^\p{L}+$/u.test(word)) && REMOVE_TAIL.test(normalizeVietnamese(words.join(" ")));
+
+/** Chỉ nhận lệnh đứng riêng. Giữ nguyên dấu - và _ trong mã để không bỏ nhầm mã khác. */
+export function parsePromotionRemoval(message: string): { code?: string } | null {
+  const words = message.normalize("NFC").trim().replace(/[.!?]+$/, "").replace(/[:,]/g, " ").trim().split(/\s+/);
+  // Phần lệnh dài nhất là "thôi không dùng mã khuyến mãi".
+  for (let i = 2; i <= Math.min(words.length, 6); i++) {
+    if (!REMOVE_LEAD.test(normalizeVietnamese(words.slice(0, i).join(" ")))) continue;
+    const rest = words.slice(i);
+    const [code, ...tail] = rest;
+    const generic = isRemovalTail(rest);
+    // "NHE" có thể là mã thật, còn "nhé" hay "nhe" chỉ là lời nhắn kèm.
+    if (code && isCodeToken(code) && isRemovalTail(tail) && (!generic || looksLikeCode(code))) return { code: code.toUpperCase() };
+    if (generic) return {};
+  }
+  return null;
+}
+
 export function removePromotionMention(message: string): boolean {
-  const text = normalizeVietnamese(message);
-  return /^(?:bo|xoa|huy|khong dung|thoi khong dung) (?:ma|ma giam gia|voucher|coupon)(?: nua| nhe| nha| di)?$/.test(text);
+  return parsePromotionRemoval(message) !== null;
 }
