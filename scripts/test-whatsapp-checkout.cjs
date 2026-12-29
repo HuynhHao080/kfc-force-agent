@@ -283,7 +283,7 @@ for (const newerReceipt of [false, true]) {
 }
 
 async function contactBatch(index, method = BUTTON.delivery) {
-  const id = "8490000030" + index;
+  const id = "84900000" + (300 + index);
   const send = (...lines) => say(id, lines);
   const press = (entry) => say(id, entry);
   await cartWithPepsi(id);
@@ -408,6 +408,141 @@ test("batch: WhatsApp retries on the current draft before writing contact detail
   assert.deepEqual((await state()).checkout, replacement);
   assert.ok(button(reply, BUTTON.checkout));
   assert.equal(button(reply, "order:"), undefined);
+  assert.deepEqual(await orders(), []);
+});
+
+for (const [index, fields] of [
+  "Minh Anh, 0900 000 312, 12 Đường Thử Nghiệm, Phường 4",
+  "Tên: Minh Anh, SĐT: 0900000312, Địa chỉ: 12 Đường Thử Nghiệm, Phường 4",
+  "Minh Anh 0900000312 Địa chỉ: 12 Đường Thử Nghiệm, Phường 4",
+].entries()) {
+  test(`inline: WhatsApp splits contact format ${index + 1} without losing address punctuation`, async () => {
+    const { send, state, press, orders } = await contactBatch(10 + index);
+    const before = await state();
+    const reply = await send(fields);
+    const current = await state();
+    assert.equal(current.checkout.step, "review");
+    assert.equal(current.checkout.customerName, "Minh Anh");
+    assert.equal(current.checkout.phone, "0900000312");
+    assert.equal(current.checkout.address, "12 Đường Thử Nghiệm, Phường 4");
+    assert.equal(current.checkout.cancelToken, before.checkout.cancelToken);
+    assert.equal(current.checkout.startedAt, before.checkout.startedAt);
+    assert.deepEqual(current.agentUsage, before.agentUsage);
+    assert.deepEqual(await orders(), []);
+    await press(button(reply, "order:"));
+    const placed = await orders();
+    assert.equal(placed.length, 1);
+    assert.equal(placed[0].customerName, "Minh Anh");
+    assert.equal(placed[0].phone, "0900000312");
+    assert.equal(placed[0].shippingAddress.address, current.checkout.address);
+  });
+}
+
+test("inline: WhatsApp refuses ambiguous or mixed details locally and keeps the prompt", async () => {
+  const { id, send, state, orders } = await contactBatch(13);
+  const before = await state();
+  for (const line of [
+    // The privacy gate masks the phone and house number together as a possible ID.
+    "Minh Anh 0900000312 12 Đường Thử Nghiệm, Phường 4",
+    "Minh Anh, 0900000313, 0900000314",
+    "Minh Anh, SĐT: 09012",
+    "Thêm 1 Pepsi, 0900000313",
+    "Thêm 1 Pepsi giao tới 12 Đường Thử Nghiệm",
+    "Minh Anh, 0900000313, bỏ mã TEST20",
+    "Minh Anh, 0900000313, 12 Đường Thử Nghiệm, thêm 1 Pepsi",
+    "Minh Anh, 0900000313, 12 Đường Thử Nghiệm thêm 1 Pepsi",
+  ]) {
+    const reply = await send(line);
+    assert.match(textOf(reply), /gửi riêng/i);
+    assert.equal(button(reply, "confirm:"), undefined);
+    assert.equal(button(reply, "order:"), undefined);
+    assert.deepEqual((await state()).checkout, before.checkout);
+    assert.deepEqual((await state()).agentUsage, before.agentUsage);
+  }
+  assert.equal((await cartOf(id))[0].quantity, 1);
+  assert.deepEqual(await orders(), []);
+  const reply = await send("Minh Anh 0900000313");
+  assert.equal(button(reply, "order:"), undefined);
+  const awaitingAddress = (await state()).checkout;
+  assert.equal(awaitingAddress.customerName, "Minh Anh");
+  assert.equal(awaitingAddress.phone, "0900000313");
+  assert.equal(awaitingAddress.step, "address");
+  for (const line of ["0900000314", "SĐT: 0900000314", "12 Đường Thử Nghiệm, 0900000314", "Thêm 1 Pepsi giao tới 12 Đường Thử Nghiệm", "12 Đường Thử Nghiệm, thêm 1 Pepsi"]) {
+    assert.equal(button(await send(line), "order:"), undefined);
+    assert.deepEqual((await state()).checkout, awaitingAddress);
+  }
+  assert.ok(button(await send("Địa chỉ: 12 Đường Thử Nghiệm, Phường 4"), "order:"));
+  assert.equal((await state()).checkout.address, "12 Đường Thử Nghiệm, Phường 4");
+  assert.deepEqual((await state()).agentUsage, before.agentUsage);
+});
+
+test("inline: WhatsApp keeps a Vietnamese family name and separates a one-digit house number", async () => {
+  const { send, state, orders } = await contactBatch(17);
+  const review = await send("Dương Minh Anh 0900000317 5 Đường Thử Nghiệm");
+  assert.ok(button(review, "order:"));
+  const { checkout } = await state();
+  assert.equal(checkout.customerName, "Dương Minh Anh");
+  assert.equal(checkout.phone, "0900000317");
+  assert.equal(checkout.address, "5 Đường Thử Nghiệm");
+  assert.deepEqual(await orders(), []);
+});
+
+test("inline: WhatsApp a cart change at the name step waits for approval and preserves checkout", async () => {
+  const { id, send, state, press, orders } = await contactBatch(14);
+  const before = (await state()).checkout;
+  const remove = await send("Bỏ Pepsi khỏi giỏ");
+  assert.ok(button(remove, "confirm:"));
+  assert.deepEqual((await state()).checkout, before);
+  assert.equal((await cartOf(id))[0].quantity, 1);
+  await press(button(remove, "skip:"));
+  const add = await send("Thêm 1 Pepsi");
+  assert.deepEqual((await state()).checkout, before);
+  assert.equal((await cartOf(id))[0].quantity, 1);
+  await press(button(add, "confirm:"));
+  assert.equal((await cartOf(id))[0].quantity, 2);
+  assert.deepEqual((await state()).checkout, before);
+  const review = await send("Minh Anh, 0900000314, 12 Đường Thử Nghiệm");
+  assert.match(textOf(review), /2 × Pepsi/);
+  assert.ok(button(review, "order:"));
+  assert.deepEqual(await orders(), []);
+});
+
+test("inline: WhatsApp cart requests at the address step never submit the order or change the draft", async () => {
+  const { id, send, press, state, orders } = await contactBatch(18);
+  await send("Minh Anh, 0900000318");
+  const before = (await state()).checkout;
+  assert.equal(before.step, "address");
+  const cart = await send("Xem giỏ hàng");
+  assert.match(textOf(cart), /Pepsi/i);
+  assert.equal(button(cart, "order:"), undefined);
+  assert.deepEqual((await state()).checkout, before);
+  for (const line of ["Xóa toàn bộ giỏ hàng", "Thêm 1 Pepsi vào giỏ hàng", "Xóa Pepsi trong giỏ"]) {
+    const reply = await send(line);
+    assert.ok(button(reply, "confirm:"));
+    assert.equal(button(reply, "order:"), undefined);
+    assert.equal((await cartOf(id))[0].quantity, 1);
+    await press(button(reply, "skip:"));
+    assert.deepEqual((await state()).checkout, before);
+  }
+  assert.equal((await cartOf(id))[0].quantity, 1);
+  assert.deepEqual(await orders(), []);
+});
+
+test("inline: WhatsApp changing a dish while entering the address never fills the address", async () => {
+  const { id, send, press, state, orders } = await contactBatch(15);
+  await send("Minh Anh");
+  const before = (await state()).checkout;
+  assert.equal(before.step, "address");
+  const swap = await send("Đổi Pepsi sang khoai tây chiên");
+  assert.equal(button(swap, "order:"), undefined);
+  assert.deepEqual((await state()).checkout, before);
+  assert.match((await cartOf(id))[0].nameSnapshot, /Pepsi/);
+  await press(button(swap, "confirm:"));
+  assert.deepEqual((await state()).checkout, before);
+  const review = await send("12 Đường Thử Nghiệm, Phường 4");
+  assert.ok(button(review, "order:"));
+  assert.match(textOf(review), /Khoai Tây Chiên/i);
+  assert.equal((await state()).checkout.address, "12 Đường Thử Nghiệm, Phường 4");
   assert.deepEqual(await orders(), []);
 });
 

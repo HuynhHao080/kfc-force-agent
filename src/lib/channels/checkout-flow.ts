@@ -12,6 +12,7 @@ import { activeStores, areaKey, areaList, askStore, asksToShareLocation, BY_AREA
 import { vietnamPhoneFromWaId } from "./whatsapp/identity";
 import type { ButtonAction, ReviewChoice, SavedContactChoice, StoreAction } from "./messages";
 import { normalizeVietnamese } from "@/lib/menu-search";
+import { REDACTED } from "@/lib/privacy";
 import { asksAboutPromotions, parsePromotionRemoval, promotionCodeMention } from "@/lib/promotions/promotion-mention";
 import { promotionListText } from "@/lib/promotions/promotion-list";
 import { asksAboutStores, storeAnswer } from "@/lib/store-question";
@@ -515,26 +516,69 @@ async function storesOutsideCheckout(ctx: FlowContext, answer: string): Promise<
 }
 
 const NAME_LABEL = /^(?:họ (?:và )?tên|tên(?: người nhận)?|ho ten|ten)\s*:\s*/iu;
-const PHONE_LABEL = /^(?:sđt|sdt|số điện thoại|so dien thoai|điện thoại|phone)\s*:\s*/iu;
+const PHONE_FIELD = /(?:sđt|sdt|số điện thoại|so dien thoai|điện thoại|phone)\s*:\s*/iu;
+const PHONE_LABEL = new RegExp("^" + PHONE_FIELD.source, "iu");
+const PHONE_SUFFIX = new RegExp("(?:^|[\\s,;|–-])" + PHONE_FIELD.source + "$", "iu");
 const ADDRESS_LABEL = /^(?:địa chỉ|dia chi|đc|dc)(?: giao hàng| giao hang)?\s*:\s*/iu;
-const PHONE_IN_LINE = /(?:^|[^\d])(?:0|\+?84)(?:[\s.()-]*\d){9}(?!\d)/;
+const PHONE_IN_LINE = /(?<!\d)(?:0|\+?84)(?:[\s.()-]*\d){9}(?!\d)/;
 const STREET = /^(?:so )?\d+[a-z]?(?: |$)|^(?:duong|hem|ngo|chung cu|toa nha) /;
 const LOCALITY = /^(?:phuong|p|quan|q|huyen|xa|tinh|tp|thanh pho|khu pho|ap|thon) /;
+
+const WHOLE_CART = /^(?:xem|kiem tra|(?:xoa|bo|don)(?: (?:toan bo|tat ca|het))?|lam (?:trong|rong)) gio(?: hang)?$/;
+const CART_ACTION = /^(?:cho (?:minh|toi|em) |(?:minh|toi|em) muon )?(?:them|bot|giam|tang|doi|bo|xoa)(?: |$)/;
+const ITEM_COUNT = /^\d+ (?:phan|ly|lon|mieng|combo|ga|pepsi|burger)(?: |$)/;
+
+function cartRequest(text: string): boolean {
+  return WHOLE_CART.test(text) || CART_ACTION.test(text) || ITEM_COUNT.test(text);
+}
 
 function contactCommand(line: string): boolean {
   const text = normalizeVietnamese(line);
   return !!(checkoutCancelIntent(line) || parsePromotionRemoval(line) || promotionCodeMention(line)
     || asksAboutPromotions(line) || asksToShareLocation(line) || asksAboutStores(line) || gateKeyword(line)
-    || /^(?:chot don|dat don|xac nhan|sua thong tin|chon theo khu vuc|nhan tai quan|giao hang|them|bot|giam|doi|xoa|huy|bo ma)(?: |$)/.test(text)
-    || /^\d+ (?:phan|ly|lon|mieng|combo|ga|pepsi|burger)(?: |$)/.test(text));
+    || /^(?:chot don|dat don|xac nhan|sua thong tin|chon theo khu vuc|nhan tai quan|giao hang|huy|bo ma)(?: |$)/.test(text)
+    || cartRequest(text));
+}
+
+function clarify(): FlowResult {
+  return { replies: [ask("Mình chưa lưu thông tin vừa rồi. Bạn gửi riêng từng thông tin hoặc yêu cầu nhé.",
+    [{ id: BUTTON.checkout, title: "Tiếp tục chốt đơn" }])] };
+}
+
+// Dùng số điện thoại làm mốc, không tách từng dấu phẩy trong địa chỉ.
+function inlineContact(value: string): string[] | null {
+  const match = PHONE_IN_LINE.exec(value);
+  if (!match) return null;
+  const before = value.slice(0, match.index).replace(PHONE_SUFFIX, "").replace(/[\s,;|–-]+$/u, "");
+  const after = value.slice(match.index + match[0].length).replace(/^[\s,;|–-]+/u, "");
+  return [before, match[0], after].filter(Boolean);
+}
+
+function mixedDetails(value: string): boolean {
+  return PHONE_FIELD.test(value) || /\b(?:(?:them|bot|giam|tang|doi|bo|xoa) \d+|bo ma|huy chot don)\b/.test(normalizeVietnamese(value))
+    || value.split(/[,;|]/).slice(1).some((part) => contactCommand(part.trim()));
+}
+
+// Chỉ chuyển câu sửa giỏ đứng riêng cho agent. Phần ngoài động từ và số lượng
+// phải khớp tên món trên máy chủ, tránh gửi kèm lời nhắn hoặc thông tin giao hàng.
+async function standaloneCartRequest(ctx: FlowContext, value: string, text: string): Promise<boolean> {
+  if (!/^[\p{L}\p{M}\d\s().!?-]+$/u.test(value)) return false;
+  if (WHOLE_CART.test(text)) return true;
+  const items = text.replace(CART_ACTION, "").replace(/ (?:khoi|trong|vao) gio(?: hang)?$/, "")
+    .split(/ (?:sang|thanh) /).map((item) => item.replace(/^\d{1,2} (?:(?:phan|ly|lon|mieng) )?/, ""));
+  if (items.some((item) => !/[a-z]/.test(item))) return false;
+  const cart = await ctx.commerce.cart(ctx.userId);
+  const names = (cart?.lines ?? []).map((line) => normalizeVietnamese(line.name));
+  const matches = () => items.every((item) => names.some((name) => (" " + name + " ").includes(" " + item + " ")));
+  if (matches()) return true;
+  if (!ctx.commerce.browse) return false;
+  for (const group of await ctx.commerce.browse.menu())
+    names.push(...group.items.map((item) => normalizeVietnamese(item.name)));
+  return matches();
 }
 
 /** Các tin đến sát nhau có thể thành một lượt. Chỉ nhận trọn nhóm khi xác định được từng trường. */
 async function contactBatch(ctx: FlowContext, draft: CheckoutDraft, lines: string[]): Promise<FlowResult> {
-  const clarify = (): FlowResult => ({
-    replies: [ask("Mình chưa lưu các dòng vừa rồi. Bạn gửi riêng từng thông tin hoặc yêu cầu nhé.",
-      [{ id: BUTTON.checkout, title: "Tiếp tục chốt đơn" }])],
-  });
   const next = { ...draft };
   const parts: string[] = [];
   for (const line of lines) {
@@ -544,14 +588,14 @@ async function contactBatch(ctx: FlowContext, draft: CheckoutDraft, lines: strin
       next.phone = phone;
       continue;
     }
-    if (PHONE_LABEL.test(line) || PHONE_IN_LINE.test(line)) return clarify();
+    if (PHONE_IN_LINE.test(line) || mixedDetails(line)) return clarify();
     const hasAddressLabel = ADDRESS_LABEL.test(line);
     const hasNameLabel = NAME_LABEL.test(line);
     const value = line.replace(hasAddressLabel ? ADDRESS_LABEL : NAME_LABEL, "").trim();
     if (!value || contactCommand(value)) return clarify();
     const folded = normalizeVietnamese(value);
     // Chỉ coi "Phường", "Quận" là phần nối tiếp để tránh nhầm tên như Phương Anh.
-    const street = STREET.test(folded);
+    const street = STREET.test(folded) && !/^Dương /iu.test(value);
     if (!hasNameLabel && (hasAddressLabel || street || (parts.length && LOCALITY.test(folded)))) {
       if (draft.fulfillment !== "delivery" || draft.address || !/\p{L}/u.test(value)) return clarify();
       if (parts.length && (hasAddressLabel || street)) return clarify();
@@ -580,8 +624,13 @@ async function contactBatch(ctx: FlowContext, draft: CheckoutDraft, lines: strin
 export async function checkoutText(ctx: FlowContext, value: string): Promise<FlowResult | null> {
   const draft = activeCheckout(ctx.state, ctx.now?.());
   if (draft && (draft.step === "name" || draft.step === "phone" || draft.step === "address")) {
+    // Bộ lọc riêng tư có thể đã che cả số điện thoại và số nhà viết sát nhau.
+    if (value.includes(REDACTED)) return clarify();
     const lines = value.split(/[\r\n]+/).map((line) => line.trim()).filter(Boolean);
     if (lines.length > 1) return contactBatch(ctx, draft, lines);
+    if (validPhone(value.replace(PHONE_LABEL, ""))) return contactBatch(ctx, draft, [value]);
+    const fields = inlineContact(value);
+    if (fields) return contactBatch(ctx, draft, fields);
   }
   const cancel = checkoutCancelIntent(value);
   if (cancel?.kind === "draft" && (draft || ctx.state.channel === "telegram"))
@@ -638,19 +687,22 @@ export async function checkoutText(ctx: FlowContext, value: string): Promise<Flo
   // Hỏi có mã nào: trả lời rồi hỏi lại đúng bước đang dở, không lưu câu hỏi thành tên hay địa chỉ.
   if (ctx.commerce.runningPromotions && asksAboutPromotions(value))
     return advance(ctx, draft, promotionListText(await ctx.commerce.runningPromotions(), "checkout"));
+  if (draft.step === "name" || draft.step === "phone" || draft.step === "address") {
+    const folded = normalizeVietnamese(value);
+    if (cartRequest(folded)) return await standaloneCartRequest(ctx, value, folded) ? null : clarify();
+    if (mixedDetails(value)) return clarify();
+    if (NAME_LABEL.test(value) || ADDRESS_LABEL.test(value)) return contactBatch(ctx, draft, [value]);
+  }
   if (draft.step === "name") {
     const name = validName(value);
+    if (name && /[\d,;|]/u.test(name)) return clarify();
     return name ? advance(ctx, { ...draft, customerName: name }) : advance(ctx, draft, "Tên cần từ 2 đến 100 ký tự và có chữ cái.");
   }
-  if (draft.step === "phone") {
-    const phone = validPhone(value);
-    if (!phone) return advance(ctx, draft, "Số điện thoại Việt Nam chưa hợp lệ (10 số, bắt đầu bằng 0 hoặc +84).");
-    const result = await advance(ctx, { ...draft, phone });
-    return { ...result, replies: [...phoneReceived(ctx, phone), ...result.replies] };
-  }
+  if (draft.step === "phone")
+    return advance(ctx, draft, "Số điện thoại Việt Nam chưa hợp lệ (10 số, bắt đầu bằng 0 hoặc +84).");
   if (draft.step === "address") {
     const address = validAddress(value);
-    return address ? advance(ctx, { ...draft, address }) : advance(ctx, draft, "Địa chỉ cần từ 10 đến 300 ký tự.");
+    return address && /\p{L}/u.test(address) ? advance(ctx, { ...draft, address }) : advance(ctx, draft, "Địa chỉ cần từ 10 đến 300 ký tự và có chữ cái.");
   }
   if (draft.step === "review") {
     // B4: mã giảm giá nhập ở bước xem lại; server kiểm mã khi báo giá lại và khi đặt đơn.
