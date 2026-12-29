@@ -1,67 +1,84 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-let activeUtterance: SpeechSynthesisUtterance | null = null;
+
+interface Playback {
+  utterance: SpeechSynthesisUtterance;
+  finish(): boolean;
+}
+
+let activePlayback: Playback | null = null;
+
+function detachPlayback(playback: Playback) {
+  if (activePlayback !== playback) return false;
+  activePlayback = null;
+  playback.utterance.onend = null;
+  playback.utterance.onerror = null;
+  return true;
+}
 
 export function ReadAloud({ content }: { content: string }) {
-  const utterance = useRef<SpeechSynthesisUtterance | null>(null);
+  const playback = useRef<Playback | null>(null);
   const [speaking, setSpeaking] = useState(false);
   const [error, setError] = useState("");
   useEffect(
     () => () => {
-      if (utterance.current && activeUtterance === utterance.current) {
-        utterance.current.onend = null;
-        utterance.current.onerror = null;
+      const current = playback.current;
+      if (current && detachPlayback(current)) {
         window.speechSynthesis?.cancel();
-        activeUtterance = null;
       }
     },
     [],
   );
   const toggle = () => {
-    if (
-      !("speechSynthesis" in window) ||
-      !("SpeechSynthesisUtterance" in window)
-    ) {
+    const synthesis = window.speechSynthesis;
+    if (!synthesis || typeof SpeechSynthesisUtterance !== "function") {
       setError("Trình duyệt chưa hỗ trợ đọc câu trả lời.");
       return;
     }
-    if (speaking && activeUtterance === utterance.current) {
-      window.speechSynthesis.cancel();
-      setSpeaking(false);
-      return;
+    const previous = activePlayback;
+    if (previous) {
+      const stoppingThisReply = previous === playback.current;
+      // Update the old button immediately, even if cancellation events are delayed.
+      previous.finish();
+      synthesis.cancel();
+      if (stoppingThisReply) return;
     }
-    window.speechSynthesis.cancel();
-    const next = new SpeechSynthesisUtterance(
+    const utterance = new SpeechSynthesisUtterance(
       content.replace(/https:\/\/\S+/g, "liên kết").slice(0, 2000),
     );
-    next.lang = "vi-VN";
-    next.rate = 1;
-    const voice = window.speechSynthesis
+    utterance.lang = "vi-VN";
+    utterance.rate = 1;
+    const voice = synthesis
       .getVoices()
       .find((voice) => voice.lang.toLowerCase().startsWith("vi"));
-    if (voice) next.voice = voice;
-    next.onend = () => {
-      setSpeaking(false);
-      if (activeUtterance === next) activeUtterance = null;
+    if (voice) utterance.voice = voice;
+    const next: Playback = {
+      utterance,
+      finish() {
+        if (!detachPlayback(next)) return false;
+        playback.current = null;
+        setSpeaking(false);
+        return true;
+      },
     };
-    next.onerror = (event) => {
-      setSpeaking(false);
+    utterance.onend = next.finish;
+    utterance.onerror = (event) => {
+      if (!next.finish()) return;
       if (!["canceled", "interrupted"].includes(event.error))
         setError(
           "Chưa đọc được câu trả lời. Giọng Việt phụ thuộc trình duyệt và thiết bị.",
         );
-      if (activeUtterance === next) activeUtterance = null;
     };
-    utterance.current = next;
-    activeUtterance = next;
+    playback.current = next;
+    activePlayback = next;
     setError("");
     setSpeaking(true);
     try {
-      window.speechSynthesis.speak(next);
+      synthesis.speak(utterance);
     } catch {
-      activeUtterance = null;
-      setSpeaking(false);
-      setError("Chưa bật được giọng đọc trên thiết bị này.");
+      if (next.finish()) {
+        setError("Chưa bật được giọng đọc trên thiết bị này.");
+      }
     }
   };
   return (
