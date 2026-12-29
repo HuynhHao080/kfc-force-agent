@@ -279,11 +279,11 @@ export async function saveContact(ctx: FlowContext, orderId: string): Promise<Fl
   };
 }
 
-export function staleCheckoutChoice(state: ConversationState, now: Date): FlowResult {
+export function staleCheckoutChoice(state: ConversationState, now: Date, note?: string): FlowResult {
   if (!activeCheckout(state, now)) return { replies: [withCheckoutButton("Phiên chốt đơn đã hết hạn hoặc đã thay đổi. Bấm “Chốt đơn” để bắt đầu lại nhé.", state.channel)] };
   return { replies: [{
     kind: "buttons",
-    text: "Nút này đã cũ. Mình chưa thay đổi thông tin nhận hàng. Bạn xem lại bước hiện tại nhé.",
+    text: note ?? "Nút này đã cũ. Mình chưa thay đổi thông tin nhận hàng. Bạn xem lại bước hiện tại nhé.",
     buttons: [{ id: BUTTON.checkout, title: "Tiếp tục chốt đơn" }],
   }] };
 }
@@ -445,12 +445,38 @@ async function acceptProfileName(ctx: FlowContext): Promise<FlowResult> {
 
 const EDITABLE_FIELD = { name: "customerName", phone: "phone", address: "address", fulfillment: "fulfillment", store: "storeId" } as const;
 
+/** Nút của bản xem lại cũ chỉ nhắc khách, không thay mã của câu hỏi đang hiện. */
+async function staleReview(ctx: FlowContext, draft: CheckoutDraft, note: string): Promise<FlowResult> {
+  if (draft.step === "review") {
+    // Chỉ hiện lại nút đặt đơn khi báo giá hiện tại vẫn khớp.
+    const current = await advance(ctx, draft, note);
+    if (!current.patch) return current;
+  }
+  const hint = draft.step === "phone" ? "Bạn nhắn số điện thoại Việt Nam để nhận đơn nhé." : "Bạn tiếp tục ở bước hiện tại nhé.";
+  return staleCheckoutChoice(ctx.state, ctx.now?.() ?? new Date(), `${note} ${hint}`);
+}
+
+/** Đối chiếu lại khi ghi, kể cả lúc kho dữ liệu yêu cầu thử lại trên phiên bản mới. */
+export function reconcileReview(before: ConversationState, current: ConversationState, result: FlowResult, now: Date): FlowResult {
+  const receipt = result.patch?.lastOrder;
+  if (receipt) {
+    // Máy chủ đã tạo đơn. Luôn trả biên nhận, chỉ dọn đúng nháp đã đặt và giữ biên nhận mới hơn.
+    const patch: NonNullable<FlowResult["patch"]> = {};
+    if (current.checkout?.step === "review" && current.checkout.review?.token === receipt.token) patch.checkout = null;
+    if (current.lastOrder?.token === before.lastOrder?.token) patch.lastOrder = receipt;
+    return { ...result, patch };
+  }
+  if (current.revision !== before.revision || (result.patch?.checkout && !activeCheckout(current, now)))
+    return staleCheckoutChoice(current, now);
+  return result;
+}
+
 /** Các lựa chọn sửa chỉ áp dụng cho bản xem lại hiện tại của người gửi. */
 export async function editCheckoutReview(ctx: FlowContext, token: string, choice: ReviewChoice): Promise<FlowResult> {
   const draft = activeCheckout(ctx.state, ctx.now?.());
   if (!draft) return restart();
   if (draft.step !== "review" || draft.review?.token !== token)
-    return advance(ctx, draft, "Lựa chọn này thuộc bản xem lại cũ. Mình gửi lại bước chốt đơn hiện tại nhé.");
+    return staleReview(ctx, draft, "Lựa chọn này thuộc bản xem lại cũ.");
   if (choice === "back") return advance(ctx, draft);
   if (choice === "menu") {
     const row = (field: ReviewChoice, title: string) => ({ id: BUTTON.reviewEdit(token, field), title });
@@ -619,7 +645,7 @@ export async function placeOrder(ctx: FlowContext, token: string): Promise<FlowR
   const draft = activeCheckout(ctx.state, ctx.now?.());
   if (!draft) return restart();
   if (draft.step !== "review" || draft.review?.token !== token)
-    return advance(ctx, draft, "Nút này thuộc bản xem lại cũ, mình gửi lại bước chốt đơn hiện tại:");
+    return staleReview(ctx, draft, "Nút này thuộc bản xem lại cũ.");
   if (!ctx.commerce.orderingEnabled())
     return { patch: { checkout: null }, replies: [text(`Hiện cửa hàng chưa nhận đặt đơn qua ${appName(ctx.state)}.`)] };
   try {

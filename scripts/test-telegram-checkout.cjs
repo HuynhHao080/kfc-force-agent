@@ -189,6 +189,100 @@ test("prompt: Telegram shows the changed profile name before accepting it", asyn
   assert.equal((await state()).customerName, "Bình");
 });
 
+async function reviewSession(index) {
+  const session = await promptSession(index);
+  const { ask, press, send } = session;
+  await press(await ask("name"));
+  const review = await send("0900000286");
+  return { ...session, edit: button(review, "review-edit:"), order: button(review, "order:") };
+}
+
+test("review: Telegram old edit and order buttons keep the current delivery and name choices usable", async () => {
+  const { id, send, press, state, edit, order } = await reviewSession(6);
+  await send("Huỷ chốt đơn");
+  const methods = await press({ callback_data: BUTTON.checkout, text: "Chốt đơn" });
+  const delivery = button(methods, BUTTON.delivery);
+  const tryOld = async () => {
+    const before = await state();
+    for (const old of [edit, order]) {
+      const reply = await press(old);
+      assert.match(textOf(reply), /bản xem lại cũ/);
+      assert.deepEqual(await state(), before);
+      assert.equal(button(reply, "order:"), undefined);
+      assert.ok(button(reply, BUTTON.checkout));
+    }
+  };
+  await tryOld();
+  const profile = button(await press(delivery), BUTTON.profileName);
+  assert.equal((await state()).fulfillment, "delivery");
+  await tryOld();
+  await press(profile);
+  assert.equal((await state()).customerName, "An");
+  assert.equal((await state()).step, "phone");
+  assert.equal((await cartOf(id))[0].quantity, 1);
+  assert.deepEqual(await services.orderService.getUserOrders(userOf(id)), []);
+});
+
+// A second update wins. Only the first read is stale, so the real revision check forces a retry.
+function interruptReviewWrite(t, patch) {
+  const service = services.channelStateService;
+  const update = service.update.bind(service);
+  let attempts = 0;
+  t.mock.method(service, "update", async (channel, user, change) => {
+    const before = await service.get(channel, user);
+    await update(channel, user, () => patch);
+    t.mock.method(service.repository, "getConversationState", async () => before, { times: 1 });
+    return update(channel, user, (current) => {
+      attempts++;
+      return change(current);
+    });
+  }, { times: 1 });
+  return () => assert.equal(attempts, 2, "the write retried on the newer revision");
+}
+
+const newDraft = () => ({ step: "fulfillment", startedAt: new Date().toISOString(), cancelToken: require("node:crypto").randomUUID() });
+
+test("review: Telegram a delayed edit cannot overwrite the next checkout on retry", async (t) => {
+  const { id, press, state, edit } = await reviewSession(7);
+  const menu = await press(edit);
+  const rename = buttonsOf(menu).find((entry) => entry.callback_data.endsWith(":name"));
+  const replacement = newDraft();
+  const interrupted = interruptReviewWrite(t, { checkout: replacement });
+  const reply = await press(rename);
+  interrupted();
+  assert.deepEqual(await state(), replacement);
+  assert.ok(button(reply, BUTTON.checkout));
+  assert.equal(button(reply, BUTTON.profileName), undefined);
+  assert.deepEqual(await services.orderService.getUserOrders(userOf(id)), []);
+});
+
+for (const newerReceipt of [false, true]) {
+  test(`review: Telegram returns the receipt without losing a newer ${newerReceipt ? "receipt" : "draft"}`, async (t) => {
+    const { id, press, state, order } = await reviewSession(newerReceipt ? 9 : 8);
+    const token = (await state()).review.token;
+    const replacement = newDraft();
+    const newer = { token: require("node:crypto").randomUUID(), orderId: "order_later", total: 32000, placedAt: new Date().toISOString() };
+    const interrupted = interruptReviewWrite(t, {
+      checkout: replacement, ...(newerReceipt ? { lastOrder: newer } : {}),
+    });
+    const reply = await press(order);
+    interrupted();
+    assert.match(textOf(reply), /Đặt đơn thành công/);
+    const [placed] = await services.orderService.getUserOrders(userOf(id));
+    assert.ok(textOf(reply).includes(placed.id.slice(-8).toUpperCase()));
+    assert.deepEqual(await state(), replacement);
+    const { lastOrder } = await services.channelStateService.get("telegram", userOf(id));
+    if (newerReceipt) assert.deepEqual(lastOrder, newer);
+    else {
+      assert.equal(lastOrder.orderId, placed.id);
+      assert.equal(lastOrder.token, token);
+      assert.match(textOf(await press(order)), /đã được đặt rồi/);
+    }
+    assert.deepEqual(await state(), replacement);
+    assert.equal((await services.orderService.getUserOrders(userOf(id))).length, 1);
+  });
+}
+
 test("cancel intent: Telegram ignores old draft buttons and still accepts the current one", async () => {
   const chat = 555000253;
   const send = (value) => deliver(textUpdate(chat, value));

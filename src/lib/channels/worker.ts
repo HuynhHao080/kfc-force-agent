@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ChannelStateService } from "./state-service";
-import { activeCheckout, editCheckoutReview, staleCheckoutChoice } from "./checkout-flow";
+import { activeCheckout, editCheckoutReview, reconcileReview, staleCheckoutChoice } from "./checkout-flow";
 import type { ConversationState, InboundMessage, OutboundMessage } from "./types";
 import type { ChannelCommercePort } from "./commerce";
 import type { TranscriptPort } from "./transcript";
@@ -488,8 +488,13 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
             else if (action.kind === "saveContact") await apply(await saveContact(context(), action.orderId));
             else if (action.kind === "store" || action.kind === "storeAreas" || action.kind === "storeArea")
               await applyPrompt(await chooseStorePrompt(context(), action));
-            else if (action.kind === "reviewEdit") await apply(await editCheckoutReview(context(), action.token, action.choice));
-            else if (action.kind === "order") await apply(await placeOrder(context(), action.token));
+            else if (action.kind === "reviewEdit" || action.kind === "order") {
+              const before = state;
+              const result = action.kind === "reviewEdit"
+                ? await editCheckoutReview(context(), action.token, action.choice)
+                : await placeOrder(context(), action.token);
+              await apply((current) => reconcileReview(before, current, result, now()));
+            }
           }
           const contact = [...turnMessages].reverse().find((message) => message.kind === "contact");
           if (contact) await apply(await shareContact(context(), contact.phone));
