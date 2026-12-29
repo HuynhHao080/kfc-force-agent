@@ -4276,6 +4276,13 @@ dialog::backdrop {
   --catalog-sticky-header-height: 78px;
 }
 
+/* Giữ thông báo lỗi trong tầm mắt khi khách đã cuộn xuống ô nhập tin. Nằm dưới thanh đầu trang và hộp thoại. */
+.storefront .page-alert {
+  position: sticky;
+  top: calc(var(--catalog-sticky-header-height) + 8px);
+  z-index: 19;
+}
+
 .storefront .menu-tools {
   position: sticky;
   top: var(--catalog-sticky-header-height);
