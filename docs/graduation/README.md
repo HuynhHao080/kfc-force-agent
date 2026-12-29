@@ -14,8 +14,9 @@ Hồ sơ này bám theo mã nguồn và kết quả chạy của KFC Force Agent
 | [Vận hành và demo](demo-runbook.md)     | Chuẩn bị, quản trị, kịch bản bảo vệ và khôi phục            |
 | [Bảo vệ: slide, video demo WhatsApp, đóng băng](defense-demo.md) | Dàn ý slide, kịch bản video dự phòng, checklist tag 15/01, câu hỏi hội đồng |
 | [Kế hoạch hoàn thiện agent](final-plan.md) | Checklist A–F đến ngày đóng băng 15/01, quyết định ngày 18/12 và ngân sách Haiku |
-| [Phiếu đồng ý tham gia](participant-consent.md) | Quy trình và nội dung phiếu cho người thử WhatsApp (C-DP-7) |
-| [Thử nghiệm với người dùng](user-trial.md) | Kịch bản 7 nhiệm vụ, phiếu ghi, khảo sát SUS và cách tổng hợp |
+| [Phiếu đồng ý tham gia](participant-consent.md) | Quy trình và nội dung phiếu cho người thử qua Telegram hoặc WhatsApp (C-DP-7) |
+| [Thử nghiệm với người dùng](user-trial.md) | 3 nhiệm vụ trên bot Telegram, so với app KFC, phiếu ghi, SUS và cách tổng hợp |
+| [Khảo sát nhu cầu](demand-survey.md) | 10 câu hỏi cho 20–30 người về đặt món qua tin nhắn, cách gửi và cách tổng hợp |
 | [Khung báo cáo](report-outline.md)      | Cấu trúc chương để sinh viên biên tập                       |
 | [Bản nháp chương giới thiệu](report-introduction.md) | Chương 1: đặt vấn đề, mục tiêu, câu hỏi đánh giá, phạm vi, phương pháp, kết quả chính |
 | [Bản nháp chương cơ sở kỹ thuật](report-background.md) | Chương 2: model ngôn ngữ và tool use, kiểm soát agent, nhất quán dữ liệu, web, WhatsApp, AWS, cách đánh giá; mục nghiên cứu liên quan để sinh viên bổ sung |

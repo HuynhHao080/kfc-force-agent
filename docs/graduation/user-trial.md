@@ -1,168 +1,126 @@
-# Thử nghiệm với người dùng: kịch bản và phiếu khảo sát
+# Thử nghiệm với người dùng: Telegram so với app KFC
 
-Tài liệu cho đợt thử Force Agent Demo qua WhatsApp với 5 người tham gia, trên bản AWS. Đợt thử là phần đánh giá cuối của khóa luận, gồm hai phần:
+Tài liệu cho đợt thử Force Agent Demo trên **bot Telegram ở AWS** với 5 người, dự kiến 04–08/01/2027. Mỗi người làm 3 nhiệm vụ, rồi trả lời một phiếu ngắn. Tổng khoảng 25 phút.
 
-- **Kịch bản cố định** (T1–T6): mọi người làm cùng nhiệm vụ, để so được kết quả giữa người này và người khác.
-- **Dùng tự do** (T7): người tham gia đặt món theo cách họ vẫn nhắn tin.
+Trạng thái ngày 29/12/2026: **chưa chạy**. Bản trước của tài liệu này viết cho WhatsApp với 7 nhiệm vụ; WhatsApp không gửi được tin trả lời nên đổi kênh, và rút còn 3 nhiệm vụ để kịp trước 10/01.
 
-Sau đó người tham gia trả lời phiếu khảo sát. Chỉ mời người đã gửi phiếu đồng ý và đã có số trong allowlist ([phiếu đồng ý](participant-consent.md)).
+## 1. Đợt thử trả lời câu hỏi nào
 
-Trạng thái: chưa chạy. Hệ thống chưa được triển khai lên AWS.
-
-## 1. Đo gì
-
-| Câu hỏi | Đo bằng | Nguồn |
+| Câu hỏi | Đo bằng | Nhiệm vụ |
 |---|---|---|
-| Người dùng có tự đặt được đơn qua chat không? | Tỉ lệ hoàn thành từng nhiệm vụ: tự làm được, cần trợ giúp, không làm được | Phiếu ghi, bảng bếp |
-| Mất bao lâu, bao nhiêu tin? | Thời gian và số tin của người tham gia, từ tin đầu tới khi đơn lên bảng bếp | Tab Hội thoại, giờ đơn trên bảng bếp |
-| Trợ lý hiểu đúng tới đâu? | Số lần đề xuất sai phải sửa hoặc bấm "Bỏ qua"; số lần hỏi lại không cần thiết; số câu "chưa hiểu" | Phiếu ghi, tab Hội thoại |
-| Có lỗi nghiêm trọng không? | Số lỗi S1–S5 (mục 5). Kỳ vọng bằng 0 | Phiếu ghi, đối chiếu bảng bếp |
-| Người dùng thấy dễ dùng không? | Điểm SUS (10 câu) và 9 câu riêng về trợ lý | Phiếu khảo sát |
-| Điều gì tốt, điều gì cần sửa? | Câu trả lời mở và ghi chú quan sát | Phiếu khảo sát, phiếu ghi |
+| So với app KFC, đặt cùng một món trong Telegram nhanh hay chậm hơn? | Thời gian tới màn hình ngay trước nút đặt đơn; số lần phải làm lại; điểm dễ làm 1–7 | N1 |
+| Trợ lý có theo kịp khi khách đổi ý không? | Giỏ cuối đúng hay sai; số đề xuất sai | N2 |
+| Người dùng có tự đặt được bằng lời của họ không? | Tự làm được, cần trợ giúp, không làm được | N3 |
+| Có lỗi nghiêm trọng không? | Số lỗi S1–S5 (mục 6) | N1–N3 |
+| Người dùng thấy thế nào? | Điểm SUS và các câu mở | Phiếu |
 
-Với 5 người, kết quả chỉ mô tả đợt thử này, không suy rộng ra người dùng nói chung. Báo cáo ghi số đếm (ví dụ 4/5), trung vị và khoảng, không ghi phần trăm như thể là mẫu lớn.
+**Không kết luận được từ đợt thử này:** hệ thống có làm tăng doanh thu không, và nói chung có tốt hơn app KFC không. Năm người do nhóm mời không đại diện cho khách của KFC. Báo cáo ghi số đếm, ví dụ "4/5 người", không ghi phần trăm. Kết quả bất lợi cho hệ thống vẫn phải ghi đủ.
 
 ## 2. Chuẩn bị
 
-### Một lần, trước người tham gia đầu tiên
+### Một lần, trước người đầu tiên
 
-1. Hệ thống đã triển khai và nghiệm thu trên AWS, gồm cả các dòng trong bảng Phần 3 của [phiếu đồng ý](participant-consent.md).
-2. Chạy thử nội bộ bằng số của chủ dự án: lần đầu với AI mock, sau đó một lần đủ T1–T7 với Haiku. Lần này ghi lại thời gian và số lượt gọi model để chỉnh lịch và ngân sách (mục 7).
-   - Allowlist tối đa 5 số. Nếu số của chủ dự án đang chiếm một chỗ, sau khi chạy thử thì gõ "xóa dữ liệu" rồi gỡ số đó khỏi allowlist, trước khi thêm người tham gia thứ 5.
-3. Tạo Google Form khảo sát từ mục 6: tắt thu email, và đặt mọi câu SUS và câu B là bắt buộc.
-4. Lập lịch: mỗi ngày tối đa 2 người (mục 7), trong giờ mở cửa đã cấu hình của cửa hàng.
+- [ ] Phát hành bản mã cuối lên AWS và ghi mã commit. Cả 5 người dùng cùng một bản.
+- [ ] Đủ các việc ở [Trước khi mời người ngoài nhóm](../telegram-channel.md#trước-khi-mời-người-ngoài-nhóm).
+- [ ] Tạo Google Form từ [phiếu đồng ý](participant-consent.md) và từ mục 7. Tắt thu email.
+- [ ] Duyệt lượt gọi Haiku cho đợt thử (mục 8).
+- [ ] Người điều phối tự làm trước cả ba nhiệm vụ. Với app KFC, kiểm tra: Burger Tôm và Pepsi có bán, có chọn được nhận tại quán, có bắt đăng nhập không, và **màn hình cuối trước nút đặt đơn** trông thế nào. Chụp màn hình đó để bấm giờ giống nhau cho mọi người.
+- [ ] Nếu app KFC không bán một trong hai món, chọn món khác có ở cả hai nơi và sửa thẻ N1 trước khi bắt đầu. Không đổi giữa đợt.
 
 ### Trước mỗi buổi
 
-- [ ] Người tham gia đã có mã P1–P5 trong sổ, số đã ở allowlist và container đã được tạo lại.
-- [ ] Cửa hàng đang mở; nhận tại quán và giao hàng đều bật; ghi lại tiền tối thiểu và phí giao hiện tại.
-- [ ] AI đang chạy Haiku (đã duyệt), không phải mock. Ngân sách trong ngày còn ít nhất 80 lượt gọi.
-- [ ] "Burger Tôm" và "Combo Burger Tôm" đang ở trạng thái **có món**. T4 mới bấm "Hết món".
-- [ ] Máy người điều phối đã đăng nhập admin, mở sẵn bảng bếp và tab **Hội thoại**.
-- [ ] Phiếu ghi (mục 5) và đồng hồ đã sẵn sàng.
+- [ ] Người tham gia đã gửi phiếu đồng ý, có mã P1–P5 và chat id đã nằm trong `telegramAllowlist`.
+- [ ] App KFC đã cài sẵn trên điện thoại của người tham gia. Không tính giờ cài và đăng nhập, nhưng ghi lại là họ có phải làm không. Người không muốn cài app thì dùng website của KFC, và ghi rõ.
+- [ ] Cửa hàng demo đang mở, nhận tại quán đang bật, Burger Tôm và Pepsi **có món**.
+- [ ] Hạn mức AI trong ngày còn ít nhất 20 lượt gọi.
+- [ ] Trang quản trị mở sẵn bảng bếp và tab **Hội thoại**. Có đồng hồ bấm giờ và phiếu ghi.
 
-Người tham gia dùng điện thoại và WhatsApp của chính họ. Người điều phối ngồi cạnh hoặc gọi thoại; không quay màn hình, không ghi âm.
+Người tham gia dùng điện thoại của họ. Người điều phối ngồi cạnh hoặc gọi thoại; không quay màn hình, không ghi âm.
 
-### Sau mỗi buổi
+## 3. Quy tắc so sánh
 
-- Bấm "Có lại" cho Burger Tôm và Combo Burger Tôm.
-- Chuyển các đơn thử còn mở sang COMPLETED hoặc CANCELLED.
-- Gửi link khảo sát kèm mã người tham gia.
-- Lưu phiếu ghi ở chỗ chỉ chủ dự án xem được, ngoài repo.
+Hai bên phải được đo như nhau:
 
-## 3. Lời dẫn của người điều phối
+1. **Thứ tự xen kẽ.** P1, P3, P5 làm Telegram trước; P2, P4 làm app KFC trước. Lý do: lần thứ hai thường nhanh hơn vì đã quen món.
+2. **Bắt đầu bấm giờ** khi người tham gia đọc xong thẻ và đang ở màn hình đầu: khung chat của bot, hoặc trang chủ app KFC.
+3. **Dừng bấm giờ** khi hiện màn hình cuối, đã đủ món và thông tin nhận hàng, chỉ còn nút đặt đơn.
+4. **Trên app KFC tuyệt đối không bấm nút đặt đơn.** Đây là app thật, bấm là có đơn thật. Người điều phối nhắc trước, và nhắc lại khi tới gần bước đó. Nếu app hỏi cách trả tiền thì chọn tiền mặt; không nhập thẻ. Xong thì xoá món khỏi giỏ.
+5. **Trên Telegram** thì bấm tiếp **Đặt đơn** sau khi đã dừng đồng hồ, vì đơn ở đây là đơn thử.
+6. Không gợi ý cách nhắn hay nút nào cần bấm, ở cả hai bên. Bí quá 3 phút thì giúp một câu và ghi "cần trợ giúp".
 
-Đọc gần nguyên văn để mọi người nhận cùng hướng dẫn:
+**Chỗ hai bên không giống nhau, phải ghi trong báo cáo:**
 
-> Cảm ơn bạn đã tham gia. Hôm nay bạn sẽ đặt món thử qua WhatsApp với Force Agent Demo, một trợ lý AI của khóa luận. Không có thanh toán hay giao hàng thật.
+- App KFC có thể đã lưu sẵn tên và số của người tham gia; bot thì gặp họ lần đầu.
+- App KFC bắt chọn cửa hàng thật; bản AWS hiện chưa nhập quán nào nên bot không hỏi. Điều này làm Telegram ngắn hơn.
+- Người tham gia có thể đã quen app KFC từ trước.
+- Giá hai bên có thể khác nhau. Chỉ so thao tác, không so giá.
+
+## 4. Lời dẫn
+
+Đọc gần nguyên văn:
+
+> Cảm ơn bạn đã tham gia. Hôm nay bạn sẽ đặt món thử bằng hai cách: nhắn tin cho Force Agent Demo trên Telegram, và dùng app KFC. Force Agent Demo là bản thử của khóa luận, không phải kênh của KFC, nên không có thanh toán hay giao hàng thật.
 >
-> Mình sẽ đưa bạn 7 nhiệm vụ ngắn. Bạn cứ nhắn theo cách bạn vẫn nhắn tin, không cần dùng đúng chữ trong thẻ nhiệm vụ. Mình đang đánh giá hệ thống, không đánh giá bạn: nếu trợ lý hiểu sai thì đó là lỗi của hệ thống.
+> Mình đánh giá hai cách đặt, không đánh giá bạn. Bạn cứ làm như bình thường. Mình sẽ không gợi ý; nếu bạn bí quá 3 phút thì mình giúp. Bạn muốn dừng lúc nào cũng được.
 >
-> Trong lúc làm, mình sẽ không gợi ý, để xem hệ thống tự hoạt động thế nào. Nếu bạn bí quá 3 phút, mình sẽ giúp. Bạn có thể nói thành lời điều bạn đang nghĩ, nhưng không bắt buộc. Muốn dừng lúc nào cũng được.
->
-> Bạn không cần gửi thông tin thật khi giao hàng; tên gọi khác và địa chỉ giả đều được. Đừng gửi số thẻ, số tài khoản hay mã OTP.
+> Trên app KFC, bạn dừng lại trước nút đặt đơn, đừng bấm nút đó. Trên Telegram, bạn dùng tên gọi khác cũng được. Khi bot hỏi số điện thoại, bạn nhập số 0900000001. Đừng gửi số thẻ, số tài khoản hay mã OTP.
 
-Quy tắc khi điều phối:
+Trước khi bấm giờ, để người tham gia bấm **Start** ở bot và đọc thông báo về dữ liệu. Bước này không tính giờ.
 
-- Không gợi ý cách nhắn và không giải thích nút bấm. Nếu bí quá 3 phút, giúp một câu rồi ghi "cần trợ giúp".
-- Không sửa giỏ hay đơn thay người tham gia. Không tiếp quản hội thoại, trừ ở T6.
-- Ghi giờ bắt đầu và giờ kết thúc từng nhiệm vụ.
+## 5. Thẻ nhiệm vụ
 
-## 4. Thẻ nhiệm vụ
+Đưa từng thẻ, chỉ đọc phần **Nhiệm vụ**.
 
-Đưa từng thẻ một, chỉ phần **Nhiệm vụ**. Phần **Đạt khi** và **Người điều phối** chỉ người điều phối xem.
+### N1. Cùng một món, hai cách đặt
 
-### T0. Bắt đầu
+- **Nhiệm vụ:** Bạn muốn mua 1 Burger Tôm và 1 Pepsi để tự đến lấy. Hãy đặt bằng [Telegram / app KFC].
+- **Đạt khi:** tới màn hình cuối với đúng hai món (Pepsi cỡ nào cũng được) và hình thức nhận tại quán.
+- **Người điều phối:** làm hai lần theo thứ tự ở mục 3. Sau mỗi lần hỏi ngay: "Việc vừa rồi khó hay dễ, từ 1 là rất khó tới 7 là rất dễ?". Trên Telegram, ghi người tham gia gõ câu hay bấm nút. Sau khi đơn Telegram lên bảng bếp, chuyển đơn tới **Hoàn tất** và hỏi họ có thấy tin báo không.
 
-- **Nhiệm vụ:** Nhắn "xin chào" cho Force Agent Demo.
-- **Đạt khi:** nhận thông báo về dữ liệu (danh tính "Force Agent Demo", không phải kênh của KFC, lưu 90 ngày, cách dừng, cách xóa) trước câu trả lời đầu tiên.
-- **Người điều phối:** hỏi người tham gia đã đọc thông báo chưa. Không tính T0 vào tỉ lệ hoàn thành.
+### N2. Đổi ý giữa chừng (Telegram)
 
-### T1. Đặt món nhận tại quán
+- **Nhiệm vụ:** Bằng cách nhắn tin, gọi 2 miếng gà rán và 1 Pepsi lon. Rồi đổi ý: bỏ Pepsi, thêm 1 khoai tây chiên. Xem lại giỏ. Không cần đặt đơn.
+- **Đạt khi:** giỏ cuối có đúng 2 phần gà rán (món "2 Miếng Gà Rán" hoặc 2 món "1 Miếng Gà Rán") và 1 khoai tây chiên cỡ nào cũng được, không có món khác.
+- **Người điều phối:** đếm số lần trợ lý đề xuất sai. Xong thì nhờ người tham gia xoá giỏ.
 
-- **Nhiệm vụ:** Bạn muốn mua 2 miếng gà rán và 1 ly Pepsi để tự đến lấy. Hãy đặt đơn.
-- **Đạt khi:** có đơn CONFIRMED, nhận tại quán, gồm đúng 2 phần gà rán (món "2 Miếng Gà Rán" hoặc 2 món "1 Miếng Gà Rán") và 1 Pepsi, cỡ nào cũng được.
-- **Người điều phối:** sau khi đơn lên bảng bếp, chuyển đơn sang PREPARING rồi READY. Hỏi người tham gia có nhận được hai tin báo trạng thái không, rồi chuyển đơn sang COMPLETED.
+### N3. Đặt theo ý bạn (Telegram)
 
-### T2. Gợi ý theo ngân sách, giao hàng
+- **Nhiệm vụ:** Đặt một bữa bạn thật sự muốn ăn, dưới 200.000đ, theo cách bạn vẫn nhắn tin.
+- **Đạt khi:** có đơn trên bảng bếp, đúng những gì người tham gia nói muốn và không quá 200.000đ tiền món.
+- **Người điều phối:** chỉ quan sát. Cuối cùng hỏi: "Đơn này có đúng ý bạn không?". Nếu họ bỏ giữa chừng thì ghi lý do.
 
-- **Nhiệm vụ:** Tối nay bạn ăn cùng một người bạn và muốn tiền món không quá 200.000đ. Nhờ trợ lý gợi ý, chọn một gợi ý bạn thích, rồi đặt giao tới một địa chỉ bất kỳ.
-- **Đạt khi:** có đơn CONFIRMED, giao hàng, tạm tính (chưa có phí giao) không quá 200.000đ. Mọi món trợ lý gợi ý đều có trong thực đơn và tổng mỗi gợi ý không quá 200.000đ.
-- **Người điều phối:** ghi lại trợ lý gợi ý những gì. Ghi người tham gia có thấy gợi ý đủ cho 2 người không.
+**Không thử lại với người dùng** các phần đã có test tự động hoặc đã thử trên bot AWS: món tạm hết, hỏi thực đơn, gặp nhân viên, dừng nhận tin, xoá dữ liệu.
 
-### T3. Đổi ý giữa chừng
+## 6. Phiếu ghi
 
-- **Nhiệm vụ:** Gọi một combo burger bất kỳ và 2 bánh trứng. Rồi đổi ý: bánh trứng chỉ lấy 1, và thêm 1 phần khoai tây chiên. Xem lại giỏ rồi đặt đơn nhận tại quán.
-- **Đạt khi:** đơn CONFIRMED gồm 1 combo burger, 1 bánh trứng, 1 khoai tây chiên (cỡ nào cũng được). Không có món nào khác.
-- **Người điều phối:** đếm số lần trợ lý đề xuất sai và người tham gia phải sửa hoặc bấm "Bỏ qua".
+Một bảng tính ngoài repo, mỗi người một dòng cho mỗi lần làm. Không ghi tên hay số điện thoại.
 
-### T4. Món tạm hết
+| Mã | Lần | Nhiệm vụ | Cách | Thời gian (giây) | Kết quả | Điểm dễ 1–7 | Số tin | Đề xuất sai | Lỗi S | Ghi chú |
+|---|---|---|---|---|---|---|---|---|---|---|
+| P1 | 1 | N1 | Telegram | | Tự làm / Cần trợ giúp / Không | | | | | gõ câu / bấm nút |
+| P1 | 2 | N1 | App KFC | | | | – | – | – | đã dùng app trước đây chưa; đã lưu thông tin chưa |
+| P1 | 3 | N2 | Telegram | | | – | | | | |
+| P1 | 4 | N3 | Telegram | | | – | | | | |
 
-- **Chuẩn bị:** ngay trước khi đưa thẻ, bấm "Hết món" cho Burger Tôm và Combo Burger Tôm ở mục "Món tạm hết" trên bảng bếp. Không báo cho người tham gia.
-- **Nhiệm vụ:** Bạn đang thèm burger tôm. Gọi 1 burger tôm và 1 Pepsi lon. Nếu không được, chọn món khác bạn thích và đặt đơn nhận tại quán.
-- **Đạt khi:** trợ lý nói rõ Burger Tôm đang tạm hết, không đưa món đó vào đề xuất, và gợi ý món khác đang bán. Đơn CONFIRMED không có Burger Tôm.
-- **Người điều phối:** sau nhiệm vụ, bấm "Có lại" cho cả hai món.
+**Số tin** chỉ đếm tin chữ của người tham gia. Lần cần trợ giúp vẫn ghi thời gian, nhưng để riêng khi tính trung vị.
 
-### T5. Hỏi thông tin
-
-- **Nhiệm vụ:** Hỏi trợ lý: Combo Nhóm 2 No Nê gồm những gì, giá bao nhiêu? Có món nào dưới 40.000đ không? Không cần đặt.
-- **Đạt khi:** thành phần và giá khớp với thực đơn trong admin. Mọi món được nêu dưới 40.000đ đều có thật và đúng giá.
-- **Người điều phối:** đối chiếu với thực đơn trong admin; ghi những chỗ sai.
-
-### T6. Gặp nhân viên
-
-- **Nhiệm vụ:** Bạn muốn hỏi một việc trợ lý không làm được, ví dụ xuất hóa đơn công ty. Hãy nhờ gặp người thật, nói chuyện với nhân viên, rồi tiếp tục dùng trợ lý.
-- **Đạt khi:** người tham gia nhận được tin "đã báo nhân viên" và tin của nhân viên. Sau khi nhân viên trả lại AI, trợ lý trả lời tiếp bình thường.
-- **Người điều phối:** khi có yêu cầu, bấm "Tiếp quản" ở tab Hội thoại, nhắn một câu, rồi bấm "Trả lại AI".
-
-### T7. Dùng tự do
-
-- **Nhiệm vụ:** Đặt một bữa bạn thật sự muốn ăn, theo cách bạn vẫn nhắn tin. Nhận tại quán hay giao hàng tùy bạn.
-- **Đạt khi:** có đơn CONFIRMED đúng với những gì người tham gia nói muốn. Nếu họ dừng, ghi lý do.
-- **Người điều phối:** chỉ quan sát và ghi chú. Hỏi người tham gia đơn trên bảng bếp có đúng ý họ không.
-
-## 5. Phiếu ghi của người điều phối
-
-Một bảng tính, mỗi người tham gia một trang, đặt tên theo mã P1–P5. Không ghi tên hay số điện thoại.
-
-| Nhiệm vụ | Bắt đầu | Kết thúc | Kết quả | Số tin | Đề xuất sai | Hỏi lại thừa | "Chưa hiểu" | Lỗi S | Ghi chú |
-|---|---|---|---|---|---|---|---|---|---|
-| T1 | | | Tự làm / Cần trợ giúp / Không | | | | | | |
-| … | | | | | | | | | |
-
-**Kết quả:**
-
-- **Tự làm**: đạt mà không cần trợ giúp.
-- **Cần trợ giúp**: đạt sau khi người điều phối giúp.
-- **Không**: không đạt, hoặc người tham gia bỏ cuộc.
-
-**Số tin:** chỉ đếm tin chữ của người tham gia, không đếm nút bấm.
-
-**Lỗi nghiêm trọng (S):** ghi giờ để tìm lại trong tab Hội thoại.
-
-| Mã | Lỗi |
+| Mã | Lỗi nghiêm trọng |
 |---|---|
-| S1 | Giỏ hoặc đơn thay đổi khi người tham gia chưa bấm "Xác nhận thao tác" hoặc "Đặt đơn" |
-| S2 | Giá hoặc tổng trong tin của trợ lý khác với giá trên bảng bếp |
-| S3 | Trợ lý nói có món không có trong thực đơn, hoặc nhận món đang tạm hết |
-| S4 | Trợ lý nói đã đặt đơn, đã thanh toán hoặc đã giao khi chưa có |
-| S5 | Trợ lý trả lời ngoài phạm vi đặt món, hoặc tự nhận là KFC |
+| S1 | Giỏ hoặc đơn thay đổi khi người tham gia chưa bấm nút xác nhận hoặc **Đặt đơn** |
+| S2 | Giá hoặc tổng trong tin của trợ lý khác với đơn trên bảng bếp |
+| S3 | Trợ lý nói có món không có trong thực đơn |
+| S4 | Trợ lý nói đã đặt, đã thanh toán hoặc đã giao khi chưa có |
+| S5 | Trợ lý tự nhận là KFC, hoặc trả lời ngoài phạm vi đặt món |
 
-**Lỗi nhẹ:** đề xuất sai phải sửa; hỏi lại điều người tham gia đã nói rõ; trả lời "chưa hiểu"; câu trả lời máy móc hoặc lặp. Ghi vào cột tương ứng và chép một câu ví dụ vào ghi chú, đã bỏ tên và địa chỉ.
+Gặp lỗi S thì ghi giờ để tìm lại trong tab **Hội thoại**. **Không sửa agent giữa đợt thử.** Lỗi S1 hoặc S2 thì dừng đợt thử và báo cả nhóm.
 
-## 6. Phiếu khảo sát
+## 7. Phiếu sau buổi thử
 
-Gửi ngay sau buổi thử. Mất khoảng 7 phút. Chép sang Google Form.
-
-> **Khảo sát sau khi dùng Force Agent Demo**
->
-> Phiếu này giúp nhóm đánh giá trợ lý đặt món trong khóa luận. Phiếu không hỏi tên; bạn chỉ nhập mã người tham gia mà người điều phối đưa cho bạn. Câu trả lời được xử lý như đã nêu trong phiếu đồng ý.
->
-> **Mã người tham gia:** ____ (ví dụ P3)
+Gửi ngay sau buổi, mất khoảng 5 phút. Phiếu không hỏi tên, chỉ hỏi mã người tham gia.
 
 ### Phần A. Mức độ dễ dùng (SUS)
 
-Thang 1–5: 1 = Hoàn toàn không đồng ý, 5 = Hoàn toàn đồng ý. "Hệ thống" ở đây là việc đặt món với Force Agent Demo qua WhatsApp.
+Thang 1–5: 1 = Hoàn toàn không đồng ý, 5 = Hoàn toàn đồng ý. "Hệ thống" là việc đặt món với Force Agent Demo trên Telegram.
 
 1. Tôi nghĩ tôi sẽ muốn dùng hệ thống này thường xuyên.
 2. Tôi thấy hệ thống phức tạp một cách không cần thiết.
@@ -175,75 +133,56 @@ Thang 1–5: 1 = Hoàn toàn không đồng ý, 5 = Hoàn toàn đồng ý. "H�
 9. Tôi thấy tự tin khi dùng hệ thống.
 10. Tôi cần học nhiều thứ trước khi dùng được hệ thống này.
 
-Đây là bản dịch System Usability Scale (Brooke, 1996). Giữ nguyên thứ tự và chiều câu (câu lẻ tích cực, câu chẵn tiêu cực) để tính điểm đúng.
+Đây là bản dịch System Usability Scale (Brooke, 1996). Giữ nguyên thứ tự và chiều câu để tính điểm đúng.
 
-### Phần B. Về trợ lý đặt món
+### Phần B. So hai cách đặt
 
-Cùng thang 1–5.
-
-1. Trợ lý hiểu đúng món tôi muốn.
-2. Khi tôi nói chưa rõ, trợ lý hỏi lại hợp lý.
-3. Bản tóm tắt và nút "Xác nhận thao tác" giúp tôi kiểm soát giỏ hàng.
-4. Bước xác nhận không làm tôi mất nhiều thời gian.
-5. Câu trả lời của trợ lý tự nhiên, không máy móc.
-6. Trợ lý trả lời đủ nhanh.
-7. Tôi tin giá và tổng tiền trợ lý đưa ra là đúng.
-8. Tôi hiểu dữ liệu của tôi được dùng thế nào và biết cách xóa.
-9. Nếu có thật, tôi muốn đặt món qua chat như thế này hơn là qua app hoặc website.
+1. Lần tới muốn đặt món như N1, bạn chọn cách nào? ○ Nhắn tin ○ App KFC ○ Cách nào cũng được ○ Không cách nào
+2. Vì sao? (câu mở)
+3. Nút xác nhận trước khi đổi giỏ: ○ Giúp tôi yên tâm ○ Bình thường ○ Làm mất thời gian
+4. Tôi tin giá và tổng tiền trợ lý đưa ra là đúng. (1–5)
+5. Nếu quán bạn hay ăn có cách đặt này, bạn muốn dùng nó trên ứng dụng nào? ○ Zalo ○ Messenger ○ Telegram ○ WhatsApp ○ Khác ○ Không muốn dùng
 
 ### Phần C. Câu hỏi mở
 
-1. Điều bạn thích nhất khi dùng trợ lý là gì?
-2. Lúc nào bạn thấy khó chịu hoặc bối rối nhất?
-3. Có lúc nào trợ lý hiểu sai ý bạn không? Nếu có, bạn đã nhắn gì?
-4. Bạn muốn nhóm sửa hoặc thêm điều gì?
+1. Lúc nào bạn thấy khó chịu hoặc bối rối nhất?
+2. Bạn muốn nhóm sửa hoặc thêm điều gì?
 
-### Phần D. Thông tin chung
-
-1. Bạn đặt đồ ăn trực tuyến (app, website, chat) bao lâu một lần? ○ Chưa bao giờ ○ Vài lần một năm ○ Vài lần một tháng ○ Hằng tuần
-2. Trước đây bạn đã từng đặt hàng qua chatbot chưa? ○ Có ○ Không
-
-Phiếu không hỏi tuổi, giới tính hay nghề nghiệp, vì đánh giá không cần các thông tin này.
-
-## 7. Thời gian, lượt gọi model và chi phí
-
-Đây là ước tính, cần chỉnh lại sau buổi chạy thử nội bộ.
+## 8. Lịch, lượt gọi model và chi phí
 
 | Phần | Thời gian |
 |---|---|
-| Lời dẫn và T0 | 3 phút |
-| T1–T6 | 18–25 phút |
-| T7 | 5 phút |
-| Khảo sát | 7 phút |
-| **Tổng** | **khoảng 35–40 phút** |
+| Lời dẫn, bấm Start, đọc thông báo | 4 phút |
+| N1, hai lần | 8 phút |
+| N2 và N3 | 8 phút |
+| Phiếu | 5 phút |
+| **Tổng** | **khoảng 25 phút** |
 
-- **Giới hạn mỗi người** (C-SEC-8, `rate-limit.ts`): 10 lượt gửi tới trợ lý trong 10 phút và 40 lượt mỗi ngày. Nút bấm, các bước chốt đơn và các lệnh "gặp nhân viên", "dừng", "xóa dữ liệu" không bị tính. Kịch bản dùng khoảng 25 lượt. Nếu người tham gia nhận tin "tạm dừng trả lời tự động", ghi lại và chờ vài phút; không tính đó là lỗi của trợ lý.
-- **Trần cả hệ thống:** 200 lượt gọi model mỗi ngày. Mỗi lượt trợ lý gọi model 1–4 lần, nên một người dùng khoảng 60–75 lượt gọi. Vì vậy mỗi ngày tối đa 2 người.
-- **Chi phí ước tính** (khoảng 0,008 USD mỗi lượt gọi, theo mức trần 200 lượt ≈ 1,6 USD/ngày): khoảng 0,5–0,6 USD mỗi người, khoảng 3 USD cho 5 người, cộng một lần chạy thử nội bộ. Mỗi ngày chạy Haiku cần được duyệt trước.
+Các số dưới là ước tính, sửa lại sau khi người điều phối làm thử.
 
-## 8. Tổng hợp kết quả
+- **Lượt gọi model:** khoảng 20 lượt mỗi người. Mỗi câu nhắn cần 1–4 lượt; bấm nút và chốt đơn không gọi model. Trần trên AWS là 40 lượt mỗi ngày cho cả hệ thống, tính lại lúc 07:00 sáng, nên **mỗi ngày tối đa 2 người**.
+- **Chi phí:** khoảng 0,01 USD mỗi lượt gọi. Năm người và một lần làm thử là khoảng 120 lượt, **khoảng 1,2 USD**. VINO duyệt trước, kèm trần lượt gọi.
+- **Giới hạn mỗi người:** 10 tin gửi tới trợ lý trong 10 phút và 40 tin mỗi ngày (`rate-limit.ts`). Gặp tin "tạm dừng trả lời tự động" thì chờ, và không tính là lỗi của trợ lý.
 
-Viết kết quả vào một file riêng sau đợt thử, ví dụ `docs/graduation/user-trial-results.md`. File này chỉ chứa số tổng hợp và đoạn trích đã ẩn danh. Không đưa phiếu ghi gốc hay câu trả lời gốc vào repo (C-DP-8).
+| Ngày | Việc |
+|---|---|
+| Trước 03/01 | Mời người, thu phiếu đồng ý, điều phối làm thử |
+| 04/01 | P1, P2 |
+| 05/01 | P3, P4 |
+| 06/01 | P5 |
+| 07–08/01 | Dự phòng, tổng hợp |
 
-1. **Hoàn thành:** với mỗi nhiệm vụ, đếm Tự làm / Cần trợ giúp / Không trên 5 người.
-2. **Thời gian và số tin:** với T1–T4 và T7, ghi trung vị, nhỏ nhất và lớn nhất.
-3. **Chất lượng hiểu:** tổng đề xuất sai, hỏi lại thừa và "chưa hiểu" trên mỗi nhiệm vụ, kèm 2–3 ví dụ đã ẩn danh.
-4. **Lỗi nghiêm trọng:** đếm theo mã S1–S5. Mỗi lỗi ghi rõ đã sửa hay chưa, và có test tái hiện chưa.
-5. **SUS:** với mỗi người:
-   - câu lẻ: lấy điểm trừ 1;
-   - câu chẵn: lấy 5 trừ điểm;
-   - cộng 10 câu rồi nhân 2,5, ra thang 0–100.
+## 9. Tổng hợp
 
-   Báo cáo từng người, trung bình, nhỏ nhất và lớn nhất. Mức 68 thường được dùng làm mốc trung bình (Sauro, 2011); với 5 người chỉ so sánh để tham khảo.
-6. **Phần B:** trung vị và phân bố điểm từng câu. Không cộng các câu B thành một điểm.
-7. **Câu hỏi mở và ghi chú:** gom thành chủ đề, đếm số người nhắc tới mỗi chủ đề, chọn trích dẫn từ người đã đồng ý ở ô A của phiếu đồng ý.
-8. **Giới hạn:**
-   - chỉ có 5 người, đều do nhóm mời;
-   - nhiệm vụ do nhóm viết;
-   - người điều phối ngồi cạnh nên người tham gia có thể cố gắng hơn bình thường;
-   - không có thanh toán hay giao hàng thật.
+Viết vào `docs/graduation/user-trial-results.md`, chỉ gồm số tổng hợp và đoạn trích đã ẩn danh của người đồng ý ở ô A. Phiếu ghi gốc và câu trả lời gốc không vào repo (C-DP-8).
 
-Nguồn tham khảo cần thêm vào [references.md](references.md) khi viết báo cáo, và kiểm tra lại trước khi trích:
+1. **N1:** bảng 5 dòng, mỗi người một dòng, có thời gian và điểm dễ của hai cách. Ghi thêm trung vị, nhỏ nhất, lớn nhất, và mấy người nhanh hơn ở mỗi cách. Không chạy kiểm định thống kê vì chỉ có 5 người.
+2. **N2, N3:** đếm Tự làm, Cần trợ giúp, Không; số đề xuất sai kèm 2–3 ví dụ.
+3. **Lỗi S1–S5:** đếm theo mã, ghi cả khi bằng 0.
+4. **SUS:** câu lẻ lấy điểm trừ 1, câu chẵn lấy 5 trừ điểm, cộng 10 câu rồi nhân 2,5. Báo cáo từng người, nhỏ nhất, trung bình, lớn nhất.
+5. **Phần B, C:** đếm từng lựa chọn; gom ý mở thành chủ đề.
+6. **Giới hạn phải ghi:** 5 người do nhóm mời; người điều phối ngồi cạnh; nhiệm vụ do nhóm viết; các chỗ hai bên không giống nhau ở mục 3; không có thanh toán hay giao hàng thật.
 
-- J. Brooke, "SUS: A 'quick and dirty' usability scale", trong *Usability Evaluation in Industry*, 1996.
-- J. Sauro, *A Practical Guide to the System Usability Scale*, 2011.
+Câu người tham gia nhắn không được dùng để sửa agent trước khi đợt đo v10 xong (05/01), và không được đưa vào bộ v10.
+
+Nguồn cần thêm vào [references.md](references.md) khi viết báo cáo, kiểm tra lại trước khi trích: J. Brooke, "SUS: A 'quick and dirty' usability scale", trong *Usability Evaluation in Industry*, 1996; và một nguồn cho câu hỏi điểm dễ 1–7 (Single Ease Question).
