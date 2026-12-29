@@ -145,6 +145,8 @@ export interface CheckoutDraft {
   fulfillment?: "pickup" | "delivery";
   /** Quán khách chọn (R-STORE-03). Không có khi chưa bật quán nào. Vị trí của khách không bao giờ nằm ở đây. */
   storeId?: string;
+  /** Khoá ngẫu nhiên chỉ dùng cho các nút của danh sách quán hiện tại, không lưu kết quả tìm theo vị trí. */
+  storePromptKey?: string;
   /** Bàn phím gửi vị trí đang ở trên màn hình của khách; rời bước chọn quán thì phải gỡ. */
   locationKeyboard?: true;
   customerName?: string;

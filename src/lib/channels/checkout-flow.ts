@@ -7,9 +7,9 @@ import { proposalMessage } from "./messages";
 import type { ChannelCommercePort, ChannelQuote } from "./commerce";
 import { BUTTON, CANCEL_CHECKOUT_BUTTON, DEMO_PRICE_NOTE, EDIT_CART_BUTTON, fitsButtonId, money, withCheckoutButton } from "./messages";
 import type { CheckoutDraft, ConversationState, OutboundMessage } from "./types";
-import { activeStores, areaKey, areaList, askStore, asksToShareLocation, BY_AREA, decideStore, LOCATION_CONSENT_VERSION, nearestList, SHARE_LOCATION } from "./store-step";
+import { activeStores, areaKey, areaList, askStore, asksToShareLocation, BY_AREA, decideStore, LOCATION_CONSENT_VERSION, matchesStorePrompt, nearestList, SHARE_LOCATION, storeListPrompt } from "./store-step";
 import { vietnamPhoneFromWaId } from "./whatsapp/identity";
-import type { ButtonAction, ReviewChoice, SavedContactChoice } from "./messages";
+import type { ButtonAction, ReviewChoice, SavedContactChoice, StoreAction } from "./messages";
 import { normalizeVietnamese } from "@/lib/menu-search";
 import { asksAboutPromotions, parsePromotionRemoval, promotionCodeMention } from "@/lib/promotions/promotion-mention";
 import { promotionListText } from "@/lib/promotions/promotion-list";
@@ -41,6 +41,10 @@ const text = (value: string): OutboundMessage => ({ kind: "text", text: value })
 const appName = (state: Pick<ConversationState, "channel">) => (state.channel === "telegram" ? "Telegram" : "WhatsApp");
 const ask = (value: string, extra: { id: string; title: string }[] = []): OutboundMessage =>
   ({ kind: "buttons", text: value, buttons: [...extra, CANCEL_CHECKOUT_BUTTON] });
+
+const askProfile = (prefix: string, name: string, token: string) =>
+  ask(`${prefix}Tên người nhận: ${name}\nBấm “Dùng tên này” hoặc nhắn tên khác.`,
+    [{ id: `${BUTTON.profileName}:${token}`, title: "Dùng tên này" }]);
 
 const SHARE_PHONE = "Gửi số điện thoại của tôi";
 /** Hỏi số điện thoại: trên Telegram có thêm nút chia sẻ số của chính khách. */
@@ -122,7 +126,7 @@ const closeLocationKeyboard = (value: string): OutboundMessage => ({ kind: "text
 /** Chuyển sang bước còn thiếu; rời bước chọn quán thì gỡ bàn phím gửi vị trí nếu nó còn trên màn hình. */
 async function advance(ctx: FlowContext, { locationKeyboard, ...draft }: CheckoutDraft, note?: string): Promise<FlowResult> {
   // Mỗi lần hỏi lại có mã mới, cả khi vẫn ở cùng một bước.
-  const result = await nextStep(ctx, { ...draft, profileOffer: undefined }, note);
+  const result = await nextStep(ctx, { ...draft, profileOffer: undefined, storePromptKey: undefined }, note);
   if (!locationKeyboard || result.patch?.checkout?.locationKeyboard) return result;
   return { ...result, replies: [closeLocationKeyboard("Đã đóng bước gửi vị trí."), ...result.replies] };
 }
@@ -202,11 +206,7 @@ async function nextStep(ctx: FlowContext, draft: CheckoutDraft, note?: string): 
     if (!profile) return { patch: { checkout: next }, replies: [ask(prefix + "Bạn cho mình xin tên người nhận nhé.")] };
     const token = randomUUID();
     next.profileOffer = { token, nameHash: nameHash(token, profile) };
-    return {
-      patch: { checkout: next },
-      replies: [ask(`${prefix}Tên người nhận: ${profile}\nBấm “Dùng tên này” hoặc nhắn tên khác.`,
-        [{ id: `${BUTTON.profileName}:${token}`, title: "Dùng tên này" }])],
-    };
+    return { patch: { checkout: next }, replies: [askProfile(prefix, profile, token)] };
   }
   if (!draft.phone) {
     // Chỉ số WhatsApp là số điện thoại; chat id Telegram có thể trông giống số Việt Nam nhưng không phải số của khách.
@@ -323,8 +323,31 @@ export async function shareContact(ctx: FlowContext, phone: string | undefined):
 const notChoosing = (ctx: FlowContext, draft: CheckoutDraft) =>
   advance(ctx, draft, draft.storeId ? "Đơn này đã có quán. Muốn đổi, bạn bấm “Đổi quán” ở bước xem lại đơn nhé." : undefined);
 
-/** Khách bấm nút của một quán. */
-export async function chooseStore(ctx: FlowContext, id: string): Promise<FlowResult> {
+/** Nút cũ không được tính lại báo giá hay tự chọn quán cho bản nháp khác. */
+export async function chooseStorePrompt(ctx: FlowContext, action: StoreAction): Promise<FlowResult> {
+  const now = ctx.now?.() ?? new Date();
+  const draft = activeCheckout(ctx.state, now);
+  if (draft && matchesStorePrompt(draft, action)) {
+    if (action.kind === "store") return chooseStore(ctx, action.id);
+    return browseStores(ctx, action.page, action.kind === "storeArea" ? action.key : undefined);
+  }
+  // Khi khách đã chọn quán, nhắc lại đúng tên đang hỏi mà không cấp nút mới.
+  if (draft?.step === "name" && draft.storeId && draft.profileOffer) {
+    const name = validName(ctx.state.profileName);
+    const { token, nameHash: offered } = draft.profileOffer;
+    if (name && nameHash(token, name) === offered)
+      return { replies: [askProfile("Đơn này đã có quán. Muốn đổi, bạn bấm “Đổi quán” ở bước xem lại đơn nhé.\n", name, token)] };
+  }
+  const stale = staleCheckoutChoice(ctx.state, now);
+  if (!draft?.locationKeyboard) return stale;
+  return {
+    patch: { checkout: { ...draft, locationKeyboard: undefined } },
+    replies: [closeLocationKeyboard("Đã ẩn bàn phím gửi vị trí."), ...stale.replies],
+  };
+}
+
+/** Khách chọn quán bằng tên hoặc nút đã kiểm tra. */
+async function chooseStore(ctx: FlowContext, id: string): Promise<FlowResult> {
   const draft = activeCheckout(ctx.state, ctx.now?.());
   if (!draft) return restart();
   const { fulfillment, locationKeyboard, ...rest } = draft;
@@ -338,7 +361,7 @@ export async function chooseStore(ctx: FlowContext, id: string): Promise<FlowRes
 }
 
 /** Khách xem quán theo khu vực; `key` là khu vực đã chọn. */
-export async function browseStores(ctx: FlowContext, page: number, key?: string): Promise<FlowResult> {
+async function browseStores(ctx: FlowContext, page: number, key?: string): Promise<FlowResult> {
   const draft = activeCheckout(ctx.state, ctx.now?.());
   if (!draft) return restart();
   const { fulfillment, locationKeyboard, ...rest } = draft;
@@ -346,7 +369,8 @@ export async function browseStores(ctx: FlowContext, page: number, key?: string)
   // Mọi quán vừa đóng, hoặc chỉ còn một quán: không còn gì để chọn, đi tiếp như khi vào bước này.
   if ((await decideStore(ctx, { ...draft, fulfillment })).kind !== "ask") return advance(ctx, draft);
   const list = areaList(await activeStores(ctx), fulfillment, page, key);
-  return locationKeyboard ? { patch: { checkout: { ...rest, fulfillment } }, replies: [closeLocationKeyboard("Bạn chọn quán theo khu vực nhé."), list] } : { replies: [list] };
+  const before = locationKeyboard ? [closeLocationKeyboard("Bạn chọn quán theo khu vực nhé.")] : [];
+  return storeListPrompt({ ...rest, fulfillment }, list, ...before);
 }
 
 /**
@@ -368,7 +392,8 @@ export async function shareLocation(ctx: FlowContext, point: GeoPoint): Promise<
     const next = await advance(ctx, checkout);
     return { ...next, event, replies: [received, ...next.replies] };
   }
-  return { patch: { checkout }, event, replies: [received, nearestList(await activeStores(ctx), point, fulfillment)] };
+  const list = nearestList(await activeStores(ctx), point, fulfillment);
+  return { ...storeListPrompt(checkout, list, received), event };
 }
 
 /** Nút của bước chốt đơn khi không có bản nháp còn hạn: mời bắt đầu lại. */
