@@ -138,6 +138,10 @@ export interface CheckoutDraft {
   contactAsked?: true;
   /** Chỉ có khi hỏi lại thông tin đã lưu. Mã nút và phiên bản thông tin không chứa dữ liệu liên hệ. */
   contactOffer?: { token: string; revision: string };
+  /** Mã lần hỏi cách nhận gần nhất. Sau khi chọn, nút đó chỉ được nhắc lại cùng bản xem đơn. */
+  fulfillmentToken?: string;
+  /** Chỉ có khi gợi ý tên. Không lưu thêm bản sao tên người nhận. */
+  profileOffer?: { token: string; nameHash: string };
   fulfillment?: "pickup" | "delivery";
   /** Quán khách chọn (R-STORE-03). Không có khi chưa bật quán nào. Vị trí của khách không bao giờ nằm ở đây. */
   storeId?: string;

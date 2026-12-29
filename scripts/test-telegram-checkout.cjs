@@ -18,6 +18,7 @@ const assert = require("node:assert/strict");
 // Fake Bot API: records the messages a customer reads (sent or edited), answered callback queries, and apart from those the
 // signals without text ("typing…", buttons taken off an old message). Silence means neither messages nor signals.
 const sent = [], acked = [], signals = [];
+const keyboards = new Map();
 global.fetch = async (url, init) => {
   const body = JSON.parse(init.body);
   if (String(url).endsWith("/answerCallbackQuery")) {
@@ -29,6 +30,7 @@ global.fetch = async (url, init) => {
     return new Response(JSON.stringify({ ok: true, result: true }), { status: 200, headers: { "content-type": "application/json" } });
   }
   assert.match(String(url), /\/(sendMessage|editMessageText)$/);
+  keyboards.set(String(body.chat_id), body.reply_markup?.inline_keyboard?.flat() ?? []);
   sent.push(body);
   return new Response(JSON.stringify({ ok: true, result: { message_id: sent.length } }), { status: 200, headers: { "content-type": "application/json" } });
 };
@@ -48,13 +50,24 @@ const person = (chatId, name) => ({ id: chatId, is_bot: false, first_name: name 
 const textUpdate = (chatId, text, name = "Vy") =>
   ({ update_id: ++updateId, message: { message_id: updateId, from: person(chatId, name), chat: { id: chatId, type: "private", first_name: name }, date: now(), text } });
 /** A tap on an inline button, as Telegram sends it: the keyboard of the message that held the button comes along. */
-const tap = (chatId, data, label = "nút", name = "Vy") => ({
+const rawTap = (chatId, data, label = "nút", name = "Vy") => ({
   update_id: ++updateId,
   callback_query: {
     id: "cbq-" + updateId, from: person(chatId, name), chat_instance: "1", data,
     message: { message_id: 1, chat: { id: chatId, type: "private" }, date: now(), text: "…", reply_markup: { inline_keyboard: [[{ text: label, callback_data: data }]] } },
   },
 });
+// Happy paths tap a choice on the keyboard actually sent to this chat.
+// Replay tests call rawTap with exactly the old callback data, even for legacy buttons.
+function tap(chatId, data, label, name) {
+  if ([BUTTON.pickup, BUTTON.delivery, BUTTON.profileName].includes(data)) {
+    const entry = keyboards.get(String(chatId))?.find((b) => b.callback_data.startsWith(data + ":"));
+    assert.ok(entry, "expected an offered choice " + data);
+    assert.equal(entry.text, label);
+    return rawTap(chatId, entry.callback_data, entry.text, name);
+  }
+  return rawTap(chatId, data, label, name);
+}
 /** POSTs updates to the route with the secret header (an array: all are delivered before any is processed), then waits. */
 async function deliver(updates) {
   signals.length = 0;
@@ -72,6 +85,109 @@ const buttonsOf = (out) => out.flatMap((body) => body.reply_markup?.inline_keybo
 const button = (out, prefix) => buttonsOf(out).find((entry) => entry.callback_data.startsWith(prefix));
 const userOf = (chatId) => telegramUserId(String(chatId), process.env.CHANNEL_ID_SECRET);
 const cartOf = async (chatId) => (await services.cartService.getCartView(userOf(chatId)))?.items ?? [];
+
+// Use buttons from the actual replies so an old tap cannot silently get the newest token.
+async function promptSession(index) {
+  const id = 555000280 + index;
+  const state = async () => (await services.channelStateService.get("telegram", userOf(id))).checkout;
+  const send = (value) => deliver(textUpdate(id, value, "An"));
+  const press = (entry, name = "An") => {
+    const update = rawTap(id, entry.callback_data, entry.text, name);
+    update.callback_query.message.message_id = update.update_id;
+    return deliver(update);
+  };
+  const start = () => press({ callback_data: BUTTON.checkout, text: "Chốt đơn" });
+  await press(button(await send("Thêm 1 Pepsi"), "confirm:"));
+  const ask = async (step) => {
+    const pickup = button(await start(), BUTTON.pickup);
+    return step === "fulfillment" ? pickup : button(await press(pickup), BUTTON.profileName);
+  };
+  return { id, state, send, press, ask };
+}
+
+for (const [index, step] of ["fulfillment", "name"].entries()) {
+  test(`prompt: Telegram ignores an old ${step} button on a new draft and accepts the current one`, async () => {
+    const { id, state, send, press, ask } = await promptSession(index);
+    const old = await ask(step);
+    await send("Huỷ chốt đơn");
+    const fresh = await ask(step);
+    const before = await state();
+    assert.equal(before.step, step);
+    const legacy = { ...old, callback_data: step === "name" ? BUTTON.profileName : BUTTON.pickup };
+    for (const stale of [old, legacy]) {
+      const reply = await press(stale);
+      assert.deepEqual(await state(), before);
+      assert.ok(button(reply, BUTTON.checkout));
+      assert.equal(button(reply, "order:"), undefined);
+    }
+    assert.notEqual(old.callback_data, fresh.callback_data);
+    assert.ok(Buffer.byteLength(fresh.callback_data) <= 64);
+    await press(fresh);
+    const next = await state();
+    assert.equal(next.step, step === "fulfillment" ? "name" : "phone");
+    assert.equal(next.startedAt, before.startedAt);
+    if (step === "name") assert.equal(next.profileOffer, undefined);
+    else assert.notEqual(next.profileOffer.token, before.fulfillmentToken);
+    assert.equal((await cartOf(id))[0].quantity, 1);
+    assert.equal((await services.orderService.getUserOrders(userOf(id))).length, 0);
+  });
+
+  test(`prompt: Telegram preserves a replacement draft just before the ${step} write`, async (t) => {
+    const { state, press, ask } = await promptSession(index + 2);
+    const current = await ask(step);
+    const service = services.channelStateService;
+    const update = service.update.bind(service);
+    const replacement = { step: "fulfillment", startedAt: new Date().toISOString(), cancelToken: require("node:crypto").randomUUID() };
+    const hook = t.mock.method(service, "update", async (channel, user, change) => {
+      await update(channel, user, () => ({ checkout: replacement }));
+      return update(channel, user, change);
+    }, { times: 1 });
+    const reply = await press(current);
+    assert.equal(hook.mock.callCount(), 1);
+    assert.deepEqual(await state(), replacement);
+    assert.ok(button(reply, BUTTON.checkout));
+    assert.equal(button(reply, "order:"), undefined);
+  });
+}
+
+test("prompt: Telegram rejects a replaced question, even at the same step or at review", async () => {
+  const { state, send, ask, press } = await promptSession(5);
+  const old = await ask("fulfillment");
+  const fresh = button(await send("bỏ mã"), BUTTON.pickup);
+  const pending = await state();
+  assert.notEqual(old.callback_data, fresh.callback_data);
+  await press(old);
+  assert.deepEqual(await state(), pending);
+  const profile = button(await press(fresh), BUTTON.profileName);
+  await press(profile);
+  await send("0900000285");
+  const review = await state();
+  assert.equal(review.step, "review");
+  const stale = await press(old);
+  assert.deepEqual(await state(), review);
+  assert.ok(button(stale, BUTTON.checkout));
+  assert.equal(button(stale, "order:"), undefined);
+});
+
+test("prompt: Telegram shows the changed profile name before accepting it", async () => {
+  const { state, press, ask } = await promptSession(4);
+  const old = await ask("name");
+  const before = await state();
+  const reply = await press(old, "Bình");
+  const pending = await state();
+  assert.equal(pending.step, "name");
+  assert.equal(pending.customerName, undefined);
+  assert.equal(pending.startedAt, before.startedAt);
+  assert.equal(button(reply, "order:"), undefined);
+  assert.match(textOf(reply), /Tên người nhận: Bình/);
+  const fresh = button(reply, BUTTON.profileName);
+  assert.notEqual(fresh.callback_data, old.callback_data);
+  assert.ok(!fresh.callback_data.includes("Bình"));
+  await press(old, "Bình");
+  assert.deepEqual(await state(), pending);
+  await press(fresh, "Bình");
+  assert.equal((await state()).customerName, "Bình");
+});
 
 test("cancel intent: Telegram ignores old draft buttons and still accepts the current one", async () => {
   const chat = 555000253;
@@ -222,9 +338,11 @@ test("checkout over Telegram asks for the phone and places one order on a double
   const confirm = button(await deliver(textUpdate(chat, "Thêm 1 Pepsi")), "confirm:");
   await deliver(tap(chat, confirm.callback_data, confirm.text));
   const start = await deliver(tap(chat, BUTTON.checkout, "Chốt đơn"));
-  const { cancelToken } = (await services.channelStateService.get("telegram", userOf(chat))).checkout;
+  const { cancelToken, fulfillmentToken } = (await services.channelStateService.get("telegram", userOf(chat))).checkout;
   assert.ok(cancelToken);
-  assert.deepEqual(buttonsOf(start).map((entry) => entry.callback_data), [BUTTON.pickup, BUTTON.delivery, `${BUTTON.cancelCheckout}:${cancelToken}`]);
+  assert.ok(fulfillmentToken && fulfillmentToken !== cancelToken);
+  assert.deepEqual(buttonsOf(start).map((entry) => entry.callback_data),
+    [`${BUTTON.pickup}:${fulfillmentToken}`, `${BUTTON.delivery}:${fulfillmentToken}`, `${BUTTON.cancelCheckout}:${cancelToken}`]);
   const named = await deliver(tap(chat, BUTTON.pickup, "Nhận tại quán"));
   assert.match(textOf(named), /Tên người nhận: Vy/);
   const phone = await deliver(tap(chat, BUTTON.profileName, "Dùng tên này"));

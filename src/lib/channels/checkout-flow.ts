@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { checkoutCancelIntent } from "@/lib/agent/order-cancel-request";
 import { DomainError } from "@/lib/domain-error";
 import { accepts, type GeoPoint } from "@/lib/store-distance";
@@ -9,7 +9,7 @@ import { BUTTON, CANCEL_CHECKOUT_BUTTON, DEMO_PRICE_NOTE, EDIT_CART_BUTTON, fits
 import type { CheckoutDraft, ConversationState, OutboundMessage } from "./types";
 import { activeStores, areaKey, areaList, askStore, asksToShareLocation, BY_AREA, decideStore, LOCATION_CONSENT_VERSION, nearestList, SHARE_LOCATION } from "./store-step";
 import { vietnamPhoneFromWaId } from "./whatsapp/identity";
-import type { ReviewChoice, SavedContactChoice } from "./messages";
+import type { ButtonAction, ReviewChoice, SavedContactChoice } from "./messages";
 import { normalizeVietnamese } from "@/lib/menu-search";
 import { asksAboutPromotions, parsePromotionRemoval, promotionCodeMention } from "@/lib/promotions/promotion-mention";
 import { promotionListText } from "@/lib/promotions/promotion-list";
@@ -79,6 +79,8 @@ const validName = (value: string | undefined) => {
   const name = value?.replace(/\s+/g, " ").trim() ?? "";
   return name.length >= 2 && name.length <= 100 && /\p{L}/u.test(name) ? name : null;
 };
+// Đối chiếu đúng tên đã hiển thị mà không lưu thêm bản sao tên hay đưa tên vào mã nút.
+const nameHash = (token: string, name: string) => createHash("sha256").update(token).update(name).digest("hex");
 const validPhone = (value: string) => {
   const phone = value.replace(/[\s.\-()]/g, "");
   return /^(?:0|\+84)[0-9]{9}$/.test(phone) ? phone : null;
@@ -119,7 +121,8 @@ const closeLocationKeyboard = (value: string): OutboundMessage => ({ kind: "text
 
 /** Chuyển sang bước còn thiếu; rời bước chọn quán thì gỡ bàn phím gửi vị trí nếu nó còn trên màn hình. */
 async function advance(ctx: FlowContext, { locationKeyboard, ...draft }: CheckoutDraft, note?: string): Promise<FlowResult> {
-  const result = await nextStep(ctx, draft, note);
+  // Mỗi lần hỏi lại có mã mới, cả khi vẫn ở cùng một bước.
+  const result = await nextStep(ctx, { ...draft, profileOffer: undefined }, note);
   if (!locationKeyboard || result.patch?.checkout?.locationKeyboard) return result;
   return { ...result, replies: [closeLocationKeyboard("Đã đóng bước gửi vị trí."), ...result.replies] };
 }
@@ -154,9 +157,11 @@ async function nextStep(ctx: FlowContext, draft: CheckoutDraft, note?: string): 
     };
   }
   if (!draft.fulfillment) {
-    const next = { ...draft, step: "fulfillment" as const, review: undefined };
+    const token = randomUUID();
+    const next: CheckoutDraft = { ...draft, step: "fulfillment", fulfillmentToken: token, review: undefined };
     return { patch: { checkout: next }, replies: [ask(prefix + "Bạn muốn nhận món thế nào?", [
-      { id: BUTTON.pickup, title: "Nhận tại quán" }, { id: BUTTON.delivery, title: "Giao hàng" },
+      { id: `${BUTTON.pickup}:${token}`, title: "Nhận tại quán" },
+      { id: `${BUTTON.delivery}:${token}`, title: "Giao hàng" },
     ])] };
   }
   const { fulfillment } = draft;
@@ -192,11 +197,16 @@ async function nextStep(ctx: FlowContext, draft: CheckoutDraft, note?: string): 
     };
   }
   if (!draft.customerName) {
-    const next = { ...draft, step: "name" as const, review: undefined };
+    const next: CheckoutDraft = { ...draft, step: "name", review: undefined };
     const profile = validName(ctx.state.profileName);
-    return { patch: { checkout: next }, replies: [profile
-      ? ask(`${prefix}Tên người nhận: ${profile}\nBấm “Dùng tên này” hoặc nhắn tên khác.`, [{ id: BUTTON.profileName, title: "Dùng tên này" }])
-      : ask(prefix + "Bạn cho mình xin tên người nhận nhé.")] };
+    if (!profile) return { patch: { checkout: next }, replies: [ask(prefix + "Bạn cho mình xin tên người nhận nhé.")] };
+    const token = randomUUID();
+    next.profileOffer = { token, nameHash: nameHash(token, profile) };
+    return {
+      patch: { checkout: next },
+      replies: [ask(`${prefix}Tên người nhận: ${profile}\nBấm “Dùng tên này” hoặc nhắn tên khác.`,
+        [{ id: `${BUTTON.profileName}:${token}`, title: "Dùng tên này" }])],
+    };
   }
   if (!draft.phone) {
     // Chỉ số WhatsApp là số điện thoại; chat id Telegram có thể trông giống số Việt Nam nhưng không phải số của khách.
@@ -269,8 +279,8 @@ export async function saveContact(ctx: FlowContext, orderId: string): Promise<Fl
   };
 }
 
-export function staleContactChoice(state: ConversationState, now: Date): FlowResult {
-  if (!activeCheckout(state, now)) return { replies: [withCheckoutButton("Lần chốt đơn này đã kết thúc hoặc hết hạn.", state.channel)] };
+export function staleCheckoutChoice(state: ConversationState, now: Date): FlowResult {
+  if (!activeCheckout(state, now)) return { replies: [withCheckoutButton("Phiên chốt đơn đã hết hạn hoặc đã thay đổi. Bấm “Chốt đơn” để bắt đầu lại nhé.", state.channel)] };
   return { replies: [{
     kind: "buttons",
     text: "Nút này đã cũ. Mình chưa thay đổi thông tin nhận hàng. Bạn xem lại bước hiện tại nhé.",
@@ -285,7 +295,7 @@ export async function chooseSavedContact(ctx: FlowContext, choice: SavedContactC
   const saved = ctx.state.savedContact;
   if (draft?.step !== "contact" || !saved || !token || draft.contactOffer?.token !== token ||
       draft.contactOffer.revision !== (saved.revision ?? saved.savedAt))
-    return staleContactChoice(ctx.state, now);
+    return staleCheckoutChoice(ctx.state, now);
   const next: CheckoutDraft = { ...draft, contactAsked: true, contactOffer: undefined };
   if (choice === "use")
     return advance(ctx, { ...next, customerName: saved.customerName, phone: saved.phone, ...(draft.fulfillment === "delivery" && saved.address ? { address: saved.address } : {}) });
@@ -364,6 +374,32 @@ export async function shareLocation(ctx: FlowContext, point: GeoPoint): Promise<
 /** Nút của bước chốt đơn khi không có bản nháp còn hạn: mời bắt đầu lại. */
 const restart = (): FlowResult => ({ patch: { checkout: null }, replies: [withCheckoutButton("Phiên chốt đơn đã hết hạn hoặc đã thay đổi. Bấm “Chốt đơn” để bắt đầu lại nhé.")] });
 
+/** Chỉ chuyển bước theo nút mà máy chủ đã gửi cho chính câu hỏi hiện tại. */
+export async function chooseCheckoutPrompt(
+  ctx: FlowContext,
+  action: Extract<ButtonAction, { kind: "fulfillment" | "profileName" }>,
+): Promise<FlowResult> {
+  const now = ctx.now?.() ?? new Date();
+  const draft = activeCheckout(ctx.state, now);
+  if (!draft || !action.token) return staleCheckoutChoice(ctx.state, now);
+  if (action.kind === "fulfillment") {
+    if (draft.fulfillmentToken !== action.token) return staleCheckoutChoice(ctx.state, now);
+    if (draft.step === "fulfillment") return chooseFulfillment(ctx, action.value);
+    // Chỉ nhắc lại báo giá còn nguyên của chính nháp này. Không cấp mã đặt đơn mới.
+    if (draft.step === "review") {
+      const review = await advance(ctx, draft, "Bạn đã chọn cách nhận món. Muốn đổi, hãy bấm “Sửa thông tin”.");
+      if (!review.patch) return review;
+    }
+    return staleCheckoutChoice(ctx.state, now);
+  }
+  if (draft.step !== "name" || draft.profileOffer?.token !== action.token)
+    return staleCheckoutChoice(ctx.state, now);
+  const name = validName(ctx.state.profileName);
+  if (!name || nameHash(action.token, name) !== draft.profileOffer.nameHash)
+    return advance(ctx, draft, "Tên hồ sơ đã thay đổi. Bạn kiểm tra lại tên người nhận nhé.");
+  return acceptProfileName(ctx);
+}
+
 export async function chooseFulfillment(ctx: FlowContext, fulfillment: "pickup" | "delivery"): Promise<FlowResult> {
   const draft = activeCheckout(ctx.state, ctx.now?.());
   if (!draft) return restart();
@@ -372,7 +408,10 @@ export async function chooseFulfillment(ctx: FlowContext, fulfillment: "pickup" 
   return advance(ctx, { ...draft, fulfillment, ...(fulfillment === "pickup" ? { address: undefined } : {}) });
 }
 
-export async function useProfileName(ctx: FlowContext): Promise<FlowResult> {
+// Giữ tên export cũ cho những nơi gọi trực tiếp bước nhận tên.
+export { acceptProfileName as useProfileName };
+
+async function acceptProfileName(ctx: FlowContext): Promise<FlowResult> {
   const draft = activeCheckout(ctx.state, ctx.now?.());
   const name = validName(ctx.state.profileName);
   if (!draft || draft.step !== "name" || !name) return draft ? advance(ctx, draft) : restart();

@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { ChannelStateService } from "./state-service";
-import { activeCheckout, editCheckoutReview, staleContactChoice } from "./checkout-flow";
+import { activeCheckout, editCheckoutReview, staleCheckoutChoice } from "./checkout-flow";
 import type { ConversationState, InboundMessage, OutboundMessage } from "./types";
 import type { ChannelCommercePort } from "./commerce";
 import type { TranscriptPort } from "./transcript";
-import { bindCheckoutCancel, browseStores, cancelCheckoutFromButton, checkoutText, chooseFulfillment, chooseStore, chooseSavedContact, placeOrder, saveContact, shareContact, shareLocation, startCheckout, useProfileName, type FlowContext, type FlowResult } from "./checkout-flow";
+import { bindCheckoutCancel, browseStores, cancelCheckoutFromButton, checkoutText, chooseCheckoutPrompt, chooseStore, chooseSavedContact, placeOrder, saveContact, shareContact, shareLocation, startCheckout, type FlowContext, type FlowResult } from "./checkout-flow";
 import { AGENT_ERROR_WITH_BUTTONS, browse } from "./browse-flow";
 import { BUTTON, CANCEL_CHECKOUT_BUTTON, isBrowseAction, parseButton, proposalMessage, withCheckoutButton } from "./messages";
 import { gateKeyword, redactTurn } from "./compliance-gate";
@@ -254,6 +254,8 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
               : message.kind === "contact" ? "[Khách bấm nút chia sẻ số điện thoại]"
               : message.kind === "location" ? `[Khách gửi vị trí${state.checkout?.step === "store" ? " để chọn quán" : ""}]`
               : message.replyId?.startsWith(BUTTON.cancelCheckout) ? `[Khách bấm nút: ${CANCEL_CHECKOUT_BUTTON.title}]`
+              : message.replyId?.startsWith("fulfillment:") ? "[Khách chọn cách nhận món]"
+              : message.replyId?.startsWith("name:") ? "[Khách bấm nút tên người nhận]"
               : message.replyId?.startsWith("contact:") ? "[Khách bấm nút thông tin nhận hàng]"
               : `[Khách bấm nút: ${message.text ?? message.replyId}]`);
           const content = [text, ...pressed].filter(Boolean).join("\n");
@@ -469,18 +471,18 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
               outcome = "replied";
             } else if (action.kind === "checkout") await apply(await startCheckout(context()));
             else if (action.kind === "cancelCheckout") await apply((current) => cancelCheckoutFromButton(current, action.token, now()));
-            else if (action.kind === "savedContact") {
-              // Trong lúc tính lại giá có thể đã đổi bản nháp hoặc người nhận.
+            else if (action.kind === "savedContact" || action.kind === "fulfillment" || action.kind === "profileName") {
+              // Khi báo giá hoặc khi CAS thử lại, có thể đã sang bản nháp hay câu hỏi khác.
               const revision = state.revision;
-              const result = await chooseSavedContact(context(), action.choice, action.token);
+              const result = action.kind === "savedContact"
+                ? await chooseSavedContact(context(), action.choice, action.token)
+                : await chooseCheckoutPrompt(context(), action);
               await apply((current) => current.revision === revision && activeCheckout(current, now())
-                ? result : staleContactChoice(current, now()));
+                ? result : staleCheckoutChoice(current, now()));
             } else if (action.kind === "saveContact") await apply(await saveContact(context(), action.orderId));
-            else if (action.kind === "fulfillment") await apply(await chooseFulfillment(context(), action.value));
             else if (action.kind === "store") await apply(await chooseStore(context(), action.id));
             else if (action.kind === "storeAreas") await apply(await browseStores(context(), action.page));
             else if (action.kind === "storeArea") await apply(await browseStores(context(), action.page, action.key));
-            else if (action.kind === "profileName") await apply(await useProfileName(context()));
             else if (action.kind === "reviewEdit") await apply(await editCheckoutReview(context(), action.token, action.choice));
             else if (action.kind === "order") await apply(await placeOrder(context(), action.token));
           }

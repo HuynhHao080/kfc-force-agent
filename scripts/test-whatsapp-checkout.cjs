@@ -60,6 +60,19 @@ const textOf = (out) => out.map((p) => p.text?.body ?? p.interactive?.body?.text
 const buttonsOf = (out) => out.flatMap((p) => p.interactive?.action?.buttons?.map((b) => b.reply) ?? []);
 const button = (out, prefix) => buttonsOf(out).find((b) => b.id.startsWith(prefix));
 const rowsOf = (out) => out.flatMap((p) => p.interactive?.action?.sections?.flatMap((section) => section.rows) ?? []);
+function choose(waId, out, prefix, name) {
+  const entry = button(out, prefix + ":");
+  assert.ok(entry, "expected an offered choice " + prefix);
+  return say(waId, entry, name);
+}
+async function chooseMethod(waId, method, name) {
+  const methods = await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
+  return choose(waId, methods, method, name);
+}
+async function pickupWithProfile(waId) {
+  const recipient = await chooseMethod(waId, BUTTON.pickup);
+  return choose(waId, recipient, BUTTON.profileName);
+}
 function reviewChoice(out, choice) {
   const row = rowsOf(out).find((row) => row.id.endsWith(":" + choice));
   assert.ok(row, "review edit choice: " + choice);
@@ -77,6 +90,104 @@ async function cartWithPepsi(waId) {
   await say(waId, { id: confirm.id, title: confirm.title });
   assert.equal((await cartOf(waId)).length, 1);
 }
+
+// Use buttons from the actual replies so an old tap cannot silently get the newest token.
+async function promptSession(index) {
+  const id = "8490000028" + index;
+  const state = async () => (await services.channelStateService.get("whatsapp", userOf(id))).checkout;
+  const send = (value) => say(id, value, "An");
+  const press = (entry, name = "An") => say(id, entry, name);
+  const start = () => press({ id: BUTTON.checkout, title: "Chốt đơn" });
+  await cartWithPepsi(id);
+  const ask = async (step) => {
+    const pickup = button(await start(), BUTTON.pickup);
+    return step === "fulfillment" ? pickup : button(await press(pickup), BUTTON.profileName);
+  };
+  return { id, state, send, press, ask };
+}
+
+for (const [index, step] of ["fulfillment", "name"].entries()) {
+  test(`prompt: WhatsApp ignores an old ${step} button on a new draft and accepts the current one`, async () => {
+    const { id, state, send, press, ask } = await promptSession(index);
+    const old = await ask(step);
+    await send("Huỷ chốt đơn");
+    const fresh = await ask(step);
+    const before = await state();
+    assert.equal(before.step, step);
+    const legacy = { ...old, id: step === "name" ? BUTTON.profileName : BUTTON.pickup };
+    for (const stale of [old, legacy]) {
+      const reply = await press(stale);
+      assert.deepEqual(await state(), before);
+      assert.ok(button(reply, BUTTON.checkout));
+      assert.equal(button(reply, "order:"), undefined);
+    }
+    assert.notEqual(old.id, fresh.id);
+    assert.ok(Buffer.byteLength(fresh.id) <= 64);
+    await press(fresh);
+    const next = await state();
+    assert.equal(next.step, step === "fulfillment" ? "name" : "review");
+    assert.equal(next.startedAt, before.startedAt);
+    if (step === "name") assert.equal(next.profileOffer, undefined);
+    else assert.notEqual(next.profileOffer.token, before.fulfillmentToken);
+    assert.equal((await cartOf(id))[0].quantity, 1);
+    assert.equal((await services.orderService.getUserOrders(userOf(id))).length, 0);
+  });
+
+  test(`prompt: WhatsApp preserves a replacement draft just before the ${step} write`, async (t) => {
+    const { state, press, ask } = await promptSession(index + 2);
+    const current = await ask(step);
+    const service = services.channelStateService;
+    const update = service.update.bind(service);
+    const replacement = { step: "fulfillment", startedAt: new Date().toISOString(), cancelToken: crypto.randomUUID() };
+    const hook = t.mock.method(service, "update", async (channel, user, change) => {
+      await update(channel, user, () => ({ checkout: replacement }));
+      return update(channel, user, change);
+    }, { times: 1 });
+    const reply = await press(current);
+    assert.equal(hook.mock.callCount(), 1);
+    assert.deepEqual(await state(), replacement);
+    assert.ok(button(reply, BUTTON.checkout));
+    assert.equal(button(reply, "order:"), undefined);
+  });
+}
+
+test("prompt: WhatsApp rejects a replaced question, even at the same step or at review", async () => {
+  const { state, send, ask, press } = await promptSession(5);
+  const old = await ask("fulfillment");
+  const fresh = button(await send("bỏ mã"), BUTTON.pickup);
+  const pending = await state();
+  assert.notEqual(old.id, fresh.id);
+  await press(old);
+  assert.deepEqual(await state(), pending);
+  const profile = button(await press(fresh), BUTTON.profileName);
+  await press(profile);
+  const review = await state();
+  assert.equal(review.step, "review");
+  const stale = await press(old);
+  assert.deepEqual(await state(), review);
+  assert.ok(button(stale, BUTTON.checkout));
+  assert.equal(button(stale, "order:"), undefined);
+});
+
+test("prompt: WhatsApp shows the changed profile name before accepting it", async () => {
+  const { state, press, ask } = await promptSession(4);
+  const old = await ask("name");
+  const before = await state();
+  const reply = await press(old, "Bình");
+  const pending = await state();
+  assert.equal(pending.step, "name");
+  assert.equal(pending.customerName, undefined);
+  assert.equal(pending.startedAt, before.startedAt);
+  assert.equal(button(reply, "order:"), undefined);
+  assert.match(textOf(reply), /Tên người nhận: Bình/);
+  const fresh = button(reply, BUTTON.profileName);
+  assert.notEqual(fresh.id, old.id);
+  assert.ok(!fresh.id.includes("Bình"));
+  await press(old, "Bình");
+  assert.deepEqual(await state(), pending);
+  await press(fresh, "Bình");
+  assert.equal((await state()).customerName, "Bình");
+});
 
 test("01 a proposal arrives with confirm/skip buttons and the server summary; typing 'xác nhận' never executes; the button does", async () => {
   const waId = "84900000101";
@@ -137,12 +248,14 @@ test("04 checkout (pickup, Vietnamese number): one order on the kitchen board; p
   const waId = "84900000104";
   await cartWithPepsi(waId);
   const start = await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
-  const { cancelToken } = (await services.channelStateService.get("whatsapp", userOf(waId))).checkout;
+  const { cancelToken, fulfillmentToken } = (await services.channelStateService.get("whatsapp", userOf(waId))).checkout;
   assert.ok(cancelToken);
-  assert.deepEqual(buttonsOf(start).map((b) => b.id), [BUTTON.pickup, BUTTON.delivery, `${BUTTON.cancelCheckout}:${cancelToken}`]);
-  const named = await say(waId, { id: BUTTON.pickup, title: "Nhận tại quán" });
+  assert.ok(fulfillmentToken && fulfillmentToken !== cancelToken);
+  assert.deepEqual(buttonsOf(start).map((b) => b.id),
+    [`${BUTTON.pickup}:${fulfillmentToken}`, `${BUTTON.delivery}:${fulfillmentToken}`, `${BUTTON.cancelCheckout}:${cancelToken}`]);
+  const named = await choose(waId, start, BUTTON.pickup);
   assert.match(textOf(named), /Tên người nhận: Khách Test/);
-  const review = await say(waId, { id: BUTTON.profileName, title: "Dùng tên này" });
+  const review = await choose(waId, named, BUTTON.profileName);
   const text = textOf(review);
   assert.match(text, /Nhận tại quán/);
   assert.match(text, /Người nhận: Khách Test · 0900000104/, "phone taken from the WhatsApp number");
@@ -183,9 +296,7 @@ test("04b old checkout and order buttons return the pending item change without 
   const waId = "84900000124";
   const userId = userOf(waId);
   await cartWithPepsi(waId);
-  await say(waId, { id: BUTTON.checkout });
-  await say(waId, { id: BUTTON.pickup });
-  const review = await say(waId, { id: BUTTON.profileName });
+  const review = await pickupWithProfile(waId);
   const oldOrder = button(review, "order:");
   assert.ok(oldOrder);
 
@@ -214,8 +325,7 @@ test("04b old checkout and order buttons return the pending item change without 
 test("05 checkout (delivery, foreign number): typed name, phone and address are validated; the fee is shown and charged", async () => {
   const waId = "15550001105";
   await cartWithPepsi(waId);
-  await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
-  const askName = await say(waId, { id: BUTTON.delivery, title: "Giao hàng" }, "A");
+  const askName = await chooseMethod(waId, BUTTON.delivery, "A");
   assert.match(textOf(askName), /Tên người nhận|tên người nhận/);
   const badName = await say(waId, "1");
   assert.match(textOf(badName), /Tên cần từ 2 đến 100 ký tự/);
@@ -242,9 +352,7 @@ test("05 checkout (delivery, foreign number): typed name, phone and address are 
 test("06 the cart changes after the review: the old 'Đặt đơn' is refused and a fresh review is shown; nothing stale is ordered", async () => {
   const waId = "84900000106";
   await cartWithPepsi(waId);
-  await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
-  await say(waId, { id: BUTTON.pickup, title: "Nhận tại quán" });
-  const review = await say(waId, { id: BUTTON.profileName, title: "Dùng tên này" });
+  const review = await pickupWithProfile(waId);
   const oldOrder = button(review, "order:");
   await services.cartService.addMenuItem(userOf(waId), await pepsi(), 2); // another tab adds 2 more
   const refreshed = await say(waId, { id: oldOrder.id, title: "Đặt đơn" });
@@ -270,9 +378,9 @@ test("06b resuming delivery preserves contact, expiry and the review when an old
   const waId = "84900000113";
   const userId = userOf(waId);
   await cartWithPepsi(waId);
-  await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
-  await say(waId, { id: BUTTON.delivery, title: "Giao hàng" });
-  await say(waId, { id: BUTTON.profileName, title: "Dùng tên này" });
+  const methods = await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
+  const recipient = await choose(waId, methods, BUTTON.delivery);
+  await choose(waId, recipient, BUTTON.profileName);
   const started = await services.channelStateService.get("whatsapp", userId);
   assert.equal(started.checkout.step, "address");
   const resumeAddress = await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
@@ -282,7 +390,7 @@ test("06b resuming delivery preserves contact, expiry and the review when an old
   const address = "12 Đường Số 3, Phường 4, Quận 5, TP.HCM";
   const review = await say(waId, address);
   const orderButton = button(review, "order:");
-  const stalePickup = await say(waId, { id: BUTTON.pickup, title: "Nhận tại quán" });
+  const stalePickup = await choose(waId, methods, BUTTON.pickup);
   assert.equal(button(stalePickup, "order:").id, orderButton.id);
   assert.match(textOf(stalePickup), /Phí giao: 15\.000/);
   assert.ok(textOf(stalePickup).includes(address));
@@ -303,7 +411,7 @@ test("07 cancel and empty cart: cancelling keeps the cart; checkout needs items;
   const waId = "84900000108";
   await cartWithPepsi(waId);
   const start = await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
-  await say(waId, { id: BUTTON.delivery, title: "Giao hàng" });
+  await choose(waId, start, BUTTON.delivery);
   const cancelled = await say(waId, button(start, BUTTON.cancelCheckout));
   assert.match(textOf(cancelled), /Đã huỷ bước chốt đơn/);
   assert.equal((await cartOf(waId)).length, 1);
@@ -311,7 +419,7 @@ test("07 cancel and empty cart: cancelling keeps the cart; checkout needs items;
   // The name step no longer swallows text: this goes to the agent and proposes.
   const afterCancel = await say(waId, "Thêm 1 Pepsi");
   assert.ok(button(afterCancel, "confirm:"));
-  const stale = await say(waId, { id: BUTTON.pickup, title: "Nhận tại quán" });
+  const stale = await choose(waId, start, BUTTON.pickup);
   assert.match(textOf(stale), /hết hạn hoặc đã thay đổi/);
   const unknown = await say(waId, { id: "confirm:not-a-uuid", title: "x" });
   assert.match(textOf(unknown), /không còn dùng được/);
@@ -324,8 +432,9 @@ test("cancel intent: WhatsApp rejects an earlier checkout button without losing 
   await cartWithPepsi(waId);
   const old = button(await start(), BUTTON.cancelCheckout);
   await say(waId, "Huỷ chốt đơn");
-  const current = button(await start(), BUTTON.cancelCheckout);
-  await say(waId, { id: BUTTON.delivery, title: "Giao hàng" });
+  const methods = await start();
+  const current = button(methods, BUTTON.cancelCheckout);
+  await choose(waId, methods, BUTTON.delivery);
   await say(waId, "Minh Anh");
   const review = await say(waId, "12 Đường Thử Nghiệm");
   const before = await state();
@@ -404,9 +513,8 @@ test("cancel intent: polite WhatsApp cancellation ends only the draft, never fil
   const waId = "84900000249";
   await cartWithPepsi(waId);
   for (const [step, command] of [["name", "Hủy chốt đơn giúp mình"], ["address", "cho minh huy chot don nhe"]]) {
-    await say(waId, { id: BUTTON.checkout });
-    await say(waId, { id: BUTTON.delivery });
-    if (step === "address") await say(waId, { id: BUTTON.profileName });
+    const recipient = await chooseMethod(waId, BUTTON.delivery);
+    if (step === "address") await choose(waId, recipient, BUTTON.profileName);
     const response = await say(waId, command);
     assert.match(textOf(response), /Đã huỷ bước chốt đơn/);
     assert.equal(button(response, "order:"), undefined);
@@ -420,9 +528,7 @@ test("cancel intent: an existing order needs its own code and confirmation durin
   const waId = "84900000250";
   const place = async (id) => {
     await cartWithPepsi(id);
-    await say(id, { id: BUTTON.checkout });
-    await say(id, { id: BUTTON.pickup });
-    const review = await say(id, { id: BUTTON.profileName });
+    const review = await pickupWithProfile(id);
     await say(id, button(review, "order:"));
     const [order] = await services.orderService.getUserOrders(userOf(id));
     return order.id.slice(-8).toUpperCase();
@@ -437,21 +543,19 @@ test("cancel intent: an existing order needs its own code and confirmation durin
     assert.equal(button(rejected, "confirm:"), undefined);
   }
   await cartWithPepsi(waId);
-  await say(waId, { id: BUTTON.checkout });
-  await say(waId, { id: BUTTON.delivery });
+  await chooseMethod(waId, BUTTON.delivery);
   await say(waId, "Huỷ chốt đơn giúp mình");
   assert.equal(await draft() ?? null, null);
   assert.equal((await orders())[0].status, "CONFIRMED");
   assert.equal((await cartOf(waId))[0].quantity, 1);
-  await say(waId, { id: BUTTON.checkout });
-  await say(waId, { id: BUTTON.delivery });
+  const recipient = await chooseMethod(waId, BUTTON.delivery);
   const name = await draft();
   assert.equal(name.step, "name");
   const ambiguous = await say(waId, "hủy đơn giúp mình");
   assert.match(textOf(ambiguous), /đơn đã đặt/);
   assert.equal(button(ambiguous, "confirm:"), undefined);
   assert.deepEqual(await draft(), name);
-  await say(waId, { id: BUTTON.profileName });
+  await choose(waId, recipient, BUTTON.profileName);
   const address = await draft();
   assert.equal(address.step, "address");
   for (const message of [`hủy đơn ${foreign}`, `hủy đơn #${foreign}`, `hủy đơn #${foreign} hay #${code}`, `hủy đơn #${code} hay #123`, `đừng hủy đơn #${code}`]) {
@@ -515,9 +619,7 @@ test("08 invalid quantities (0, negative, decimal) never reach the cart through 
 test("09 order status messages: sent inside the 24-hour window only, WhatsApp customers only; failures never throw", async () => {
   const waId = "84900000110";
   await cartWithPepsi(waId);
-  await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
-  await say(waId, { id: BUTTON.pickup, title: "Nhận tại quán" });
-  const review = await say(waId, { id: BUTTON.profileName, title: "Dùng tên này" });
+  const review = await pickupWithProfile(waId);
   await say(waId, { id: button(review, "order:").id, title: "Đặt đơn" });
   const [order] = await services.orderService.getUserOrders(userOf(waId));
   const preparing = await services.adminService.transition(order.id, "CONFIRMED", "PREPARING");
@@ -543,6 +645,12 @@ test("10 buttons, the purchase-assistant mode, checkout expiry and the AgentCore
   const id = crypto.randomUUID();
   assert.deepEqual(parseButton(`confirm:${id}`), { kind: "confirm", id });
   assert.deepEqual(parseButton(`order:${id}`), { kind: "order", token: id });
+  for (const prefix of [BUTTON.pickup, BUTTON.delivery, BUTTON.profileName]) {
+    assert.equal(parseButton(`${prefix}:${id}`).token, id);
+    assert.equal(parseButton(`${prefix}:`), null);
+    assert.equal(parseButton(`${prefix}:not-a-token`), null);
+    assert.equal(parseButton(`${prefix}:${id}:extra`), null);
+  }
   for (const bad of [undefined, "", "confirm:", "confirm:abc", "order:1", "skip:" + id + "x", "fulfillment:boat", "checkout:start:x"])
     assert.equal(parseButton(bad), null, String(bad));
   const message = proposalMessage("Mình đề xuất thêm Pepsi.", { id, summary: ["Thêm 1 × Pepsi: 17.000 ₫"] });
@@ -556,8 +664,7 @@ test("10 buttons, the purchase-assistant mode, checkout expiry and the AgentCore
   // An abandoned checkout expires: typed text goes to the agent again.
   const waId = "84900000112";
   await cartWithPepsi(waId);
-  await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
-  await say(waId, { id: BUTTON.delivery, title: "Giao hàng" });
+  await chooseMethod(waId, BUTTON.delivery);
   await services.channelStateService.update("whatsapp", userOf(waId), (current) => ({
     checkout: { ...current.checkout, startedAt: new Date(Date.now() - CHECKOUT_TTL_MS - 1000).toISOString() } }));
   const out = await say(waId, "Thêm 1 Pepsi");
@@ -605,9 +712,7 @@ test("11 the kitchen marks an item sold out: a waiting proposal names it; 'Chố
 
     // 3. Back on sale, the customer reaches the review; it goes out again before "Đặt đơn" is pressed.
     await services.adminService.setAvailability(inCart.id, true);
-    await say(buyer, { id: BUTTON.checkout, title: "Chốt đơn" });
-    await say(buyer, { id: BUTTON.pickup, title: "Nhận tại quán" });
-    const review = await say(buyer, { id: BUTTON.profileName, title: "Dùng tên này" });
+    const review = await pickupWithProfile(buyer);
     const order = button(review, "order:");
     assert.ok(order, "review with 'Đặt đơn'");
     await services.adminService.setAvailability(inCart.id, false);
@@ -620,9 +725,7 @@ test("11 the kitchen marks an item sold out: a waiting proposal names it; 'Chố
 
     // 4. On sale again: the normal path still places exactly one order.
     await services.adminService.setAvailability(inCart.id, true);
-    await say(buyer, { id: BUTTON.checkout, title: "Chốt đơn" });
-    await say(buyer, { id: BUTTON.pickup, title: "Nhận tại quán" });
-    const fresh = button(await say(buyer, { id: BUTTON.profileName, title: "Dùng tên này" }), "order:");
+    const fresh = button(await pickupWithProfile(buyer), "order:");
     assert.match(textOf(await say(buyer, { id: fresh.id, title: "Đặt đơn" })), /Đặt đơn thành công/);
     const orders = await services.orderService.getUserOrders(userOf(buyer));
     assert.equal(orders.length, 1);
@@ -637,8 +740,7 @@ test("11b editing contact and address requires a new review without losing the c
   const userId = userOf(waId);
   const state = () => services.channelStateService.get("whatsapp", userId);
   await cartWithPepsi(waId);
-  await say(waId, { id: BUTTON.checkout });
-  await say(waId, { id: BUTTON.delivery });
+  await chooseMethod(waId, BUTTON.delivery);
   await say(waId, "Khách Kiểm Thử");
   const initial = await say(waId, "12 Đường Thử Nghiệm, Phường 4, TP.HCM");
   const originalOrder = button(initial, "order:");
@@ -691,9 +793,8 @@ test("11c editing the recipient and changing delivery to pickup recalculates the
   const waId = "84900000118";
   const userId = userOf(waId);
   await cartWithPepsi(waId);
-  await say(waId, { id: BUTTON.checkout });
-  await say(waId, { id: BUTTON.delivery });
-  await say(waId, { id: BUTTON.profileName });
+  const recipient = await chooseMethod(waId, BUTTON.delivery);
+  await choose(waId, recipient, BUTTON.profileName);
   const initial = await say(waId, "55 Đường Giả Lập, Phường 6, TP.HCM");
   const initialToken = button(initial, "order:").id;
   const menu = await say(waId, button(initial, "review-edit:"));
@@ -703,8 +804,8 @@ test("11c editing the recipient and changing delivery to pickup recalculates the
   const nameReview = await say(waId, "Khách Đổi Cách Nhận");
   assert.notEqual(button(nameReview, "order:").id, initialToken);
   const newMenu = await say(waId, button(nameReview, "review-edit:"));
-  await say(waId, reviewChoice(newMenu, "fulfillment"));
-  const pickup = await say(waId, { id: BUTTON.pickup });
+  const methods = await say(waId, reviewChoice(newMenu, "fulfillment"));
+  const pickup = await choose(waId, methods, BUTTON.pickup);
   assert.match(textOf(pickup), /Nhận tại quán\nNgười nhận: Khách Đổi Cách Nhận/);
   assert.doesNotMatch(textOf(pickup), /Phí giao|Đường Giả Lập/);
   const pickupMenu = await say(waId, button(pickup, "review-edit:"));
@@ -723,9 +824,7 @@ test("11d an expired edit button cannot extend a checkout or clear its cart", as
   const waId = "84900000120";
   const userId = userOf(waId);
   await cartWithPepsi(waId);
-  await say(waId, { id: BUTTON.checkout });
-  await say(waId, { id: BUTTON.pickup });
-  const review = await say(waId, { id: BUTTON.profileName });
+  const review = await pickupWithProfile(waId);
   const edit = button(review, "review-edit:");
   assert.ok(edit);
   await services.channelStateService.update("whatsapp", userId, (state) => ({
@@ -743,9 +842,7 @@ test("12 resuming refreshes the review when shop terms change even if the cart a
   const waId = "84900000114";
   const userId = userOf(waId);
   await cartWithPepsi(waId);
-  await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
-  await say(waId, { id: BUTTON.pickup, title: "Nhận tại quán" });
-  const review = await say(waId, { id: BUTTON.profileName, title: "Dùng tên này" });
+  const review = await pickupWithProfile(waId);
   const oldOrder = button(review, "order:");
   const previous = { ...(await services.shopService.view()).settings };
   delete previous.updatedAt;
@@ -790,9 +887,7 @@ test("13 one swap proposal coalesces quantities, then one confirmed order reache
   assert.notEqual(swapped.cart.revision, before.cart.revision);
   assert.deepEqual(swapped.items.map((line) => [line.menuItemId, line.quantity, line.unitPrice]), [[target.id, 3, target.price]]);
 
-  await say(waId, { id: BUTTON.checkout });
-  await say(waId, { id: BUTTON.pickup });
-  const review = await say(waId, { id: BUTTON.profileName });
+  const review = await pickupWithProfile(waId);
   assert.match(textOf(review), /3 × Khoai Tây Chiên/);
   assert.doesNotMatch(textOf(review), /Pepsi/);
   const orderButton = button(review, "order:");
@@ -892,9 +987,7 @@ test("16 promotion codes (B4): checked by the server at the review, shown in the
   assert.match(unknown, /Mã NOPE99 chưa dùng được: Mã giảm giá không có sẵn/);
   assert.doesNotMatch(unknown, /Đã áp mã/, "a refused code is never announced as applied");
 
-  await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
-  await say(waId, { id: BUTTON.pickup, title: "Nhận tại quán" });
-  const plain = await say(waId, { id: BUTTON.profileName, title: "Dùng tên này" });
+  const plain = await pickupWithProfile(waId);
   assert.match(textOf(plain), /Có mã giảm giá\? Nhắn “mã” kèm mã/);
   const plainOrder = button(plain, "order:");
 
@@ -932,12 +1025,11 @@ test("16 promotion codes (B4): checked by the server at the review, shown in the
   // A code typed while the name is asked is kept as a code, not taken as the name; "bỏ mã" removes it at the review.
   const other = "84900000245";
   await cartWithPepsi(other);
-  await say(other, { id: BUTTON.checkout, title: "Chốt đơn" });
-  await say(other, { id: BUTTON.pickup, title: "Nhận tại quán" });
+  await chooseMethod(other, BUTTON.pickup);
   const noted = await say(other, "mã KFC20");
   assert.match(textOf(noted), /Mình ghi nhận mã KFC20/);
   assert.match(textOf(noted), /Tên người nhận/, "the name is still asked");
-  const review = await say(other, { id: BUTTON.profileName, title: "Dùng tên này" });
+  const review = await choose(other, noted, BUTTON.profileName);
   assert.match(flat(review), /Người nhận: Khách Test/);
   assert.match(flat(review), new RegExp(`Mã KFC20 \\(Giảm 10%\\): -${vnd(newDiscount)}`));
   const wrongCode = await say(other, "bỏ mã KFC30");
@@ -987,8 +1079,7 @@ test("16a removal commands preserve code boundaries and exclude names, addresses
 test("16a removing a promo before WhatsApp review never fills in the name or address", async () => {
   const waId = "84900000244";
   await cartWithPepsi(waId);
-  await say(waId, { id: BUTTON.checkout });
-  await say(waId, { id: BUTTON.delivery });
+  await chooseMethod(waId, BUTTON.delivery);
   await say(waId, "mã TEST20");
   const name = await say(waId, "bỏ mã");
   assert.match(textOf(name), /Đã bỏ mã giảm giá/);
@@ -1054,11 +1145,10 @@ test("16b asking which codes there are: the server lists the running ones and sa
   assert.match(listed, /bấm “Chốt đơn”, rồi nhắn “mã” kèm mã, ví dụ “mã BOT5K”/);
 
   // At the name step the question is answered, never stored as the recipient's name.
-  await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
-  await say(waId, { id: BUTTON.pickup, title: "Nhận tại quán" });
+  await chooseMethod(waId, BUTTON.pickup);
   const asked = await say(waId, "có mã giảm giá không");
   assert.match(flat(asked), /- BOT5K .*Muốn dùng, bạn nhắn “mã” kèm mã ngay tại đây, ví dụ “mã BOT5K”\. Tên người nhận: Khách Test/);
-  const review = await say(waId, { id: BUTTON.profileName, title: "Dùng tên này" });
+  const review = await choose(waId, asked, BUTTON.profileName);
   assert.match(flat(review), /Người nhận: Khách Test/);
   assert.match(flat(review), /Có mã giảm giá\? Nhắn “mã” kèm mã của bạn, hoặc “xem mã” để xem mã đang chạy\./);
   assert.doesNotMatch(flat(review), /GIAM20/, "no code that may not exist");

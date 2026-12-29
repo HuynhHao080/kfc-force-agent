@@ -90,8 +90,8 @@ export type ButtonAction =
   | { kind: "skip"; id: string }
   | { kind: "checkout" }
   | { kind: "cancelCheckout"; token?: string }
-  | { kind: "fulfillment"; value: "pickup" | "delivery" }
-  | { kind: "profileName" }
+  | { kind: "fulfillment"; value: "pickup" | "delivery"; token?: string }
+  | { kind: "profileName"; token?: string }
   | { kind: "order"; token: string };
 
 export function parseButton(replyId: string | undefined): ButtonAction | null {
@@ -145,9 +145,15 @@ export function parseButton(replyId: string | undefined): ButtonAction | null {
     const token = replyId.slice(BUTTON.cancelCheckout.length + 1);
     return UUID.test(token) ? { kind: "cancelCheckout", token } : null;
   }
-  if (replyId === BUTTON.pickup) return { kind: "fulfillment", value: "pickup" };
-  if (replyId === BUTTON.delivery) return { kind: "fulfillment", value: "delivery" };
-  if (replyId === BUTTON.profileName) return { kind: "profileName" };
+  if (kind === "fulfillment" || kind === "name") {
+    const [choice, token, extra] = value.split(":");
+    // Nút gửi trước khi nâng cấp chỉ dùng để nhắc khách quay lại bước hiện tại.
+    if (extra !== undefined || (token !== undefined && !UUID.test(token))) return null;
+    if (kind === "fulfillment" && (choice === "pickup" || choice === "delivery"))
+      return { kind, value: choice, token };
+    if (kind === "name" && choice === "profile") return { kind: "profileName", token };
+    return null;
+  }
   if (kind === "channel" && (value === "stop" || value === "human" || value === "continue")) return { kind: "channel", choice: value };
   return null;
 }
