@@ -178,14 +178,16 @@ async function nextStep(ctx: FlowContext, draft: CheckoutDraft, note?: string): 
   if (decision.kind === "store" && decision.note) prefix += decision.note + "\n";
   draft = { ...draft, storeId: store?.id };
   if (saved) {
+    // Khách có thể lưu từ một đơn khác trong khi câu hỏi này còn trên màn hình.
+    const contactOffer = { token: randomUUID(), revision: saved.revision ?? saved.savedAt };
     const address = fulfillment === "delivery" ? saved.address : undefined;
     const place = store ? `\n${fulfillment === "delivery" ? "Quán giao" : "Nhận tại"}: ${store.name}` : "";
     return {
-      patch: { checkout: { ...draft, step: "contact", review: undefined } },
+      patch: { checkout: { ...draft, step: "contact", contactOffer, review: undefined } },
       replies: [ask(`${prefix}Dùng lại thông tin nhận hàng đã lưu?\n${saved.customerName} · ${saved.phone}${address ? `\n${address}` : ""}${place}`, [
-        { id: BUTTON.savedContact("use"), title: "Dùng thông tin này" },
-        { id: BUTTON.savedContact("new"), title: "Nhập thông tin khác" },
-        { id: BUTTON.savedContact("forget"), title: "Xóa thông tin đã lưu" },
+        { id: BUTTON.savedContact("use", contactOffer.token), title: "Dùng thông tin này" },
+        { id: BUTTON.savedContact("new", contactOffer.token), title: "Nhập thông tin khác" },
+        { id: BUTTON.savedContact("forget", contactOffer.token), title: "Xóa thông tin đã lưu" },
       ])],
     };
   }
@@ -262,18 +264,29 @@ export async function saveContact(ctx: FlowContext, orderId: string): Promise<Fl
   const storeId = contact.storeId ?? (samePerson ? saved?.storeId : undefined);
   const savedAt = (ctx.now ?? (() => new Date()))().toISOString();
   return {
-    patch: { savedContact: { customerName: contact.customerName, phone: contact.phone, ...(address ? { address } : {}), ...(storeId ? { storeId } : {}), savedAt } },
+    patch: { savedContact: { customerName: contact.customerName, phone: contact.phone, ...(address ? { address } : {}), ...(storeId ? { storeId } : {}), savedAt, revision: randomUUID() } },
     replies: [text(`Đã lưu thông tin nhận hàng của đơn ${orderCode(orderId)}. Lần sau bạn bấm “Dùng thông tin này” khi chốt đơn; ở bước đó cũng có nút xóa.`)],
   };
 }
 
-/** Khách trả lời câu hỏi về thông tin nhận hàng đã lưu. */
-export async function chooseSavedContact(ctx: FlowContext, choice: SavedContactChoice): Promise<FlowResult> {
-  const draft = activeCheckout(ctx.state, ctx.now?.());
-  if (!draft) return restart();
+export function staleContactChoice(state: ConversationState, now: Date): FlowResult {
+  if (!activeCheckout(state, now)) return { replies: [withCheckoutButton("Lần chốt đơn này đã kết thúc hoặc hết hạn.", state.channel)] };
+  return { replies: [{
+    kind: "buttons",
+    text: "Nút này đã cũ. Mình chưa thay đổi thông tin nhận hàng. Bạn xem lại bước hiện tại nhé.",
+    buttons: [{ id: BUTTON.checkout, title: "Tiếp tục chốt đơn" }],
+  }] };
+}
+
+/** Chỉ dùng, bỏ qua hoặc xoá đúng thông tin đã hiện ở câu hỏi của bản nháp này. */
+export async function chooseSavedContact(ctx: FlowContext, choice: SavedContactChoice, token?: string): Promise<FlowResult> {
+  const now = ctx.now?.() ?? new Date();
+  const draft = activeCheckout(ctx.state, now);
   const saved = ctx.state.savedContact;
-  if (draft.step !== "contact" || !saved) return advance(ctx, draft);
-  const next: CheckoutDraft = { ...draft, contactAsked: true };
+  if (draft?.step !== "contact" || !saved || !token || draft.contactOffer?.token !== token ||
+      draft.contactOffer.revision !== (saved.revision ?? saved.savedAt))
+    return staleContactChoice(ctx.state, now);
+  const next: CheckoutDraft = { ...draft, contactAsked: true, contactOffer: undefined };
   if (choice === "use")
     return advance(ctx, { ...next, customerName: saved.customerName, phone: saved.phone, ...(draft.fulfillment === "delivery" && saved.address ? { address: saved.address } : {}) });
   // Quán đang dùng là quán đã lưu thì hỏi lại cả quán; quán khách vừa tự chọn cho đơn này thì giữ.

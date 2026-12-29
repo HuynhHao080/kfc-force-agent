@@ -258,6 +258,140 @@ test("12 delivery details are saved only on the button, reused, and removable", 
   assert.match(vy.last().text, /Tên người nhận/, "checkout goes on without the saved details");
 });
 
+const contactLabels = ["Dùng thông tin này", "Nhập thông tin khác", "Xóa thông tin đã lưu"];
+async function contactPrompt(vy) {
+  await vy.tap("Chốt đơn");
+  await vy.tap("Nhận tại quán");
+  assert.equal((await vy.state()).checkout.step, "contact");
+  return contactLabels.map((label) => vy.press(vy.find(label)));
+}
+
+test("12.1 saved contact choices cannot follow a customer into a new checkout", async () => {
+  const id = 700000253, vy = customer(id);
+  await addPepsi(vy);
+  await orderWithSharedPhone(vy, id);
+  await vy.tap("Lưu cho lần sau");
+  await addPepsi(vy);
+  const old = await contactPrompt(vy);
+  await vy.say("Huỷ chốt đơn");
+  const fresh = await contactPrompt(vy);
+  const before = await vy.state();
+  for (const action of old) {
+    await vy.post([action]);
+    const after = await vy.state();
+    assert.deepEqual(after.savedContact, before.savedContact);
+    assert.deepEqual(after.checkout, before.checkout);
+    assert.deepEqual(after.agentUsage, before.agentUsage);
+  }
+  for (const [i, action] of fresh.entries()) {
+    const data = action.callback_query.data;
+    assert.notEqual(data, old[i].callback_query.data);
+    assert.match(data, /^contact:(use|new|forget):[0-9a-f-]{36}$/);
+    assert.ok(Buffer.byteLength(data) <= 64);
+    assert.ok(!data.includes(before.savedContact.phone) && !data.includes(before.savedContact.customerName));
+  }
+  assert.deepEqual(await vy.cart(), ["1 × Pepsi (Lon)"]);
+  const other = customer(700000257);
+  await addPepsi(other);
+  await orderWithSharedPhone(other, 700000257);
+  await other.tap("Lưu cho lần sau");
+  await addPepsi(other);
+  const [, , otherForget] = await contactPrompt(other);
+  const foreign = vy.press({ entry: vy.last(), button: { callback_data: otherForget.callback_query.data } });
+  await vy.post([foreign]);
+  assert.deepEqual((await vy.state()).savedContact, before.savedContact);
+  assert.deepEqual((await vy.state()).checkout, before.checkout);
+  await vy.post([fresh[2]]);
+  assert.equal((await vy.state()).savedContact, undefined);
+  assert.equal((await vy.state()).checkout.step, "name");
+  assert.equal((await vy.orders()).length, 1);
+  const saved = (await other.state()).savedContact;
+  const expired = { ...(await other.state()).checkout, startedAt: new Date(Date.now() - 31 * 60_000).toISOString() };
+  await services.channelStateService.update("telegram", other.userId, () => ({ checkout: expired }));
+  await other.post([otherForget]);
+  assert.deepEqual((await other.state()).savedContact, saved);
+  assert.ok(other.find("Chốt đơn"));
+});
+
+test("12.2 an offer from another order can replace the saved details while the question is open", async () => {
+  const vy = customer(700000254);
+  async function offer(name, phone) {
+    await addPepsi(vy);
+    await vy.tap("Chốt đơn");
+    await vy.tap("Nhận tại quán");
+    await vy.say(name);
+    await vy.say(phone);
+    await vy.tap("Đặt đơn");
+    return vy.press(vy.find("Lưu cho lần sau"));
+  }
+  const a = await offer("Minh Anh", "0900000253");
+  const b = await offer("Minh Trang", "0900000254");
+  await vy.post([a]);
+  await addPepsi(vy);
+  const old = await contactPrompt(vy);
+  await vy.post([b]);
+  const before = await vy.state();
+  assert.equal(before.savedContact.customerName, "Minh Trang");
+  for (const action of old) {
+    await vy.post([action]);
+    const after = await vy.state();
+    assert.deepEqual(after.checkout, before.checkout);
+    assert.deepEqual(after.savedContact, before.savedContact);
+  }
+  await vy.tap("Tiếp tục chốt đơn");
+  const prompt = vy.find("Dùng thông tin này");
+  assert.match(prompt.entry.text, /Minh Trang/);
+  await vy.post([vy.press(prompt)]);
+  const current = await vy.state();
+  assert.equal(current.checkout.step, "review");
+  assert.equal(current.checkout.customerName, before.savedContact.customerName);
+  assert.equal(current.checkout.phone, before.savedContact.phone);
+  assert.equal((await vy.orders()).length, 2);
+});
+
+test("12.3 legacy contact choices cannot change saved data, even if an old draft has no token", async () => {
+  const vy = customer(700000255);
+  await addPepsi(vy);
+  const startedAt = new Date().toISOString();
+  const savedContact = { customerName: "Minh Anh", phone: "0900000255", savedAt: startedAt };
+  const checkout = { step: "contact", fulfillment: "pickup", startedAt };
+  await services.channelStateService.update("telegram", vy.userId, () => ({ savedContact, checkout }));
+  for (const id of ["contact:forget:bad", "contact:forget", "contact:use", "contact:new"]) {
+    await vy.post([vy.press({ entry: vy.last(), button: { callback_data: id } })]);
+    const state = await vy.state();
+    assert.deepEqual(state.savedContact, savedContact);
+    assert.deepEqual(state.checkout, checkout);
+  }
+  await vy.tap("Tiếp tục chốt đơn");
+  await vy.tap("Nhập thông tin khác");
+  const after = await vy.state();
+  assert.equal(after.checkout.step, "name");
+  assert.equal(after.checkout.startedAt, startedAt);
+  assert.deepEqual(after.savedContact, savedContact);
+});
+
+test("12.4 a concurrent update before the write prevents deletion and a false success receipt", async (t) => {
+  const id = 700000256, vy = customer(id);
+  await addPepsi(vy);
+  await orderWithSharedPhone(vy, id);
+  await vy.tap("Lưu cho lần sau");
+  await addPepsi(vy);
+  const [, , forget] = await contactPrompt(vy);
+  const before = await vy.state();
+  const savedContact = { customerName: "Minh Trang", phone: "0900000256", savedAt: new Date().toISOString() };
+  const service = services.channelStateService, update = service.update.bind(service);
+  t.mock.method(service, "update", async (channel, customerId, change) => {
+    await update(channel, customerId, () => ({ savedContact }));
+    return update(channel, customerId, change);
+  }, { times: 1 });
+  await vy.post([forget]);
+  const after = await vy.state();
+  assert.deepEqual(after.savedContact, savedContact);
+  assert.deepEqual(after.checkout, before.checkout);
+  assert.doesNotMatch(vy.last().text, /Đã xóa/);
+  assert.ok(vy.find("Tiếp tục chốt đơn"));
+});
+
 test("12b each offer saves the details of its own order, never those of a newer one", async () => {
   const id = 700000025, vy = customer(id);
   await addPepsi(vy);

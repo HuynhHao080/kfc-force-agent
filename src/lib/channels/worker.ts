@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ChannelStateService } from "./state-service";
-import { editCheckoutReview } from "./checkout-flow";
+import { activeCheckout, editCheckoutReview, staleContactChoice } from "./checkout-flow";
 import type { ConversationState, InboundMessage, OutboundMessage } from "./types";
 import type { ChannelCommercePort } from "./commerce";
 import type { TranscriptPort } from "./transcript";
@@ -254,6 +254,7 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
               : message.kind === "contact" ? "[Khách bấm nút chia sẻ số điện thoại]"
               : message.kind === "location" ? `[Khách gửi vị trí${state.checkout?.step === "store" ? " để chọn quán" : ""}]`
               : message.replyId?.startsWith(BUTTON.cancelCheckout) ? `[Khách bấm nút: ${CANCEL_CHECKOUT_BUTTON.title}]`
+              : message.replyId?.startsWith("contact:") ? "[Khách bấm nút thông tin nhận hàng]"
               : `[Khách bấm nút: ${message.text ?? message.replyId}]`);
           const content = [text, ...pressed].filter(Boolean).join("\n");
           if (content) await deps.transcript?.append(userId, { role: "user", content });
@@ -384,10 +385,11 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
         let outcome: TurnOutcome = "ignored";
         const context = (): FlowContext => ({ userId, state, commerce: deps.commerce, ...(deps.now ? { now: deps.now } : {}) });
         const apply = async (flow: FlowResult | ((current: ConversationState) => FlowResult)) => {
-          let result = typeof flow === "function" ? flow(state) : bindCheckoutCancel(state, flow);
+          const resolve = (current: ConversationState) => bindCheckoutCancel(current, typeof flow === "function" ? flow(current) : flow);
+          let result = resolve(state);
           if (result.patch) await change((current) => {
-            // Khi CAS thử lại, kiểm nút huỷ trên bản nháp mới nhất trước khi xoá.
-            if (typeof flow === "function") result = flow(current);
+            // Khi CAS thử lại, kiểm nút trên trạng thái mới nhất trước khi ghi.
+            if (typeof flow === "function") result = resolve(current);
             return result.patch ?? {};
           });
           if (result.event) await event(result.event.type, result.event.detail);
@@ -467,8 +469,13 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
               outcome = "replied";
             } else if (action.kind === "checkout") await apply(await startCheckout(context()));
             else if (action.kind === "cancelCheckout") await apply((current) => cancelCheckoutFromButton(current, action.token, now()));
-            else if (action.kind === "savedContact") await apply(await chooseSavedContact(context(), action.choice));
-            else if (action.kind === "saveContact") await apply(await saveContact(context(), action.orderId));
+            else if (action.kind === "savedContact") {
+              // Trong lúc tính lại giá có thể đã đổi bản nháp hoặc người nhận.
+              const revision = state.revision;
+              const result = await chooseSavedContact(context(), action.choice, action.token);
+              await apply((current) => current.revision === revision && activeCheckout(current, now())
+                ? result : staleContactChoice(current, now()));
+            } else if (action.kind === "saveContact") await apply(await saveContact(context(), action.orderId));
             else if (action.kind === "fulfillment") await apply(await chooseFulfillment(context(), action.value));
             else if (action.kind === "store") await apply(await chooseStore(context(), action.id));
             else if (action.kind === "storeAreas") await apply(await browseStores(context(), action.page));

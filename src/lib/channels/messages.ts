@@ -52,7 +52,7 @@ export const BUTTON = {
   /** "Chọn món khác" trên thẻ món: bỏ đúng đề xuất của thẻ đó rồi mở lại thực đơn. */
   other: (id: string) => `other:${id}`,
   /** Thông tin nhận hàng khách cho lưu (Telegram, checkout-flow.ts). */
-  savedContact: (choice: SavedContactChoice) => `contact:${choice}`,
+  savedContact: (choice: SavedContactChoice, token: string) => `contact:${choice}:${token}`,
   /** "Lưu cho lần sau": mang mã của đơn trong lời mời, để nút cũ không lưu nhầm thông tin của đơn đặt sau đó. */
   saveContact: (orderId: string) => `contact:save:${orderId}`,
   /** Chọn quán khi chốt đơn (Telegram, store-step.ts). */
@@ -77,7 +77,7 @@ export const isBrowseAction = (action: ButtonAction): action is BrowseAction => 
 
 export type ButtonAction =
   | BrowseAction
-  | { kind: "savedContact"; choice: SavedContactChoice }
+  | { kind: "savedContact"; choice: SavedContactChoice; token?: string }
   | { kind: "saveContact"; orderId: string }
   | { kind: "store"; id: string }
   | { kind: "storeAreas"; page: number }
@@ -118,8 +118,11 @@ export function parseButton(replyId: string | undefined): ButtonAction | null {
   if (kind === "contact") {
     const orderId = value.startsWith("save:") ? value.slice("save:".length) : "";
     if (RECORD_ID.test(orderId)) return { kind: "saveContact", orderId };
-    const choice = SAVED_CONTACT_CHOICES.find((candidate) => candidate === value);
-    return choice ? { kind: "savedContact", choice } : null;
+    const [selection, token, extra] = value.split(":");
+    const choice = SAVED_CONTACT_CHOICES.find((candidate) => candidate === selection);
+    if (!choice || extra !== undefined) return null;
+    if (token === undefined) return { kind: "savedContact", choice }; // Nút cũ chỉ được mời xem lại.
+    return UUID.test(token) ? { kind: "savedContact", choice, token } : null;
   }
   if (kind === "store" && UUID.test(value)) return { kind: "store", id: value };
   if (kind === "store-areas" && PAGE.test(value)) return { kind: "storeAreas", page: Number(value) };
