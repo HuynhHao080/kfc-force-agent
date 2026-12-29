@@ -10,7 +10,7 @@ import { activeStores, areaKey, areaList, askStore, asksToShareLocation, BY_AREA
 import { vietnamPhoneFromWaId } from "./whatsapp/identity";
 import type { ReviewChoice, SavedContactChoice } from "./messages";
 import { normalizeVietnamese } from "@/lib/menu-search";
-import { asksAboutPromotions, promotionCodeMention, removePromotionMention } from "@/lib/promotions/promotion-mention";
+import { asksAboutPromotions, parsePromotionRemoval, promotionCodeMention } from "@/lib/promotions/promotion-mention";
 import { promotionListText } from "@/lib/promotions/promotion-list";
 import { asksAboutStores, storeAnswer } from "@/lib/store-question";
 
@@ -421,10 +421,13 @@ export async function checkoutText(ctx: FlowContext, value: string): Promise<Flo
   }
   if (!draft) return null;
   // “Không dùng mã nữa” cũng đủ dài để được nhận làm địa chỉ. Xử lý trước khi đọc thông tin nhận hàng.
-  if (removePromotionMention(value))
-    return draft.promotionCode
-      ? advance(ctx, { ...draft, promotionCode: undefined, review: undefined }, "Đã bỏ mã giảm giá.")
-      : advance(ctx, draft, "Đơn này chưa áp mã giảm giá nào.");
+  const removal = parsePromotionRemoval(value);
+  if (removal) {
+    if (!draft.promotionCode) return advance(ctx, draft, "Đơn này chưa áp mã giảm giá nào.");
+    if (removal.code && removal.code !== draft.promotionCode)
+      return advance(ctx, draft, `Mã bạn muốn bỏ không có trong đơn. Mình vẫn giữ mã ${draft.promotionCode}.`);
+    return advance(ctx, { ...draft, promotionCode: undefined, review: undefined }, "Đã bỏ mã giảm giá.");
+  }
   // "mã KFC20" khi đang được hỏi tên/số điện thoại/địa chỉ là mã giảm giá, không phải câu trả lời cho bước đó.
   const earlyCode = draft.step !== "review" ? promotionCodeMention(value) : null;
   if (earlyCode) return advance(ctx, { ...draft, promotionCode: earlyCode }, `Mình ghi nhận mã ${earlyCode}, sẽ kiểm ở bước xem lại đơn.`);

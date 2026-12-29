@@ -754,12 +754,24 @@ test("16 promotion codes (B4): checked by the server at the review, shown in the
   const review = await say(other, { id: BUTTON.profileName, title: "Dùng tên này" });
   assert.match(flat(review), /Người nhận: Khách Test/);
   assert.match(flat(review), new RegExp(`Mã KFC20 \\(Giảm 10%\\): -${vnd(newDiscount)}`));
+  const wrongCode = await say(other, "bỏ mã KFC30");
+  assert.match(flat(wrongCode), /vẫn giữ mã KFC20/);
+  assert.match(flat(wrongCode), new RegExp(`Tổng: ${vnd(item.price - newDiscount)}`));
+  assert.equal(button(wrongCode, "order:").id, button(review, "order:").id);
+  const named = await say(other, "bỏ mã kfc20 giúp mình");
+  assert.match(flat(named), /Đã bỏ mã giảm giá/);
+  assert.match(flat(named), new RegExp(`Tổng: ${vnd(item.price)}`));
+  assert.notEqual(button(named, "order:").id, button(review, "order:").id);
+  assert.match(textOf(await say(other, button(review, "order:"))), /bản xem lại cũ/);
+  assert.equal((await services.orderService.getUserOrders(userOf(other))).length, 0);
+  const reapplied = await say(other, "mã KFC20");
+  assert.match(flat(reapplied), /Đã áp mã KFC20/);
   const removed = await say(other, "bỏ mã");
   assert.match(flat(removed), /Đã bỏ mã giảm giá\./);
   assert.match(flat(removed), new RegExp(`Tổng: ${vnd(item.price)}`));
   assert.doesNotMatch(flat(removed), /Mã KFC20 \(/);
   const current = button(removed, "order:");
-  const stale = button(review, "order:");
+  const stale = button(reapplied, "order:");
   assert.notEqual(current.id, stale.id);
   assert.match(textOf(await say(other, stale)), /bản xem lại cũ/);
   assert.equal((await services.orderService.getUserOrders(userOf(other))).length, 0);
@@ -772,6 +784,20 @@ test("16 promotion codes (B4): checked by the server at the review, shown in the
   assert.equal(orders[0].promotion, undefined);
 });
 
+test("16a removal commands preserve code boundaries and exclude names, addresses and mixed requests", () => {
+  const { parsePromotionRemoval } = require("../src/lib/promotions/promotion-mention.ts");
+  for (const command of ["bỏ mã", "không dùng mã nữa nhé", "bỏ mã giảm giá giúp mình", "thoi khong dung ma khuyen mai nua"])
+    assert.deepEqual(parsePromotionRemoval(command), {}, command);
+  for (const [command, code] of [["xóa mã:check20!", "CHECK20"], ["hủy voucher summer", "SUMMER"],
+    ["bỏ mã NHE", "NHE"], ["hủy mã NHA đi nhé", "NHA"], ["bỏ mã NUA", "NUA"],
+    ["bỏ mã CHECK20, giúp mình nhé!", "CHECK20"], ["bỏ mã CHECK20 được không?", "CHECK20"],
+    ["bỏ mã giup_minh", "GIUP_MINH"], ["bo ma giam gia check-20 nhe", "CHECK-20"]])
+    assert.deepEqual(parsePromotionRemoval(command), { code }, command);
+  for (const other of ["Trần Văn Mã", "12 Đường Mã Mây", "mã CHECK20", "đừng bỏ mã CHECK20", "bỏ mã CHECK20 rồi thêm Pepsi",
+    "bỏ mã CHECK20 hay CHECK30", "bỏ mã CHECK20 không?", "bỏ mã CHECK20/30", "bỏ mã đơn hàng"])
+    assert.equal(parsePromotionRemoval(other), null, other);
+});
+
 test("16a removing a promo before WhatsApp review never fills in the name or address", async () => {
   const waId = "84900000244";
   await cartWithPepsi(waId);
@@ -782,6 +808,10 @@ test("16a removing a promo before WhatsApp review never fills in the name or add
   assert.match(textOf(name), /Đã bỏ mã giảm giá/);
   assert.match(textOf(name), /Tên người nhận/);
   assert.equal(button(name, "order:"), undefined);
+  await say(waId, "mã CHECK20");
+  const named = await say(waId, "bỏ mã CHECK20");
+  assert.match(textOf(named), /Đã bỏ mã giảm giá/);
+  assert.match(textOf(named), /Tên người nhận/);
   await say(waId, "Trần Văn Mã");
   await say(waId, "mã TEST20");
   const address = await say(waId, "không dùng mã nữa");
@@ -791,6 +821,18 @@ test("16a removing a promo before WhatsApp review never fills in the name or add
   const repeated = await say(waId, "bo ma giam gia");
   assert.match(textOf(repeated), /chưa áp mã giảm giá/);
   assert.match(textOf(repeated), /địa chỉ giao hàng/);
+  await say(waId, "mã CHECK20");
+  for (const command of ["bỏ mã CHECK_20", "bỏ mã NHE"]) {
+    const mismatch = await say(waId, command);
+    assert.match(textOf(mismatch), /vẫn giữ mã CHECK20/);
+    assert.match(textOf(mismatch), /địa chỉ giao hàng/);
+  }
+  const cleared = await say(waId, "bỏ mã CHECK20, giúp mình nhé");
+  assert.match(textOf(cleared), /Đã bỏ mã giảm giá/);
+  assert.match(textOf(cleared), /địa chỉ giao hàng/);
+  const again = await say(waId, "bỏ mã CHECK20");
+  assert.match(textOf(again), /chưa áp mã giảm giá/);
+  assert.match(textOf(again), /địa chỉ giao hàng/);
   const review = await say(waId, "12 Đường Thử Nghiệm");
   assert.match(textOf(review), /Người nhận: Trần Văn Mã · 0900000244/);
   assert.match(textOf(review), /Giao tới: 12 Đường Thử Nghiệm/);

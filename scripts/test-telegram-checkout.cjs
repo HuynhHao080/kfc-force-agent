@@ -149,10 +149,13 @@ test("B4: removing a promo keeps the Telegram checkout on the missing contact fi
     assert.equal((await services.channelStateService.get("telegram", userOf(chat))).checkout.promotionCode, undefined);
   };
   await removeAt("bỏ mã", /Tên người nhận/);
+  await removeAt("bỏ mã TEST20", /Tên người nhận/);
   await send("Minh Anh");
   await removeAt("hủy voucher", /số điện thoại/);
+  await removeAt("hủy voucher test20 nhé!", /số điện thoại/);
   await send("0900000244");
   await removeAt("không dùng mã nữa", /địa chỉ giao hàng/);
+  await removeAt("không dùng mã giảm giá TEST20 nữa nhé", /địa chỉ giao hàng/);
   const review = await send("12 Đường Thử Nghiệm");
   assert.match(textOf(review), /Người nhận: Minh Anh · 0900000244/);
   assert.match(textOf(review), /Giao tới: 12 Đường Thử Nghiệm/);
@@ -160,6 +163,43 @@ test("B4: removing a promo keeps the Telegram checkout on the missing contact fi
   assert.ok(button(review, "order:"));
   assert.equal((await cartOf(chat))[0].quantity, 1);
   assert.equal((await services.orderService.getUserOrders(userOf(chat))).length, 0);
+});
+
+test("B4: Telegram only removes the named code and retires the discounted order button", async () => {
+  const chat = 555000247;
+  const send = (message) => deliver(textUpdate(chat, message));
+  const press = (action) => deliver(tap(chat, action.callback_data, action.text));
+  const draft = async () => (await services.channelStateService.get("telegram", userOf(chat))).checkout;
+  await services.promotionService.save({
+    code: "CHECK-20", title: "Giảm 20%", discountType: "percent", value: 20, minimumSubtotal: 0, maxDiscount: 50000,
+    isActive: true, startsAt: new Date(Date.now() - 3600000).toISOString(), endsAt: new Date(Date.now() + 86400000).toISOString(),
+  });
+  await press(button(await send("Thêm 1 Pepsi"), "confirm:"));
+  await deliver(tap(chat, BUTTON.checkout, "Chốt đơn"));
+  await deliver(tap(chat, BUTTON.pickup, "Nhận tại quán"));
+  await send("mã CHECK-20");
+  const other = await send("bỏ mã CHECK20");
+  assert.match(textOf(other), /vẫn giữ mã CHECK-20/);
+  assert.match(textOf(other), /Tên người nhận/);
+  assert.equal((await draft()).customerName, undefined);
+  await send("Minh Anh");
+  const discounted = button(await send("0900000247"), "order:");
+  const previous = (await draft()).review;
+  assert.ok(previous.promotionRevision);
+  const removed = await send("bỏ mã check-20");
+  assert.match(textOf(removed), /Đã bỏ mã giảm giá/);
+  const current = button(removed, "order:");
+  assert.notEqual(current.callback_data, discounted.callback_data);
+  const review = (await draft()).review;
+  assert.ok(review.expectedTotal > previous.expectedTotal);
+  assert.equal(review.promotionRevision, undefined);
+  assert.match(textOf(await press(discounted)), /bản xem lại cũ/);
+  assert.equal((await services.orderService.getUserOrders(userOf(chat))).length, 0);
+  await press(current);
+  const orders = await services.orderService.getUserOrders(userOf(chat));
+  assert.equal(orders.length, 1);
+  assert.equal(orders[0].discount, 0);
+  assert.equal(orders[0].total, review.expectedTotal);
 });
 
 // ---- docs/compliance.md 6.1b: the rules shared with WhatsApp, on Telegram, through the real webhook, worker and services ----
