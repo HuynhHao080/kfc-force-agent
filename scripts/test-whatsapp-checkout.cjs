@@ -315,6 +315,83 @@ test("07 cancel and empty cart: cancelling keeps the cart; checkout needs items;
   assert.match(textOf(unknown), /không còn dùng được/);
 });
 
+test("cancel intent: polite WhatsApp cancellation ends only the draft, never fills contact fields", async () => {
+  const waId = "84900000249";
+  await cartWithPepsi(waId);
+  for (const [step, command] of [["name", "Hủy chốt đơn giúp mình"], ["address", "cho minh huy chot don nhe"]]) {
+    await say(waId, { id: BUTTON.checkout });
+    await say(waId, { id: BUTTON.delivery });
+    if (step === "address") await say(waId, { id: BUTTON.profileName });
+    const response = await say(waId, command);
+    assert.match(textOf(response), /Đã huỷ bước chốt đơn/);
+    assert.equal(button(response, "order:"), undefined);
+    assert.equal((await services.channelStateService.get("whatsapp", userOf(waId))).checkout ?? null, null);
+    assert.equal((await cartOf(waId))[0].quantity, 1);
+    assert.equal((await services.orderService.getUserOrders(userOf(waId))).length, 0);
+  }
+});
+
+test("cancel intent: an existing order needs its own code and confirmation during WhatsApp checkout", async () => {
+  const waId = "84900000250";
+  const place = async (id) => {
+    await cartWithPepsi(id);
+    await say(id, { id: BUTTON.checkout });
+    await say(id, { id: BUTTON.pickup });
+    const review = await say(id, { id: BUTTON.profileName });
+    await say(id, button(review, "order:"));
+    const [order] = await services.orderService.getUserOrders(userOf(id));
+    return order.id.slice(-8).toUpperCase();
+  };
+  const code = await place(waId);
+  const foreign = await place("84900000251");
+  const orders = () => services.orderService.getUserOrders(userOf(waId));
+  const draft = async () => (await services.channelStateService.get("whatsapp", userOf(waId))).checkout;
+  for (const message of ["hủy đơn #123", `huỷ đơn #${code} hay #${foreign}`]) {
+    const rejected = await say(waId, message);
+    assert.match(textOf(rejected), /đúng một mã đơn/);
+    assert.equal(button(rejected, "confirm:"), undefined);
+  }
+  await cartWithPepsi(waId);
+  await say(waId, { id: BUTTON.checkout });
+  await say(waId, { id: BUTTON.delivery });
+  await say(waId, "Huỷ chốt đơn giúp mình");
+  assert.equal(await draft() ?? null, null);
+  assert.equal((await orders())[0].status, "CONFIRMED");
+  assert.equal((await cartOf(waId))[0].quantity, 1);
+  await say(waId, { id: BUTTON.checkout });
+  await say(waId, { id: BUTTON.delivery });
+  const name = await draft();
+  assert.equal(name.step, "name");
+  const ambiguous = await say(waId, "hủy đơn giúp mình");
+  assert.match(textOf(ambiguous), /đơn đã đặt/);
+  assert.equal(button(ambiguous, "confirm:"), undefined);
+  assert.deepEqual(await draft(), name);
+  await say(waId, { id: BUTTON.profileName });
+  const address = await draft();
+  assert.equal(address.step, "address");
+  for (const message of [`hủy đơn ${foreign}`, `hủy đơn #${foreign}`, `hủy đơn #${foreign} hay #${code}`, `hủy đơn #${code} hay #123`, `đừng hủy đơn #${code}`]) {
+    const result = await say(waId, message);
+    assert.equal(button(result, "confirm:"), undefined, message);
+    assert.equal(button(result, "order:"), undefined, message);
+    assert.deepEqual(await draft(), address);
+  }
+  const asked = await say(waId, `hủy đơn #${code}`);
+  assert.ok(textOf(asked).includes("#" + code));
+  const confirm = button(asked, "confirm:");
+  assert.ok(confirm);
+  assert.equal((await orders())[0].status, "CONFIRMED");
+  assert.deepEqual(await draft(), address);
+  const done = await say(waId, confirm);
+  assert.match(textOf(done), /Đã huỷ đơn/);
+  assert.equal((await orders())[0].status, "CANCELLED");
+  assert.equal((await services.orderService.getUserOrders(userOf("84900000251")))[0].status, "CONFIRMED");
+  assert.deepEqual(await draft(), address);
+  assert.equal((await cartOf(waId))[0].quantity, 1);
+  const review = await say(waId, "12 Đường Thử Nghiệm");
+  assert.match(textOf(review), /Giao tới: 12 Đường Thử Nghiệm/);
+  assert.ok(button(review, "order:"));
+});
+
 test("08 invalid quantities (0, negative, decimal) never reach the cart through WhatsApp", async () => {
   const waId = "84900000109";
   for (const message of ["Thêm 0 Pepsi", "Thêm -1 Pepsi", "Thêm 1.5 Pepsi", "Thêm 1,5 Pepsi"]) {

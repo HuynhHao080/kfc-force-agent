@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { checkoutCancelIntent } from "@/lib/agent/order-cancel-request";
 import { DomainError } from "@/lib/domain-error";
 import { accepts, type GeoPoint } from "@/lib/store-distance";
 import { buttonGrid } from "./button-grid";
@@ -398,9 +399,17 @@ async function storesOutsideCheckout(ctx: FlowContext, answer: string): Promise<
  */
 export async function checkoutText(ctx: FlowContext, value: string): Promise<FlowResult | null> {
   const draft = activeCheckout(ctx.state, ctx.now?.());
-  // Gõ "huỷ chốt đơn" (hoặc bấm phím này trên bàn phím chia sẻ số) có tác dụng như nút, không thành tên người nhận.
-  if (normalizeVietnamese(value) === normalizeVietnamese(CANCEL_CHECKOUT_BUTTON.title) && (draft || ctx.state.channel === "telegram"))
+  const cancel = checkoutCancelIntent(value);
+  if (cancel === "draft" && (draft || ctx.state.channel === "telegram"))
     return cancelCheckout(ctx.state.channel, true);
+  // Đơn đã đặt phải đi qua kiểm tra chủ đơn và nút xác nhận của agent.
+  if (draft && cancel === "placed") return null;
+  if (draft && cancel === "clarify")
+    return { replies: [ask(
+      "Bạn muốn dừng chốt đơn này hay huỷ một đơn đã đặt? Mình chưa huỷ gì cả. " +
+      "Để huỷ đơn đã đặt, nhắn “huỷ đơn” kèm mã trên phiếu. Để dừng đơn đang nhập và giữ giỏ, bấm “Huỷ chốt đơn”.",
+      [{ id: BUTTON.checkout, title: "Tiếp tục chốt đơn" }],
+    )] };
   // Phím "Chọn theo khu vực" nằm trên bàn phím của Telegram nên tới đây dưới dạng chữ.
   if (normalizeVietnamese(value) === normalizeVietnamese(BY_AREA.title) && (await activeStores(ctx)).length)
     return draft ? browseStores(ctx, 0) : { patch: { checkout: null }, replies: [closeLocationKeyboard("Phiên chốt đơn đã hết hạn."), withCheckoutButton("Bấm “Chốt đơn” để bắt đầu lại nhé.", ctx.state.channel)] };

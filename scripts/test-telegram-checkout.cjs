@@ -73,6 +73,51 @@ const button = (out, prefix) => buttonsOf(out).find((entry) => entry.callback_da
 const userOf = (chatId) => telegramUserId(String(chatId), process.env.CHANNEL_ID_SECRET);
 const cartOf = async (chatId) => (await services.cartService.getCartView(userOf(chatId)))?.items ?? [];
 
+test("cancel intent: Telegram distinguishes the draft from a placed order at each contact step", async () => {
+  const chat = 555000249;
+  const send = (value) => deliver(textUpdate(chat, value));
+  const press = (id, title) => deliver(tap(chat, id, title));
+  const state = () => services.channelStateService.get("telegram", userOf(chat));
+  const confirm = button(await send("Thêm 1 Pepsi"), "confirm:");
+  await press(confirm.callback_data, confirm.text);
+  await press(BUTTON.checkout, "Chốt đơn");
+  await press(BUTTON.delivery, "Giao hàng");
+  const clarify = async (message, step) => {
+    const before = await state();
+    assert.equal(before.checkout.step, step);
+    const reply = await send(message);
+    assert.match(textOf(reply), /đơn đã đặt/);
+    assert.ok(button(reply, BUTTON.cancelCheckout));
+    assert.ok(button(reply, BUTTON.checkout));
+    assert.equal(button(reply, "order:"), undefined);
+    assert.equal(button(reply, "confirm:"), undefined);
+    const after = await state();
+    assert.deepEqual(after.checkout, before.checkout);
+    assert.deepEqual(after.agentUsage, before.agentUsage);
+  };
+  await clarify("Huỷ đơn giúp mình", "name");
+  await press(BUTTON.checkout, "Tiếp tục chốt đơn");
+  await send("Minh Anh");
+  await clarify("huy don", "phone");
+  await send("0900000249");
+  await clarify("đừng hủy chốt đơn", "address");
+  await clarify("hủy đơn #123", "address");
+  const unknown = await send("hủy đơn #ABCDE123");
+  assert.match(textOf(unknown), /không tìm thấy đơn #ABCDE123/);
+  assert.equal((await state()).checkout.address, undefined);
+  const review = await send("12 Đường Thử Nghiệm");
+  const order = button(review, "order:");
+  assert.ok(order);
+  await clarify("hủy đơn", "review");
+  const cancelled = await send("Huỷ chốt đơn giúp mình nhé!");
+  assert.match(textOf(cancelled), /Đã huỷ bước chốt đơn/);
+  assert.ok(cancelled.some((entry) => entry.reply_markup?.remove_keyboard));
+  assert.equal((await state()).checkout ?? null, null);
+  await press(order.callback_data, order.text);
+  assert.equal((await services.orderService.getUserOrders(userOf(chat))).length, 0);
+  assert.equal((await cartOf(chat))[0].quantity, 1);
+});
+
 test("first message: greeting notice then a reply, to the same chat", async () => {
   const out = await deliver(textUpdate(555000111, "cho 1 pepsi"));
   assert.equal(out[0].text, TELEGRAM_GREETING_NOTICE);
