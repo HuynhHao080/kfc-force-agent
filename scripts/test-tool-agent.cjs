@@ -1623,7 +1623,7 @@ test("VI-045 resolves only one owned variant and computes the proposal without a
   await services.cartService.addMenuItem(owner, medium, 2);
   const basket = () => services.cartService.getCartView(owner);
   const before = await basket();
-  for (const message of ["Giảm Pepsi bớt 1", "Giảm Pepsi lon bớt 5", "Giảm Pepsi lon bớt -1", "Giảm Burger bớt 1"]) {
+  for (const message of ["Giảm Pepsi bớt 1", "Giảm Pepsi lon bớt 5", "Giảm Burger bớt 1"]) {
     const result = await turn(model, owner, message);
     assert.equal(result.requiresConfirmation, false, message);
     assert.equal((await basket()).signature, before.signature);
@@ -1671,6 +1671,39 @@ test("VI-045 requires a product name, not a spelling guess or a size alone", asy
     assert.equal((await basket()).signature, before.signature, name);
   }
   assert.equal(model.calls.length, 0);
+});
+
+test("VI-045 sends a decrease sentence it cannot parse to the model instead of ending the turn", async () => {
+  const can = await catalogItem("Pepsi (Lon)");
+  for (const message of [
+    "Giảm Pepsi bớt 1 lon", "Giảm Pepsi bớt hai", "Giảm Pepsi bớt một lon", "Giảm Pepsi bớt 1 giúp mình",
+    "Giảm Pepsi bớt 1 rồi thêm 1 Burger Tôm", "Giảm giá cho mình bớt chút được không", "Giảm cay thì có bớt ngon không", "Giảm Pepsi lon bớt -1",
+  ]) {
+    const owner = user();
+    await services.cartService.addMenuItem(owner, can, 4);
+    const before = await services.cartService.getCartView(owner);
+    const model = scripted([text("Bạn muốn đặt món nào ạ?"), text("Bạn muốn đặt món nào ạ?"), text("Bạn muốn đặt món nào ạ?")]);
+    const result = await turn(model, owner, message);
+    assert.ok(model.calls.length >= 1, message);
+    assert.doesNotMatch(result.reply, /bớt bao nhiêu phần của món nào/, message);
+    assert.equal((await services.cartService.getCartView(owner)).signature, before.signature, message);
+  }
+});
+
+test("VI-045 lets the model propose a decrease written in words; the cart waits for the button", async () => {
+  const owner = user(), can = await catalogItem("Pepsi (Lon)");
+  await services.cartService.addMenuItem(owner, can, 4);
+  const basket = () => services.cartService.getCartView(owner);
+  const before = await basket();
+  const model = scripted([
+    tool("propose_cart_change", { changes: [{ action: "set_quantity", item_id: before.items[0].id, quantity: 2 }] }),
+    text("Mình đề xuất đổi Pepsi (Lon) thành 2 phần. Bạn kiểm tra rồi bấm nút xác nhận nhé."),
+  ]);
+  const result = await turn(model, owner, "Giảm Pepsi bớt hai");
+  assert.ok(result.pendingConfirmation);
+  assert.equal((await basket()).signature, before.signature);
+  await press(owner, result.pendingConfirmation.id);
+  assert.equal((await basket()).items[0].quantity, 2);
 });
 
 test("VI-045 only decreases the exact cart line for numbers, symbols and Không Đường", async () => {

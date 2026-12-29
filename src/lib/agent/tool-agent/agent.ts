@@ -394,9 +394,9 @@ export class ToolAgent {
     const cart = await deps.viewCart();
     // Explicit relative edits need no model arithmetic. Submit only the resolved
     // quantity to the normal proposal tool, which still requires confirmation.
+    // A sentence the parser cannot read ("bớt hai", "bớt 1 rồi thêm…", "giảm giá…") goes to the model.
     const decrease = parseCartDecrease(message);
-    if (decrease) {
-      if ("clarification" in decrease) return finish(decrease.clarification, "clarified");
+    if (decrease && !("clarification" in decrease)) {
       const plan = planCartDecrease(decrease.query, decrease.decreaseBy, cart.lines);
       if ("clarification" in plan) return finish(plan.clarification, "clarified");
       const result = await deps.proposeChanges([plan.keep
