@@ -1,5 +1,7 @@
 # Pilot AWS và Bedrock thật
 
+Dùng [phiếu chuẩn bị quay demo 23/01](aws-defense-checklist.md) để kiểm tra đường web và đối chiếu bản chạy trước khi quay.
+
 ## Đổi sang tài khoản của VINO ngày 19/12/2026
 
 Các mục từ "Bản AWS đã nghiệm thu ngày 15/11/2026" trở xuống ghi stack cũ ở tài khoản kết thúc 0098, nay không dùng nữa. Nhóm tạo stack mới cùng tên `kfc-graduation-pilot` ở tài khoản kết thúc 0407 của VINO, vùng `ap-southeast-1`, từ `infra/aws/stack.json` trên `main` (24 tài nguyên). Lý do và lịch dự kiến ở mục D của [kế hoạch](final-plan.md).

@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-require-imports -- Defense scenarios using a scripted model, the bundled catalog, and local data. WhatsApp calls the signed webhook with a fake Graph API. Web exercises the chat, checkout and kitchen services. */
+/* eslint-disable @typescript-eslint/no-require-imports -- Defense scenarios using a scripted model, the bundled catalog, and local data. WhatsApp calls the signed webhook with a fake Graph API. Web exercises chat, checkout routes and kitchen services. */
 require("./offline-network-guard.cjs");
 const os = require("node:os"), fs = require("node:fs"), path = require("node:path");
 Object.assign(process.env, {
@@ -151,8 +151,20 @@ test("Demo 1 + 5: natural ordering with a change mid-sentence, then review, expl
   assert.ok((await services.adminService.kitchen()).cards.some((card) => card.id === orders[0].id), "the order reaches the kitchen board");
 });
 
-test("Web defense: replace two sodas, reject the old cart, and place one kitchen order", async () => {
-  const userId = "defense-web-" + crypto.randomUUID();
+test("Web defense: replace two sodas and recover one kitchen order after a lost checkout reply", async (t) => {
+  const { NextRequest } = require("next/server");
+  const { ensureGuest } = require("../src/lib/server/guest-session.ts");
+  const ordersRoute = require("../src/app/api/orders/route.ts");
+  const statusRoute = require("../src/app/api/checkout/status/route.ts");
+  const guest = new NextRequest("http://localhost/chat");
+  // Supply the per-request cookie store normally provided by Next. The app issues and checks its own guest cookie.
+  t.mock.method(require("next/headers"), "cookies", async () => guest.cookies);
+  const userId = await ensureGuest(guest);
+  const post = (pathname, body) => new Request(new URL(pathname, guest.url), {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: guest.nextUrl.origin, "X-KFC-Owner": userId },
+    body: JSON.stringify(body),
+  });
   const chat = { platform: "web", userId, sessionId: userId };
   const menu = await services.menuService.getMenuItems();
   const pepsi = itemNamed({ items: menu }, "Pepsi (Lon)");
@@ -202,17 +214,48 @@ test("Web defense: replace two sodas, reject the old cart, and place one kitchen
   );
   assert.deepEqual(await services.orderService.getUserOrders(userId), []);
 
-  const order = await services.checkoutService.checkout(userId, purchase);
-  const retried = await services.checkoutService.checkout(userId, purchase);
-  assert.equal(retried.id, order.id);
-  assert.equal(order.total, 2 * sevenUp.price);
-  const orders = await services.orderService.getUserOrders(userId);
-  assert.deepEqual(orders.map(({ id }) => id), [order.id]);
+  const attempt = { idempotencyKey: purchase.idempotencyKey, cartId: purchase.cartId };
+  assert.equal(await services.checkoutService.findAttempt(userId, attempt), null);
 
+  const created = await ordersRoute.POST(post("/api/orders", purchase));
+  assert.equal(created.status, 201);
+  // Simulate losing the response body after commit. The customer only has the original attempt.
+  await created.body.cancel();
+  await assert.rejects(created.json(), TypeError);
+  const placed = await services.orderService.getUserOrders(userId);
+  assert.equal(placed.length, 1);
+  const [order] = placed;
+  assert.equal(order.total, 2 * sevenUp.price);
   const cards = (await services.adminService.kitchen("pickup")).cards.filter(({ id }) => id === order.id);
   assert.deepEqual(cards.map(({ status, items }) => ({ status, items })), [{
     status: "CONFIRMED", items: [{ menuItemId: sevenUp.id, name: sevenUp.name, quantity: 2 }],
   }]);
+
+  await services.adminService.transition(order.id, "CONFIRMED", "PREPARING");
+  const status = await statusRoute.POST(post("/api/checkout/status", attempt));
+  assert.equal(status.status, 200);
+  assert.match(status.headers.get("cache-control"), /no-store/);
+  const { order: recovered } = await status.json();
+  assert.ok(recovered, "the original key and cart recover the order after the kitchen acts");
+  assert.equal(recovered.id, order.id);
+  assert.equal(recovered.status, "PREPARING");
+  assert.equal(recovered.total, order.total);
+  assert.deepEqual(recovered.items.map(({ menuItemId, quantity }) => [menuItemId, quantity]), [[sevenUp.id, 2]]);
+
+  const retry = await ordersRoute.POST(post("/api/orders", purchase));
+  assert.equal(retry.status, 201);
+  const retried = await retry.json();
+  assert.equal(retried.id, order.id);
+  assert.equal(retried.status, "PREPARING", "retry does not undo staff progress");
+  const orders = await services.orderService.getUserOrders(userId);
+  assert.deepEqual(orders.map(({ id }) => id), [order.id]);
+
+  await services.adminService.transition(order.id, "PREPARING", "READY");
+  const ready = await services.checkoutService.findAttempt(userId, attempt);
+  assert.equal(ready?.status, "READY");
+  assert.deepEqual(ready.events.map(({ type }) => type).sort(), ["CONFIRMED", "PREPARING", "READY"]);
+  const readyCards = (await services.adminService.kitchen("pickup")).cards.filter(({ id }) => id === order.id);
+  assert.deepEqual(readyCards.map(({ status }) => status), ["READY"]);
 });
 
 test("Demo 2: add a Pepsi (the size is asked), then 'à thôi bỏ Pepsi' removes exactly that line", async () => {
