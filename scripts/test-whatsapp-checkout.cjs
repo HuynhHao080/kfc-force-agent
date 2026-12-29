@@ -282,6 +282,135 @@ for (const newerReceipt of [false, true]) {
   });
 }
 
+async function contactBatch(index, method = BUTTON.delivery) {
+  const id = "8490000030" + index;
+  const send = (...lines) => say(id, lines);
+  const press = (entry) => say(id, entry);
+  await cartWithPepsi(id);
+  await chooseMethod(id, method);
+  const state = () => services.channelStateService.get("whatsapp", userOf(id));
+  const orders = () => services.orderService.getUserOrders(userOf(id));
+  assert.equal((await state()).checkout.step, "name");
+  return { id, send, press, state, orders };
+}
+
+test("batch: WhatsApp keeps the explicit delivery details separate and waits for confirmation", async () => {
+  const { send, press, state, orders } = await contactBatch(1);
+  const before = await state();
+  const address = "12 Đường Thử Nghiệm, Phường 4";
+  const review = await send("Minh Anh", "0900 000 321", address);
+  const current = await state();
+  assert.equal(current.checkout.step, "review");
+  assert.equal(current.checkout.customerName, "Minh Anh");
+  assert.equal(current.checkout.phone, "0900000321");
+  assert.equal(current.checkout.address, address);
+  assert.equal(current.checkout.cancelToken, before.checkout.cancelToken);
+  assert.equal(current.checkout.startedAt, before.checkout.startedAt);
+  assert.deepEqual(current.agentUsage, before.agentUsage);
+  assert.deepEqual(await orders(), []);
+  assert.ok(textOf(review).includes(address));
+  const order = button(review, "order:");
+  await press(order);
+  await press(order);
+  const placed = await orders();
+  assert.equal(placed.length, 1);
+  assert.equal(placed[0].customerName, "Minh Anh");
+  assert.equal(placed[0].phone, "0900000321");
+  assert.equal(placed[0].shippingAddress.address, address);
+  assert.equal(placed[0].total, current.checkout.review.expectedTotal);
+});
+
+test("batch: WhatsApp accepts a multiline pickup without silently keeping a delivery address", async () => {
+  const { send, state, orders } = await contactBatch(2, BUTTON.pickup);
+  const before = await state();
+  const mixed = await send("Minh Anh", "0900000322", "12 Đường Thử Nghiệm");
+  assert.equal(button(mixed, "order:"), undefined);
+  assert.deepEqual((await state()).checkout, before.checkout);
+  const reply = await send("Tên: Minh Anh\r\nSĐT: 0900000322");
+  assert.ok(button(reply, "order:"));
+  const { checkout } = await state();
+  assert.equal(checkout.customerName, "Minh Anh");
+  assert.equal(checkout.phone, "0900000322");
+  assert.equal(checkout.address, undefined);
+  assert.deepEqual(await orders(), []);
+});
+
+test("batch: WhatsApp does not guess between two phones or mix commands into contact details", async () => {
+  const { id, send, state, orders } = await contactBatch(3);
+  await send("mã TEST20");
+  const before = await state();
+  assert.equal(before.checkout.promotionCode, "TEST20");
+  for (const lines of [
+    ["Minh Anh", "0900000323", "0900000324"],
+    ["Minh Anh", "bỏ mã TEST20"],
+    ["Minh Anh", "Huỷ chốt đơn"],
+    ["Minh Anh", "0900000323", "hủy đơn #ABCDE123"],
+    ["Minh Anh", "0900000323", "Đặt đơn giúp mình"],
+    ["Minh Anh", "0900000323", "2 phần gà rán"],
+    ["Minh Anh", "0900000323", "12 Đường Thử Nghiệm", "24 Đường Kiểm Thử"],
+    ["Minh Anh", "0900000323", "Địa chỉ: Tòa nhà A", "Địa chỉ: Tòa nhà B"],
+    ["Minh Anh", "0900000323", "12 Đường Thử Nghiệm", "0900000324"],
+  ]) {
+    const reply = await send(...lines);
+    assert.match(textOf(reply), /gửi riêng/i);
+    assert.equal(button(reply, "order:"), undefined);
+    assert.deepEqual((await state()).checkout, before.checkout);
+  }
+  assert.deepEqual((await state()).agentUsage, before.agentUsage);
+  assert.equal((await cartOf(id))[0].quantity, 1);
+  assert.deepEqual(await orders(), []);
+});
+
+test("batch: WhatsApp separates a name with Vietnamese accents from the ward", async () => {
+  const { send, state, orders } = await contactBatch(8);
+  const review = await send("Phương Anh", "0900000328", "12 Đường Thử Nghiệm", "Phường 4");
+  assert.ok(button(review, "order:"));
+  const { checkout } = await state();
+  assert.equal(checkout.customerName, "Phương Anh");
+  assert.equal(checkout.address, "12 Đường Thử Nghiệm Phường 4");
+  assert.deepEqual(await orders(), []);
+});
+
+test("batch: WhatsApp keeps a separate address when the phone is missing", async () => {
+  const { send, state, orders } = await contactBatch(4);
+  const address = "12 Đường Thử Nghiệm";
+  await send("Minh Anh", address);
+  const { checkout } = await state();
+  assert.equal(checkout.customerName, "Minh Anh");
+  assert.equal(checkout.address, address);
+  assert.equal(checkout.step, "review");
+  assert.equal(checkout.phone, "0900000304");
+  assert.deepEqual(await orders(), []);
+});
+
+test("batch: WhatsApp address lines cannot absorb a promo command or a second phone", async () => {
+  const { send, state, orders } = await contactBatch(5);
+  await send("Minh Anh");
+  const { checkout } = await state();
+  assert.equal(checkout.step, "address");
+  for (const extra of ["bỏ mã TEST20", "0900000326"]) {
+    const reply = await send("12 Đường Thử Nghiệm", extra);
+    assert.match(textOf(reply), /gửi riêng/i);
+    assert.deepEqual((await state()).checkout, checkout);
+    assert.equal(button(reply, "order:"), undefined);
+  }
+  assert.ok(button(await send("12 Đường Thử Nghiệm", "Phường 4, Biên Hòa"), "order:"));
+  assert.equal((await state()).checkout.address, "12 Đường Thử Nghiệm Phường 4, Biên Hòa");
+  assert.deepEqual(await orders(), []);
+});
+
+test("batch: WhatsApp retries on the current draft before writing contact details", async (t) => {
+  const { send, state, orders } = await contactBatch(6);
+  const replacement = newDraft();
+  const interrupted = interruptReviewWrite(t, { checkout: replacement });
+  const reply = await send("Minh Anh", "0900000326", "12 Đường Thử Nghiệm");
+  interrupted();
+  assert.deepEqual((await state()).checkout, replacement);
+  assert.ok(button(reply, BUTTON.checkout));
+  assert.equal(button(reply, "order:"), undefined);
+  assert.deepEqual(await orders(), []);
+});
+
 test("01 a proposal arrives with confirm/skip buttons and the server summary; typing 'xác nhận' never executes; the button does", async () => {
   const waId = "84900000101";
   const proposed = await say(waId, "Thêm 1 Pepsi");

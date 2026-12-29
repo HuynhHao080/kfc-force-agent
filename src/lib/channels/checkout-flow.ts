@@ -3,6 +3,7 @@ import { checkoutCancelIntent } from "@/lib/agent/order-cancel-request";
 import { DomainError } from "@/lib/domain-error";
 import { accepts, type GeoPoint } from "@/lib/store-distance";
 import { buttonGrid } from "./button-grid";
+import { gateKeyword } from "./compliance-gate";
 import { proposalMessage } from "./messages";
 import type { ChannelCommercePort, ChannelQuote } from "./commerce";
 import { BUTTON, CANCEL_CHECKOUT_BUTTON, DEMO_PRICE_NOTE, EDIT_CART_BUTTON, fitsButtonId, money, withCheckoutButton } from "./messages";
@@ -513,12 +514,75 @@ async function storesOutsideCheckout(ctx: FlowContext, answer: string): Promise<
     : { kind: "buttons", text: message, buttons: [{ id: BUTTON.nav("menu"), title: "Xem thực đơn" }] };
 }
 
+const NAME_LABEL = /^(?:họ (?:và )?tên|tên(?: người nhận)?|ho ten|ten)\s*:\s*/iu;
+const PHONE_LABEL = /^(?:sđt|sdt|số điện thoại|so dien thoai|điện thoại|phone)\s*:\s*/iu;
+const ADDRESS_LABEL = /^(?:địa chỉ|dia chi|đc|dc)(?: giao hàng| giao hang)?\s*:\s*/iu;
+const PHONE_IN_LINE = /(?:^|[^\d])(?:0|\+?84)(?:[\s.()-]*\d){9}(?!\d)/;
+const STREET = /^(?:so )?\d+[a-z]?(?: |$)|^(?:duong|hem|ngo|chung cu|toa nha) /;
+const LOCALITY = /^(?:phuong|p|quan|q|huyen|xa|tinh|tp|thanh pho|khu pho|ap|thon) /;
+
+function contactCommand(line: string): boolean {
+  const text = normalizeVietnamese(line);
+  return !!(checkoutCancelIntent(line) || parsePromotionRemoval(line) || promotionCodeMention(line)
+    || asksAboutPromotions(line) || asksToShareLocation(line) || asksAboutStores(line) || gateKeyword(line)
+    || /^(?:chot don|dat don|xac nhan|sua thong tin|chon theo khu vuc|nhan tai quan|giao hang|them|bot|giam|doi|xoa|huy|bo ma)(?: |$)/.test(text)
+    || /^\d+ (?:phan|ly|lon|mieng|combo|ga|pepsi|burger)(?: |$)/.test(text));
+}
+
+/** Các tin đến sát nhau có thể thành một lượt. Chỉ nhận trọn nhóm khi xác định được từng trường. */
+async function contactBatch(ctx: FlowContext, draft: CheckoutDraft, lines: string[]): Promise<FlowResult> {
+  const clarify = (): FlowResult => ({
+    replies: [ask("Mình chưa lưu các dòng vừa rồi. Bạn gửi riêng từng thông tin hoặc yêu cầu nhé.",
+      [{ id: BUTTON.checkout, title: "Tiếp tục chốt đơn" }])],
+  });
+  const next = { ...draft };
+  const parts: string[] = [];
+  for (const line of lines) {
+    const phone = validPhone(line.replace(PHONE_LABEL, ""));
+    if (phone) {
+      if (next.phone || draft.step === "address") return clarify();
+      next.phone = phone;
+      continue;
+    }
+    if (PHONE_LABEL.test(line) || PHONE_IN_LINE.test(line)) return clarify();
+    const hasAddressLabel = ADDRESS_LABEL.test(line);
+    const hasNameLabel = NAME_LABEL.test(line);
+    const value = line.replace(hasAddressLabel ? ADDRESS_LABEL : NAME_LABEL, "").trim();
+    if (!value || contactCommand(value)) return clarify();
+    const folded = normalizeVietnamese(value);
+    // Chỉ coi "Phường", "Quận" là phần nối tiếp để tránh nhầm tên như Phương Anh.
+    const street = STREET.test(folded);
+    if (!hasNameLabel && (hasAddressLabel || street || (parts.length && LOCALITY.test(folded)))) {
+      if (draft.fulfillment !== "delivery" || draft.address || !/\p{L}/u.test(value)) return clarify();
+      if (parts.length && (hasAddressLabel || street)) return clarify();
+      parts.push(value);
+      continue;
+    }
+    const name = validName(value);
+    if (draft.step !== "name" || next.customerName || !name || !/^[\p{L}\p{M} .’'-]+$/u.test(name)) return clarify();
+    next.customerName = name;
+  }
+  if (parts.length) {
+    const address = validAddress(parts.join(" "));
+    if (!address) return clarify();
+    next.address = address;
+  }
+  if ((draft.step === "name" && !next.customerName) || (draft.step === "phone" && !next.phone)) return clarify();
+  const result = await advance(ctx, next);
+  if (draft.step !== "phone" || !next.phone) return result;
+  return { ...result, replies: [...phoneReceived(ctx, next.phone), ...result.replies] };
+}
+
 /**
  * Tin chữ trong lúc chốt đơn: chỉ các bước tên, số điện thoại, địa chỉ nhận chữ. Bước khác trả null để
  * tin đi tới agent như bình thường (khách vẫn sửa giỏ được; giỏ đổi thì nút "Đặt đơn" cũ bị từ chối).
  */
 export async function checkoutText(ctx: FlowContext, value: string): Promise<FlowResult | null> {
   const draft = activeCheckout(ctx.state, ctx.now?.());
+  if (draft && (draft.step === "name" || draft.step === "phone" || draft.step === "address")) {
+    const lines = value.split(/[\r\n]+/).map((line) => line.trim()).filter(Boolean);
+    if (lines.length > 1) return contactBatch(ctx, draft, lines);
+  }
   const cancel = checkoutCancelIntent(value);
   if (cancel?.kind === "draft" && (draft || ctx.state.channel === "telegram"))
     return cancelCheckout(ctx.state.channel, true);

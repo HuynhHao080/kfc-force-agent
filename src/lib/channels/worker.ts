@@ -421,10 +421,10 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
         try {
           const text = turnText;
           if (text) {
-            const choosingStore = activeCheckout(state, now())?.step === "store";
+            const draft = activeCheckout(state, now());
             const consumed = await checkoutText(context(), text);
             const decision = consumed ? null : await rateCheck();
-            if (consumed && choosingStore) await applyPrompt(consumed);
+            if (consumed && draft) await applyPrompt(consumed);
             else if (consumed) await apply(consumed);
             else if (decision && !decision.allowed) {
               // C-SEC-8: quá số lượt cho phép. Báo một lần, các tin sau im lặng tới khi hết hạn chặn.
@@ -497,7 +497,12 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
             }
           }
           const contact = [...turnMessages].reverse().find((message) => message.kind === "contact");
-          if (contact) await apply(await shareContact(context(), contact.phone));
+          if (contact) {
+            const askingPhone = activeCheckout(state, now())?.step === "phone";
+            const result = await shareContact(context(), contact.phone);
+            if (askingPhone) await applyPrompt(result);
+            else await apply(result);
+          }
           const point = [...turnMessages].reverse().find((message) => message.kind === "location")?.location;
           if (point) {
             const choosingStore = activeCheckout(state, now())?.step === "store";

@@ -283,6 +283,151 @@ for (const newerReceipt of [false, true]) {
   });
 }
 
+async function contactBatch(index, method = BUTTON.delivery) {
+  const id = 555000300 + index;
+  const send = (...lines) => deliver(lines.map((line) => textUpdate(id, line)));
+  const press = (entry) => deliver(rawTap(id, entry.callback_data, entry.text));
+  await press(button(await send("Thêm 1 Pepsi"), "confirm:"));
+  const methods = await deliver(rawTap(id, BUTTON.checkout, "Chốt đơn"));
+  await press(button(methods, method));
+  const state = () => services.channelStateService.get("telegram", userOf(id));
+  const orders = () => services.orderService.getUserOrders(userOf(id));
+  assert.equal((await state()).checkout.step, "name");
+  return { id, send, press, state, orders };
+}
+
+test("batch: Telegram keeps the explicit delivery details separate and waits for confirmation", async () => {
+  const { send, press, state, orders } = await contactBatch(1);
+  const before = await state();
+  const address = "12 Đường Thử Nghiệm, Phường 4";
+  const review = await send("Minh Anh", "0900 000 321", address);
+  const current = await state();
+  assert.equal(current.checkout.step, "review");
+  assert.equal(current.checkout.customerName, "Minh Anh");
+  assert.equal(current.checkout.phone, "0900000321");
+  assert.equal(current.checkout.address, address);
+  assert.equal(current.checkout.cancelToken, before.checkout.cancelToken);
+  assert.equal(current.checkout.startedAt, before.checkout.startedAt);
+  assert.deepEqual(current.agentUsage, before.agentUsage);
+  assert.deepEqual(await orders(), []);
+  assert.ok(textOf(review).includes(address));
+  const order = button(review, "order:");
+  await press(order);
+  await press(order);
+  const placed = await orders();
+  assert.equal(placed.length, 1);
+  assert.equal(placed[0].customerName, "Minh Anh");
+  assert.equal(placed[0].phone, "0900000321");
+  assert.equal(placed[0].shippingAddress.address, address);
+  assert.equal(placed[0].total, current.checkout.review.expectedTotal);
+});
+
+test("batch: Telegram accepts a multiline pickup without silently keeping a delivery address", async () => {
+  const { send, state, orders } = await contactBatch(2, BUTTON.pickup);
+  const before = await state();
+  const mixed = await send("Minh Anh", "0900000322", "12 Đường Thử Nghiệm");
+  assert.equal(button(mixed, "order:"), undefined);
+  assert.deepEqual((await state()).checkout, before.checkout);
+  const reply = await send("Tên: Minh Anh\r\nSĐT: 0900000322");
+  assert.ok(button(reply, "order:"));
+  const { checkout } = await state();
+  assert.equal(checkout.customerName, "Minh Anh");
+  assert.equal(checkout.phone, "0900000322");
+  assert.equal(checkout.address, undefined);
+  assert.deepEqual(await orders(), []);
+});
+
+test("batch: Telegram does not guess between two phones or mix commands into contact details", async () => {
+  const { id, send, state, orders } = await contactBatch(3);
+  await send("mã TEST20");
+  const before = await state();
+  assert.equal(before.checkout.promotionCode, "TEST20");
+  for (const lines of [
+    ["Minh Anh", "0900000323", "0900000324"],
+    ["Minh Anh", "bỏ mã TEST20"],
+    ["Minh Anh", "Huỷ chốt đơn"],
+    ["Minh Anh", "0900000323", "hủy đơn #ABCDE123"],
+    ["Minh Anh", "0900000323", "Đặt đơn giúp mình"],
+    ["Minh Anh", "0900000323", "2 phần gà rán"],
+    ["Minh Anh", "0900000323", "12 Đường Thử Nghiệm", "24 Đường Kiểm Thử"],
+    ["Minh Anh", "0900000323", "Địa chỉ: Tòa nhà A", "Địa chỉ: Tòa nhà B"],
+    ["Minh Anh", "0900000323", "12 Đường Thử Nghiệm", "0900000324"],
+  ]) {
+    const reply = await send(...lines);
+    assert.match(textOf(reply), /gửi riêng/i);
+    assert.equal(button(reply, "order:"), undefined);
+    assert.deepEqual((await state()).checkout, before.checkout);
+  }
+  assert.deepEqual((await state()).agentUsage, before.agentUsage);
+  assert.equal((await cartOf(id))[0].quantity, 1);
+  assert.deepEqual(await orders(), []);
+});
+
+test("batch: Telegram separates a name with Vietnamese accents from the ward", async () => {
+  const { send, state, orders } = await contactBatch(8);
+  const review = await send("Phương Anh", "0900000328", "12 Đường Thử Nghiệm", "Phường 4");
+  assert.ok(button(review, "order:"));
+  const { checkout } = await state();
+  assert.equal(checkout.customerName, "Phương Anh");
+  assert.equal(checkout.address, "12 Đường Thử Nghiệm Phường 4");
+  assert.deepEqual(await orders(), []);
+});
+
+test("batch: Telegram keeps a separate address when the phone is missing", async () => {
+  const { send, state, orders } = await contactBatch(4);
+  const address = "12 Đường Thử Nghiệm";
+  await send("Minh Anh", address);
+  const { checkout } = await state();
+  assert.equal(checkout.customerName, "Minh Anh");
+  assert.equal(checkout.address, address);
+  assert.equal(checkout.step, "phone");
+  assert.equal(checkout.phone, undefined);
+  assert.ok(button(await send("0900000324"), "order:"));
+  assert.deepEqual(await orders(), []);
+});
+
+test("batch: Telegram address lines cannot absorb a promo command or a second phone", async () => {
+  const { send, state, orders } = await contactBatch(5);
+  await send("Minh Anh");
+  await send("0900000325");
+  const { checkout } = await state();
+  assert.equal(checkout.step, "address");
+  for (const extra of ["bỏ mã TEST20", "0900000326"]) {
+    const reply = await send("12 Đường Thử Nghiệm", extra);
+    assert.match(textOf(reply), /gửi riêng/i);
+    assert.deepEqual((await state()).checkout, checkout);
+    assert.equal(button(reply, "order:"), undefined);
+  }
+  assert.ok(button(await send("12 Đường Thử Nghiệm", "Phường 4, Biên Hòa"), "order:"));
+  assert.equal((await state()).checkout.address, "12 Đường Thử Nghiệm Phường 4, Biên Hòa");
+  assert.deepEqual(await orders(), []);
+});
+
+test("batch: Telegram retries on the current draft before writing contact details", async (t) => {
+  const { send, state, orders } = await contactBatch(6);
+  const replacement = newDraft();
+  const interrupted = interruptReviewWrite(t, { checkout: replacement });
+  const reply = await send("Minh Anh", "0900000326", "12 Đường Thử Nghiệm");
+  interrupted();
+  assert.deepEqual((await state()).checkout, replacement);
+  assert.ok(button(reply, BUTTON.checkout));
+  assert.equal(button(reply, "order:"), undefined);
+  assert.deepEqual(await orders(), []);
+});
+
+test("batch: Telegram accepts phone and delivery address together at the phone step", async () => {
+  const { send, state, orders } = await contactBatch(7);
+  await send("Minh Anh");
+  assert.equal((await state()).checkout.step, "phone");
+  const reply = await send("0900000327", "Địa chỉ: 12 Đường Thử Nghiệm");
+  assert.ok(reply.some((body) => body.reply_markup?.remove_keyboard));
+  assert.ok(button(reply, "order:"));
+  const { checkout } = await state();
+  assert.equal(checkout.phone, "0900000327");
+  assert.equal(checkout.address, "12 Đường Thử Nghiệm");
+  assert.deepEqual(await orders(), []);
+});
+
 test("cancel intent: Telegram ignores old draft buttons and still accepts the current one", async () => {
   const chat = 555000253;
   const send = (value) => deliver(textUpdate(chat, value));
