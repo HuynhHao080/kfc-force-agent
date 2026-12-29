@@ -118,6 +118,42 @@ test("cancel intent: Telegram distinguishes the draft from a placed order at eac
   assert.equal((await cartOf(chat))[0].quantity, 1);
 });
 
+test("cancel intent: retracting a Telegram cancellation retires the old button and preserves delivery", async () => {
+  const chat = 555000252;
+  const send = (message) => deliver(textUpdate(chat, message));
+  const press = (action) => deliver(tap(chat, action.callback_data, action.text));
+  const state = () => services.channelStateService.get("telegram", userOf(chat));
+  const orders = () => services.orderService.getUserOrders(userOf(chat));
+  const start = async () => {
+    await press(button(await send("Thêm 1 Pepsi"), "confirm:"));
+    await deliver(tap(chat, BUTTON.checkout, "Chốt đơn"));
+    await deliver(tap(chat, BUTTON.delivery, "Giao hàng"));
+    await send("Minh Anh");
+    await send("0900000252");
+  };
+  await start();
+  await press(button(await send("12 Đường Thử Nghiệm"), "order:"));
+  const [first] = await orders();
+  const code = first.id.slice(-8);
+  await start();
+  const proposal = button(await send(`Hủy đơn #${code}`), "confirm:");
+  assert.ok(proposal);
+  const before = await state();
+  assert.equal(before.checkout.step, "address");
+  const kept = await send(`Đừng huỷ đơn #${code} nữa`);
+  assert.match(textOf(kept), /Đã rút yêu cầu huỷ đơn/);
+  assert.ok(button(kept, BUTTON.checkout));
+  assert.equal(button(kept, "confirm:"), undefined);
+  assert.deepEqual((await state()).agentUsage, before.agentUsage);
+  assert.match(textOf(await send("không hủy đơn nữa")), /Không có yêu cầu huỷ đơn/);
+  await press(proposal);
+  assert.equal((await orders())[0].status, "CONFIRMED");
+  assert.ok((await services.adminService.kitchen()).cards.some((card) => card.id === first.id));
+  assert.deepEqual((await state()).checkout, before.checkout);
+  assert.equal((await cartOf(chat))[0].quantity, 1);
+  assert.ok(button(await send("34 Đường Thử Nghiệm"), "order:"));
+});
+
 test("first message: greeting notice then a reply, to the same chat", async () => {
   const out = await deliver(textUpdate(555000111, "cho 1 pepsi"));
   assert.equal(out[0].text, TELEGRAM_GREETING_NOTICE);

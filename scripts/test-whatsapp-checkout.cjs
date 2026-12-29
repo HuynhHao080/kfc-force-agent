@@ -315,6 +315,18 @@ test("07 cancel and empty cart: cancelling keeps the cart; checkout needs items;
   assert.match(textOf(unknown), /không còn dùng được/);
 });
 
+test("cancel intent: a withdrawal cannot consume a pending WhatsApp cart change", async () => {
+  const waId = "84900000252";
+  const proposal = button(await say(waId, "Thêm 1 Pepsi"), "confirm:");
+  assert.ok(proposal);
+  const reply = await say(waId, "không muốn hủy đơn nữa");
+  assert.match(textOf(reply), /Không có yêu cầu huỷ đơn/);
+  assert.equal(button(reply, "confirm:"), undefined);
+  assert.equal((await cartOf(waId)).length, 0);
+  await say(waId, proposal);
+  assert.equal((await cartOf(waId))[0].quantity, 1);
+});
+
 test("cancel intent: polite WhatsApp cancellation ends only the draft, never fills contact fields", async () => {
   const waId = "84900000249";
   await cartWithPepsi(waId);
@@ -377,12 +389,36 @@ test("cancel intent: an existing order needs its own code and confirmation durin
   }
   const asked = await say(waId, `hủy đơn #${code}`);
   assert.ok(textOf(asked).includes("#" + code));
-  const confirm = button(asked, "confirm:");
-  assert.ok(confirm);
+  const previous = button(asked, "confirm:");
+  assert.ok(previous);
   assert.equal((await orders())[0].status, "CONFIRMED");
   assert.deepEqual(await draft(), address);
+  const pending = async () => {
+    const session = await services.sessionService.getActiveSession(userOf(waId));
+    return (await services.sessionService.getConversationContext(session.id)).context;
+  };
+  const outstanding = await pending();
+  for (const message of [`đừng hủy đơn #${foreign}`, "đừng hủy đơn #123", `đừng hủy đơn #${code} hay #${foreign}`]) {
+    const response = await say(waId, message);
+    assert.doesNotMatch(textOf(response), /Đã rút/);
+    assert.deepEqual((await pending()).pendingOrderCancel, outstanding.pendingOrderCancel);
+    assert.deepEqual((await pending()).pendingConfirmation, outstanding.pendingConfirmation);
+  }
+  const withdrawn = await say(waId, "Thôi, không hủy đơn nữa");
+  assert.match(textOf(withdrawn), /Đã rút yêu cầu huỷ đơn/);
+  assert.equal((await pending()).pendingOrderCancel, null);
+  assert.equal((await pending()).pendingConfirmation, null);
+  await say(waId, previous);
+  assert.equal((await orders())[0].status, "CONFIRMED");
+  assert.deepEqual(await draft(), address);
+  const confirm = button(await say(waId, `hủy đơn #${code}`), "confirm:");
+  assert.ok(confirm);
+  assert.notEqual(confirm.id, previous.id);
+  await say(waId, previous);
+  assert.equal((await orders())[0].status, "CONFIRMED");
   const done = await say(waId, confirm);
   assert.match(textOf(done), /Đã huỷ đơn/);
+  assert.match(textOf(await say(waId, `đừng hủy đơn #${code}`)), /Không có yêu cầu huỷ đơn/);
   assert.equal((await orders())[0].status, "CANCELLED");
   assert.equal((await services.orderService.getUserOrders(userOf("84900000251")))[0].status, "CONFIRMED");
   assert.deepEqual(await draft(), address);

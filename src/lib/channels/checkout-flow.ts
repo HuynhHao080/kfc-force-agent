@@ -400,15 +400,26 @@ async function storesOutsideCheckout(ctx: FlowContext, answer: string): Promise<
 export async function checkoutText(ctx: FlowContext, value: string): Promise<FlowResult | null> {
   const draft = activeCheckout(ctx.state, ctx.now?.());
   const cancel = checkoutCancelIntent(value);
-  if (cancel === "draft" && (draft || ctx.state.channel === "telegram"))
+  if (cancel?.kind === "draft" && (draft || ctx.state.channel === "telegram"))
     return cancelCheckout(ctx.state.channel, true);
+  const resume = { id: BUTTON.checkout, title: "Tiếp tục chốt đơn" };
+  if (cancel?.kind === "withdraw" || cancel?.kind === "unclearWithdrawal") {
+    const result = cancel.kind === "withdraw" ? await ctx.commerce.withdrawOrderCancel(ctx.userId, cancel.code) : "unclear";
+    const note = {
+      withdrawn: "Đã rút yêu cầu huỷ đơn. Nút xác nhận cũ không còn hiệu lực.",
+      mismatch: "Mã bạn gửi không khớp với yêu cầu huỷ đang chờ. Mình chưa thay đổi gì.",
+      none: "Không có yêu cầu huỷ đơn nào đang chờ xác nhận.",
+      unclear: "Mình chưa thay đổi gì. Để rút yêu cầu huỷ, nhắn “đừng huỷ đơn” kèm một mã trên phiếu nhé.",
+    }[result];
+    return { replies: [draft ? { kind: "buttons", text: note, buttons: [resume] } : text(note)] };
+  }
   // Đơn đã đặt phải đi qua kiểm tra chủ đơn và nút xác nhận của agent.
-  if (draft && cancel === "placed") return null;
-  if (draft && cancel === "clarify")
+  if (draft && cancel?.kind === "placed") return null;
+  if (draft && cancel?.kind === "clarify")
     return { replies: [ask(
       "Bạn muốn dừng chốt đơn này hay huỷ một đơn đã đặt? Mình chưa huỷ gì cả. " +
       "Để huỷ đơn đã đặt, nhắn “huỷ đơn” kèm mã trên phiếu. Để dừng đơn đang nhập và giữ giỏ, bấm “Huỷ chốt đơn”.",
-      [{ id: BUTTON.checkout, title: "Tiếp tục chốt đơn" }],
+      [resume],
     )] };
   // Phím "Chọn theo khu vực" nằm trên bàn phím của Telegram nên tới đây dưới dạng chữ.
   if (normalizeVietnamese(value) === normalizeVietnamese(BY_AREA.title) && (await activeStores(ctx)).length)
