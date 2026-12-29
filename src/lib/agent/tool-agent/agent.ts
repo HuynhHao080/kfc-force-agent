@@ -394,9 +394,12 @@ export class ToolAgent {
     const cart = await deps.viewCart();
     // Explicit relative edits need no model arithmetic. Submit only the resolved
     // quantity to the normal proposal tool, which still requires confirmation.
+    // An impossible count (-1, 0, 1.5, 101) is asked again here, so no model reply can turn it into a proposal.
     // A sentence the parser cannot read ("bớt hai", "bớt 1 rồi thêm…", "giảm giá…") goes to the model.
     const decrease = parseCartDecrease(message);
-    if (decrease && !("clarification" in decrease)) {
+    if (decrease && "clarification" in decrease) {
+      if (decrease.invalidCount) return finish(decrease.clarification, "clarified");
+    } else if (decrease) {
       const plan = planCartDecrease(decrease.query, decrease.decreaseBy, cart.lines);
       if ("clarification" in plan) return finish(plan.clarification, "clarified");
       const result = await deps.proposeChanges([plan.keep

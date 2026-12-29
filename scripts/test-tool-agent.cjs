@@ -1676,8 +1676,9 @@ test("VI-045 requires a product name, not a spelling guess or a size alone", asy
 test("VI-045 sends a decrease sentence it cannot parse to the model instead of ending the turn", async () => {
   const can = await catalogItem("Pepsi (Lon)");
   for (const message of [
-    "Giảm Pepsi bớt 1 lon", "Giảm Pepsi bớt hai", "Giảm Pepsi bớt một lon", "Giảm Pepsi bớt 1 giúp mình",
-    "Giảm Pepsi bớt 1 rồi thêm 1 Burger Tôm", "Giảm giá cho mình bớt chút được không", "Giảm cay thì có bớt ngon không", "Giảm Pepsi lon bớt -1",
+    "Giảm Pepsi bớt hai", "Giảm Pepsi bớt một lon", "Giảm Pepsi bớt 1 rồi thêm 1 Burger Tôm",
+    "Giảm giá cho mình bớt chút được không", "Giảm giá Pepsi bớt 0", "Giảm cay thì có bớt ngon không",
+    "Giảm Pepsi bớt 5k", "Giảm Pepsi bớt 5000", "Giảm Pepsi bớt 5.000",
   ]) {
     const owner = user();
     await services.cartService.addMenuItem(owner, can, 4);
@@ -1688,6 +1689,53 @@ test("VI-045 sends a decrease sentence it cannot parse to the model instead of e
     assert.doesNotMatch(result.reply, /bớt bao nhiêu phần của món nào/, message);
     assert.equal((await services.cartService.getCartView(owner)).signature, before.signature, message);
   }
+});
+
+test("VI-045 never proposes an impossible count, even when the model would", async () => {
+  const can = await catalogItem("Pepsi (Lon)");
+  for (const message of [
+    "Giảm Pepsi lon bớt -1", "Giảm Pepsi bớt −1", "Giảm Pepsi bớt 0", "Giảm Pepsi bớt 1.5", "Giảm Pepsi bớt 1,5 lon",
+    "Giảm Pepsi bớt 101", "Giảm Pepsi bớt 0 phần giúp mình nhé",
+  ]) {
+    const owner = user();
+    await services.cartService.addMenuItem(owner, can, 4);
+    const before = await services.cartService.getCartView(owner);
+    const wrong = () => tool("propose_cart_change", { changes: [{ action: "set_quantity", item_id: before.items[0].id, quantity: 2 }] });
+    const model = scripted([wrong(), text("Bạn bấm nút xác nhận nhé."), text("Bạn bấm nút xác nhận nhé."), text("Bạn bấm nút xác nhận nhé.")]);
+    const result = await turn(model, owner, message);
+    assert.equal(result.pendingConfirmation ?? null, null, message);
+    assert.deepEqual(result.actions, [], message);
+    assert.match(result.reply, /số nguyên dương/, message);
+    assert.equal((await services.cartService.getCartView(owner)).signature, before.signature, message);
+    assert.equal(model.calls.length, 0, message);
+  }
+});
+
+test("VI-045 subtracts on the server when the count comes with a unit or a polite ending", async () => {
+  const can = await catalogItem("Pepsi (Lon)"), medium = await catalogItem("Pepsi (Vừa)");
+  for (const message of ["Giảm Pepsi bớt 1 lon", "giam pepsi bot 1 lon", "Giảm Pepsi (Lon) bớt 1 lon nhé", "Giảm Pepsi bớt 1 giúp mình", "Giảm Pepsi bớt 1 phần giùm em ạ"]) {
+    const owner = user(), model = scripted([]);
+    await services.cartService.addMenuItem(owner, can, 4);
+    const before = await services.cartService.getCartView(owner);
+    const result = await turn(model, owner, message);
+    assert.ok(result.pendingConfirmation, message);
+    assert.deepEqual(result.actions.map((a) => a.parameters), [{ itemId: before.items[0].id, quantity: 3 }], message);
+    assert.equal((await services.cartService.getCartView(owner)).signature, before.signature, message);
+    await press(owner, result.pendingConfirmation.id);
+    assert.equal((await services.cartService.getCartView(owner)).items[0].quantity, 3, message);
+    assert.equal(model.calls.length, 0, message);
+  }
+  // "lon" is a size here: it picks the can among two Pepsi lines, and never lowers a cup.
+  const both = user(), cup = user(), model = scripted([]);
+  await services.cartService.addMenuItem(both, medium, 4);
+  await services.cartService.addMenuItem(both, can, 4);
+  const lines = (await services.cartService.getCartView(both)).items;
+  const picked = await turn(model, both, "Giảm Pepsi bớt 1 lon");
+  assert.deepEqual(picked.actions.map((a) => a.parameters), [{ itemId: lines.find((i) => i.menuItemId === can.id).id, quantity: 3 }]);
+  await services.cartService.addMenuItem(cup, medium, 4);
+  const asked = await turn(model, cup, "Giảm Pepsi bớt 1 lon");
+  assert.equal(asked.requiresConfirmation, false);
+  assert.deepEqual(asked.actions, []);
 });
 
 test("VI-045 lets the model propose a decrease written in words; the cart waits for the button", async () => {
