@@ -420,6 +420,11 @@ export async function checkoutText(ctx: FlowContext, value: string): Promise<Flo
     if (views.length) return draft ? advance(ctx, draft, storeAnswer(views)) : { replies: [await storesOutsideCheckout(ctx, storeAnswer(views))] };
   }
   if (!draft) return null;
+  // “Không dùng mã nữa” cũng đủ dài để được nhận làm địa chỉ. Xử lý trước khi đọc thông tin nhận hàng.
+  if (removePromotionMention(value))
+    return draft.promotionCode
+      ? advance(ctx, { ...draft, promotionCode: undefined, review: undefined }, "Đã bỏ mã giảm giá.")
+      : advance(ctx, draft, "Đơn này chưa áp mã giảm giá nào.");
   // "mã KFC20" khi đang được hỏi tên/số điện thoại/địa chỉ là mã giảm giá, không phải câu trả lời cho bước đó.
   const earlyCode = draft.step !== "review" ? promotionCodeMention(value) : null;
   if (earlyCode) return advance(ctx, { ...draft, promotionCode: earlyCode }, `Mình ghi nhận mã ${earlyCode}, sẽ kiểm ở bước xem lại đơn.`);
@@ -442,10 +447,6 @@ export async function checkoutText(ctx: FlowContext, value: string): Promise<Flo
   }
   if (draft.step === "review") {
     // B4: mã giảm giá nhập ở bước xem lại; server kiểm mã khi báo giá lại và khi đặt đơn.
-    if (removePromotionMention(value))
-      return draft.promotionCode
-        ? advance(ctx, { ...draft, promotionCode: undefined, review: undefined }, "Đã bỏ mã giảm giá.")
-        : advance(ctx, draft, "Đơn này chưa áp mã giảm giá nào.");
     const code = promotionCodeMention(value, { bare: true });
     if (code) return advance(ctx, { ...draft, promotionCode: code, review: undefined }, appliedNote(code));
   }

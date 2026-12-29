@@ -133,6 +133,35 @@ test("same update_id delivered twice is processed once", async () => {
   assert.deepEqual([...again, ...signals], [], "a resent update (poller retry) gets no second reply");
 });
 
+test("B4: removing a promo keeps the Telegram checkout on the missing contact field", async () => {
+  const chat = 555000244;
+  const send = (message) => deliver(textUpdate(chat, message));
+  const confirm = button(await send("Thêm 1 Pepsi"), "confirm:");
+  await deliver(tap(chat, confirm.callback_data, confirm.text));
+  await deliver(tap(chat, BUTTON.checkout, "Chốt đơn"));
+  await deliver(tap(chat, BUTTON.delivery, "Giao hàng"));
+  const removeAt = async (command, prompt) => {
+    assert.match(textOf(await send("mã TEST20")), /ghi nhận mã TEST20/);
+    const reply = await send(command);
+    assert.match(textOf(reply), /Đã bỏ mã giảm giá/);
+    assert.match(textOf(reply), prompt);
+    assert.equal(button(reply, "order:"), undefined);
+    assert.equal((await services.channelStateService.get("telegram", userOf(chat))).checkout.promotionCode, undefined);
+  };
+  await removeAt("bỏ mã", /Tên người nhận/);
+  await send("Minh Anh");
+  await removeAt("hủy voucher", /số điện thoại/);
+  await send("0900000244");
+  await removeAt("không dùng mã nữa", /địa chỉ giao hàng/);
+  const review = await send("12 Đường Thử Nghiệm");
+  assert.match(textOf(review), /Người nhận: Minh Anh · 0900000244/);
+  assert.match(textOf(review), /Giao tới: 12 Đường Thử Nghiệm/);
+  assert.doesNotMatch(textOf(review), /TEST20/);
+  assert.ok(button(review, "order:"));
+  assert.equal((await cartOf(chat))[0].quantity, 1);
+  assert.equal((await services.orderService.getUserOrders(userOf(chat))).length, 0);
+});
+
 // ---- docs/compliance.md 6.1b: the rules shared with WhatsApp, on Telegram, through the real webhook, worker and services ----
 /** Everything the local driver has written to disk (one JSON store), as text. */
 const onDisk = () => fs.readdirSync(process.env.LOCAL_DATA_DIR, { recursive: true, withFileTypes: true })

@@ -744,7 +744,7 @@ test("16 promotion codes (B4): checked by the server at the review, shown in the
   assert.equal(order.total, item.price - newDiscount);
 
   // A code typed while the name is asked is kept as a code, not taken as the name; "bỏ mã" removes it at the review.
-  const other = "84900000117";
+  const other = "84900000245";
   await cartWithPepsi(other);
   await say(other, { id: BUTTON.checkout, title: "Chốt đơn" });
   await say(other, { id: BUTTON.pickup, title: "Nhận tại quán" });
@@ -758,6 +758,45 @@ test("16 promotion codes (B4): checked by the server at the review, shown in the
   assert.match(flat(removed), /Đã bỏ mã giảm giá\./);
   assert.match(flat(removed), new RegExp(`Tổng: ${vnd(item.price)}`));
   assert.doesNotMatch(flat(removed), /Mã KFC20 \(/);
+  const current = button(removed, "order:");
+  const stale = button(review, "order:");
+  assert.notEqual(current.id, stale.id);
+  assert.match(textOf(await say(other, stale)), /bản xem lại cũ/);
+  assert.equal((await services.orderService.getUserOrders(userOf(other))).length, 0);
+  await say(other, current);
+  await say(other, current);
+  const orders = await services.orderService.getUserOrders(userOf(other));
+  assert.equal(orders.length, 1);
+  assert.equal(orders[0].total, item.price);
+  assert.equal(orders[0].discount, 0);
+  assert.equal(orders[0].promotion, undefined);
+});
+
+test("16a removing a promo before WhatsApp review never fills in the name or address", async () => {
+  const waId = "84900000244";
+  await cartWithPepsi(waId);
+  await say(waId, { id: BUTTON.checkout });
+  await say(waId, { id: BUTTON.delivery });
+  await say(waId, "mã TEST20");
+  const name = await say(waId, "bỏ mã");
+  assert.match(textOf(name), /Đã bỏ mã giảm giá/);
+  assert.match(textOf(name), /Tên người nhận/);
+  assert.equal(button(name, "order:"), undefined);
+  await say(waId, "Trần Văn Mã");
+  await say(waId, "mã TEST20");
+  const address = await say(waId, "không dùng mã nữa");
+  assert.match(textOf(address), /Đã bỏ mã giảm giá/);
+  assert.match(textOf(address), /địa chỉ giao hàng/);
+  assert.equal(button(address, "order:"), undefined);
+  const repeated = await say(waId, "bo ma giam gia");
+  assert.match(textOf(repeated), /chưa áp mã giảm giá/);
+  assert.match(textOf(repeated), /địa chỉ giao hàng/);
+  const review = await say(waId, "12 Đường Thử Nghiệm");
+  assert.match(textOf(review), /Người nhận: Trần Văn Mã · 0900000244/);
+  assert.match(textOf(review), /Giao tới: 12 Đường Thử Nghiệm/);
+  assert.doesNotMatch(textOf(review), /TEST20/);
+  assert.ok(button(review, "order:"));
+  assert.equal((await services.orderService.getUserOrders(userOf(waId))).length, 0);
 });
 test("16b asking which codes there are: the server lists the running ones and says where to type them; an order in the same message still goes to the AI", async () => {
   const { asksAboutPromotions } = require("../src/lib/promotions/promotion-mention.ts");
