@@ -168,9 +168,15 @@ Agent không làm được các việc dưới vì cần tài khoản, mật kh�
 **Sau ngày bảo vệ 23/01:**
 - [ ] Duyệt cho agent gỡ stack AWS (khoảng 1,6 USD/ngày khi còn chạy); thu hồi token Meta và token hai bot Telegram.
 
-## Để sau: thử với 5 người thật
+## Dữ liệu từ người thật (thêm ngày 29/12)
 
-Đã có [phiếu đồng ý](participant-consent.md) và [kịch bản thử](user-trial.md); phiếu còn trống tên đề tài, các mốc ngày và kênh liên hệ. D4 đã xong ngày 20/12, nhưng Meta đang chặn tin trả lời WhatsApp: nếu làm thì dùng bot Telegram trên AWS, sau khi xong [các việc trước khi mời người ngoài nhóm](../telegram-channel.md#trước-khi-mời-người-ngoài-nhóm), và điền kênh liên hệ trong phiếu đồng ý. Nếu muốn dùng hội thoại thử nghiệm để huấn luyện AI local thì phải ghi mục đích này vào phiếu trước (C-DP-5).
+Mục đích: có bằng chứng ngoài các bộ câu do nhóm viết. Hai phần này không được làm trễ bộ v10 và đợt đo C4 trong [kế hoạch theo góp ý](lecturer-feedback-plan.md). Nếu thiếu thời gian thì giữ đợt thử và bỏ khảo sát.
+
+- [ ] Khảo sát 20–30 người, 30/12–04/01: [10 câu hỏi](demand-survey.md). Không tốn phí.
+- [ ] Thử với 5 người, 04–08/01, trên bot Telegram ở AWS, so với app KFC: [kịch bản 3 nhiệm vụ](user-trial.md). Cần trước đó: [phiếu đồng ý](participant-consent.md) đã điền tên đề tài, các mốc ngày và kênh liên hệ, [các việc trước khi mời người ngoài nhóm](../telegram-channel.md#trước-khi-mời-người-ngoài-nhóm), bản mã cuối đã phát hành, và VINO duyệt khoảng 120 lượt gọi Haiku (khoảng 1,2 USD).
+- [ ] Đưa kết quả vào chương 5 trước 10/01, kể cả kết quả bất lợi.
+
+Nếu muốn dùng hội thoại thử nghiệm để huấn luyện AI local thì phải ghi mục đích này vào phiếu trước (C-DP-5).
 
 ## Thứ tự làm
 

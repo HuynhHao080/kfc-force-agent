@@ -81,9 +81,11 @@ Force Agent Demo là trợ lý đặt món thử nghiệm qua WhatsApp hoặc Te
 
 #### Bạn sẽ làm gì
 
-- Nhắn tin với "Force Agent Demo" trên WhatsApp hoặc Telegram: làm 6 nhiệm vụ ngắn nhóm đưa (đặt vài đơn, hỏi thông tin, gặp nhân viên), và đặt một đơn theo ý bạn. Một thành viên nhóm ngồi cạnh hoặc gọi thoại để quan sát; không quay màn hình, không ghi âm.
-- Trả lời một phiếu khảo sát ngắn, khoảng 7 phút, sau khi dùng.
-- Tổng thời gian khoảng [35–40] phút, trong khoảng từ [ngày bắt đầu] đến [ngày kết thúc].
+- Nhắn tin với "Force Agent Demo" trên Telegram để làm 3 nhiệm vụ ngắn: đặt một món nhóm đưa, đổi ý giữa chừng, và đặt một đơn theo ý bạn.
+- Đặt lại món đầu tiên trên app hoặc website của KFC để nhóm so hai cách, và **dừng trước nút đặt đơn**, nên không phát sinh đơn thật. Nhóm chỉ ghi thời gian và bạn làm được hay không; nhóm không xem, không ghi thông tin tài khoản KFC của bạn. Bạn có thể bỏ qua phần này.
+- Một thành viên nhóm ngồi cạnh hoặc gọi thoại để quan sát; không quay màn hình, không ghi âm.
+- Trả lời một phiếu khảo sát ngắn, khoảng 5 phút, sau khi dùng.
+- Tổng thời gian khoảng [25] phút, trong khoảng từ [ngày bắt đầu] đến [ngày kết thúc].
 
 Không có mua bán thật: không thanh toán, không giao món, không ai gọi cho bạn để giao hàng. Đơn chỉ hiện trên bảng bếp của bản demo. Khi chốt đơn giao hàng, bạn có thể dùng tên gọi khác và một địa chỉ không có thật.
 
@@ -95,7 +97,7 @@ Không có mua bán thật: không thanh toán, không giao món, không ai gọ
 - Đơn thử nghiệm: món, số lượng, tổng tiền tham khảo, quán demo bạn chọn, tên người nhận, số điện thoại, ghi chú, và địa chỉ nếu bạn chọn giao hàng.
 - Trên Telegram, chỉ khi bạn bấm "Lưu cho lần sau": tên người nhận, số điện thoại, địa chỉ và quán của đơn vừa đặt, để điền sẵn cho lần chốt đơn sau.
 - Trên Telegram, chỉ khi bạn tự gửi vị trí ở bước chọn quán, bằng nút "Gửi vị trí của tôi" hoặc từ menu của Telegram: vị trí bạn gửi. Đây là dữ liệu cá nhân nhạy cảm. Hệ thống chỉ dùng một lần để tính khoảng cách tới các quán demo rồi bỏ, không lưu và không gửi cho AI; hệ thống chỉ ghi lại rằng bạn đã gửi và gửi lúc nào. Không muốn gửi thì bạn chọn quán theo khu vực. Vị trí bạn gửi vào lúc khác không được dùng và không được lưu.
-- Câu trả lời khảo sát và ghi chú quan sát của thành viên nhóm (thời gian làm, hoàn thành nhiệm vụ hay không, nhận xét), gắn với mã người tham gia (ví dụ P3), không gắn với tên.
+- Câu trả lời khảo sát và ghi chú quan sát của thành viên nhóm (thời gian làm trên Telegram và trên app hoặc website KFC, hoàn thành nhiệm vụ hay không, đã từng dùng app KFC chưa, nhận xét), gắn với mã người tham gia (ví dụ P3), không gắn với tên.
 - Phiếu này: họ tên, số WhatsApp hoặc tên hiển thị Telegram, và thời điểm bạn gửi phiếu.
 
 Nhóm **không** hỏi và không lưu số thẻ, số tài khoản ngân hàng, số CCCD, mật khẩu hay mã OTP. Nếu bạn lỡ gửi, hệ thống che phần đó trước khi lưu và trước khi chuyển cho AI. Nhóm cũng không thu email hay ngày sinh của bạn.
@@ -162,21 +164,21 @@ Thông tin của bạn:
 
 ## Phần 3. Phiếu hứa gì và hệ thống làm gì
 
-Trạng thái ở cột cuối là hiện trạng ngày 15/12/2026. "Offline" nghĩa là đã có code và test chạy local, chưa chạy trên AWS. Các dòng ghi "Telegram" được thêm ngày 22/12/2026, dòng về vị trí thêm ngày 24/12/2026 và cập nhật ngày 25/12/2026; bảng đối chiếu đầy đủ ở [tuân thủ, mục 6.1b](../compliance.md).
+Trạng thái ở cột cuối là hiện trạng ngày 29/12/2026 cho kênh Telegram; các dòng chỉ nói về WhatsApp giữ như ngày 15/12/2026. "Offline" nghĩa là đã có code và test chạy local, chưa chạy trên AWS. Các dòng ghi "Telegram" được thêm ngày 22/12/2026, dòng về vị trí thêm ngày 24/12/2026 và cập nhật ngày 25/12/2026; bảng đối chiếu đầy đủ ở [tuân thủ, mục 6.1b](../compliance.md).
 
 | Phiếu hứa | Cơ chế | Mã | Trạng thái |
 |---|---|---|---|
 | Chỉ người đã đồng ý nhắn được | Allowlist đầu vào; người khác nhắn bị bỏ qua, không lưu, không gọi AI | C-WA-10, C-WA-2 | Offline |
-| Thông báo dữ liệu ở tin đầu | `GREETING_NOTICE`; Telegram: `TELEGRAM_GREETING_NOTICE` | C-DP-1 | Offline; Telegram đã thử với bot thật (AI mock) |
-| Chỉ thu tên, số, địa chỉ khi giao, ghi chú | Luồng chốt đơn có danh sách trường cố định | C-DP-2 | Offline |
-| Trên Telegram chỉ lưu thông tin nhận hàng khi người tham gia bấm nút | Nút "Lưu cho lần sau"; "Xóa thông tin đã lưu"; xoá cùng hội thoại | C-DP-2, C-DP-3, C-DP-5 | Offline |
+| Thông báo dữ liệu ở tin đầu | `GREETING_NOTICE`; Telegram: `TELEGRAM_GREETING_NOTICE` | C-DP-1 | Telegram: đã thử trên bot AWS 23/12 |
+| Chỉ thu tên, số, địa chỉ khi giao, ghi chú | Luồng chốt đơn có danh sách trường cố định | C-DP-2 | Telegram: đã đặt đơn nhận tại quán và đơn giao trên bot AWS 24–25/12 |
+| Trên Telegram chỉ lưu thông tin nhận hàng khi người tham gia bấm nút | Nút "Lưu cho lần sau"; "Xóa thông tin đã lưu"; xoá cùng hội thoại | C-DP-2, C-DP-3, C-DP-5 | Đã thử lưu với bot thật trên máy (AI mock) 23/12; chưa thử trên AWS |
 | Trên Telegram, vị trí chỉ dùng một lần khi người tham gia tự gửi ở bước chọn quán | Tính khoảng cách trong bộ nhớ rồi bỏ; gửi lúc khác thì không dùng; chỉ ghi sự kiện đồng ý `LOCATION_CONSENT` | C-DP-9 | Đã thử với bot thật trên máy (AI mock); có trong bản AWS từ 25/12/2026, chưa thử ở đó |
 | Không lưu thẻ, tài khoản, CCCD, mật khẩu, OTP | Che trước khi lưu và trước AI | C-DP-4 | Offline |
 | Lưu tin nhắn tối đa 90 ngày | Lịch xoá trong tiến trình, `CHANNEL_PURGE_AUTO=1` | C-DP-5 | Đang bật trên AWS, gồm cả Telegram; đã test offline |
-| "xóa dữ liệu", "dừng", "gặp nhân viên" | Compliance Gate | C-DP-3, C-WA-3, C-WA-6 | Offline |
+| "xóa dữ liệu", "dừng", "gặp nhân viên" | Compliance Gate | C-DP-3, C-WA-3, C-WA-6 | Telegram: đã thử cả ba lệnh trên bot AWS 24–25/12 |
 | Log che số điện thoại | `maskPhone()` | C-DP-6 | Offline |
-| Ổ đĩa mã hóa, máy chủ ở Singapore | EBS `Encrypted: true`, vùng `ap-southeast-1` | — | Có trong template, chưa triển khai |
-| Mật khẩu quản trị và khóa WhatsApp ngoài mã nguồn | Secrets Manager | — | Có trong template, chưa triển khai |
+| Ổ đĩa mã hóa, máy chủ ở Singapore | EBS `Encrypted: true`, vùng `ap-southeast-1` | — | Đã triển khai theo template 19/12 |
+| Mật khẩu quản trị và khóa WhatsApp ngoài mã nguồn | Secrets Manager | — | Đã triển khai 19/12; bot Telegram đọc token từ đây từ 23/12 |
 | Xóa dữ liệu khi kết thúc dự án | Thủ công, theo Phần 1 | C-SEC-7 | Chưa tới lúc |
 
 Trước khi gửi phiếu cho người đầu tiên, nghiệm thu các dòng "Offline" trên bản AWS và cập nhật cột này.
