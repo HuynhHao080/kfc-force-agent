@@ -1287,7 +1287,7 @@ export function Storefront() {
         </div>
         </>}
         {(error || cartRecoveryRequired) && (
-          <div role="alert" className="error-box page-alert scroll-reveal">
+          <div role="alert" className="error-box page-alert">
             <span>{error || "Hãy kiểm tra món và số lượng đã lưu trước khi sửa giỏ tiếp."}</span>
             {!ready ? (
               <button

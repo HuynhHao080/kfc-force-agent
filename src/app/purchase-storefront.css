@@ -2365,14 +2365,14 @@ body:has(.mobile-assistant-dialog[open]) {
   background: #fff;
 }
 
-.purchase-storefront .agent-welcome-symbol {
+.storefront .agent-welcome-symbol {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
 }
 
-.purchase-storefront .agent-welcome-symbol i {
+.storefront .agent-welcome-symbol i {
   display: block;
   width: 5px;
   height: 25px;
