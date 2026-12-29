@@ -5,6 +5,7 @@ import { readCustomer } from "@/lib/server/customer-identity";
 import { withUserLock } from "@/lib/server/user-lock";
 import { services } from "@/lib/agent/agent-core";
 import { orderStatusLabels } from "@/lib/order-workflow";
+import { shortOrderCode } from "@/lib/order-reporting";
 import { money } from "@/lib/storefront-types";
 import { PrintReceiptButton } from "@/components/storefront/print-receipt-button";
 
@@ -47,7 +48,11 @@ export default async function ReceiptPage({
         </header>
         <span className="eyebrow">THÔNG TIN ĐƠN ĐÃ GHI NHẬN</span>
         <h1 id="receipt-title">Phiếu đơn hàng</h1>
-        <p className="receipt-id">Mã đơn: {order.id}</p>
+        <p className="receipt-id">
+          <strong>Mã đơn #{shortOrderCode(order.id)}</strong>
+          <br />
+          Mã tham chiếu {order.id}
+        </p>
         {order.store && <p className="receipt-note">{order.store.name} · {order.store.address}{order.store.phone ? " · " + order.store.phone : ""}</p>}
         <dl className="receipt-facts">
           <div>
