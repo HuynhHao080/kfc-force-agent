@@ -32,15 +32,17 @@ Nhóm đã xem bộ 50 câu trong quá trình phát triển và giữ nguyên d�
 
 Chạy `npm run evaluate` để xem từng câu trong `output/evaluation/intent-report.json`. Lệnh `npm run check` kiểm tra riêng việc chọn món, tính số lượng và xác nhận qua API, gồm bộ hồi quy 61 câu về an toàn ngôn ngữ. Kết quả trước parser v2 được lưu ở [báo cáo gốc](evaluation-baseline-before-parser-v2.md) và [dữ liệu gốc](../../tests/baselines/intent-report-before-parser-v2.json).
 
-## SHA-256 của lần chạy
+## SHA-256 của hai lần chạy
 
-Các giá trị dưới đây tính trên tệp ở máy Windows với xuống dòng CRLF.
+Kết quả ở đầu trang được đo ngày 29/12/2026 trên bộ đọc câu của commit `102632e`. Sau đó nhóm sửa cách đọc số lượng ở #246, nên chạy lại ngày 30/12/2026 (`2026-12-30T02:39:22.556Z`, Node.js v24.13.0) trên commit `ee7cf8d`. Lần chạy lại vẫn đúng 50/50 câu, Macro F1 1,0000. Thời gian xử lý ở đầu trang chỉ thuộc lần đo ngày 29/12.
 
-| Thành phần | SHA-256 |
-|---|---|
-| Bộ 50 câu | `5758073f7e1284e593afbea3a4b6b6e2a4e1f549b831aff185aacf648368b601` |
-| Parser tổng hợp | `ae02e2f529e6cf6c1395907a26ec8a92840134cf9d38e880ef7b391b4cc5b7e3` |
-| Trình đánh giá | `e46b171bb4ff378d1e31b30cff6101b86cb5a1acc4168183af896e5cf548f88e` |
-| `src/lib/agent/providers/mock-llm-provider.ts` | `816e278d0fd9087b55a9945ecab33e2c72de04fa235a134f59fdf9a9b4c4e634` |
-| `src/lib/agent/providers/mock-message.ts` | `81f9f6ded095970f7fb232af763b20222e78de2b5a11ff7f1a4b17f176813dad` |
-| `src/lib/services/menu-service.ts` | `b9dbb8926b8560809b741ed45ed223624af570ce757c4212feb00784808cdd0a` |
+Các giá trị dưới đây tính trên tệp ở máy Windows với xuống dòng CRLF. Tệp dùng xuống dòng LF sẽ cho mã khác.
+
+| Thành phần | 29/12, `102632e` | 30/12, `ee7cf8d` |
+|---|---|---|
+| Bộ 50 câu | `5758073f7e1284e593afbea3a4b6b6e2a4e1f549b831aff185aacf648368b601` | Như cột trước |
+| Trình đánh giá | `e46b171bb4ff378d1e31b30cff6101b86cb5a1acc4168183af896e5cf548f88e` | Như cột trước |
+| Parser tổng hợp | `ae02e2f529e6cf6c1395907a26ec8a92840134cf9d38e880ef7b391b4cc5b7e3` | `4d33ff60c2ff37eb652fc5830c34cc5d90aad0249d4bd5bccb67ec41672b21aa` |
+| `src/lib/agent/providers/mock-message.ts` | `81f9f6ded095970f7fb232af763b20222e78de2b5a11ff7f1a4b17f176813dad` | `984f097f423eabd77729a1cff21ea87f5d35cc77ab21162c40db655a9ee0407b` |
+| `src/lib/agent/providers/mock-llm-provider.ts` | `816e278d0fd9087b55a9945ecab33e2c72de04fa235a134f59fdf9a9b4c4e634` | Như cột trước |
+| `src/lib/services/menu-service.ts` | `b9dbb8926b8560809b741ed45ed223624af570ce757c4212feb00784808cdd0a` | Như cột trước |
