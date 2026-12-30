@@ -257,6 +257,9 @@ test("07 Lambda worker on SQS: one turn per customer per batch, in order; a fail
   assert.deepEqual(await port.chat({ userId: "wa_x", message: "hi" }), { reply: "Chào bạn", pendingConfirmation: null });
   assert.deepEqual(payloads, [{ userId: "wa_x", message: "hi", platform: "whatsapp" }]);
   assert.equal(invocationSchema.safeParse(payloads[0]).success, true, "AgentCore accepts the WhatsApp platform");
+  const failed = (failureCode) => agentCoreChatPort(async () => ({ status: "success", reply: "x", failureCode })).chat({ userId: "wa_x", message: "hi" });
+  assert.equal((await failed("AI_DAILY_LIMIT")).failureCode, "AI_DAILY_LIMIT", "a failed turn stays a failed turn (#265)");
+  assert.ok(!("failureCode" in await failed(null)));
   await assert.rejects(agentCoreChatPort(async () => ({ status: "error", error: "internal_error" })).chat({ userId: "wa_x", message: "hi" }), /AGENTCORE_ERROR/);
 });
 

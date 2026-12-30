@@ -281,7 +281,7 @@ export class PolicyEngine {
         const itemId = readString(action.parameters, "itemId");
         if (itemId) {
           const items = await this.cartService.getCartItems(cart.id);
-          const owned = items.some(
+          const owned = items.find(
             (line) => line.id === itemId || line.menuItemId === itemId,
           );
           if (!owned) {
@@ -289,6 +289,10 @@ export class PolicyEngine {
               decision: "BLOCK",
               reason: "Không tìm thấy món trong giỏ hàng của bạn",
             };
+          }
+          // R-SOLDOUT-01: more of an item is an addition, so it must be on sale; less of it never needs that.
+          if (operation === "update" && Number(action.parameters.quantity) > owned.quantity) {
+            return this.resolveMenuItem({ itemId: owned.menuItemId });
           }
         }
       }

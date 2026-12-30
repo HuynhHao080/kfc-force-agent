@@ -3547,3 +3547,215 @@ test("129 the menu tool returns the options of a product in display order", asyn
     assert.deepEqual(result.data.options.map((option) => option.id), ["option_spicy_level_001", "option_size_002"], operation);
   }
 });
+
+test("130 a failed model call keeps its reason for the web and the chat channels, never the provider's text (#265)", async () => {
+  const failing = (code) => ({ invokeWithTools: async () => ({ success: false, error: { type: "bedrock_error", ...(code ? { code } : {}), message: "SECRET_DETAIL" } }) });
+  const logs = [], quiet = console.error;
+  console.error = (...args) => logs.push(args.join(" "));
+  try {
+    for (const [code, sentence] of [["AI_DAILY_LIMIT", /Hạn mức AI chung hôm nay đã hết/], ["AI_DISABLED", /AI đang được tắt/], [undefined, /hệ thống AI đang gặp sự cố/]]) {
+      const result = await turn(failing(code), user(), "xin chào");
+      assert.equal(result.failureCode, code ?? "AI_UNAVAILABLE");
+      assert.match(result.reply.normalize("NFC"), sentence);
+      assert.deepEqual([result.requiresConfirmation, result.pendingConfirmation, result.actions], [false, null, []]);
+      assert.equal((await services.sessionService.getMessages(result.sessionId)).at(-1).failureCode, code ?? "AI_UNAVAILABLE", "kept in the history too");
+    }
+    // A failure of our own (the disk, a bug) is a failed turn as well; its system code is not a reason to show.
+    const broken = await turn({ invokeWithTools: async () => { throw Object.assign(new Error("SECRET_DETAIL"), { code: "ENOSPC" }); } }, user(), "xin chào");
+    assert.equal(broken.failureCode, "AI_UNAVAILABLE");
+  } finally { console.error = quiet; }
+  assert.doesNotMatch(logs.join("\n"), /SECRET_DETAIL/);
+  const answered = await turn(scripted([text("Bạn muốn ăn gì nè?")]), user(), "tư vấn giúp mình");
+  assert.equal(answered.failureCode, undefined);
+});
+
+test("131 more of a sold-out item already in the cart is held like an addition; less of it, or none, is not (#268)", async () => {
+  const menu = await services.menuService.getMenuItems();
+  const byName = (n) => menu.find((i) => i.name.normalize("NFC") === n);
+  const pepsi = byName("Pepsi (Lon)"), shrimp = byName("Burger Tôm");
+  const cartWith = async (quantity) => { const userId = user(); await services.cartService.addMenuItem(userId, pepsi, quantity); return userId; };
+  const lines = async (userId) => ((await services.cartService.getCartView(userId))?.items ?? []).map((row) => [row.nameSnapshot.normalize("NFC"), row.quantity]);
+  const propose = async (userId, changes, reply) => {
+    let told;
+    const traced = await tracedTurn(scripted([
+      tool("propose_cart_change", { changes }),
+      (messages) => { told = lastToolResult(messages); return text(reply); },
+    ]), userId, "đổi giỏ giúp mình");
+    return { told, note: told.blocked.join(" ").normalize("NFC"), ...traced };
+  };
+  const one = await cartWith(1), mixed = await cartWith(1), three = await cartWith(3), dropped = await cartWith(2);
+  const lineId = (await services.cartService.getCartView(one)).items[0].id;
+  await services.adminService.setAvailability(pepsi.id, false);
+  try {
+    for (const item_id of [pepsi.id, lineId]) {
+      const raised = await propose(one, [{ action: "set_quantity", item_id, quantity: 3 }], "Pepsi (Lon) đang tạm hết nên mình chưa tăng được. Bạn muốn thử cỡ khác không?");
+      assert.equal(raised.told.status, "blocked");
+      assert.match(raised.note, /"Pepsi \(Lon\)" đang tạm hết: chưa tăng số lượng, giỏ vẫn giữ 1 phần/);
+      assert.match(raised.note, /Pepsi \(Đại\) \(item_id=/, "close items come with their real ids");
+      assert.deepEqual([raised.result.requiresConfirmation, raised.result.actions], [false, []], "no button");
+      assert.deepEqual(raised.steps[1], { actor: "server", kind: "proposal_held", ok: false, rules: ["R-SOLDOUT-01"] });
+    }
+
+    const partly = await propose(mixed, [{ action: "set_quantity", item_id: pepsi.id, quantity: 2 }, { action: "add", item_id: shrimp.id, quantity: 1 }],
+      "Pepsi (Lon) đang tạm hết nên mình chưa tăng được. Mình đề xuất thêm 1 × Burger Tôm, bạn bấm “Xác nhận thao tác” nhé.");
+    assert.deepEqual([partly.steps[1].kind, partly.steps[1].rules, partly.result.actions.map((action) => action.type)], ["proposal_partial", ["R-SOLDOUT-01"], ["ADD_TO_CART"]]);
+
+    for (const [userId, change, after] of [
+      [three, { action: "set_quantity", item_id: pepsi.id, quantity: 1 }, [["Pepsi (Lon)", 1]]],
+      [dropped, { action: "remove", item_id: pepsi.id }, []],
+    ]) {
+      const lowered = await propose(userId, [change], "Mình đã chuẩn bị đề xuất. Bạn bấm “Xác nhận thao tác” nhé.");
+      assert.deepEqual([lowered.told.status, lowered.steps[1].kind], ["awaiting_customer_confirmation", "proposal_accepted"], change.action);
+      await press(userId, lowered.result.pendingConfirmation.id);
+      assert.deepEqual(await lines(userId), after, change.action);
+    }
+  } finally {
+    await services.adminService.setAvailability(pepsi.id, true);
+  }
+});
+
+test("132 an item sold out while the button waits: a press for more of it changes nothing and names it; a press for less still works (#268)", async () => {
+  const pepsi = (await services.menuService.getMenuItems()).find((i) => i.name.normalize("NFC") === "Pepsi (Lon)");
+  const waiting = async (from, to) => {
+    const userId = user();
+    await services.cartService.addMenuItem(userId, pepsi, from);
+    const proposed = await turn(scripted([
+      tool("propose_cart_change", { changes: [{ action: "set_quantity", item_id: pepsi.id, quantity: to }] }),
+      text(`Mình đã chuẩn bị đề xuất đổi Pepsi (Lon) thành ${to}. Bạn bấm “Xác nhận thao tác” nhé.`),
+    ]), userId, `đổi pepsi lon thành ${to}`);
+    assert.equal(proposed.requiresConfirmation, true);
+    return { press: () => press(userId, proposed.pendingConfirmation.id), quantity: async () => (await services.cartService.getCartView(userId)).items[0].quantity };
+  };
+  const more = await waiting(1, 3), less = await waiting(3, 1);
+  await services.adminService.setAvailability(pepsi.id, false);
+  try {
+    const refused = await more.press();
+    assert.match(refused.reply.normalize("NFC"), /^Pepsi \(Lon\) vừa tạm hết\. .*chưa thay đổi giỏ hàng/s);
+    assert.deepEqual([refused.requiresConfirmation, await more.quantity()], [false, 1]);
+    assert.deepEqual([turnLog()[0].cart, turnLog()[0].steps.at(-1)], ["unchanged", { actor: "server", kind: "confirm_refused", ok: false, rules: ["R-SOLDOUT-01"] }]);
+    await less.press();
+    assert.equal(await less.quantity(), 1);
+  } finally {
+    await services.adminService.setAvailability(pepsi.id, true);
+  }
+});
+
+test("133 the older agent path cannot take more of a sold-out or retired item either (#268)", async () => {
+  const pepsi = (await services.menuService.getMenuItems()).find((i) => i.name.normalize("NFC") === "Pepsi (Lon)");
+  const previous = services.llmProvider, read = services.menuService.getMenuItemById;
+  const ask = async (quantity, status) => {
+    const userId = user();
+    await services.cartService.addMenuItem(userId, pepsi, 2);
+    services.llmProvider = { generateResponse: async () => ({ success: true, response: { message: "m", intent: "UPDATE_CART", confidence: 0.9, requiresConfirmation: true,
+      actions: [{ id: "a", type: "UPDATE_CART", parameters: { itemId: pepsi.id, quantity }, requiresConfirmation: true }] } }) };
+    services.menuService.getMenuItemById = async (...args) => { const item = await read.apply(services.menuService, args); return item?.id === pepsi.id ? { ...item, ...status } : item; };
+    try { return await services.chatService.processChat({ platform: "web", userId, sessionId: "s", message: `cho pepsi lon trong giỏ thành ${quantity} phần` }); }
+    finally { services.llmProvider = previous; delete services.menuService.getMenuItemById; }
+  };
+  for (const status of [{ isAvailable: false }, { isActive: false }]) {
+    const more = await ask(3, status);
+    assert.deepEqual([more.requiresConfirmation, more.execution[0].decision, more.execution[0].reason.normalize("NFC")],
+      [false, "BLOCK", "Món ăn không tồn tại hoặc không có sẵn"], JSON.stringify(status));
+    assert.equal((await ask(1, status)).requiresConfirmation, true, "less of it is still offered");
+  }
+  assert.equal((await ask(3, {})).requiresConfirmation, true, "on sale: offered as before");
+});
+
+test("134 fact check: saying the shop does not have an item on sale is caught in any usual wording; the cart, combos and other variants are not (#268)", () => {
+  const catalog = [
+    { id: "bt", name: "Burger Tôm", price: 45000, available: true },
+    { id: "bz", name: "Burger Zinger", price: 54000, available: true },
+    { id: "cb", name: "Combo Gà Rán", price: 89000, available: true },
+    { id: "pl", name: "Pepsi (Lon)", price: 20000, available: false },
+    { id: "pd", name: "Pepsi (Đại)", price: 20000, available: true },
+    { id: "kt", name: "Khoai Tây Chiên (Vừa)", price: 21000, available: true },
+    { id: "su", name: "Súp Rong Biển", price: 20000, available: false },
+    { id: "xo", name: "Xô Cũ", price: 139000, available: false, retired: true },
+  ];
+  const check = (reply) => checkReply(reply, { catalog, lookedUp: true });
+  for (const reply of [
+    "Quán không có Burger Tôm.",
+    "Quán không có món Burger Tôm bạn nhé.",
+    "Quán hết Burger Tôm rồi.",
+    "Hiện tại quán đã hết Burger Tôm rồi bạn ơi.",
+    "Bên mình chưa có Burger Tôm.",
+    "Mình không có Burger Tôm trong thực đơn.",
+    "KFC không bán Burger Tôm.",
+    "Tiếc quá, quán không có Burger Tôm, bạn thử món khác nhé?",
+    "Mình tra thấy quán không bán Burger Tôm.",
+    "Mình tìm thấy Burger Zinger, nhưng quán không có Burger Tôm.",
+    "Thực đơn hiện không có Burger Tôm.",
+    "Burger Tôm không có trong thực đơn.",
+    "Burger Tôm hiện không có trong menu của quán.",
+    "Còn Burger Tôm thì quán không có, nhưng có Burger Zinger.",
+    "Burger Tôm bên mình không bán nhé.",
+    "Mình không thấy Burger Tôm trong thực đơn.",
+    "Mình không tìm thấy \"Burger Tôm\" trong thực đơn KFC.",
+    "Mình tìm burger tôm trong thực đơn nhưng không có.",
+    "Quán không có Burger Tôm và Pepsi (Đại).",
+    "Quán không có Burger Tôm hay pizza.",
+    "Quán không có Combo Gà Rán.",
+    "Quán không bán khoai tây chiên bạn nhé.",
+    "Bây giờ quán không có Burger Tôm.",
+    "Mình tìm thấy Combo Gà Rán nhưng quán không có Burger Tôm.",
+    "Burger Tôm hiện không có, bạn thử món khác nhé?",
+    "Burger Tôm không có sẵn bạn nhé.",
+    "Thực đơn không có Pepsi.",
+  ]) {
+    const result = check(reply);
+    assert.deepEqual([result.ok, result.codes], [false, ["R-REPLY-01"]], reply + " → " + result.problems.join(" "));
+    assert.match(result.problems.join(" "), /đang bán/, reply);
+  }
+  for (const reply of [
+    // About the cart, an order or a combo, not about what the shop sells.
+    "Giỏ của bạn không có Burger Tôm.",
+    "Giỏ của bạn đang trống, không có Burger Tôm để bỏ ra.",
+    "Giỏ bạn chưa có Burger Tôm, bạn muốn thêm không?",
+    "Hiện tại chỉ còn 2 × Pepsi (Đại) thôi, Burger Tôm đã không có rồi.",
+    "Mình không thấy Burger Tôm trong giỏ của bạn.",
+    "Mình chưa có Burger Tôm trong đơn nào của bạn.",
+    "Combo Gà Rán không có Burger Tôm.",
+    "Combo này bên mình không có Burger Tôm, chỉ có gà và nước.",
+    // Another variant, or a longer name that is not on the menu.
+    "Quán không có Burger Tôm phô mai.",
+    "Quán không có Burger Tôm size lớn, chỉ có một cỡ.",
+    "Mình không tìm thấy Pepsi size R trong thực đơn.",
+    "Quán không có combo Burger Tôm.",
+    "Quán không có Burger Tôm kèm khoai.",
+    "Quán không có Burger Tôm và Pepsi (Đại) trong cùng một combo.",
+    "Quán không có \"canh rong biển\" trong thực đơn, nhưng có Burger Tôm (45.000 ₫).",
+    "Quán không bán Coca, bạn lấy Pepsi (Đại) nhé?",
+    // Other statements with the same words.
+    "Burger Tôm không có trong thực đơn khuyến mãi.",
+    "Mình không thấy Burger Tôm trong thực đơn combo.",
+    "Mình tìm Burger Tôm nhưng không có khuyến mãi nào.",
+    "Dưới 30.000 ₫ thì quán không có Burger Tôm.",
+    "Burger Tôm hiện không có khuyến mãi.",
+    "Mình không có thông tin calo của Burger Tôm.",
+    "Quán chưa có khuyến mãi cho Burger Tôm.",
+    "Nếu quán hết Burger Tôm thì mình sẽ báo bạn.",
+    "Nếu quán hết Burger Tôm, mình sẽ báo bạn ngay.",
+    "Burger Tôm vẫn còn, không hết đâu bạn.",
+    "Mình bỏ hết Burger Tôm khỏi giỏ nhé?",
+    // True: these are out, or no longer sold.
+    "Súp Rong Biển đang tạm hết, bạn thử món khác nhé.",
+    "Quán hết hàng Súp Rong Biển rồi bạn, Súp Rong Biển tạm hết.",
+    "Xô Cũ đã ngừng bán rồi.",
+  ]) {
+    const result = check(reply);
+    assert.equal(result.ok, true, reply + " → " + result.problems.join(" "));
+  }
+  assert.equal(check("Quán không có Súp Rong Biển.").ok, false, "an item that is out for now is still not called missing");
+});
+
+test("135 reading only the cart is not a reason to say an item is not sold: the reply goes back to the model (#268)", async () => {
+  let feedback;
+  const { result, steps } = await tracedTurn(scripted([
+    tool("view_cart", {}),
+    text("Quán không có Burger Tôm."),
+    (messages) => { feedback = messages.at(-1).content.normalize("NFC"); return text("Quán có Burger Tôm (45.000 ₫) nhé. Bạn muốn lấy mấy phần?"); },
+  ]), user(), "quán có burger tôm không?");
+  assert.match(feedback, /"Burger Tôm" đang bán, có trong thực đơn/);
+  assert.equal(result.reply.normalize("NFC"), "Quán có Burger Tôm (45.000 ₫) nhé. Bạn muốn lấy mấy phần?");
+  assert.deepEqual(steps.find((step) => step.kind === "reply_rejected")?.rules, ["R-REPLY-01"]);
+});

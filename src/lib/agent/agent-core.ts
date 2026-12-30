@@ -60,7 +60,7 @@ import { explicitTotalBudget, planCartDecrease, ToolAgent, unresolvedOutcome, ty
 import { isChatAppChannel, type ChatAppChannel } from "@/lib/channels/channel-ids";
 import { cancelOrderRequest, ORDER_CANCEL_TOO_LATE, ORDER_CANCELLED_REPLY, planOrderCancel, readPendingOrderCancel } from "./order-cancel";
 import { officialKfcSources } from "@/lib/catalog/official-sources";
-import { foldChanges, walkChanges } from "./tool-agent/cart-changes";
+import { foldChanges, itemTakenMore, walkChanges } from "./tool-agent/cart-changes";
 import { partOfNamedItem, resolveBySaidVariant, resolveItemId, similarItems, variantMismatch } from "./tool-agent/item-ids";
 import type { CartChange, ToolAgentDeps } from "./tool-agent/tools";
 import { alternativesFor, soldOutNotice, unavailableItems } from "@/lib/sold-out";
@@ -284,6 +284,16 @@ function createLLMProvider(bedrockService: BedrockService, localModel: LocalMode
 
 export const services = new ServiceContainer();
 
+/** What the customer reads when the AI gave no answer. The provider's own text is never shown. */
+const FAILURE_REPLIES = {
+  AI_DAILY_LIMIT:
+    "Hạn mức AI chung hôm nay đã hết. Bạn có thể tiếp tục chọn món trên thực đơn và dùng các thẻ món đã có.",
+  AI_DISABLED:
+    "AI đang được tắt theo cấu hình hạn mức. Bạn có thể tiếp tục tìm và chọn món trên thực đơn.",
+  AI_UNAVAILABLE:
+    "Dịch vụ AI đang gặp sự cố. Bạn có thể thử gửi lại hoặc tiếp tục chọn món trên thực đơn.",
+};
+
 function providerFailure(
   error: LLMError,
   sessionId: string,
@@ -291,16 +301,8 @@ function providerFailure(
 ): AgentCoreResult {
   console.error("LLM provider failure:", error.type);
   const failureCode = error.code ?? "AI_UNAVAILABLE";
-  const replies = {
-    AI_DAILY_LIMIT:
-      "Hạn mức AI chung hôm nay đã hết. Bạn có thể tiếp tục chọn món trên thực đơn và dùng các thẻ món đã có.",
-    AI_DISABLED:
-      "AI đang được tắt theo cấu hình hạn mức. Bạn có thể tiếp tục tìm và chọn món trên thực đơn.",
-    AI_UNAVAILABLE:
-      "Dịch vụ AI đang gặp sự cố. Bạn có thể thử gửi lại hoặc tiếp tục chọn món trên thực đơn.",
-  };
   return {
-    reply: replies[failureCode],
+    reply: FAILURE_REPLIES[failureCode],
     failureCode,
     sessionId,
     actions: [],
@@ -442,11 +444,16 @@ async function runAgentCore(
         const menuSignature = await proposalMenuSignature(actions, replacement);
         // Staff marked an item sold out while the proposal waited behind the button: name it and close items on sale,
         // not only "đã thay đổi", so the customer knows what to ask for next. Nothing of the proposal is executed.
-        const addedIds = actions
-          .filter((action) => action.type === "ADD_TO_CART")
-          .map((action) => String(action.parameters.itemId ?? action.parameters.menuItemId ?? ""));
-        const menu = addedIds.length ? await services.menuService.getMenuItems() : [];
-        const unavailable = unavailableItems(addedIds, menu);
+        const takenIds = actions.flatMap((action) => {
+          if (action.type !== "ADD_TO_CART" && action.type !== "UPDATE_CART") return [];
+          return itemTakenMore({
+            action: action.type === "ADD_TO_CART" ? "add" : "set_quantity",
+            item_id: String(action.parameters.itemId ?? action.parameters.menuItemId ?? ""),
+            quantity: Number(action.parameters.quantity ?? 1),
+          }, view?.items ?? []) ?? [];
+        });
+        const menu = takenIds.length ? await services.menuService.getMenuItems() : [];
+        const unavailable = unavailableItems(takenIds, menu);
         if (
           unavailable.length ||
           (view?.signature ?? null) !== saved?.context.pendingCartSignature ||
@@ -1814,10 +1821,12 @@ async function runToolAgent(
         const named = item ? partOfNamedItem(item, message, onSale) : undefined;
         return item && named ? [{ change, item, named }] : [];
       });
-      // An addition of an item staff marked sold out (perhaps after this turn's search): held back with its name and
-      // close items on sale, instead of the policy's generic "không có sẵn" that does not say which item.
+      // An addition of an item staff marked sold out (perhaps after this turn's search), or a higher quantity of one that is
+      // already in the cart: held back with its name and close items on sale, instead of the policy's generic
+      // "không có sẵn" that does not say which item. A lower quantity and a removal go ahead.
       const soldOut = changes.flatMap((change) => {
-        const [entry] = change.action === "add" && change.item_id ? unavailableItems([change.item_id], catalogItems) : [];
+        const id = itemTakenMore(change, cartLines);
+        const [entry] = id ? unavailableItems([id], catalogItems) : [];
         return entry ? [{ change, entry }] : [];
       });
       // The cart refuses more than 100 of one item, or an edit of a line that is gone, when the button is pressed; say so
@@ -1875,9 +1884,11 @@ async function runToolAgent(
         ...overLimit.map(({ change, inCart, planned }) => cartLimitReason(nameOf(change.item_id), inCart, planned)),
         // Removing a line that is already gone needs no word: the result is what the customer asked for.
         ...emptied.filter((change) => change.action === "set_quantity").map((change) => `"${nameOf(change.item_id)}" đã bị bỏ khỏi giỏ ở thao tác trước trong cùng đề xuất nên không đổi số lượng được nữa. Muốn ${change.quantity} phần thì chỉ thêm một lần với đúng số đó.`),
-        ...soldOut.map(({ entry }) => {
+        ...soldOut.map(({ change, entry }) => {
           const close = alternativesFor([entry], catalogItems);
-          return `"${entry.name}" ${entry.reason === "sold_out" ? "đang tạm hết" : "đã ngừng bán"}: chưa đề xuất món này. Nói rõ với khách`
+          const kept = change.action === "add" ? undefined : cartLines.find((line) => line.menuItemId === entry.id);
+          return `"${entry.name}" ${entry.reason === "sold_out" ? "đang tạm hết" : "đã ngừng bán"}: `
+            + `${kept ? `chưa tăng số lượng, giỏ vẫn giữ ${kept.quantity} phần` : "chưa đề xuất món này"}. Nói rõ với khách`
             + (close.length ? `; món gần giống đang bán: ${close.map((item) => `${item.name} (item_id=${item.id})`).join("; ")}. Chỉ đề xuất món thay khi khách chọn.` : ".");
         }),
         ...wrongQuantity.map(({ item, ordered, proposed }) => `Khách gọi ${ordered} × "${item.name}" (ordered_quantity; số đầu tên món đã là số miếng trong một phần), không phải ${proposed}: chưa đề xuất gì. Gọi lại propose_cart_change với đủ các món, "${item.name}" quantity = ${ordered}.`),
@@ -1975,12 +1986,13 @@ async function runToolAgent(
       ...(result.channelRequest ? { channelRequest: result.channelRequest } : {}),
     };
   } catch (error) {
-    const trace = (error as { trace?: ToolAgentTrace }).trace;
+    const { trace, failureCode } = error as { trace?: ToolAgentTrace; failureCode?: LLMError["code"] };
     if (trace) observe(trace);
     else monitor.steps.push(serverStep("model_error", false));
     console.error("tool_agent_failure", error instanceof Error ? error.name : "unknown", trace ? JSON.stringify(trace) : "");
     return {
-      reply: "Xin lỗi, hệ thống AI đang gặp sự cố. Vui lòng thử lại sau.",
+      reply: failureCode ? FAILURE_REPLIES[failureCode] : "Xin lỗi, hệ thống AI đang gặp sự cố. Vui lòng thử lại sau.",
+      failureCode: failureCode ?? "AI_UNAVAILABLE",
       sessionId, actions: [], requiresConfirmation: false, execution: [],
     };
   }

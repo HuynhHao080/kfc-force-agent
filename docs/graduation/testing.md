@@ -136,7 +136,7 @@ Giảng viên yêu cầu AI thật và triển khai AWS trước 01/01/2027. [K�
 
 Khung trợ lý hiển thị lượt AI còn lại của toàn ứng dụng và giờ đặt lại tại Việt Nam. GET storefront chỉ đọc bộ đếm, không tạo thư mục hay đặt trước lượt gọi. Bộ đếm ngày UTC trước được đọc thành 0 cho ngày mới, file cũ giữ nguyên đến lượt gọi tiếp theo. Cấu hình hoặc file hỏng trả trạng thái chưa đọc được hạn mức.
 
-Mã lỗi hết lượt, tắt AI theo hạn mức và lỗi dịch vụ được đưa qua provider, agent, phản hồi chat và lịch sử. Giao diện đánh dấu câu trả lời lỗi, giữ câu vừa nhập để người dùng sửa hoặc gửi lại. Chọn món có cấu trúc và xác nhận đề xuất vẫn đi qua policy hiện có, không gọi model. Lỗi provider chỉ ghi loại lỗi vào console.
+Mã lỗi hết lượt, tắt AI theo hạn mức và lỗi dịch vụ được đưa qua provider, agent, phản hồi chat và lịch sử. Giao diện đánh dấu câu trả lời lỗi, giữ câu vừa nhập để người dùng sửa hoặc gửi lại. Chọn món có cấu trúc và xác nhận đề xuất vẫn đi qua policy hiện có, không gọi model. Lỗi provider chỉ ghi loại lỗi vào console. Chế độ công cụ (`KFC_AGENT_MODE=tools`) giữ các mã lỗi này từ ngày 30/12 ([#265](https://github.com/HuynhHao080/kfc-force-agent/issues/265)); trước đó lượt lỗi ở chế độ này không có mã.
 
 `npm run check` đạt lint, typecheck, 102 nhóm chat, 10 nhóm dữ liệu/khôi phục, năm test AWS package offline, 16 nhóm Bedrock, build và 84 nhóm HTTP. Hai nhóm Bedrock mới kiểm tra đọc hạn mức, đổi ngày, dữ liệu hỏng và mã lỗi qua provider với transport không được gọi. Nhóm chat mới kiểm tra ba mã lỗi, lưu lịch sử, giỏ giữ nguyên, chọn món và xác nhận khi provider lỗi.
 

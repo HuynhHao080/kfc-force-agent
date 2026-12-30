@@ -52,6 +52,8 @@ export interface ChannelChatPort {
     declined?: "off_topic";
     /** No usable answer this turn (C-WA-6b). */
     unresolved?: boolean;
+    /** The AI gave no answer: the day's calls are used up, it is switched off, or it failed. `reply` is the web's sentence. */
+    failureCode?: import("@/lib/types/assistant-status").ChatFailureCode;
     /** Staff, stop or erase request in the customer's own words, recognised by the agent (C-WA-3, C-WA-6, C-DP-3). */
     channelRequest?: "human" | "stop" | "erase";
   }>;
@@ -152,7 +154,7 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
     const failed = { reply: channel === "telegram" ? AGENT_ERROR_WITH_BUTTONS : AGENT_ERROR_REPLY, outcome: "agent_error" as const };
     try {
       const result = await deps.agent.chat({ userId, ...input });
-      if (!result.reply.trim()) return failed;
+      if (!result.reply.trim() || result.failureCode) return failed;
       const flags = { declined: result.declined, unresolved: result.unresolved === true, channelRequest: result.channelRequest };
       if (result.pendingConfirmation) return { reply: proposalMessage(result.reply, result.pendingConfirmation), outcome: "replied" as const, ...flags };
       const cart = await deps.commerce.cart(userId);
