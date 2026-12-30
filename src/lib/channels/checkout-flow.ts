@@ -730,7 +730,7 @@ function simpleSwapTarget(target: string): boolean {
   return /^\d{1,3}$/.test(count) || writtenNumber(count) !== undefined || /^(?:7up|pepsi|lipton)(?: lon)?$/.test(target);
 }
 
-const POLITE_ENDING = /(?: (?:nha|nhe|a|di|voi|luon|ban|shop|em|oi|giup|gium|ho|cho|minh|toi|cam on|(?:duoc|dc) (?:khong|ko)))+$/;
+const POLITE_ENDING = /(?: (?:nha|nhe|a|di|voi|luon|ban|shop|em|oi|giup|gium|ho|cho|minh|toi|nua|cam on|(?:duoc|dc) (?:khong|ko)))+$/;
 
 // Đối chiếu cả hai vế với giỏ và thực đơn, tránh chuyển kèm nơi giao cho agent.
 async function standaloneCartRequest(ctx: FlowContext, value: string): Promise<boolean> {
@@ -751,6 +751,36 @@ async function standaloneCartRequest(ctx: FlowContext, value: string): Promise<b
   for (const group of await ctx.commerce.browse.menu())
     names.push(...group.items.map((item) => normalizeVietnamese(item.name)));
   return matches();
+}
+
+const ASKS_FOR = /^(?:(?:cho|lay|minh|toi|em|muon) )+/;
+const COUNT = /^\d{1,2} (?:(?:phan|ly|lon|mieng) )?/;
+
+/**
+ * “1 Cơm Gà Rán” có dạng số nhà kèm tên đường, nên phải so với thực đơn, kể cả món tạm hết.
+ * Trả các phần không phải tên món (rỗng khi cả tin chỉ gồm tên món), hoặc null khi tin không có món nào.
+ */
+async function besidesDishes(ctx: FlowContext, value: string): Promise<string[] | null> {
+  const names = ((await ctx.commerce.browse?.dishNames?.()) ?? []).map((name) => normalizeVietnamese(name).replace(COUNT, ""));
+  if (!names.length) return null;
+  const isDish = (part: string, whole: boolean) => {
+    const asked = (" " + normalizeVietnamese(part)).replace(POLITE_ENDING, "").trim().replace(ASKS_FOR, "");
+    const item = asked.replace(COUNT, "");
+    // Không có số lượng thì “Trà”, “cơm gà” còn có thể là tên người hoặc tên quán làm mốc.
+    if (!item || (item === asked && (!whole || !item.includes(" ")))) return false;
+    return names.some((name) => name === item || (FOOD.test(item) && name.startsWith(item + " ")));
+  };
+  if (isDish(value, true)) return [];
+  const parts = value.split(/[,;|\r\n]+|\s(?:và|va|với|voi)\s/iu).filter((part) => part.trim());
+  const rest = parts.filter((part) => !isDish(part, false)).map((part) => part.trim());
+  return rest.length < parts.length ? rest : null;
+}
+
+/** Phần đi kèm tên món có thể là nơi giao, số điện thoại hay tên người nhận nên không chuyển cho agent. */
+function mayHoldContact(part: string): boolean {
+  return MENTIONS_DELIVERY.test(part) || destinationAt(part) >= 0 || NAMED_PLACE.test(part) || reviewStreet(part) !== null
+    || LOCALITY.test(normalizeVietnamese(part)) || PHONE_IN_LINE.test(part) || part.includes(REDACTED)
+    || REVIEW_FIELDS.some(([, pattern]) => pattern.test(part));
 }
 
 /** Câu chỉ giống yêu cầu giỏ sau khi bỏ dấu, hoặc không nhắc tới đồ ăn. Gọi sau khi đã đối chiếu với thực đơn. */
@@ -775,6 +805,8 @@ function placeOrName(value: string, step: CheckoutDraft["step"]): boolean {
 // "2 Phan Ga Ran" vẫn là yêu cầu giỏ. Chỉ nhận tên hoặc đường trùng từ khoá
 // sau khi đã đối chiếu phần đầu với giỏ và thực đơn, không đưa địa chỉ vào agent.
 async function classifyCartLine(ctx: FlowContext, value: string, step: CheckoutDraft["step"], labelled = false) {
+  const rest = await besidesDishes(ctx, value);
+  if (rest) return rest.length ? "unclear" : "cart";
   if (!cartRequest(value) || PHAN_STREET.test(value) || (labelled && LABELLED_PHAN_STREET.test(value))) return "contact";
   const first = value.split(/[,;|]/, 1)[0].trim();
   if (await standaloneCartRequest(ctx, first))
@@ -899,8 +931,10 @@ async function reviewContactEdit(ctx: FlowContext, draft: CheckoutDraft, input: 
     };
   }
   // Không chuyển cả tin cho agent khi khách ghép nơi giao vào yêu cầu giỏ.
-  if (mixesCartAndDelivery(line, text))
+  const rest = label ? null : await besidesDishes(ctx, line);
+  if (mixesCartAndDelivery(line, text) || rest?.some(mayHoldContact))
     return askField("Mình chưa sửa giỏ hay địa chỉ. Bạn gửi riêng yêu cầu sửa giỏ và địa chỉ nhận hàng nhé. ");
+  if (rest) return null;
   if (!address && !phone && !PHONE_IN_LINE.test(line) && asksAboutStores(line)) return null;
   const extraField = line.split(/[,;|\r\n]/).slice(1).some((part) =>
     reviewStreet(part.trim()) || REVIEW_FIELDS.some(([, pattern]) => pattern.test(part.trim())));
@@ -951,6 +985,7 @@ export async function checkoutText(ctx: FlowContext, value: string): Promise<Flo
     value = value.normalize("NFC").trim();
     // Bộ lọc riêng tư có thể đã che cả số điện thoại và số nhà viết sát nhau.
     if (value.includes(REDACTED)) return clarify();
+    if ((await besidesDishes(ctx, value))?.length === 0) return null;
     const lines = value.split(/[\r\n]+/).map((line) => line.trim()).filter(Boolean);
     if (lines.length > 1) return contactBatch(ctx, draft, lines);
     if (validPhone(value.replace(PHONE_LABEL, ""))) return contactBatch(ctx, draft, [value]);
@@ -1046,6 +1081,7 @@ export async function checkoutText(ctx: FlowContext, value: string): Promise<Flo
 
 /** Chỉ câu chắc chắn nói về giỏ hoặc hỏi món. Câu còn mơ hồ phải coi như có thể là lời đổi nơi nhận. */
 async function clearlyNotAddress(ctx: FlowContext, line: string): Promise<boolean> {
+  if ((await besidesDishes(ctx, line))?.length === 0) return true;
   if (cartRequest(line)) return standaloneCartRequest(ctx, line);
   return addressQuestion(line) && /\b(?:an gi|uong gi|mon|combo|menu|thuc don)\b/.test(normalizeVietnamese(line))
     && !line.split(/\s+/).some((_, index, words) => NAMED_PLACE.test(words.slice(index).join(" ")));

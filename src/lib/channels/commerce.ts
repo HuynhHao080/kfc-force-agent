@@ -37,6 +37,8 @@ export type ProposalResult = { pending: PendingConfirmation; cartTotal: number }
 export interface ChannelBrowsePort {
   /** Nhóm món còn món bán được, theo thứ tự của cửa hàng. */
   menu(): Promise<{ id: string; name: string; items: { id: string; name: string; price: number; description?: string }[] }[]>;
+  /** Tên mọi món, kể cả món tạm hết, để nhận ra tên món khách gõ. */
+  dishNames?(): Promise<string[]>;
   propose(userId: string, items: { itemId: string; quantity: number }[]): Promise<ProposalResult>;
   /** Bớt một dòng trong giỏ còn `keep` phần, 0 là bỏ cả dòng. */
   reduce(userId: string, lineId: string, keep: number): Promise<ProposalResult>;
@@ -120,6 +122,9 @@ export function servicesCommercePort(): ChannelCommercePort & { browse: ChannelB
         const own = items.filter((item) => item.categoryId === category.id);
         return own.length ? [{ id: category.id, name: category.name, items: own.map(({ id, name, price, description }) => ({ id, name, price, ...(description ? { description } : {}) })) }] : [];
       });
+    },
+    async dishNames() {
+      return (await (await load()).menuService.getMenuItems()).map((item) => item.name);
     },
     propose,
     async reduce(userId, lineId, keep) {
