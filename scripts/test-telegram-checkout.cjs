@@ -1177,6 +1177,137 @@ test("location change: Telegram keeps pickup and leaves an explicit delivery cor
   assert.deepEqual(await orders(), []);
 });
 
+const reopenAddress = async ({ press, state }) => {
+  const id = BUTTON.reviewEdit((await state()).checkout.review.token, "address");
+  await press({ callback_data: id, text: "Đổi địa chỉ", id, title: "Đổi địa chỉ" });
+  assert.equal((await state()).checkout.step, "address");
+};
+
+test("clear address: Telegram keeps notes and place names that resemble a change of location", async () => {
+  const chat = await contactBatch(110);
+  await chat.send("Minh Anh, 0900000410");
+  for (const [line, address = line] of [
+    ["Địa chỉ: Sài Gòn Pearl, 92 Nguyễn Hữu Cảnh, Bình Thạnh", "Sài Gòn Pearl, 92 Nguyễn Hữu Cảnh, Bình Thạnh"],
+    ["địa chỉ Sài Gòn Centre, Quận 1"],
+    ["dia chi sai gon pearl, binh thanh"],
+    ["Địa chỉ: Cư xá Bắc Hải, Quận 10", "Cư xá Bắc Hải, Quận 10"],
+    ["dia chi cu xa Bac Hai, quan 10"],
+    ["Nơi nhận: cư xá Lữ Gia, Quận 11"],
+    ["Tòa soạn báo Hà Nội Mới, Hoàn Kiếm"],
+    ["Địa chỉ La Ngà, Định Quán, Đồng Nai"],
+    ["dia chi la 24 Le Loi, phuong 5", "24 Le Loi, phuong 5"],
+    ["địa chỉ cụ thể là 24 Lê Lợi, Phường 5", "24 Lê Lợi, Phường 5"],
+    ["địa chỉ khác: 24 Lê Lợi, Phường 5", "24 Lê Lợi, Phường 5"],
+    ["24 Lê Lợi, Phường 5, không giao cho bảo vệ"],
+    ["24 lê lợi phường 5, đừng giao trước 5 giờ"],
+    ["24 Lê Lợi, Phường 5, không ở đây thì gửi bảo vệ"],
+    ["24 Lê Lợi, Phường 5, gặp chị Dung giao hàng ở cổng"],
+    ["24 Lê Lợi, Phường 5, giao cho bảo vệ như lần trước"],
+    ["24 Lê Lợi, Phường 5, không phải hẻm đâu nha"],
+    ["Vinhomes Central Park, Bình Thạnh, không giao cho bảo vệ"],
+    ["chỗ mới thuê 24 Lê Lợi, Phường 5"],
+    ["quán cà phê Chỗ Cũ, 12 Nguyễn Ái Quốc"],
+    ["mình chuyển nhà rồi, giao tới 24 Lê Lợi, Phường 5"],
+  ]) {
+    const review = await chat.send(line);
+    const { checkout } = await chat.state();
+    assert.equal(checkout.step, "review", line);
+    assert.equal(checkout.address, address, line);
+    assert.ok(button(review, "order:"), line);
+    await reopenAddress(chat);
+  }
+  assert.deepEqual(await chat.orders(), []);
+});
+
+test("clear address: Telegram still asks when a message rejects a place or gives no usable one", async () => {
+  const { send, state, orders } = await contactBatch(111);
+  await send("Minh Anh, 0900000411");
+  const waiting = (await state()).checkout;
+  assert.equal(waiting.step, "address");
+  for (const line of [
+    "địa chỉ cũ của mình là 24 Lê Lợi", "đừng giao tới 12 Đường Thử Nghiệm, giao 24 Lê Lợi",
+    "24 Lê Lợi, không phải 24/1 Lê Lợi", "24 Lê Lợi, địa chỉ này sai rồi", "mình không ở 12 Đường Thử Nghiệm nữa",
+    "bạn ơi, giao như lần trước nha", "đừng giao tối nay nha bạn", "mình chuyển chỗ rồi, 5 phút nữa mình gửi lại",
+    "địa chỉ khác rồi bạn ơi",
+  ]) {
+    const reply = await send(line);
+    assert.match(textOf(reply), /địa chỉ giao hàng/i, line);
+    assert.equal(button(reply, "order:"), undefined, line);
+    assert.deepEqual((await state()).checkout, waiting, line);
+  }
+  assert.deepEqual(await orders(), []);
+});
+
+test("clear address: Telegram saves a written address at review without cutting its name", async () => {
+  const { send, press, state, orders } = await contactBatch(112);
+  const old = button(await send("Minh Anh, 0900000412, 12 Đường Thử Nghiệm"), "order:");
+  let fresh;
+  for (const [line, address = line] of [
+    ["Địa chỉ: Sài Gòn Pearl, 92 Nguyễn Hữu Cảnh", "Sài Gòn Pearl, 92 Nguyễn Hữu Cảnh"],
+    ["đổi địa chỉ: Cư xá Bắc Hải, Quận 10", "Cư xá Bắc Hải, Quận 10"],
+    ["địa chỉ cụ thể là 24 Lê Lợi, Phường 5", "24 Lê Lợi, Phường 5"],
+    ["đổi địa chỉ La Ngà, Định Quán, Đồng Nai", "La Ngà, Định Quán, Đồng Nai"],
+    ["đổi địa chỉ Thanh Đa, Bình Thạnh, lô C", "Thanh Đa, Bình Thạnh, lô C"],
+    ["đổi địa chỉ thành 24 Lê Lợi, Phường 5", "24 Lê Lợi, Phường 5"],
+    ["doi dia chi thanh 30 Le Loi, phuong 5", "30 Le Loi, phuong 5"],
+    ["26 Lê Lợi, Phường 5, không giao cho bảo vệ"],
+  ]) {
+    fresh = button(await send(line), "order:");
+    assert.ok(fresh, line);
+    assert.equal((await state()).checkout.address, address, line);
+  }
+  await press(fresh);
+  await press(old);
+  assert.deepEqual((await orders()).map((order) => order.shippingAddress.address), ["26 Lê Lợi, Phường 5, không giao cho bảo vệ"]);
+});
+
+test("clear request: Telegram hands a cart request to the agent unless it carries a delivery place", async () => {
+  const { send, press, state, orders } = await contactBatch(113);
+  const address = "12 Đường Thử Nghiệm";
+  await send("Minh Anh, 0900000413, " + address);
+  for (const line of [
+    "đổi pepsi thành 7up giùm mình", "đổi pepsi thành 7up nha bạn", "đổi pepsi thành 7up được không",
+    "đổi hết pepsi thành 7up", "đổi pepsi sang coca", "đổi pepsi thành 7up, cảm ơn", "đổi pepsi thành 7up dc ko shop",
+    "giảm phí ship được không", "thêm tương ớt khi giao nha", "thôi không giao nữa",
+  ]) {
+    const before = await state();
+    const reply = await send(line);
+    const after = await state();
+    assert.notDeepEqual(after.agentUsage, before.agentUsage, line);
+    assert.equal(after.checkout.address, address, line);
+    if (button(reply, "skip:")) await press(button(reply, "skip:"));
+  }
+  for (const line of [
+    "đổi pepsi thành 7up nhà 24 Lê Lợi", "đổi pepsi thành 7up, mình ở Thủ Đức", "đổi pepsi thành 7up lon quận 7",
+    "đổi pepsi thành 7up, 24 Lê Lợi", "thêm 1 pepsi giao qua cty FPT",
+  ]) {
+    const before = await state();
+    const reply = await send(line);
+    const after = await state();
+    assert.deepEqual(after.agentUsage, before.agentUsage, line);
+    assert.notEqual(after.checkout.review.token, before.checkout.review.token, line);
+    assert.equal(button(reply, "order:"), undefined, line);
+    assert.equal(button(reply, "confirm:"), undefined, line);
+  }
+  assert.deepEqual(await orders(), []);
+});
+
+test("clear request: Telegram asks which order to cancel instead of asking for an address", async () => {
+  const { send, state, orders } = await contactBatch(114);
+  await send("Minh Anh, 0900000414, 12 Đường Thử Nghiệm");
+  const before = await state();
+  for (const line of ["đừng giao nữa, hủy đơn giúp mình", "không giao nữa nha, hủy chốt đơn", "nhầm địa chỉ rồi, hủy chốt đơn giúp mình"]) {
+    assert.match(textOf(await send(line)), /dừng chốt đơn này hay huỷ một đơn đã đặt/, line);
+    const current = await state();
+    assert.deepEqual(current.checkout, before.checkout, line);
+    assert.deepEqual(current.agentUsage, before.agentUsage, line);
+  }
+  // Có nơi giao mới đi kèm: khoá nút cũ rồi hỏi lại, không chỉ trả lời phần hủy.
+  await send("hủy đơn, giao tới 24 Lê Lợi");
+  assert.notEqual((await state()).checkout.review.token, before.checkout.review.token);
+  assert.deepEqual(await orders(), []);
+});
+
 test("address guard: Telegram retires the old order button and repeats the address when a review message goes to the agent", async () => {
   const { send, press, state, orders } = await contactBatch(80);
   const address = "12 Đường Thử Nghiệm, Phường 4";
