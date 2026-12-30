@@ -1780,11 +1780,17 @@ async function main() {
       assert.equal(relative.actions[0].type, "UPDATE_CART");
       assert.deepEqual(relative.actions[0].parameters, { query: "Pepsi", decreaseBy: 1 });
       assert.equal(relative.requiresConfirmation, true);
+      const question = await parseLanguage("Giảm Pepsi bớt 1 lon?");
+      assert.equal(question.actions[0]?.type, "UPDATE_CART");
+      assert.deepEqual(question.actions[0].parameters, { query: "Pepsi lon", decreaseBy: 1 });
+      assert.equal(question.requiresConfirmation, true);
       const absolute = await parseLanguage("Giảm Pepsi còn 1");
       assert.equal(absolute.actions[0].parameters.quantity, 1);
       for (const message of [
         "Giảm Pepsi bớt 0", "Giảm Pepsi bớt -1", "Giảm Pepsi bớt 1.5",
         "Giảm Pepsi bớt 1,5", "Giảm Pepsi bớt 101", "Giảm Pepsi bớt 1k",
+        "Giảm Pepsi lon bớt -1?", "Giảm Pepsi bớt 0?", "Giảm Pepsi bớt 1.5 lon?",
+        "Giảm Pepsi bớt 101 được không?", "Giảm Pepsi bớt - 1",
         "Giảm giá Pepsi bớt 1", "Đừng giảm Pepsi bớt 1", "Giảm Pepsi và Burger bớt 1",
         "Giảm Pepsi bớt 1 rồi thêm Burger", "Giảm Pepsi từ 3 bớt 1",
       ]) {

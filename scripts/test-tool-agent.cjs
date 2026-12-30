@@ -1680,6 +1680,8 @@ test("VI-045 sends a decrease sentence it cannot parse to the model instead of e
     "Giảm giá cho mình bớt chút được không", "Giảm giá Pepsi bớt 0", "Giảm cay thì có bớt ngon không",
     "Giảm Pepsi bớt 5k", "Giảm Pepsi bớt 5000", "Giảm Pepsi bớt 5.000", "Giảm Pepsi bớt 5000?", "Giảm Pepsi bớt 1.500.000",
     "Giảm Pepsi bớt 200 nghìn được không?", "Giảm Pepsi bớt 0.5%", "Giảm Pepsi bớt hai?",
+    "Giảm Pepsi bớt 1.000?", "Giảm giá Pepsi bớt 0?", "Giảm Pepsi bớt 1 rồi thêm 1 Burger Tôm?",
+    "Giảm Pepsi bớt 101k?", "Giảm Pepsi bớt 1,5 nghìn?",
   ]) {
     const owner = user();
     await services.cartService.addMenuItem(owner, can, 4);
@@ -1701,6 +1703,10 @@ test("VI-045 never proposes an impossible count, even when the model would", asy
     "Giảm Pepsi lon bớt -1?", "Giảm Pepsi bớt 0?", "Giảm Pepsi bớt 1.5 lon?", "Giảm Pepsi bớt 101 được không?",
     "Giảm Pepsi bớt - 1", "Giảm Pepsi bớt  -  1 lon ?", "Giảm Pepsi bớt -1lon", "Giảm Pepsi bớt\u00a00", "Giảm Pepsi bớt 0 rồi thêm 1 Burger Tôm",
     "Giảm Pepsi bớt 0, cảm ơn", "Giảm Pepsi bớt -5000", "Giảm Pepsi, bớt 0", "Giảm Pepsi bớt (-1)", "Giảm Pepsi bớt .5", "Giảm Pepsi\nbớt 0",
+    // A serving unit rules out the money interpretation, even with an unfamiliar ending.
+    "Giảm Pepsi bớt 1000 lon?", "Giảm Pepsi bớt 1.000 lon?", "Giảm Pepsi bớt 1,000lon",
+    "Giảm Pepsi bớt 1000 phần cho mình với", "giam pepsi bot 1000 cai nhe?",
+    "giam pepsi bot − 1 lon nhe?", "Giảm Pepsi bớt 1,5 lon giúp mình?",
   ]) {
     const owner = user();
     await services.cartService.addMenuItem(owner, can, 4);
@@ -1708,6 +1714,7 @@ test("VI-045 never proposes an impossible count, even when the model would", asy
     const wrong = () => tool("propose_cart_change", { changes: [{ action: "set_quantity", item_id: before.items[0].id, quantity: 2 }] });
     const model = scripted([wrong(), text("Bạn bấm nút xác nhận nhé."), text("Bạn bấm nút xác nhận nhé."), text("Bạn bấm nút xác nhận nhé.")]);
     const result = await turn(model, owner, message);
+    assert.equal(result.requiresConfirmation, false, message);
     assert.equal(result.pendingConfirmation ?? null, null, message);
     assert.deepEqual(result.actions, [], message);
     assert.match(result.reply, /số nguyên dương/, message);
@@ -1724,6 +1731,7 @@ test("VI-045 subtracts on the server when the count comes with a unit or a polit
     await services.cartService.addMenuItem(owner, can, 4);
     const before = await services.cartService.getCartView(owner);
     const result = await turn(model, owner, message);
+    assert.equal(result.requiresConfirmation, true, message);
     assert.ok(result.pendingConfirmation, message);
     assert.deepEqual(result.actions.map((a) => a.parameters), [{ itemId: before.items[0].id, quantity: 3 }], message);
     assert.equal((await services.cartService.getCartView(owner)).signature, before.signature, message);
