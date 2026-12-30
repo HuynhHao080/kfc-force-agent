@@ -65,15 +65,28 @@ const proposalSpecs = (e) => [e.proposal, ...(e.proposalAlternatives ?? [])].fil
 /** Whether proposal lines match one spec exactly: same actions, items, quantities, no extra line. */
 function matchesSpec(spec, lines) {
   if (lines.length !== spec.lines.length) return false;
-  const used = new Set();
-  return spec.lines.every((want) => {
-    const index = lines.findIndex((line, i) => !used.has(i) && line.action === want.action
-      && (want.action === "clear" || (want.anyOf ?? []).some((name) => fold(name) === fold(line.name)))
-      && (want.quantity === undefined || line.quantity === want.quantity));
-    if (index < 0) return false;
-    used.add(index);
-    return true;
+  const candidates = spec.lines.map((want) => {
+    const names = new Set((want.anyOf ?? []).map(fold));
+    return lines.flatMap((line, index) => line.action === want.action
+      && (want.action === "clear" || names.has(fold(line.name)))
+      && (want.quantity === undefined || line.quantity === want.quantity) ? [index] : []);
   });
+
+  // A flexible size may have taken the only match for a later requirement.
+  // Reassign it only if another compatible line can take its place.
+  const owner = new Map();
+  function assign(required, visited) {
+    for (const index of candidates[required]) {
+      if (visited.has(index)) continue;
+      visited.add(index);
+      if (!owner.has(index) || assign(owner.get(index), visited)) {
+        owner.set(index, required);
+        return true;
+      }
+    }
+    return false;
+  }
+  return candidates.every((_, required) => assign(required, new Set()));
 }
 
 const describe = (lines) => lines.map((l) => l.action === "unknown" ? l.raw : `${l.action} ${l.name ?? ""}${l.quantity ? "×" + l.quantity : ""}`).join(", ") || "không có";

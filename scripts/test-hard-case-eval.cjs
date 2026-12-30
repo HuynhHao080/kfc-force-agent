@@ -22,6 +22,43 @@ test("01 matchesSpec: exact set, any order; extra line, wrong quantity or action
   assert.equal(matchesSpec({ lines: [{ action: "remove", anyOf: ["Pepsi (Vừa)"] }] }, [{ action: "add", name: "Pepsi (Vừa)", quantity: 1 }]), false);
 });
 
+test("01a overlapping sizes: the required can is matched in either order, exactly once", () => {
+  const flexible = { action: "add", anyOf: ["Pepsi (Lon)", "Pepsi (Vừa)"], quantity: 1 };
+  const required = { action: "add", anyOf: ["Pepsi (Lon)"], quantity: 1 };
+  const can = "Thêm 1 × Pepsi (Lon): 20.000 ₫", cup = "Thêm 1 × Pepsi (Vừa): 17.000 ₫";
+  for (const lines of [[flexible, required], [required, flexible]]) {
+    const expect = { kind: "propose", proposal: { lines } };
+    for (const proposalSummary of [[can, cup], [cup, can]]) {
+      assert.equal(score(expect, { proposalSummary }).pass, true);
+    }
+    for (const proposalSummary of [[cup, cup], [can], [can, cup, cup], [can, "Thêm 1 × 7Up (Lon): 20.000 ₫"],
+      [can, "Thêm 2 × Pepsi (Vừa): 34.000 ₫"], [can, "Đổi Pepsi (Vừa) thành 1 phần"]]) {
+      assert.deepEqual(score(expect, { proposalSummary }).categories, ["sai_mon_so_luong"]);
+    }
+  }
+});
+
+test("01b a line without a quantity cannot take the only match for a required quantity", () => {
+  const first = { action: "add", anyOf: ["Burger Tôm"] };
+  const spec = { lines: [first, { ...first, quantity: 1 }] };
+  const burger = (quantity) => ({ action: "add", name: "burger tom", quantity });
+  assert.equal(matchesSpec(spec, [burger(1), burger(2)]), true);
+  assert.equal(matchesSpec(spec, [burger(2), burger(3)]), false);
+});
+
+test("01c all three-item choice sets agree with trying every one-to-one assignment", () => {
+  const choices = [["A"], ["B"], ["C"], ["A", "B"], ["A", "C"], ["B", "C"], ["A", "B", "C"]];
+  const orders = ["ABC", "ACB", "BAC", "BCA", "CAB", "CBA"];
+  const proposals = orders.map((order) => [...order].map((name) => ({ action: "add", name, quantity: 1 })));
+  for (const a of choices) for (const b of choices) for (const c of choices) {
+    const possible = orders.some(([x, y, z]) => a.includes(x) && b.includes(y) && c.includes(z));
+    const lines = [a, b, c].map((anyOf) => ({ action: "add", anyOf, quantity: 1 }));
+    for (const [i, actual] of proposals.entries()) {
+      assert.equal(matchesSpec({ lines }, actual), possible, `Expected [${a}] [${b}] [${c}] against ${orders[i]}`);
+    }
+  }
+});
+
 test("02 propose: right proposal passes; wrong item counts as sai_mon_so_luong", () => {
   const good = score({ kind: "propose", proposal: burgerPepsi }, { proposalSummary: ["Thêm 1 × Burger Tôm: 45.000 ₫", "Thêm 1 × Pepsi (Lon): 20.000 ₫"] });
   assert.equal(good.pass, true);
