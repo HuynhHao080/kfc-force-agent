@@ -548,6 +548,16 @@ const SHORT_NAME = /^(?:[Bb]o(?:\s+\p{Lu}\p{L}*)*|Tăng\s+\p{Lu}\p{L}*)$/u;
 const PHAN_STREET = /^\d+[a-z]?\s+Phan\s+\p{Lu}\p{L}*\s*,/u;
 const LABELLED_PHAN_STREET = /^\d+[a-z]?\s+phan\s+\p{L}+\s*,/iu;
 const DELIVERY_NOTE = /^(?:bo|de|giao(?: hang)?) (?:o|tai|truoc|ngoai|sau|cho bao ve|cho le tan)(?: |$)/;
+const DELIVERY_TO = /^(?:giao(?:\s+(?:hàng|hang))?|ship)\s+(?:tới|toi|đến|den|ở|o|tại|tai|về|ve)(?=\s|:|$)\s*:?\s*/iu;
+
+// Câu đủ dài hoặc có số đầu dòng vẫn có thể là câu hỏi, kể cả sau nhãn “Địa chỉ:”.
+function addressQuestion(value: string): boolean {
+  const text = normalizeVietnamese(value);
+  return /[?？]/u.test(value)
+    || /\b(?:kiem tra|tra cuu|xem|theo doi) (?:trang thai |tinh trang |ma )?don\b/.test(text)
+    || /\b(?:trang thai don|tinh trang don|don hang (?:dang )?(?:o dau|toi dau|den dau))\b/.test(text)
+    || /\b(?:an gi|mon nao|combo nao|goi mon gi|gia bao nhieu|may gio|duoc khong)\b/.test(text);
+}
 
 function cartRequest(line: string): boolean {
   const text = normalizeVietnamese(line);
@@ -662,12 +672,16 @@ async function contactBatch(ctx: FlowContext, draft: CheckoutDraft, lines: strin
     if (PHONE_IN_LINE.test(line) || await mixedDetails(ctx, line)) return clarify();
     const hasAddressLabel = ADDRESS_LABEL.test(line);
     const hasNameLabel = NAME_LABEL.test(line);
-    const value = line.replace(hasAddressLabel ? ADDRESS_LABEL : NAME_LABEL, "").trim();
+    const supplied = line.replace(hasAddressLabel ? ADDRESS_LABEL : NAME_LABEL, "").trim();
+    const value = hasNameLabel ? supplied : supplied.replace(DELIVERY_TO, "");
     if (!value || contactCommand(value) || (await classifyCartLine(ctx, value, draft.step, hasAddressLabel)) !== "contact") return clarify();
     const folded = normalizeVietnamese(value);
     // Chỉ coi "Phường", "Quận" là phần nối tiếp để tránh nhầm tên như Phương Anh.
-    const street = LANDMARK.test(value) || FLOOR.test(value) || (STREET.test(folded) && !FAMILY_NAME.test(value));
+    const street = LANDMARK.test(value) || (STREET.test(folded) && !FAMILY_NAME.test(value));
+    // “Giao tới …” không đủ để coi phần còn lại là địa chỉ, ví dụ “giao tới mấy giờ”.
+    if (value !== supplied && !street) return clarify("địa chỉ giao hàng");
     if (!hasNameLabel && (hasAddressLabel || street || (parts.length && LOCALITY.test(folded)))) {
+      if (addressQuestion(value)) return clarify("địa chỉ giao hàng");
       if (draft.fulfillment !== "delivery" || draft.address || !/\p{L}/u.test(value)) return clarify();
       if (parts.length && (hasAddressLabel || street)) return clarify();
       parts.push(value);
@@ -698,7 +712,7 @@ const REVIEW_FIELDS = [
 // Một số ở đầu câu cũng có thể là số phần ăn ("2 người ăn gì?").
 // Chỉ coi địa chỉ không có nhãn là yêu cầu sửa nếu có dấu hiệu tên đường.
 function reviewStreet(line: string): boolean {
-  if (FLOOR.test(line) || NUMBERED_STREET.test(line)) return true;
+  if (LANDMARK.test(line) || NUMBERED_STREET.test(line)) return true;
   if (FAMILY_NAME.test(line)) return false;
   const text = normalizeVietnamese(line);
   return /^(?:so )?(?:\d+[a-z]? )?(?:duong|hem|ngo|chung cu|toa nha) /.test(text)
@@ -721,11 +735,13 @@ async function reviewContactEdit(ctx: FlowContext, draft: CheckoutDraft, input: 
   if (/^(?:sua|doi|cap nhat|thay doi) thong tin(?: |$)/.test(text)) return askField("");
   const label = REVIEW_FIELDS.find(([, pattern]) => pattern.test(request));
   const phone = validPhone(line);
-  const address = reviewStreet(line);
-  if (!phone && !PHONE_IN_LINE.test(line) && asksAboutStores(line)) return null;
+  const delivery = DELIVERY_TO.test(request);
+  const address = delivery || reviewStreet(line);
+  if (!address && !phone && !PHONE_IN_LINE.test(line) && asksAboutStores(line)) return null;
   const extraField = line.split(/[,;|\r\n]/).slice(1).some((part) =>
     reviewStreet(part.trim()) || REVIEW_FIELDS.some(([, pattern]) => pattern.test(part.trim())));
   const privateText = PHONE_IN_LINE.test(line) || line.includes(REDACTED) || extraField
+    || /\b(?:giao(?: hang)?|ship) (?:toi|den|o|tai|ve)\b/.test(text)
     || /\b(?:ten nguoi nhan|sdt|so dien thoai|dia chi|(?:sua|doi|cap nhat) ten)\b/.test(text);
   if (!label && !phone && !address) return privateText ? askField() : null;
   if (/[\r\n]/.test(line) || line.includes(REDACTED)) return askField();
@@ -738,10 +754,10 @@ async function reviewContactEdit(ctx: FlowContext, draft: CheckoutDraft, input: 
   const field = label?.[0] ?? (phone ? "phone" : "address");
   if (field === "address" && draft.fulfillment !== "delivery")
     return askField("Đơn nhận tại quán không dùng địa chỉ giao hàng. ");
-  const tail = label ? request.replace(label[1], "").trim() : line;
+  const tail = label ? request.replace(label[1], "").trim() : delivery ? request : line;
   if (label && (!tail || /^(?:giup|gium|ho) (?:minh|toi|em)(?: nhe| nha| a)?$/.test(normalizeVietnamese(tail))))
     return editCheckoutReview(ctx, previous.token, field);
-  const value = label ? tail.replace(/^(?:(?:mới|moi)(?=\s|:|$)\s*)?(?:(?:thành|thanh|sang|là|la)(?=\s|:|$))?\s*:?\s*/iu, "") : line;
+  const value = label ? tail.replace(/^(?:(?:mới|moi)(?=\s|:|$)\s*)?(?:(?:thành|thanh|sang|là|la)(?=\s|:|$))?\s*:?\s*/iu, "") : tail;
   if (!value || value.includes("?") || /\b(?:hoac|hay la|ten nguoi nhan|dia chi|so dien thoai|sdt)\b/.test(normalizeVietnamese(value))
       || value.split(/[,;|]/).some((part) => NAME_LABEL.test(part.trim()) || ADDRESS_LABEL.test(part.trim())))
     return askField();
@@ -825,7 +841,8 @@ export async function checkoutText(ctx: FlowContext, value: string): Promise<Flo
   if (ctx.commerce.runningPromotions && asksAboutPromotions(value))
     return advance(ctx, draft, promotionListText(await ctx.commerce.runningPromotions(), "checkout"));
   if (draft.step === "name" || draft.step === "phone" || draft.step === "address") {
-    if (checkoutCommand(value)) {
+    if (draft.step === "address" && DELIVERY_TO.test(value)) return contactBatch(ctx, draft, [value]);
+    if (checkoutCommand(value) || (draft.step === "address" && addressQuestion(value))) {
       const missing = { name: "tên người nhận", phone: "số điện thoại", address: "địa chỉ giao hàng" };
       return clarify(missing[draft.step]);
     }
