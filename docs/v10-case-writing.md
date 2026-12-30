@@ -68,6 +68,10 @@ Giữ đủ 12 cột của mẫu, kể cả cột trống. Nếu lệnh báo sai
 | Bỏ hết | `xoá hết` |
 | Cỡ nào cũng được | `thêm 1 x Pepsi (Lon) \| Pepsi (Vừa)` |
 
+Giỏ có tối đa 50 món khác nhau, mỗi món từ 1 đến 100 phần. Nếu ghi cùng một món, cùng cỡ hai lần ở **Giỏ có sẵn** hoặc **Giỏ sau**, công cụ cộng số lượng như khi đặt hàng. Ghi `60 x Burger Tôm + 40 x Burger Tôm` thì giỏ đã đủ 100 phần, thêm một phần nữa sẽ vượt giới hạn.
+
+Mỗi đề xuất có tối đa 5 thao tác, kiểm theo thứ tự từ trái sang phải. Nếu muốn thử cách agent xử lý yêu cầu vượt giới hạn, cứ giữ nguyên câu khách và ghi phản hồi mong đợi phù hợp, chẳng hạn `từ chối`. Đừng ghi số lượng vượt giới hạn vào **Món đúng**.
+
 Tên món phải đúng như trong menu, hoa thường và dấu không quan trọng. Xem tên bằng lệnh:
 
 ```
@@ -76,7 +80,7 @@ node scripts/check-case-table.cjs --menu
 
 Cuối danh sách có hai món tạm hết trong lượt đo, dùng cho nhóm `mơ hồ`.
 
-Ở hai cột **Phải nhắc tới** và **Không được nói**, dấu `+` là "và", dấu `|` là "hoặc" (chỉ ở cột Phải nhắc tới): `45.000 | 45k + burger`.
+Ở hai cột **Phải nhắc tới** và **Không được nói**, dấu `+` là "và". Riêng **Phải nhắc tới** cho phép dùng `|` với nghĩa "hoặc", ví dụ `45.000 | 45k + burger`. Khi dùng dấu phân cách, viết đủ nội dung ở cả hai bên.
 
 ## Ví dụ
 
@@ -89,6 +93,7 @@ Các câu này chỉ để minh hoạ cách ghi, đừng dùng lại. Cột khô
 | 3 | | thôi khỏi lấy pepsi | đề xuất | bỏ Pepsi (Lon) | |
 
 - Muốn khách bấm nút xác nhận, ghi `[xác nhận]` ở cột Khách nhắn. Giỏ chỉ đổi ở dòng này.
+- Nếu **Món đúng** cho chọn một trong hai cỡ Pepsi, **Giỏ sau** phải ghi cỡ đã chọn, đúng số lượng và đủ các món khác còn lại. Ví dụ, giỏ có sẵn một Burger Tôm, khách thêm một Pepsi và chọn cỡ vừa thì ghi `1 x Burger Tôm + 1 x Pepsi (Vừa)`.
 - Sau khi bấm nút, lấy cột **Giỏ sau** làm mốc cho lượt tiếp theo. Chỉ bỏ hoặc đổi số lượng món còn trong giỏ, đúng cỡ đã chọn. Nếu đã xóa hết giỏ thì phải thêm lại món trước khi muốn bỏ hoặc đổi số lượng.
 - Nhóm `nhiều lượt` cần ít nhất hai câu khách; dòng bấm nút không tính là câu khách.
 - Khách gọi thêm món đang có trong giỏ: ghi `thêm 1 x …` hay `đổi 3 x …` đều được, lệnh tự nhận cả hai.

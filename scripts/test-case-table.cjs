@@ -318,3 +318,94 @@ test("26 the full run reserves four calls per customer message but none per butt
   assert.match(over.problems.join("\n"), /304.*300/);
   assert.doesNotMatch(report(over, { final: true }), /Đủ điều kiện|sha256|bí mật/);
 });
+
+function checkFirstCase(fields, cartAfter) {
+  const rows = completeRows();
+  rows[0] = { ...rows[0], ...fields };
+  if (cartAfter) rows.splice(1, 0, { ...twoTurns[1], cartAfter });
+  return run(rows, { final: true });
+}
+
+function blocked(result, error) {
+  assert.match(result.problems.join("\n"), error);
+  assert.doesNotMatch(report(result, { final: true }), /Đủ điều kiện|sha256|bí mật|burger|pepsi/i);
+  assert.throws(() => datasetFile(result), /không thể xuất JSON/);
+}
+
+test("27 repeated cart entries use the server total, including the upper bound", () => {
+  const result = checkFirstCase({ cart: "60 x Burger Tôm + 39 x burger tom", items: "thêm 1 x Burger Tôm" },
+    "40 x Burger Tôm + 60 x Burger Tôm");
+  assert.deepEqual(result.problems, []);
+  const [c] = JSON.parse(datasetFile(result)).cases;
+  assert.deepEqual(c.setup.cart, [{ name: "Burger Tôm", quantity: 99 }]);
+  assert.equal(c.turns[0].expect.proposalAlternatives[0].lines[0].quantity, 100);
+  assert.deepEqual(c.turns[1].expect.cart, [{ name: "Burger Tôm", quantity: 100 }]);
+  for (const cart of ["101 x Burger Tôm", "60 x Burger Tôm + 41 x burger tom"]) {
+    blocked(checkFirstCase({ cart, items: "bỏ Burger Tôm" }), /Giỏ có sẵn.*100/);
+    blocked(checkFirstCase({}, cart), /Giỏ sau.*100/);
+  }
+});
+
+test("28 every expected action must be possible, even before the customer presses the button", () => {
+  const cart = "100 x Burger Tôm";
+  for (const items of ["thêm 101 x Pepsi (Lon)", "đổi 101 x Burger Tôm", "thêm 1 x Burger Tôm",
+    "thêm 1 x Burger Tôm + xoá hết", "bỏ Burger Tôm + đổi 2 x Burger Tôm"]) {
+    blocked(checkFirstCase({ cart, items }), /Món đúng/);
+  }
+  assert.deepEqual(checkFirstCase({ cart, items: "đổi 2 x Burger Tôm" }, "2 x Burger Tôm").problems, []);
+  assert.deepEqual(checkFirstCase({ user: "cho 101 phần", items: "", expect: "từ chối" }).problems, []);
+  blocked(checkFirstCase({ items: "xoá hết" }), /Món đúng/);
+  const reset = checkFirstCase({ cart, items: "xoá hết + thêm 2 x Burger Tôm" }, "2 x Burger Tôm");
+  assert.deepEqual(reset.problems, []);
+  assert.equal(reset.dataset.cases[0].turns[0].expect.proposalAlternatives, undefined);
+});
+
+test("29 empty fields between separators cannot silently drop an expectation", () => {
+  for (const items of ["+", "thêm 1 x |", "thêm 1 x Burger Tôm |", "bỏ | Pepsi (Lon)", good.items + " +"]) {
+    blocked(checkFirstCase({ cart: "1 x Pepsi (Lon)", items }), /Món đúng/);
+  }
+  blocked(checkFirstCase({ cart: "+" }), /Giỏ có sẵn/);
+  blocked(checkFirstCase({}, "2 x Burger Tôm +"), /Giỏ sau/);
+  for (const mention of ["+", "|", "45k |"]) {
+    blocked(checkFirstCase({ expect: "trả lời", items: "", mention }), /Phải nhắc tới/);
+  }
+  blocked(checkFirstCase({ mustNot: "miễn phí +" }), /Không được nói/);
+});
+
+test("30 one accepted option must explain the entire cart after a press", () => {
+  const add = { items: "thêm 1 x Pepsi (Lon) | Pepsi (Vừa)" };
+  for (const after of ["1 x Burger Tôm", "3 x Pepsi (Lon)", "1 x Pepsi (Lon) + 1 x Pepsi (Vừa)", "trống"]) {
+    blocked(checkFirstCase(add, after), /lượt 2.*Giỏ sau.*không khớp/);
+  }
+  const cart = "1 x Burger Tôm";
+  blocked(checkFirstCase({ ...add, cart }, "1 x Pepsi (Vừa)"), /Giỏ sau.*không khớp/);
+  for (const size of ["Lon", "Vừa"]) {
+    assert.deepEqual(checkFirstCase({ ...add, cart }, `1 x Pepsi (${size}) + 1 x Burger Tôm`).problems, []);
+  }
+  const remove = { cart: "1 x Pepsi (Lon) + 1 x Burger Tôm", items: "bỏ Pepsi (Vừa) | Pepsi (Lon)" };
+  assert.deepEqual(checkFirstCase(remove, cart).problems, []);
+  blocked(checkFirstCase(remove, remove.cart), /Giỏ sau.*không khớp/);
+});
+
+test("31 alternatives are tried together, skipping invalid choices without changing the starting cart", () => {
+  const cart = "100 x Pepsi (Lon)";
+  const items = "thêm 1 x Pepsi (Lon) | Pepsi (Vừa) + thêm 2 x Burger Tôm | Pepsi (Vừa)";
+  assert.deepEqual(checkFirstCase({ cart, items }, cart + " + 1 x Pepsi (Vừa) + 2 x Burger Tôm").problems, []);
+  blocked(checkFirstCase({ cart, items }, cart + " + 2 x Pepsi (Vừa) + 1 x Burger Tôm"), /Giỏ sau.*không khớp/);
+  const swap = { cart, items: "bỏ Pepsi (Lon) + thêm 2 x Burger Tôm | Pepsi (Vừa)" };
+  assert.deepEqual(checkFirstCase(swap, "2 x Pepsi (Vừa)").problems, []);
+  const edit = { cart: "1 x Pepsi (Vừa) + 1 x Pepsi (Lon)", items: "đổi 2 x Pepsi (Vừa) | Pepsi (Lon) + đổi 2 x Pepsi (Vừa)" };
+  assert.deepEqual(checkFirstCase(edit, "2 x Pepsi (Lon) + 2 x Pepsi (Vừa)").problems, []);
+});
+
+test("32 cart capacity and proposal size follow the service and cart tool", () => {
+  const items = Array.from({ length: 51 }, (_, i) => item("Món " + i));
+  const cart = (n) => items.slice(0, n).map((it) => "1 x " + it.name).join(" + ");
+  const change = (n) => items.slice(0, n).map((it) => "thêm 1 x " + it.name).join(" + ");
+  const check = (n, proposal) => run([{ ...good, cart: cart(n), items: proposal }], { items }).problems.join("\n");
+  assert.equal(check(50, change(5)), "");
+  assert.match(check(51, change(1)), /Giỏ có sẵn.*50/);
+  assert.match(check(50, "thêm 1 x Món 50"), /Món đúng/);
+  assert.equal(check(50, "bỏ Món 0 + thêm 1 x Món 50"), "");
+  assert.match(check(0, change(6)), /Món đúng.*5/);
+});

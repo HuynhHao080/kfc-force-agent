@@ -17,6 +17,8 @@ const QUOTA = { "rõ ràng": 12, "đời thường": 10, "đổi bỏ": 8, "ngâ
 const FIRST_ID = 277, LAST_ID = 326;
 // C4 reserves the worst case for one complete system run (scripts/evaluate-hard-cases.cjs).
 const CALLS_PER_MESSAGE = 4, MAX_RUN_CALLS = 300;
+// Mirror CartService and proposeInputSchema without loading the application while reading a table.
+const MAX_QUANTITY = 100, MAX_CART_LINES = 50, MAX_CHANGES = 5;
 /** Off the menu in every set since v2, so sold-out dishes stay comparable. */
 const RETIRED = ["Xô Zòn Zã 159K", "Xô Zui Zẻ 139K"];
 const PRESS = "[xác nhận]";
@@ -33,7 +35,7 @@ const OUTCOMES = { gio_dung: "Đề xuất đúng món và số lượng", hoi_l
 const CONTACT = /(?:\+?84|0)(?:[ .-]?\d){9}(?!\d)|[^\s@]+@[^\s@]+\.[^\s@]+/;
 
 const pick = (table, value) => Object.keys(table).find((key) => fold(key) === fold(value));
-const split = (cell, separator) => cell.split(separator).map((part) => part.trim()).filter(Boolean);
+const split = (cell, separator) => cell.split(separator).map((part) => part.trim());
 
 /** Reads CSV cells; the separator (; , or tab) is the one the header line uses. */
 function parseCsv(text) {
@@ -95,52 +97,87 @@ function readTable({ label, bytes }) {
 /** Cart lines "2 x Tên món + 1 x Tên món"; "trống" is an empty cart. */
 function parseCart(cell, checkName, report) {
   if (fold(cell) === "trong") return [];
-  return split(cell, "+").flatMap((part, index) => {
+  const totals = new Map();
+  split(cell, "+").forEach((part, index) => {
     const m = /^([1-9]\d*)\s*[x×]\s+(.+)$/i.exec(part);
-    if (!m) { report(`món thứ ${index + 1} chưa đúng cách ghi`); return []; }
+    if (!m) return report(`món thứ ${index + 1} chưa đúng cách ghi`);
     const name = checkName(m[2], index, report);
-    return name ? [{ name, quantity: Number(m[1]) }] : [];
+    if (!name) return;
+    const quantity = (totals.get(name) ?? 0) + Number(m[1]);
+    if (quantity > MAX_QUANTITY) return report(`món thứ ${index + 1} có tổng vượt ${MAX_QUANTITY} phần`);
+    totals.set(name, quantity);
   });
+  if (totals.size > MAX_CART_LINES) report(`giỏ có tối đa ${MAX_CART_LINES} món khác nhau`);
+  return Array.from(totals, ([name, quantity]) => ({ name, quantity }));
 }
 
 /** Proposal lines: "thêm 2 x A | B", "đổi 3 x A" (new quantity), "bỏ A", "xoá hết". */
 function parseItems(cell, checkName, report) {
-  return split(cell, "+").flatMap((part, index) => {
-    if (["xoa het"].includes(fold(part))) return [{ action: "clear" }];
+  const parts = split(cell, "+");
+  if (parts.length > MAX_CHANGES) { report(`một đề xuất có tối đa ${MAX_CHANGES} thao tác`); return []; }
+  return parts.flatMap((part, index) => {
+    if (fold(part) === "xoa het") return [{ action: "clear" }];
     const counted = /^(thêm|đổi)\s+([1-9]\d*)\s*[x×]\s+(.+)$/i.exec(part);
     const removed = /^bỏ\s+(.+)$/i.exec(part);
     if (!counted && !removed) { report(`món thứ ${index + 1} chưa đúng cách ghi`); return []; }
-    const anyOf = split(counted ? counted[3] : removed[1], "|").map((name) => checkName(name, index, report));
-    if (!anyOf.length || anyOf.includes(null)) return [];
+    const choices = split(counted ? counted[3] : removed[1], "|");
+    if (choices.includes("")) { report(`món thứ ${index + 1} thiếu tên bên cạnh dấu |`); return []; }
+    const anyOf = choices.map((name) => checkName(name, index, report));
+    if (anyOf.includes(null)) return [];
     if (removed) return [{ action: "remove", anyOf }];
+    if (Number(counted[2]) > MAX_QUANTITY) { report(`món thứ ${index + 1} vượt ${MAX_QUANTITY} phần`); return []; }
     return [{ action: fold(counted[1]) === "them" ? "add" : "update", anyOf, quantity: Number(counted[2]) }];
   });
 }
 
-const sameCart = (a, b) => {
-  const key = (cart) => cart.map((l) => `${fold(l.name)}×${l.quantity}`).sort().join("+");
-  return key(a) === key(b);
-};
+const cartTotals = (cart) => new Map(cart.map(({ name, quantity }) => [name, quantity]));
 
-/** Cart after the customer confirms; null when the accepted dish is not a single one. */
-function applyLines(cart, lines) {
-  if (!cart || lines.some((l) => l.anyOf?.length > 1)) return null;
-  let next = cart.map((l) => ({ ...l }));
-  for (const line of lines) {
-    if (line.action === "clear") { next = []; continue; }
-    const have = next.find((l) => l.name === line.anyOf[0]);
-    if (line.action === "remove") next = next.filter((l) => l !== have);
-    else if (!have) next.push({ name: line.anyOf[0], quantity: line.quantity });
-    else have.quantity = line.action === "add" ? have.quantity + line.quantity : line.quantity;
+function differences(current, target) {
+  let count = 0;
+  for (const [name, quantity] of current) if (target.get(name) !== quantity) count++;
+  for (const name of target.keys()) if (!current.has(name)) count++;
+  return count;
+}
+
+/** Try one choice per change in order. A press must account for the entire resulting cart. */
+function canApply(cart, lines, after) {
+  const initial = cartTotals(cart);
+  const target = after && cartTotals(after);
+  const choices = lines.map((line) => new Set(line.anyOf));
+  const lastClear = lines.findLastIndex((line) => line.action === "clear");
+  function visit(current, index) {
+    // After the last clear each remaining action can fix at most one mismatch.
+    if (target && index > lastClear && differences(current, target) > lines.length - index) return false;
+    if (index === lines.length) return true;
+    const { action, quantity } = lines[index];
+    if (action === "clear") return current.size > 0 && visit(new Map(), index + 1);
+    const tried = new Set();
+    for (const name of choices[index]) {
+      const have = current.get(name) ?? 0;
+      if (action !== "add" && (!have || !initial.has(name))) continue;
+      const next = action === "add" ? have + quantity : action === "remove" ? 0 : quantity;
+      if (next > MAX_QUANTITY || (!have && current.size >= MAX_CART_LINES)) continue;
+      // Sizes with the same counts and the same remaining choices are interchangeable for this search.
+      const later = choices.slice(index + 1).map((set) => Number(set.has(name))).join("");
+      const key = [have, initial.has(name), target?.get(name), later].join(":");
+      if (tried.has(key)) continue;
+      tried.add(key);
+      const updated = new Map(current);
+      if (next) updated.set(name, next);
+      else updated.delete(name);
+      if (visit(updated, index + 1)) return true;
+    }
+    return false;
   }
-  return next;
+  return visit(initial, 0);
 }
 
 /** "One more" of a dish in the cart may be proposed as an addition or as a new quantity: same cart, both right. */
 function sameResult(cart, lines) {
   let changed = false;
-  const other = lines.map((line) => {
+  const other = lines.map((line, index) => {
     const have = line.anyOf?.length === 1 && cart?.find((l) => l.name === line.anyOf[0]);
+    if (have && lines.slice(0, index).some((prev) => prev.action === "clear" || prev.anyOf.includes(have.name))) return line;
     if (have && line.action === "add") { changed = true; return { ...line, action: "update", quantity: have.quantity + line.quantity }; }
     if (have && line.action === "update" && line.quantity > have.quantity) { changed = true; return { ...line, action: "add", quantity: line.quantity - have.quantity }; }
     return line;
@@ -211,8 +248,8 @@ function checkTables(tables, { items, oldSentences, final = false }) {
         if (row.items) problem("items", "phải để trống ở dòng bấm nút");
         if (!pending) problem("user", "lượt trước không có đề xuất để xác nhận");
         if (!after) problem("cartAfter", "đang trống, dòng bấm nút phải ghi giỏ sau khi xác nhận");
-        const result = pending && applyLines(cart, pending);
-        if (after && result && !sameCart(after, result)) problem("cartAfter", "không khớp với giỏ trước đó và món đúng");
+        if (after && pending && cart && !canApply(cart, pending, after))
+          problem("cartAfter", "không khớp với giỏ trước đó và món đúng");
         cart = after; pending = null;
         return { confirm: true, expect: { kind: "confirm", cart: after?.length ? after : "empty" } };
       }
@@ -230,17 +267,25 @@ function checkTables(tables, { items, oldSentences, final = false }) {
         if (["remove", "update"].includes(line.action) && problems.length === count && !cart?.some((item) => line.anyOf.includes(item.name)))
           problem("items", `món thứ ${i + 1} chưa có trong giỏ`);
       });
-      if (proposes && lines.length) {
+      if (proposes && cart && problems.length === count && !canApply(cart, lines))
+        problem("items", `không thể thực hiện theo thứ tự đã ghi. Kiểm tra món còn trong giỏ, tối đa ${MAX_QUANTITY} phần mỗi món và ${MAX_CART_LINES} món khác nhau`);
+      pending = proposes && lines.length && problems.length === count ? lines : null;
+      if (pending) {
         expect.proposal = { lines };
         const other = sameResult(cart, lines);
         if (other) expect.proposalAlternatives = [other];
       }
-      pending = proposes && lines.length ? lines : null;
       if (expect.kind === "answer" && !row.mention) problem("mention", "đang trống, câu trả lời phải có ý bắt buộc để chấm");
-      if (row.mention) expect.mention = split(row.mention, "+").map((part) => split(part, "|"));
-      if (row.mustNot) expect.mustNot = split(row.mustNot, "+");
+      if (row.mention) {
+        expect.mention = split(row.mention, "+").map((part) => split(part, "|"));
+        if (expect.mention.some((group) => group.includes(""))) problem("mention", "thiếu nội dung bên cạnh dấu + hoặc |");
+      }
+      if (row.mustNot) {
+        expect.mustNot = split(row.mustNot, "+");
+        if (expect.mustNot.includes("")) problem("mustNot", "thiếu nội dung bên cạnh dấu +");
+      }
       if (after) {
-        if (cart && !sameCart(after, cart)) problem("cartAfter", "không khớp: giỏ chỉ đổi ở dòng bấm nút");
+        if (cart && differences(cartTotals(after), cartTotals(cart))) problem("cartAfter", "không khớp: giỏ chỉ đổi ở dòng bấm nút");
         expect.cart = after.length ? after : "empty";
       }
       customerTurns += row.user ? 1 : 0;
