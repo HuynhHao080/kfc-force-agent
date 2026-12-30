@@ -1202,6 +1202,104 @@ test("clear request: WhatsApp asks which order to cancel instead of asking for a
   assert.deepEqual(await orders(), []);
 });
 
+// Thêm tên món của thực đơn KFC dưới dạng tạm hết: nút “Xem thực đơn” không có, nhưng khách vẫn có thể gõ.
+function withKfcNames(t) {
+  const { menuService } = services, getMenuItems = menuService.getMenuItems;
+  const names = [
+    "1 Cơm Gà Rán", "4 Phô Mai Viên", "6 Phô Mai Viên", "1 Bắp Cải Trộn (Vừa)", "Khoai Tây Chiên (Vừa)", "Khoai Tây Chiên (Lớn)", "7Up (Lon)",
+    "Combo Mì Ý & Gà Tenders", "Combo Cơm Gà Rán & Súp", "Xô Zui Zẻ 139K", "4 Bánh Trứng",
+  ];
+  menuService.getMenuItems = async () => {
+    const items = await getMenuItems.call(menuService);
+    return [...items, ...names.map((name, index) => ({ ...items[0], id: "kfc-name-" + index, name, isAvailable: false }))];
+  };
+  t.after(() => { menuService.getMenuItems = getMenuItems; });
+}
+
+test("dish name: WhatsApp sends a dish typed at the address step to the agent instead of saving it", async (t) => {
+  withKfcNames(t);
+  // Mỗi khách chỉ được 10 lượt agent trong một khung giờ nên chia cho hai khách.
+  let chat = await contactBatch(115);
+  await chat.send("Minh Anh, 0900000415");
+  for (const [index, line] of [
+    "1 Cơm Gà Rán", "1 com ga ran", "4 Phô Mai Viên", "cho mình 4 phô mai viên nha", "1 Bắp Cải Trộn (Vừa)", "1 Khoai Tây Chiên (Lớn)",
+    "2 khoai tây chiên", "Khoai Tây Chiên (Vừa)", "1 7Up (Lon)", "1 Combo Mì Ý & Gà Tenders", "1 Cơm Gà Rán, 4 Phô Mai Viên",
+    "1 cơm gà rán và 4 phô mai viên", "1 Xô Zui Zẻ 139K",
+  ].entries()) {
+    if (index === 8) {
+      chat = await contactBatch(120);
+      await chat.send("Minh Anh, 0900000420");
+    }
+    const before = await chat.state();
+    const reply = await chat.send(line);
+    const after = await chat.state();
+    assert.notDeepEqual(after.agentUsage, before.agentUsage, line);
+    assert.equal(after.checkout.address, undefined, line);
+    assert.equal(after.checkout.step, "address", line);
+    assert.equal(button(reply, "order:"), undefined, line);
+    assert.deepEqual(await chat.orders(), [], line);
+  }
+});
+
+test("dish name: WhatsApp keeps the address when a dish is typed at review", async (t) => {
+  withKfcNames(t);
+  const { send, press, state, orders } = await contactBatch(116);
+  const address = "12 Đường Thử Nghiệm";
+  const order = button(await send("Minh Anh, 0900000416, " + address), "order:");
+  for (const line of ["1 Cơm Gà Rán", "4 Phô Mai Viên", "6 phô mai viên", "1 bắp cải trộn (vừa)", "1 Combo Cơm Gà Rán & Súp", "4 Bánh Trứng, giao nhanh nha"]) {
+    const before = await state();
+    await send(line);
+    const after = await state();
+    assert.notDeepEqual(after.agentUsage, before.agentUsage, line);
+    assert.equal(after.checkout.address, address, line);
+  }
+  await press(order);
+  assert.ok((await orders()).every((entry) => entry.shippingAddress.address === address));
+});
+
+test("dish name: WhatsApp asks again when a dish and an address share one message", async (t) => {
+  withKfcNames(t);
+  const { send, state, orders } = await contactBatch(117);
+  await send("Minh Anh, 0900000417");
+  const waiting = await state();
+  const mixed = ["1 Cơm Gà Rán, 24 Lê Lợi, Phường 5", "24 Lê Lợi, Phường 5, 1 Cơm Gà Rán", "4 phô mai viên, giao tới 24 Lê Lợi", "1 Cơm Gà Rán, phường 5", "1 cơm gà rán, 0900000499"];
+  for (const line of mixed) {
+    await send(line);
+    const after = await state();
+    assert.deepEqual(after.checkout, waiting.checkout, line);
+    assert.deepEqual(after.agentUsage, waiting.agentUsage, line);
+  }
+  await send("12 Đường Thử Nghiệm, Phường 4");
+  for (const line of mixed) {
+    const before = await state();
+    const reply = await send(line);
+    const after = await state();
+    assert.equal(after.checkout.address, "12 Đường Thử Nghiệm, Phường 4", line);
+    assert.deepEqual(after.agentUsage, before.agentUsage, line);
+    assert.equal(button(reply, "order:"), undefined, line);
+  }
+  assert.deepEqual(await orders(), []);
+});
+
+test("dish name: WhatsApp still accepts people and places that share words with the menu", async (t) => {
+  withKfcNames(t);
+  const named = await contactBatch(118);
+  await named.send("Trà");
+  assert.equal((await named.state()).checkout.customerName ?? "Trà", "Trà");
+  const chat = await contactBatch(119);
+  await chat.send("Trà My, 0900000419");
+  assert.equal((await chat.state()).checkout.customerName, "Trà My");
+  for (const line of [
+    "24 phố Mai Dịch, Cầu Giấy", "24 pho Mai Dich, Cau Giay", "12 Trà Khúc, Tân Bình", "5 Phan Trung, Biên Hòa", "3 Ga Biên Hòa, Đồng Nai",
+    "24 Lê Lợi, cạnh quán Cơm Gà", "10 Lý Thường Kiệt, Quận 10", "7 Bánh Văn Trân, Tân Bình",
+  ]) {
+    const review = await chat.send(line);
+    assert.equal((await chat.state()).checkout.address, line);
+    assert.ok(button(review, "order:"), line);
+    await reopenAddress(chat);
+  }
+});
+
 test("address guard: WhatsApp retires the old order button and repeats the address when a review message goes to the agent", async () => {
   const { send, press, state, orders } = await contactBatch(80);
   const address = "12 Đường Thử Nghiệm, Phường 4";
