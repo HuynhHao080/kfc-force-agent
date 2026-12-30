@@ -1774,6 +1774,78 @@ async function main() {
       )
     ).response;
   await check(
+    "VI-045 separates an explicit decrease from an absolute count and rejects unsafe edits",
+    async () => {
+      const relative = await parseLanguage("Giảm Pepsi bớt 1");
+      assert.equal(relative.actions[0].type, "UPDATE_CART");
+      assert.deepEqual(relative.actions[0].parameters, { query: "Pepsi", decreaseBy: 1 });
+      assert.equal(relative.requiresConfirmation, true);
+      const absolute = await parseLanguage("Giảm Pepsi còn 1");
+      assert.equal(absolute.actions[0].parameters.quantity, 1);
+      for (const message of [
+        "Giảm Pepsi bớt 0", "Giảm Pepsi bớt -1", "Giảm Pepsi bớt 1.5",
+        "Giảm Pepsi bớt 1,5", "Giảm Pepsi bớt 101", "Giảm Pepsi bớt 1k",
+        "Giảm giá Pepsi bớt 1", "Đừng giảm Pepsi bớt 1", "Giảm Pepsi và Burger bớt 1",
+        "Giảm Pepsi bớt 1 rồi thêm Burger", "Giảm Pepsi từ 3 bớt 1",
+      ]) {
+        assert.deepEqual((await parseLanguage(message)).actions, [], message);
+      }
+      const owner = crypto.randomUUID();
+      const ask = (message) => send(message, false, owner);
+      assert.equal((await ask("Giảm Pepsi bớt 1")).requiresConfirmation, false);
+      await services.cartService.addMenuItem(owner, item, 4);
+      const basket = () => services.cartService.getCartView(owner);
+      const before = await basket();
+      const edit = await ask("Giảm Pepsi bớt 1");
+      assert.ok(edit.pendingConfirmation);
+      assert.deepEqual(edit.actions[0].parameters, { itemId: before.items[0].id, quantity: 3 });
+      assert.equal((await basket()).signature, before.signature);
+      await send("Xác nhận", true, owner);
+      assert.equal((await basket()).items[0].quantity, 3);
+      const tooMany = await ask("giam pepsi bot 4");
+      assert.equal(tooMany.requiresConfirmation, false);
+      assert.match(tooMany.reply, /chỉ có 3/);
+      const remove = await ask("giam pepsi bot 3");
+      assert.equal(remove.actions[0].type, "REMOVE_FROM_CART");
+      assert.equal((await basket()).items[0].quantity, 3);
+      await send("Xác nhận", true, owner);
+      assert.equal((await basket())?.items.length ?? 0, 0);
+    },
+  );
+  await check("VI-045 asks again instead of correcting a misspelled cart item", async () => {
+    const owner = crypto.randomUUID();
+    const pepsi = menu.find(entry => entry.name === "Pepsi 1.5L");
+    await services.cartService.addMenuItem(owner, pepsi, 3);
+    const basket = () => services.cartService.getCartView(owner);
+    const before = await basket();
+    const result = await send("Giảm pesi bớt 1", false, owner);
+    assert.equal(result.requiresConfirmation, false);
+    assert.deepEqual(result.actions, []);
+    assert.match(result.reply, /ghi rõ tên món/i);
+    assert.equal((await basket()).signature, before.signature);
+  });
+  await check("catalog numbers belong to the name, not the requested decrease", async () => {
+    const owner = crypto.randomUUID();
+    const pepsi = menu.find(entry => entry.name === "Pepsi 1.5L");
+    await services.cartService.addMenuItem(owner, pepsi, 4);
+    const basket = () => services.cartService.getCartView(owner);
+    const before = await basket();
+    for (const name of ["Pepsi 1.5", "Pepsi 1.5L & Burger", "Pepsi 2L", "Pepsi Không Đường"]) {
+      const result = await send("Giảm " + name + " bớt 1", false, owner);
+      assert.equal(result.requiresConfirmation, false, name);
+      assert.deepEqual(result.actions, [], name);
+    }
+    for (const command of ["Giảm Pepsi không bớt 1", "Giảm Pepsi 1.5L bớt 1.5", "Giảm Pepsi 1.5L bớt hai"]) {
+      assert.deepEqual((await parseLanguage(command)).actions, [], command);
+    }
+    const result = await send("Giảm Pepsi 1.5L bớt 1", false, owner);
+    assert.ok(result.pendingConfirmation);
+    assert.deepEqual(result.actions[0].parameters, { itemId: before.items[0].id, quantity: 3 });
+    assert.equal((await basket()).signature, before.signature);
+    await send("Xác nhận", true, owner);
+    assert.equal((await basket()).items[0].quantity, 3);
+  });
+  await check(
     "Vietnamese number words preserve quantities, including compound tens and the hundred boundary",
     async () => {
       for (const [word, quantity] of [

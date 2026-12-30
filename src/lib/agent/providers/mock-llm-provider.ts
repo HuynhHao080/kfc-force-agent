@@ -1,6 +1,6 @@
 import { BaseLLMProvider, LLMResult } from "./llm-provider";
 import { AgentResponse, ProposedAction } from "@/lib/types/agent";
-import { prepareMockMessage, restoreMockSizes } from "./mock-message";
+import { parseCartDecrease, prepareMockMessage, restoreMockSizes } from "./mock-message";
 import { normalizeVietnamese } from "@/lib/menu-search";
 
 /** Offline intent parser. Only proposes actions; policy and tools execute them. */
@@ -30,6 +30,15 @@ export class MockLLMProvider extends BaseLLMProvider {
 }
 
 function parseMessage(message: string): AgentResponse {
+  const decrease = parseCartDecrease(message);
+  if (decrease) {
+    if ("clarification" in decrease) return response(decrease.clarification);
+    return response(
+      "Mình sẽ kiểm tra số lượng trong giỏ trước khi đề xuất thay đổi.",
+      "UPDATE_CART",
+      decrease,
+    );
+  }
   const prepared = prepareMockMessage(message);
   const { text, quantity } = prepared;
   if (/^(?:xac nhan|dong y|ok|okay|yes|dung roi|chuan)(?: |$)/.test(text)) {

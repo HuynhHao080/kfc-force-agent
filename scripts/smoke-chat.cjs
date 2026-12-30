@@ -2733,6 +2733,42 @@ async function main() {
       },
     );
     let languageCookie, languagePepsi, languageOther;
+    await check(
+      "VI-045 subtracts one once and refuses foreign, replayed or stale confirmations",
+      async () => {
+        const owner = await guest(), other = await guest();
+        const menu = (await request(owner, "/api/menu")).data;
+        const pepsi = menu.items.find(i => i.name.toLowerCase().includes("pepsi"));
+        const add = quantity => request(owner, "/api/cart", "POST", { menuItemId: pepsi.id, quantity });
+        const read = async () => (await request(owner, "/api/cart")).data.items[0].quantity;
+        const propose = async () => (await request(owner, "/api/chat", "POST", { message: "Giảm Pepsi bớt 1" })).data;
+        const confirm = (cookie, confirmationId) => request(cookie, "/api/chat", "POST", {
+          message: "Xác nhận", confirm: true, confirmationId,
+        });
+        assert.equal((await add(4)).status, 201);
+        const proposal = await propose();
+        assert.equal(proposal.actions[0].type, "UPDATE_CART");
+        assert.equal(proposal.actions[0].parameters.quantity, 3);
+        assert.equal(await read(), 4);
+        const id = proposal.pendingConfirmation.id;
+        assert.equal((await confirm(other, id)).data.execution.length, 0);
+        assert.equal(await read(), 4);
+        assert.equal((await confirm(owner, id)).status, 200);
+        assert.equal(await read(), 3);
+        assert.equal((await confirm(owner, id)).data.execution.length, 0);
+        assert.equal(await read(), 3);
+        const stale = await propose();
+        assert.equal((await add(1)).status, 201);
+        assert.equal((await confirm(owner, stale.pendingConfirmation.id)).data.execution.length, 0);
+        assert.equal(await read(), 4);
+        const byName = await request(owner, "/api/chat", "POST", { message: "Giảm " + pepsi.name + " bớt 2" });
+        assert.equal(byName.status, 200);
+        assert.equal(byName.data.actions[0].parameters.quantity, 2);
+        assert.equal(await read(), 4);
+        assert.equal((await confirm(owner, byName.data.pendingConfirmation.id)).status, 200);
+        assert.equal(await read(), 2);
+      },
+    );
     const languageSend = (message, confirmationId) =>
       request(languageCookie, "/api/chat", "POST", {
         message,

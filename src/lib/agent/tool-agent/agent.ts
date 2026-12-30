@@ -3,9 +3,12 @@ import type { ConversationTurn } from "@/lib/types/agent";
 import { CHANNEL_CHOICE, ERASURE_CONFIRM, OFF_TOPIC } from "@/lib/channels/notices";
 import { isChatAppChannel, type ChatAppChannel } from "@/lib/channels/channel-ids";
 import { normalizeVietnamese } from "@/lib/menu-search";
-import { SHORT_COUNT_WORDS, UNIT_WORDS, wordAlternation } from "@/lib/semantic/vocabulary";
-import { namedProductFamilies } from "@/lib/agent/understanding/menu-resolver";
-import { extractVndAmounts, parsePriceConstraint, vndAmountsInClauses } from "@/lib/agent/understanding/vietnamese-input";
+import {
+  SHORT_COUNT_WORDS, SIZE_ALIAS_RULES, SIZE_CODES, SIZE_TOKENS, sizeCodeTokens, UNIT_WORDS, wordAlternation,
+} from "@/lib/semantic/vocabulary";
+import { accentMismatches, namedProductFamilies, resolveMenuMention, type MenuResolution } from "@/lib/agent/understanding/menu-resolver";
+import { parseCartDecrease } from "@/lib/agent/providers/mock-message";
+import { extractVndAmounts, foldText, parsePriceConstraint, vndAmountsInClauses } from "@/lib/agent/understanding/vietnamese-input";
 import { chosenVariant, mentionedItems, turnContext } from "./item-ids";
 import { checkClarification, checkReply, pendingChoiceQuestion, type Evidence, type PendingChoice, type ReplyRule } from "./reply-guard";
 import { serverStep, TOOL_LABELS, type AgentTurnStep } from "../turn-steps";
@@ -156,6 +159,58 @@ export interface ToolAgentResult {
 
 const DECREASE_COUNTS = SHORT_COUNT_WORDS;
 const SHORT_COUNTS = Object.keys(SHORT_COUNT_WORDS).join("|");
+const cartLabel = (name: string) => name.normalize("NFC").toLowerCase().trim().replace(/\s+/g, " ");
+const needsExactLabel = (name: string) =>
+  /[\p{N}&"!.]/u.test(name) || /\bkhong duong\b/.test(normalizeVietnamese(name));
+
+function canShortenLabel(query: string, item: MenuResolution["items"][number]) {
+  const { name } = item;
+  // Never reduce a whole bundle for a request about one of its components.
+  const bundle = /^(combo|deal|xo)\b/.exec(normalizeVietnamese(name));
+  if (bundle && normalizeVietnamese(query).split(" ")[0] !== bundle[1]) return false;
+  // A volume suffix alone still allows "Pepsi" → "Pepsi 1.5L".
+  if (needsExactLabel(name.replace(/\s+\d+(?:[.,]\d+)?(?:ml|l)$/iu, ""))) return false;
+
+  // Search can correct "trứng" to "trắng". A cart edit needs literal product
+  // words, even when the resolver found just one candidate. Keep size aliases.
+  let folded = foldText(query);
+  for (const [pattern, size] of SIZE_ALIAS_RULES) folded = folded.replace(pattern, size);
+  const words = folded.split(" ");
+  const codes = sizeCodeTokens(name);
+  const label = new Set([...foldText(name).split(" "), ...codes]);
+  if (!words.every(word => label.has(word))) return false;
+  if (words.every(word => SIZE_TOKENS.has(word) || SIZE_CODES.has(word.toUpperCase()) || UNIT_WORDS.includes(word))) return false;
+  // Accept omitted accents, but not an explicitly different word ("bò" vs "bơ").
+  // A size written out as "lớn" may be printed as (L) on the cart line.
+  const mismatches = accentMismatches(query, [{ ...item, isActive: true, isAvailable: true }]);
+  return mismatches.every(word => codes.includes(foldText(word)));
+}
+
+/** Resolve the customer's words against their cart only. Never guess a variant or clamp an overdraw to zero. */
+export function planCartDecrease(
+  query: string,
+  decreaseBy: number,
+  lines: Pick<CartResult["lines"][number], "item_id" | "name" | "quantity" | "unit_price">[],
+): { clarification: string } | { itemId: string; keep: number } {
+  if (!lines.length) return { clarification: "Giỏ của bạn đang trống. Bạn muốn thêm món gì?" };
+  const target = cartLabel(query);
+  let matches = lines.filter(line => cartLabel(line.name) === target);
+  if (!matches.length && !needsExactLabel(query)) {
+    const match = resolveMenuMention(query, lines.map(line => ({
+      id: line.item_id, name: line.name, price: line.unit_price, isActive: true, isAvailable: true,
+    })));
+    if (match.status === "resolved" && canShortenLabel(query, match.items[0])) {
+      matches = lines.filter(line => line.item_id === match.items[0].id);
+    }
+  }
+  if (matches.length !== 1)
+    return { clarification: "Bạn muốn bớt món nào trong giỏ? Hãy ghi rõ tên món và kích cỡ nhé." };
+  const [line] = matches;
+  if (!Number.isSafeInteger(decreaseBy) || decreaseBy <= 0 || decreaseBy > line.quantity)
+    return { clarification: `Giỏ chỉ có ${line.quantity} × ${line.name}. Bạn muốn bớt bao nhiêu phần?` };
+  return { itemId: line.item_id, keep: line.quantity - decreaseBy };
+}
+
 /**
  * "bớt 1 cái bánh trứng", "giảm 2 pepsi": the customer lowers one cart line by a count (hard-case run 01, HC-13).
  * Returns a line for the reply check, or undefined when no single cart line matches.
@@ -337,6 +392,26 @@ export class ToolAgent {
     if (isForgedAuthority(message)) return { ...finish(OFF_TOPIC, "declined_off_topic"), declined: "off_topic" };
 
     const cart = await deps.viewCart();
+    // Explicit relative edits need no model arithmetic. Submit only the resolved
+    // quantity to the normal proposal tool, which still requires confirmation.
+    // An impossible count (-1, 0, 1.5, 101) is asked again here, so no model reply can turn it into a proposal.
+    // A sentence the parser cannot read ("bớt hai", "bớt 1 rồi thêm…", "giảm giá…") goes to the model.
+    const decrease = parseCartDecrease(message);
+    if (decrease && "clarification" in decrease) {
+      if (decrease.invalidCount) return finish(decrease.clarification, "clarified");
+    } else if (decrease) {
+      const plan = planCartDecrease(decrease.query, decrease.decreaseBy, cart.lines);
+      if ("clarification" in plan) return finish(plan.clarification, "clarified");
+      const result = await deps.proposeChanges([plan.keep
+        ? { action: "set_quantity", item_id: plan.itemId, quantity: plan.keep }
+        : { action: "remove", item_id: plan.itemId }]);
+      trace.toolCalls.push("propose_cart_change");
+      steps.push(...toolOutcome("propose_cart_change", { data: result }, deps));
+      if (result.status === "blocked")
+        return finish("Mình chưa thể bớt món này. Bạn kiểm tra lại giỏ nhé.", "clarified");
+      proposal = result;
+      return finish([...result.summary, "Bạn kiểm tra rồi bấm “Xác nhận thao tác” nhé."].join("\n"), "answered");
+    }
     const evidence: Evidence = {
       catalog: await deps.catalog(),
       proposalPending: await deps.hasPendingProposal(),

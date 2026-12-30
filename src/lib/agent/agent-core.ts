@@ -56,7 +56,7 @@ import { catalogContext } from "./catalog-context";
 import { resolveMenuMention } from "./understanding/menu-resolver";
 import { groundedReply } from "./understanding/grounded-reply";
 import { accentMismatches, conceptNotes, describedMenuItems, nearMenuItems, partySize, rankMenuCandidates, servesGroup } from "./understanding/menu-resolver";
-import { explicitTotalBudget, ToolAgent, unresolvedOutcome, type ToolAgentTrace } from "./tool-agent/agent";
+import { explicitTotalBudget, planCartDecrease, ToolAgent, unresolvedOutcome, type ToolAgentTrace } from "./tool-agent/agent";
 import { isChatAppChannel, type ChatAppChannel } from "@/lib/channels/channel-ids";
 import { cancelOrderRequest, ORDER_CANCEL_TOO_LATE, ORDER_CANCELLED_REPLY, planOrderCancel, readPendingOrderCancel } from "./order-cancel";
 import { officialKfcSources } from "@/lib/catalog/official-sources";
@@ -911,6 +911,22 @@ async function runAgentCore(
         services.menuService.getAvailableMenuItems(),
         services.cartService.getCartView(request.userId),
       ]);
+      // Only the offline parser emits a relative count. Resolve it under the
+      // shop gate so the pending action is pinned to this cart and quantity.
+      const [edit] = remainingActions;
+      if (services.llmProvider instanceof MockLLMProvider && remainingActions.length === 1 && edit?.type === "UPDATE_CART" &&
+          typeof edit.parameters.query === "string" && typeof edit.parameters.decreaseBy === "number") {
+        // Preserve the original label, including pack counts and punctuation.
+        const { query, decreaseBy } = edit.parameters;
+        const plan = planCartDecrease(query, decreaseBy,
+          (quoteBasket?.items ?? []).map(line => ({
+            item_id: line.id, name: line.nameSnapshot, quantity: line.quantity, unit_price: line.unitPrice,
+          })));
+        if ("clarification" in plan)
+          return { reply: plan.clarification, sessionId, actions: [], execution: [], requiresConfirmation: false };
+        edit.type = plan.keep ? "UPDATE_CART" : "REMOVE_FROM_CART";
+        edit.parameters = plan.keep ? { itemId: plan.itemId, quantity: plan.keep } : { itemId: plan.itemId };
+      }
       const latestExecution = await executeProposedActions(
         remainingActions,
         executionContext,

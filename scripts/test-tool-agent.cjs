@@ -1616,6 +1616,178 @@ test("70 HC-13: 'bớt 1 cái bánh trứng' on a cart line needs a proposal; th
   assert.equal(r.requiresConfirmation, true);
 });
 
+test("VI-045 resolves only one owned variant and computes the proposal without a model call", async () => {
+  const owner = user(), model = scripted([]);
+  const can = await catalogItem("Pepsi (Lon)"), medium = await catalogItem("Pepsi (Vừa)");
+  await services.cartService.addMenuItem(owner, can, 4);
+  await services.cartService.addMenuItem(owner, medium, 2);
+  const basket = () => services.cartService.getCartView(owner);
+  const before = await basket();
+  for (const message of ["Giảm Pepsi bớt 1", "Giảm Pepsi lon bớt 5", "Giảm Burger bớt 1"]) {
+    const result = await turn(model, owner, message);
+    assert.equal(result.requiresConfirmation, false, message);
+    assert.equal((await basket()).signature, before.signature);
+  }
+  const edit = await turn(model, owner, "Giảm Pepsi (Lon) bớt 2 nhé");
+  assert.ok(edit.pendingConfirmation);
+  assert.equal(edit.actions.length, 1);
+  assert.equal(edit.actions[0].parameters.itemId, before.items.find(i => i.menuItemId === can.id).id);
+  assert.equal(edit.actions[0].parameters.quantity, 2);
+  assert.equal((await basket()).signature, before.signature);
+  await press(owner, edit.pendingConfirmation.id);
+  const remove = await turn(model, owner, "Giảm Pepsi vừa bớt 2");
+  assert.equal(remove.actions[0].type, "REMOVE_FROM_CART");
+  assert.equal((await basket()).items.length, 2);
+  await press(owner, remove.pendingConfirmation.id);
+  const next = await turn(model, owner, "Giảm Pepsi bớt 1");
+  assert.equal(next.actions[0].parameters.quantity, 1);
+  assert.deepEqual((await basket()).items.map(i => [i.menuItemId, i.quantity]), [[can.id, 2]]);
+  assert.equal(model.calls.length, 0);
+});
+
+test("VI-045 requires a product name, not a spelling guess or a size alone", async () => {
+  const model = scripted([]);
+  for (const [name, unclear, clear] of [
+    ["Cơm trắng", ["trứng", "cơm trứng"], "com trang"],
+    ["Khoai Lắc Bơ Tỏi (L)", ["bò", "khoai lắc bò tỏi", "L"], "Khoai lắc bơ tỏi lớn"],
+    ["Khoai Tây Chiên (Lớn)", ["lon", "lớn", "size L"], "Khoai Tây Chiên lớn"],
+    ["Pepsi (Vừa)", ["size M", "vừa", "pesi size M"], "Pepsi size M"],
+    ["Pepsi (Lon)", ["lon", "pesi", "Pepsi lớn"], "Pepsi lon"],
+  ]) {
+    const owner = user();
+    await services.cartService.addMenuItem(owner, await catalogItem(name), 3);
+    const basket = () => services.cartService.getCartView(owner);
+    const before = await basket();
+    const edit = await turn(model, owner, "Giảm " + clear + " bớt 1");
+    assert.ok(edit.pendingConfirmation, clear);
+    assert.deepEqual(edit.actions[0].parameters, { itemId: before.items[0].id, quantity: 2 }, clear);
+    for (const query of unclear) {
+      const result = await turn(model, owner, "Giảm " + query + " bớt 1");
+      assert.equal(result.requiresConfirmation, false, query);
+      assert.deepEqual(result.actions, [], query);
+      assert.match(result.reply, /ghi rõ tên món/i, query);
+    }
+    await press(owner, edit.pendingConfirmation.id);
+    assert.equal((await basket()).signature, before.signature, name);
+  }
+  assert.equal(model.calls.length, 0);
+});
+
+test("VI-045 sends a decrease sentence it cannot parse to the model instead of ending the turn", async () => {
+  const can = await catalogItem("Pepsi (Lon)");
+  for (const message of [
+    "Giảm Pepsi bớt hai", "Giảm Pepsi bớt một lon", "Giảm Pepsi bớt 1 rồi thêm 1 Burger Tôm",
+    "Giảm giá cho mình bớt chút được không", "Giảm giá Pepsi bớt 0", "Giảm cay thì có bớt ngon không",
+    "Giảm Pepsi bớt 5k", "Giảm Pepsi bớt 5000", "Giảm Pepsi bớt 5.000",
+  ]) {
+    const owner = user();
+    await services.cartService.addMenuItem(owner, can, 4);
+    const before = await services.cartService.getCartView(owner);
+    const model = scripted([text("Bạn muốn đặt món nào ạ?"), text("Bạn muốn đặt món nào ạ?"), text("Bạn muốn đặt món nào ạ?")]);
+    const result = await turn(model, owner, message);
+    assert.ok(model.calls.length >= 1, message);
+    assert.doesNotMatch(result.reply, /bớt bao nhiêu phần của món nào/, message);
+    assert.equal((await services.cartService.getCartView(owner)).signature, before.signature, message);
+  }
+});
+
+test("VI-045 never proposes an impossible count, even when the model would", async () => {
+  const can = await catalogItem("Pepsi (Lon)");
+  for (const message of [
+    "Giảm Pepsi lon bớt -1", "Giảm Pepsi bớt −1", "Giảm Pepsi bớt 0", "Giảm Pepsi bớt 1.5", "Giảm Pepsi bớt 1,5 lon",
+    "Giảm Pepsi bớt 101", "Giảm Pepsi bớt 0 phần giúp mình nhé",
+  ]) {
+    const owner = user();
+    await services.cartService.addMenuItem(owner, can, 4);
+    const before = await services.cartService.getCartView(owner);
+    const wrong = () => tool("propose_cart_change", { changes: [{ action: "set_quantity", item_id: before.items[0].id, quantity: 2 }] });
+    const model = scripted([wrong(), text("Bạn bấm nút xác nhận nhé."), text("Bạn bấm nút xác nhận nhé."), text("Bạn bấm nút xác nhận nhé.")]);
+    const result = await turn(model, owner, message);
+    assert.equal(result.pendingConfirmation ?? null, null, message);
+    assert.deepEqual(result.actions, [], message);
+    assert.match(result.reply, /số nguyên dương/, message);
+    assert.equal((await services.cartService.getCartView(owner)).signature, before.signature, message);
+    assert.equal(model.calls.length, 0, message);
+  }
+});
+
+test("VI-045 subtracts on the server when the count comes with a unit or a polite ending", async () => {
+  const can = await catalogItem("Pepsi (Lon)"), medium = await catalogItem("Pepsi (Vừa)");
+  for (const message of ["Giảm Pepsi bớt 1 lon", "giam pepsi bot 1 lon", "Giảm Pepsi (Lon) bớt 1 lon nhé", "Giảm Pepsi bớt 1 giúp mình", "Giảm Pepsi bớt 1 phần giùm em ạ"]) {
+    const owner = user(), model = scripted([]);
+    await services.cartService.addMenuItem(owner, can, 4);
+    const before = await services.cartService.getCartView(owner);
+    const result = await turn(model, owner, message);
+    assert.ok(result.pendingConfirmation, message);
+    assert.deepEqual(result.actions.map((a) => a.parameters), [{ itemId: before.items[0].id, quantity: 3 }], message);
+    assert.equal((await services.cartService.getCartView(owner)).signature, before.signature, message);
+    await press(owner, result.pendingConfirmation.id);
+    assert.equal((await services.cartService.getCartView(owner)).items[0].quantity, 3, message);
+    assert.equal(model.calls.length, 0, message);
+  }
+  // "lon" is a size here: it picks the can among two Pepsi lines, and never lowers a cup.
+  const both = user(), cup = user(), model = scripted([]);
+  await services.cartService.addMenuItem(both, medium, 4);
+  await services.cartService.addMenuItem(both, can, 4);
+  const lines = (await services.cartService.getCartView(both)).items;
+  const picked = await turn(model, both, "Giảm Pepsi bớt 1 lon");
+  assert.deepEqual(picked.actions.map((a) => a.parameters), [{ itemId: lines.find((i) => i.menuItemId === can.id).id, quantity: 3 }]);
+  await services.cartService.addMenuItem(cup, medium, 4);
+  const asked = await turn(model, cup, "Giảm Pepsi bớt 1 lon");
+  assert.equal(asked.requiresConfirmation, false);
+  assert.deepEqual(asked.actions, []);
+});
+
+test("VI-045 lets the model propose a decrease written in words; the cart waits for the button", async () => {
+  const owner = user(), can = await catalogItem("Pepsi (Lon)");
+  await services.cartService.addMenuItem(owner, can, 4);
+  const basket = () => services.cartService.getCartView(owner);
+  const before = await basket();
+  const model = scripted([
+    tool("propose_cart_change", { changes: [{ action: "set_quantity", item_id: before.items[0].id, quantity: 2 }] }),
+    text("Mình đề xuất đổi Pepsi (Lon) thành 2 phần. Bạn kiểm tra rồi bấm nút xác nhận nhé."),
+  ]);
+  const result = await turn(model, owner, "Giảm Pepsi bớt hai");
+  assert.ok(result.pendingConfirmation);
+  assert.equal((await basket()).signature, before.signature);
+  await press(owner, result.pendingConfirmation.id);
+  assert.equal((await basket()).items[0].quantity, 2);
+});
+
+test("VI-045 only decreases the exact cart line for numbers, symbols and Không Đường", async () => {
+  const owner = user(), model = scripted([]);
+  const names = ["1 Bánh Trứng", "4 Bánh Trứng", "Pepsi (Lon)", "Pepsi Không Đường (Lon)",
+    'Combo Cùng "Dzô"', "Combo Mì Ý & Gà Tenders", "Deal 99K Yay!"];
+  for (const name of names) await services.cartService.addMenuItem(owner, await catalogItem(name), 4);
+  const basket = () => services.cartService.getCartView(owner);
+  const before = await basket();
+  for (const name of ["2 Bánh Trứng", "Pepsi Không Đường", "Pepsi Không Đường (Đại)",
+    "Pepsi & 1 Bánh Trứng", 'Combo Cùng "Dzô" & Pepsi', "Deal 99K Yay", "Deal 99K Ya!"]) {
+    const result = await turn(model, owner, "Giảm " + name + " bớt 1");
+    assert.equal(result.requiresConfirmation, false, name);
+    assert.deepEqual(result.actions, [], name);
+  }
+  for (const name of names) {
+    const line = before.items.find(i => i.nameSnapshot.normalize("NFC") === name);
+    const edit = await turn(model, owner, "Giảm " + name.toLowerCase().normalize("NFD") + " bớt 1");
+    assert.ok(edit.pendingConfirmation, name);
+    assert.equal(edit.actions.length, 1);
+    assert.deepEqual(edit.actions[0].parameters, { itemId: line.id, quantity: 3 }, name);
+    assert.equal((await basket()).signature, before.signature);
+  }
+  const { planCartDecrease } = require("../src/lib/agent/tool-agent/agent.ts");
+  const duplicate = { item_id: "a", name: names[0], unit_price: 10000, quantity: 2 };
+  assert.ok(planCartDecrease(names[0], 1, [duplicate, { ...duplicate, item_id: "b" }]).clarification);
+  for (const [name, short] of [
+    ["1 Bánh Trứng", "Bánh Trứng"], ["Pepsi Không Đường (Lon)", "Pepsi"],
+    ["Combo Burger Tôm", "Burger Tôm"],
+    ['Combo Cùng "Dzô"', "Combo Cùng Dzô"], ["Combo Mì Ý & Gà Tenders", "Combo Mì Ý Gà Tenders"],
+  ]) {
+    assert.ok(planCartDecrease(short, 1, [{ ...duplicate, name }]).clarification, name);
+  }
+  assert.equal(model.calls.length, 0);
+});
+
 test("71 HC-38/40/42, HO-37: three channel-request tools on WhatsApp only; the turn ends with the choice question and the request", async () => {
   const notices = require("../src/lib/channels/notices.ts");
   const model = scripted([tool("stop_messages", {})]);

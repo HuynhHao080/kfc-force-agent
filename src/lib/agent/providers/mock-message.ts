@@ -76,6 +76,37 @@ function alignAccented(masked: string, folded: string, stripped: string): string
   }
   return stripped;
 }
+/**
+ * Keep a relative count separate from the final quantity used by UPDATE_CART.
+ * `invalidCount`: the sentence names an item but its count is impossible (-1, 0, 1.5, 101), so no caller may act on it.
+ * Any other clarification only means this parser cannot read the sentence.
+ */
+export function parseCartDecrease(message: string):
+  | { query: string; decreaseBy: number }
+  | { clarification: string; invalidCount: boolean }
+  | null {
+  const text = message.normalize("NFC").trim();
+  if (!/^(?:giảm|giam)\s+.+?\s+(?:bớt|bot)(?:\s|$)/iu.test(text)) return null;
+  // Only the number after “bớt” is a count. Keep SKU text (e.g. “4 Bánh Trứng”)
+  // intact so the cart resolver can require an exact match before proposing it.
+  const match = /^(?:giảm|giam)[ \t]+([\p{L}\p{N}()&"!. \t-]+?)[ \t]+(?:bớt|bot)[ \t]+([-+−–]?\d+(?:[.,]\d+)?)(?:[ \t]+(phần|phan|cái|cai|lon))?(?:[ \t]+(?:giúp|giup|giùm|gium|hộ)[ \t]+(?:mình|minh|em|tôi|toi|anh|chị|chi))?(?:[ \t]+(?:nha|nhé|nhe|ạ))?[.!]?$/iu.exec(text);
+  const query = match?.[1].trim() ?? "";
+  const count = match?.[2] ?? "";
+  const words = normalizeVietnamese(query).replace(/\bkhong duong\b/g, "");
+  const clarification = "Bạn muốn bớt bao nhiêu phần của món nào? Hãy ghi một số nguyên dương, ví dụ “Giảm Pepsi bớt 1”.";
+  // “bớt 5000” or “bớt 5.000” is an amount of money, not a number of portions.
+  const money = /^\d{4,}$|^\d{1,3}[.,]\d{3}$/.test(count);
+  if (!query || money ||
+      /\b(?:khong|dung|chua|va|roi|hoac|neu|thay|them|xoa|bot|gia|tang|giam|con|xuong|len|tu \d+)\b/.test(words)) {
+    return { clarification, invalidCount: false };
+  }
+  const decreaseBy = /^[1-9]\d{0,2}$/.test(count) ? Number(count) : 0;
+  if (decreaseBy < 1 || decreaseBy > 100) return { clarification, invalidCount: true };
+  // “lon” is also a size on the menu: “Pepsi … 1 lon” must not lower a cup of Pepsi.
+  const can = match?.[3]?.toLowerCase() === "lon" && !/(?:^|[\s(])lon(?:$|[\s)])/iu.test(query);
+  return { query: can ? `${query} lon` : query, decreaseBy };
+}
+
 /** Conservative lexical parsing only. No cart reads, arithmetic on cart or execution. */
 export function prepareMockMessage(message: string) {
   const quantities: { value: number | undefined; ambiguous: boolean }[] = [];
