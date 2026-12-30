@@ -97,7 +97,7 @@ export function parseCartDecrease(message: string):
   const unreadable = { clarification, invalidCount: false };
   // Only the number after “bớt” is a count. Keep SKU text (e.g. “4 Bánh Trứng”)
   // intact so the cart resolver can require an exact match before proposing it.
-  const match = /^(?:giảm|giam) ([\p{L}\p{N}()&"!. -]+?),?\s+(?:bớt|bot)\s+\(?([-+−–])? ?([.,]?\d(?:[\d.,]*\d)?)\)?(.*)$/isu.exec(text);
+  const match = /^(?:giảm|giam) ([\p{L}\p{N}()&"!. -]+?),?\s+(?:bớt|bot)\s+\(?([-+−–])? ?([.,]?\d(?:[\d.,]*\d)?)\)?([\s\S]*)$/iu.exec(text);
   if (!match) return unreadable;
   const [, query, sign, count, ending] = match;
   const words = normalizeVietnamese(query).replace(/\bkhong duong\b/g, "");
