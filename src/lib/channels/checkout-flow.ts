@@ -549,10 +549,15 @@ const PHAN_STREET = /^\d+[a-z]?\s+Phan\s+\p{Lu}\p{L}*\s*,/u;
 const LABELLED_PHAN_STREET = /^\d+[a-z]?\s+phan\s+\p{L}+\s*,/iu;
 const DELIVERY_NOTE = /^(?:bo|de|giao(?: hang)?) (?:o|tai|truoc|ngoai|sau|cho bao ve|cho le tan)(?: |$)/;
 // Chỉ bỏ lời dẫn ở đầu câu. Nếu gặp giữa câu, giữ tin trong checkout để hỏi lại.
-const DELIVERY_PHRASE = /(?:giao(?:\s+(?:hàng|hang))?|ship)\s+(?:(?:cho|giúp|giup|giùm|gium|hộ|ho)\s+(?:mình|minh|tôi|toi|em)\s+)?(?:tới|toi|đến|den|ở|o|tại|tai|về|ve)(?=\s|:|$)/iu;
+const DELIVERY_PHRASE = /(?:giao(?:\s+(?:hàng|hang))?|ship)\s+(?:(?:cho|giúp|giup|giùm|gium|hộ|ho)\s+(?:mình|minh|tôi|toi|em)\s+)?(?:tới|toi|đến|den|ở|o|tại|tai|về|ve|qua|sang|lên|len|xuống|xuong)(?=\s|:|$)/iu;
 const DELIVERY_TO = new RegExp("^" + DELIVERY_PHRASE.source + "\\s*:?\\s*", "iu");
 const MENTIONS_DELIVERY = new RegExp("(?:^|[\\s,;|])" + DELIVERY_PHRASE.source, "iu");
 const HOUSE_NUMBER = /^(?:(?:số|so)(?:\s+(?:nhà|nha))?\s+)?\d+[a-z]?(?:\/\d+[a-z]?)*\s+/iu;
+// Nơi nhận không có số nhà. So trên chữ khách gõ để "chợ" không lẫn với "cho", "quán" không lẫn với "quận".
+const NAMED_PLACE = /^(?:ktx|k[ýy] t[úu]c x[áa]|b[ệe]nh vi[ệe]n|tr[ườu][ờo]ng|đ[ạa]i h[ọo]c|dai hoc|chợ|si[êe]u th[ịi]|vincom|lotte|aeon|big ?c|c[ôo]ng ty|c[ôo]ng vi[êe]n|kh[áa]ch s[ạa]n|b[ếe]n xe|khu (?:ph[ốo]|c[ôo]ng nghi[ệe]p|d[âa]n c[ưu]|đ[ôo] th[ịi]|do thi)|t[òo]a nh[àa]|chung c[ưu]|qu[áa]n|c[ổo]ng)(?=\s|$)/iu;
+// Câu hỏi và đổi ý không có dấu "?". Chỉ nhận "ở đâu vậy", vì bỏ dấu thì "ở đầu hẻm" cũng thành "o dau".
+const PLAIN_QUESTION = /\b(?:bao nhieu|bao lau|bao gio|khi nao|luc nao|the nao|cho nao|o dau (?:vay|the|a)|phi (?:ship|giao))\b|^(?:cho (?:(?:minh|toi|em) )?)?xem (?:thuc don|menu|mon)\b|(?<!hang )\b(?:khong|ko)(?: (?:vay|a|ban|shop|nhi|em|anh|chi))*$/;
+const CHANGE_OF_MIND = /\b(?:khong|ko|khoi|thoi) (?:muon )?(?:mua|dat|lay|giao)(?: mon| don)?(?: nua| dau|$)|^(?:thoi )?huy(?: (?:don|di|nha|nhe|giup minh))*$/;
 const ADDRESS_CHOICE = /(?:^|[\s,;|])(?:hay|hoặc|hoac)(?=[\s,;|]|$)/iu;
 
 // Câu đủ dài hoặc có số đầu dòng vẫn có thể là câu hỏi, kể cả sau nhãn “Địa chỉ:”.
@@ -561,7 +566,8 @@ function addressQuestion(value: string): boolean {
   return /[?？]/u.test(value)
     || ADDRESS_CHOICE.test(value)
     || /^\d+\/\d+\s+(?:giao|ship|đặt|dat|lúc|luc)\s/iu.test(value)
-    || /\b(?:kiem tra|tra cuu|xem|theo doi) (?:trang thai |tinh trang |ma )?don\b/.test(text)
+    || /\b(?:kiem tra|tra cuu|xem|theo doi) (?:trang thai |tinh trang |ma )?don\b(?! (?:o|tai) )/.test(text)
+    || PLAIN_QUESTION.test(text) || CHANGE_OF_MIND.test(text)
     || /\b(?:trang thai don|tinh trang don|don hang (?:dang )?(?:o dau|toi dau|den dau))\b/.test(text)
     || /\b(?:an gi|mon nao|combo nao|goi mon gi|gia bao nhieu|may gio|duoc khong)\b/.test(text);
 }
@@ -684,7 +690,7 @@ async function contactBatch(ctx: FlowContext, draft: CheckoutDraft, lines: strin
     if (!value || contactCommand(value) || (await classifyCartLine(ctx, value, draft.step, hasAddressLabel)) !== "contact") return clarify();
     const folded = normalizeVietnamese(value);
     // Chỉ coi "Phường", "Quận" là phần nối tiếp để tránh nhầm tên như Phương Anh.
-    const street = LANDMARK.test(value) || (STREET.test(folded) && !FAMILY_NAME.test(value));
+    const street = LANDMARK.test(value) || (value !== supplied && NAMED_PLACE.test(value)) || (STREET.test(folded) && !FAMILY_NAME.test(value));
     // “Giao tới …” không đủ để coi phần còn lại là địa chỉ, ví dụ “giao tới mấy giờ”.
     if (value !== supplied && !street) return clarify("địa chỉ giao hàng");
     if (!hasNameLabel && (hasAddressLabel || street || (parts.length && LOCALITY.test(folded)))) {
@@ -760,7 +766,7 @@ async function reviewContactEdit(ctx: FlowContext, draft: CheckoutDraft, input: 
   if (!address && !phone && !PHONE_IN_LINE.test(line) && asksAboutStores(line)) return null;
   const extraField = line.split(/[,;|\r\n]/).slice(1).some((part) =>
     reviewStreet(part.trim()) || REVIEW_FIELDS.some(([, pattern]) => pattern.test(part.trim())));
-  const mentionsDestination = MENTIONS_DELIVERY.test(line) || street === "unclear"
+  const mentionsDestination = MENTIONS_DELIVERY.test(line) || (NAMED_PLACE.test(destination) && !addressQuestion(line)) || street === "unclear"
     || /\b\d+[a-z]?\/\d+/iu.test(line) || /\b\d+[a-z]? (?:duong|hem|ngo|chung cu|toa nha) /.test(text);
   if (draft.fulfillment === "delivery" && (address || mentionsDestination || label?.[0] === "address")
     && ADDRESS_CHOICE.test(line))
@@ -892,6 +898,33 @@ export async function checkoutText(ctx: FlowContext, value: string): Promise<Flo
     if (code) return advance(ctx, { ...draft, promotionCode: code, review: undefined }, appliedNote(code));
   }
   return null;
+}
+
+/** Chỉ câu chắc chắn nói về giỏ hoặc hỏi món. Câu còn mơ hồ phải coi như có thể là lời đổi nơi nhận. */
+async function clearlyNotAddress(ctx: FlowContext, line: string): Promise<boolean> {
+  // "Đổi Pepsi sang …": món bị đổi có thật là đủ, món mới có thể không bán.
+  if (cartRequest(line)) return standaloneCartRequest(ctx, line.split(/\s(?:sang|thành|thanh)\s/iu, 1)[0]);
+  return addressQuestion(line) && /\b(?:an gi|uong gi|mon|combo|menu|thuc don)\b/.test(normalizeVietnamese(line))
+    && !line.split(/\s+/).some((_, index, words) => NAMED_PLACE.test(words.slice(index).join(" ")));
+}
+
+/**
+ * Tin ở bước xem lại sắp tới agent có thể là lời đổi nơi nhận mà checkout không nhận ra. Đổi mã để nút "Đặt đơn" cũ
+ * chỉ mở lại bản xem đơn, và nhắc địa chỉ đang dùng. Lời nhắc không được lưu vào lịch sử của agent.
+ */
+export async function guardReviewAddress(ctx: FlowContext, input: string): Promise<FlowResult | null> {
+  const draft = activeCheckout(ctx.state, ctx.now?.());
+  if (draft?.step !== "review" || !draft.review || draft.fulfillment !== "delivery" || !draft.address) return null;
+  if (await clearlyNotAddress(ctx, input.normalize("NFC").trim())) return null;
+  const review = { ...draft.review, token: randomUUID() };
+  return {
+    patch: { checkout: { ...draft, review } },
+    replies: [{
+      kind: "buttons",
+      text: `Đơn đang chờ đặt sẽ giao tới: ${draft.address}\nMuốn giao nơi khác, bạn bấm “Sửa thông tin”.`,
+      buttons: [{ id: BUTTON.checkout, title: "Xem lại đơn" }, { id: BUTTON.reviewEdit(review.token, "menu"), title: "Sửa thông tin" }],
+    }],
+  };
 }
 
 export function cancelCheckoutFromButton(state: ConversationState, token: string | undefined, now: Date): FlowResult {

@@ -773,6 +773,75 @@ test("address intent: WhatsApp does not switch pickup to delivery on a typed des
   assert.deepEqual(await orders(), []);
 });
 
+test("address guard: WhatsApp retires the old order button and repeats the address when a review message goes to the agent", async () => {
+  const { send, press, state, orders } = await contactBatch(80);
+  const address = "12 Đường Thử Nghiệm, Phường 4";
+  await send("Minh Anh", "0900000380", address);
+  for (const line of ["mình đang ở chỗ khác rồi bạn ơi", "qua nhà bạn mình nha", "đổi chỗ khác giúp mình", "KTX khu B được không"]) {
+    const review = (await state()).checkout.review;
+    const reply = await send(line);
+    const current = (await state()).checkout;
+    assert.equal(current.step, "review", line);
+    assert.equal(current.address, address, line);
+    assert.notEqual(current.review.token, review.token, line);
+    assert.ok(textOf(reply).includes(address), line);
+    assert.ok(button(reply, "review-edit:" + current.review.token), line);
+    assert.equal(button(reply, "order:"), undefined, line);
+    const stale = await press({ callback_data: BUTTON.order(review.token), text: "Đặt đơn", id: BUTTON.order(review.token), title: "Đặt đơn" });
+    assert.deepEqual(await orders(), [], line);
+    assert.ok(textOf(stale).includes(address), line);
+    assert.ok(button(stale, "order:"), line);
+  }
+  const again = await press({ callback_data: BUTTON.checkout, text: "Xem lại đơn", id: BUTTON.checkout, title: "Xem lại đơn" });
+  await press(button(again, "order:"));
+  assert.equal((await orders())[0].shippingAddress.address, address);
+});
+
+test("address guard: WhatsApp keeps a new place without a house number out of the agent and asks", async () => {
+  const { send, state, orders } = await contactBatch(81);
+  await send("Minh Anh", "0900000381", "12 Đường Thử Nghiệm, Phường 4");
+  for (const line of ["KTX khu B, Dĩ An, Bình Dương", "bệnh viện Đồng Nai, cổng số 2", "giao qua Vincom Biên Hòa giúp mình"]) {
+    const before = await state();
+    const reply = await send(line);
+    const current = await state();
+    assert.notEqual(current.checkout.review.token, before.checkout.review.token, line);
+    assert.ok(JSON.stringify(reply).includes("review-edit:"), line);
+    assert.deepEqual(current.agentUsage, before.agentUsage, line);
+  }
+  assert.deepEqual(await orders(), []);
+});
+
+test("address guard: WhatsApp never stores a question or a change of mind as the address", async () => {
+  const { send, state, orders } = await contactBatch(82);
+  await send("Minh Anh", "0900000382");
+  const before = (await state()).checkout;
+  assert.equal(before.step, "address");
+  for (const line of [
+    "bao lâu thì giao tới", "ship bao nhiêu tiền vậy shop", "phí ship bao nhiêu", "thôi không mua nữa", "mình không đặt nữa đâu",
+    "có giao tới Long Thành không", "cho xem thực đơn đi", "khi nào có hàng vậy bạn", "co giao toi long thanh khong", "khỏi giao nữa", "thôi huỷ đi",
+  ]) {
+    const reply = await send(line);
+    assert.deepEqual((await state()).checkout, before, line);
+    assert.equal(button(reply, "order:"), undefined, line);
+  }
+  assert.deepEqual(await orders(), []);
+});
+
+for (const [index, [line, address]] of [
+  ["Giao tới bệnh viện Đồng Nai", "bệnh viện Đồng Nai"],
+  ["giao đến Vincom Biên Hòa nhé", "Vincom Biên Hòa nhé"],
+  ["12 Trần Phú, xem đơn ở quầy lễ tân", "12 Trần Phú, xem đơn ở quầy lễ tân"],
+  ["12 Đường Hàng Không, Phường 4", "12 Đường Hàng Không, Phường 4"],
+  ["hẻm 30 ở đầu đường, gần chùa Đại Giác", "hẻm 30 ở đầu đường, gần chùa Đại Giác"],
+].entries()) {
+  test("address guard: WhatsApp keeps a real place that resembles a question " + index, async () => {
+    const { send, state } = await contactBatch(83 + index);
+    await send("Minh Anh", "0900000383");
+    await send(line);
+    assert.equal((await state()).checkout.address, address);
+  });
+}
+
 test("review text: WhatsApp updates only the requested contact, then requires a new confirmation", async () => {
   const { id, send, press, state, orders } = await contactBatch(40);
   let review = await send("An An, 0900000345, 12 Đường Thử Nghiệm");
