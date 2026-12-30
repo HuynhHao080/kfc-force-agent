@@ -40,7 +40,7 @@ Ba thành viên dùng branch và clone/worktree riêng, đọc [CONTRIBUTING.md]
 
 Thời gian thực hiện từ 01/10/2026 đến 30/01/2027. Đóng băng mã ngày 15/01/2027, bảo vệ ngày 23/01/2027. Việc còn lại ở [kế hoạch hoàn thiện](docs/graduation/final-plan.md).
 
-Bản demo chạy trên AWS tại [website HTTPS](https://d3vnu4o5596hsb.cloudfront.net/chat), vùng Singapore, dùng Claude Haiku 4.5. Website và bot Telegram dùng chung hạn mức 40 lượt gọi model mỗi ngày (UTC). Bản đang chạy phát hành ngày 30/12/2026 từ commit `4c0b1f5`. Chat, xác nhận giỏ, đặt đơn và bảng bếp đã được thử trên web AWS bằng dữ liệu thử (19–22/12). Hệ thống chạy một tiến trình, lưu dữ liệu trên ổ đĩa của máy chủ và không thu tiền thật. Xem [hồ sơ AWS](docs/graduation/aws-readiness.md).
+Bản demo chạy trên AWS tại [website HTTPS](https://d3vnu4o5596hsb.cloudfront.net/chat), vùng Singapore, dùng Claude Haiku 4.5. Website và bot Telegram dùng chung hạn mức 40 lượt gọi model mỗi ngày (UTC). Bản đang chạy phát hành ngày 30/12/2026 từ commit `9f61103`. Chat, xác nhận giỏ, đặt đơn và bảng bếp đã được thử trên web AWS bằng dữ liệu thử (19–22/12). Hệ thống chạy một tiến trình, lưu dữ liệu trên ổ đĩa của máy chủ và không thu tiền thật. Xem [hồ sơ AWS](docs/graduation/aws-readiness.md).
 
 Kết quả đo với Haiku 4.5. Baseline là cách để AI ghi thẳng vào giỏ, dùng cùng model:
 
