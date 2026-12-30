@@ -523,7 +523,7 @@ const PHONE_LABEL = new RegExp("^" + PHONE_FIELD.source, "iu");
 const PHONE_SUFFIX = new RegExp("(?:^|[\\s,;|–-])" + PHONE_FIELD.source + "$", "iu");
 const ADDRESS_LABEL = /^(?:địa chỉ|dia chi|đc|dc)(?: giao hàng| giao hang)?\s*:\s*/iu;
 const PHONE_IN_LINE = /(?<!\d)(?:0|\+?84)(?:[\s.()-]*\d){9}(?!\d)/;
-const STREET = /^(?:so )?\d+[a-z]?(?: |$)|^(?:duong|hem|ngo|chung cu|toa nha) /;
+const STREET = /^(?:so (?:nha )?)?\d+[a-z]?(?: |$)|^(?:duong|hem|ngo|chung cu|toa nha) /;
 const LOCALITY = /^(?:phuong|p|quan|q|huyen|xa|tinh|tp|thanh pho|khu pho|ap|thon) /;
 
 const WHOLE_CART = /^(?:xem|kiem tra|(?:xoa|bo|don)(?: (?:toan bo|tat ca|het))?|lam (?:trong|rong)) gio(?: hang)?$/;
@@ -548,12 +548,19 @@ const SHORT_NAME = /^(?:[Bb]o(?:\s+\p{Lu}\p{L}*)*|Tăng\s+\p{Lu}\p{L}*)$/u;
 const PHAN_STREET = /^\d+[a-z]?\s+Phan\s+\p{Lu}\p{L}*\s*,/u;
 const LABELLED_PHAN_STREET = /^\d+[a-z]?\s+phan\s+\p{L}+\s*,/iu;
 const DELIVERY_NOTE = /^(?:bo|de|giao(?: hang)?) (?:o|tai|truoc|ngoai|sau|cho bao ve|cho le tan)(?: |$)/;
-const DELIVERY_TO = /^(?:giao(?:\s+(?:hàng|hang))?|ship)\s+(?:tới|toi|đến|den|ở|o|tại|tai|về|ve)(?=\s|:|$)\s*:?\s*/iu;
+// Chỉ bỏ lời dẫn ở đầu câu. Nếu gặp giữa câu, giữ tin trong checkout để hỏi lại.
+const DELIVERY_PHRASE = /(?:giao(?:\s+(?:hàng|hang))?|ship)\s+(?:(?:cho|giúp|giup|giùm|gium|hộ|ho)\s+(?:mình|minh|tôi|toi|em)\s+)?(?:tới|toi|đến|den|ở|o|tại|tai|về|ve)(?=\s|:|$)/iu;
+const DELIVERY_TO = new RegExp("^" + DELIVERY_PHRASE.source + "\\s*:?\\s*", "iu");
+const MENTIONS_DELIVERY = new RegExp("(?:^|[\\s,;|])" + DELIVERY_PHRASE.source, "iu");
+const HOUSE_NUMBER = /^(?:(?:số|so)(?:\s+(?:nhà|nha))?\s+)?\d+[a-z]?(?:\/\d+[a-z]?)*\s+/iu;
+const ADDRESS_CHOICE = /(?:^|[\s,;|])(?:hay|hoặc|hoac)(?=[\s,;|]|$)/iu;
 
 // Câu đủ dài hoặc có số đầu dòng vẫn có thể là câu hỏi, kể cả sau nhãn “Địa chỉ:”.
 function addressQuestion(value: string): boolean {
   const text = normalizeVietnamese(value);
   return /[?？]/u.test(value)
+    || ADDRESS_CHOICE.test(value)
+    || /^\d+\/\d+\s+(?:giao|ship|đặt|dat|lúc|luc)\s/iu.test(value)
     || /\b(?:kiem tra|tra cuu|xem|theo doi) (?:trang thai |tinh trang |ma )?don\b/.test(text)
     || /\b(?:trang thai don|tinh trang don|don hang (?:dang )?(?:o dau|toi dau|den dau))\b/.test(text)
     || /\b(?:an gi|mon nao|combo nao|goi mon gi|gia bao nhieu|may gio|duoc khong)\b/.test(text);
@@ -711,13 +718,24 @@ const REVIEW_FIELDS = [
 
 // Một số ở đầu câu cũng có thể là số phần ăn ("2 người ăn gì?").
 // Chỉ coi địa chỉ không có nhãn là yêu cầu sửa nếu có dấu hiệu tên đường.
-function reviewStreet(line: string): boolean {
-  if (LANDMARK.test(line) || NUMBERED_STREET.test(line)) return true;
-  if (FAMILY_NAME.test(line)) return false;
-  const text = normalizeVietnamese(line);
-  return /^(?:so )?(?:\d+[a-z]? )?(?:duong|hem|ngo|chung cu|toa nha) /.test(text)
-    || (/^\d+[a-z]?\s/iu.test(line) && (line.split(",").slice(1).some((part) => LOCALITY.test(normalizeVietnamese(part)))
-      || /^\d+[a-z]?\s+\p{Lu}\p{L}*\s+\p{Lu}\p{L}*/u.test(line)));
+function reviewStreet(line: string): "address" | "unclear" | null {
+  if (LANDMARK.test(line) || NUMBERED_STREET.test(line)) return "address";
+  if (FAMILY_NAME.test(line)) return null;
+  // Tách số nhà trước khi bỏ dấu để giữ được cấu trúc 12/3, 24B/2/6A.
+  const number = HOUSE_NUMBER.exec(line)?.[0];
+  const street = number ? line.slice(number.length) : line;
+  const rest = normalizeVietnamese(street);
+  if (/^(?:duong|hem|ngo|chung cu|toa nha) /.test(rest)) return "address";
+  if (!number) return null;
+  // Dấu gạch chéo cũng có thể là ngày giao hoặc phân số trong tên món.
+  if (number.includes("/") && (addressQuestion(line) || FOOD.test(rest))) return "unclear";
+  if (line.split(",").slice(1).some((part) => LOCALITY.test(normalizeVietnamese(part)))
+    || /^\p{Lu}\p{L}*\s+\p{Lu}\p{L}*/u.test(street)
+    || (number.includes("/") && /^\p{L}+\s+\p{L}+/u.test(street))) return "address";
+  // Với tên đường viết thường chưa rõ, hỏi lại thay vì gửi thông tin nhận hàng cho agent.
+  if (number.includes("/") || (/^[a-z]+ [a-z]+/.test(rest) && !/^(?:nguoi|suat|phan|mon|ly|lon|mieng) /.test(rest)
+    && !FOOD.test(rest) && !addressQuestion(line))) return "unclear";
+  return null;
 }
 
 async function reviewContactEdit(ctx: FlowContext, draft: CheckoutDraft, input: string): Promise<FlowResult | null> {
@@ -735,18 +753,24 @@ async function reviewContactEdit(ctx: FlowContext, draft: CheckoutDraft, input: 
   if (/^(?:sua|doi|cap nhat|thay doi) thong tin(?: |$)/.test(text)) return askField("");
   const label = REVIEW_FIELDS.find(([, pattern]) => pattern.test(request));
   const phone = validPhone(line);
-  const delivery = DELIVERY_TO.test(request);
-  const address = delivery || reviewStreet(line);
+  const replacement = request !== line ? /^(?:sang|thành|thanh)\s+(.+)$/iu.exec(request)?.[1] : undefined;
+  const destination = replacement ?? (DELIVERY_TO.test(request) ? request : line);
+  const street = reviewStreet(destination);
+  const address = DELIVERY_TO.test(destination) || street === "address";
   if (!address && !phone && !PHONE_IN_LINE.test(line) && asksAboutStores(line)) return null;
   const extraField = line.split(/[,;|\r\n]/).slice(1).some((part) =>
     reviewStreet(part.trim()) || REVIEW_FIELDS.some(([, pattern]) => pattern.test(part.trim())));
-  const privateText = PHONE_IN_LINE.test(line) || line.includes(REDACTED) || extraField
-    || /\b(?:giao(?: hang)?|ship) (?:toi|den|o|tai|ve)\b/.test(text)
+  const mentionsDestination = MENTIONS_DELIVERY.test(line) || street === "unclear"
+    || /\b\d+[a-z]?\/\d+/iu.test(line) || /\b\d+[a-z]? (?:duong|hem|ngo|chung cu|toa nha) /.test(text);
+  if (draft.fulfillment === "delivery" && (address || mentionsDestination || label?.[0] === "address")
+    && ADDRESS_CHOICE.test(line))
+    return askField("Mình vẫn giữ địa chỉ cũ. Bạn gửi riêng một địa chỉ nhận hàng nhé. ");
+  const privateText = PHONE_IN_LINE.test(line) || line.includes(REDACTED) || extraField || mentionsDestination
     || /\b(?:ten nguoi nhan|sdt|so dien thoai|dia chi|(?:sua|doi|cap nhat) ten)\b/.test(text);
   if (!label && !phone && !address) return privateText ? askField() : null;
   if (/[\r\n]/.test(line) || line.includes(REDACTED)) return askField();
-  if (!label && address && cartRequest(line)) {
-    const kind = await classifyCartLine(ctx, line, "address");
+  if (!label && address && cartRequest(destination)) {
+    const kind = await classifyCartLine(ctx, destination, "address");
     if (kind === "cart") return null;
     if (kind === "unclear") return askField();
   }
@@ -754,7 +778,7 @@ async function reviewContactEdit(ctx: FlowContext, draft: CheckoutDraft, input: 
   const field = label?.[0] ?? (phone ? "phone" : "address");
   if (field === "address" && draft.fulfillment !== "delivery")
     return askField("Đơn nhận tại quán không dùng địa chỉ giao hàng. ");
-  const tail = label ? request.replace(label[1], "").trim() : delivery ? request : line;
+  const tail = label ? request.replace(label[1], "").trim() : destination;
   if (label && (!tail || /^(?:giup|gium|ho) (?:minh|toi|em)(?: nhe| nha| a)?$/.test(normalizeVietnamese(tail))))
     return editCheckoutReview(ctx, previous.token, field);
   const value = label ? tail.replace(/^(?:(?:mới|moi)(?=\s|:|$)\s*)?(?:(?:thành|thanh|sang|là|la)(?=\s|:|$))?\s*:?\s*/iu, "") : tail;
