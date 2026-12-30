@@ -38,6 +38,7 @@ import {
   ProposedActionSchema,
 } from "@/lib/types/agent";
 import { MockLLMProvider } from "@/lib/agent/providers/mock-llm-provider";
+import { prepareMockMessage } from "@/lib/agent/providers/mock-message";
 import { asksAboutPromotions, promotionCodeMention } from "@/lib/promotions/promotion-mention";
 import { promotionListText } from "@/lib/promotions/promotion-list";
 import { DomainError } from "@/lib/domain-error";
@@ -597,10 +598,10 @@ async function runAgentCore(
     const cancelRequest = !request.selectedProduct && !services.readOnlyAgent ? cancelOrderRequest(request.message) : null;
     if (cancelRequest) return await withUserLock(SHOP_ORDER_GATE, () => proposeOrderCancel(request.userId, sessionId, cancelRequest));
     if (isChatAppChannel(request.platform) && !request.selectedProduct && !services.readOnlyAgent) {
-      const swap = /^(?:đổi|doi)\s+([^,;?!\r\n]+?)\s+sang\s+([^,;?!\r\n]+?)\.?$/iu.exec(request.message.trim().normalize("NFC"));
+      const swap = chatReplacement(request.message);
       if (swap) {
         return await withUserLock(SHOP_ORDER_GATE, () => proposeCartReplacement(
-          request.userId, sessionId, swap[1], swap[2], shoppingTask?.maxCartTotalVnd ?? null,
+          request.userId, sessionId, swap.source, swap.target, shoppingTask?.maxCartTotalVnd ?? null, swap.strictNames,
         ));
       }
     }
@@ -1436,12 +1437,28 @@ async function promotionHint(userId: string, code: string, platform: string): Pr
   }
 }
 
+function chatReplacement(input: string) {
+  const message = input.trim().normalize("NFC");
+  const swap = /^(?:đổi|doi)\s+([^,;?!\r\n]+?)\s+sang\s+([^,;?!\r\n]+?)\.?$/iu.exec(message);
+  if (swap) return { source: swap[1], target: swap[2], strictNames: false };
+  if (services.toolAgent || !(services.llmProvider instanceof MockLLMProvider)) return null;
+
+  // “Thành 3” vẫn là đổi số lượng. Chữ số liền tên món như 7Up không phải số lượng.
+  const parts = /^(?:đổi|doi)\s+([^,;?!\r\n]+?)\s+(?:thành|thanh)\s+([^,;?!\r\n]+?)[.!]?$/iu.exec(message);
+  if (!parts) return null;
+  const target = parts[2].replace(/\s+(?:nha|nhé|nhe|ạ)$/iu, "").replace(/\s+(?:giúp|giup) (?:mình|minh|em|tôi|toi)$/iu, "").trim();
+  const parsed = prepareMockMessage(target);
+  if (parsed.quantity !== undefined || parsed.multiple) return null;
+  return { source: parts[1], target, strictNames: true };
+}
+
 async function proposeCartReplacement(
   userId: string,
   sessionId: string,
   sourceText: string,
   replacementText: string,
   budgetVnd: number | null,
+  strictNames: boolean,
 ): Promise<AgentCoreResult> {
   const replyOnly = (reply: string): AgentCoreResult =>
     ({ reply, sessionId, requiresConfirmation: false, actions: [], execution: [] });
@@ -1453,7 +1470,9 @@ async function proposeCartReplacement(
   const source = sourceMatch.status === "resolved"
     ? view.items.find((line) => line.id === sourceMatch.items[0].id)
     : undefined;
-  if (!source) return replyOnly("Bạn muốn đổi món nào trong giỏ? Hãy ghi tên và kích cỡ như trên giỏ nhé.");
+  // Với “thành”, không suy ra món từ kích cỡ đơn lẻ hoặc kết quả sửa chính tả.
+  if (!source || (strictNames && !(normalizeVietnamese(source.nameSnapshot) + " ").startsWith(normalizeVietnamese(sourceText) + " ")))
+    return replyOnly("Bạn muốn đổi món nào trong giỏ? Hãy ghi tên và kích cỡ như trên giỏ nhé.");
   if (Object.keys(source.options ?? {}).length)
     return replyOnly("Món này có tuỳ chọn riêng. Bạn cần xoá dòng món rồi chọn món mới.");
 
@@ -1461,7 +1480,8 @@ async function proposeCartReplacement(
   const targetMatch = resolveMenuMention(replacementText, menu);
   if (targetMatch.status === "unavailable")
     return replyOnly(soldOutNotice(unavailableItems(targetMatch.unavailable.map((item) => item.id), menu), menu, "", "Giỏ hàng vẫn giữ nguyên."));
-  if (targetMatch.status !== "resolved")
+  if (targetMatch.status !== "resolved" ||
+      (strictNames && normalizeVietnamese(targetMatch.items[0].name) !== normalizeVietnamese(replacementText)))
     return replyOnly("Bạn muốn đổi sang món nào? Hãy ghi rõ tên và kích cỡ món thay thế nhé.");
   const target = targetMatch.items[0];
   if (target.id === source.menuItemId)

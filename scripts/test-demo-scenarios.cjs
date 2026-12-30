@@ -407,6 +407,82 @@ test("B6: the customer cancels a CONFIRMED order on WhatsApp with the confirm bu
   assert.equal(await statusOf(fourth.id), "CONFIRMED");
 });
 
+for (const platform of ["telegram", "whatsapp"]) {
+  test(`Mock ${platform}: "thành 7up lon" swaps two cans only after confirmation`, async () => {
+    const userId = "demo-swap-" + crypto.randomUUID();
+    const chat = { platform, userId, sessionId: userId };
+    const items = await services.menuService.getMenuItems();
+    const pepsi = itemNamed({ items }, "Pepsi (Lon)");
+    const sevenUp = itemNamed({ items }, "7Up (Lon)");
+    await services.cartService.addMenuItem(userId, pepsi, 2);
+    const cart = () => services.cartService.getCartView(userId);
+    const before = await cart();
+    const proposed = await services.chatService.processChat({ ...chat, message: "đổi pepsi thành 7up lon nha" });
+    assert.ok(proposed.pendingConfirmation?.id);
+    assert.match(proposed.pendingConfirmation.summary.join(" "), /2 × Pepsi \(Lon\) sang 2 × 7Up \(Lon\)/);
+    assert.equal((await cart()).signature, before.signature);
+    const confirmation = { ...chat, message: "Xác nhận", confirm: true, confirmationId: proposed.pendingConfirmation.id };
+    const confirmed = await services.chatService.processChat(confirmation);
+    const after = await cart();
+    assert.deepEqual(after.items.map(({ menuItemId, quantity }) => [menuItemId, quantity]), [[sevenUp.id, 2]]);
+    assert.equal(after.cart.total, 2 * sevenUp.price);
+    assertFinalTotal(confirmed.reply, after.cart.total);
+    const repeated = await services.chatService.processChat(confirmation);
+    assert.deepEqual(repeated.execution, []);
+    assert.equal((await cart()).signature, after.signature);
+  });
+}
+
+test("Mock cart: quantity changes, ambiguous swaps and outdated proposals stay distinct", async () => {
+  const userId = "demo-quantity-" + crypto.randomUUID();
+  const items = await services.menuService.getMenuItems();
+  const pepsi = itemNamed({ items }, "Pepsi (Lon)");
+  const other = itemNamed({ items }, "Pepsi (Vừa)");
+  await services.cartService.addMenuItem(userId, pepsi, 2);
+  const cart = () => services.cartService.getCartView(userId);
+  const chat = { platform: "telegram", userId, sessionId: userId };
+  const send = (message) => services.chatService.processChat({ ...chat, message });
+  const original = await cart();
+  for (const message of ["Đổi Pepsi thành ba", "Đổi Pepsi thành 3 lon", "Đổi Pepsi thành 3"]) {
+    const quantity = await send(message);
+    assert.ok(quantity.pendingConfirmation?.id, message);
+    assert.match(quantity.pendingConfirmation.summary.join(" "), /Pepsi \(Lon\) thành 3 phần/, message);
+  }
+  const polite = await send("Đổi Pepsi thành 7Up lon giúp mình nhé!".normalize("NFD"));
+  assert.match(polite.pendingConfirmation?.summary.join(" "), /2 × 7Up \(Lon\)/);
+  for (const message of [
+    "Đổi Pepsii thành 7Up lon", "Đổi Pepsi thành 7Up lớn", "Đổi Pepsi thành 7Up lon, thêm 1 Pepsi",
+    "Đổi Pepsi thành 7Up", "Đổi lon thành 7Up lon", "Đổi Pepsi thành 7up lon và thêm khoai",
+    "Đổi Pepsi thành 7Up lon hoặc Pepsi vừa", "Đổi Pepsi thành 7Up lon?", "Đổi Pepsi thành -1",
+  ]) assert.ok(!(await send(message)).pendingConfirmation, message);
+  assert.equal((await cart()).signature, original.signature);
+
+  const proposed = await send("doi pepsi thanh 7up lon nhe");
+  assert.ok(proposed.pendingConfirmation?.id);
+  await services.cartService.addMenuItem(userId, other, 1);
+  const changed = await cart();
+  await services.chatService.processChat({
+    ...chat, message: "Xác nhận", confirm: true, confirmationId: proposed.pendingConfirmation.id,
+  });
+  assert.equal((await cart()).signature, changed.signature);
+  assert.ok(!(await send("Đổi Pepsi thành 7Up lon")).pendingConfirmation, "two Pepsi sizes need clarification");
+  assert.equal((await cart()).signature, changed.signature);
+});
+
+test("Chat apps: the tools path still receives a replacement phrased with thành", async () => {
+  const userId = "demo-swap-tools-" + crypto.randomUUID();
+  const items = await services.menuService.getMenuItems();
+  await services.cartService.addMenuItem(userId, itemNamed({ items }, "Pepsi (Lon)"), 2);
+  const before = await services.cartService.getCartView(userId);
+  script([text("Bạn muốn đổi sang loại nước nào?")]);
+  const reply = await services.chatService.processChat({
+    platform: "whatsapp", userId, sessionId: userId, message: "đổi pepsi thành 7up lon nha",
+  });
+  assert.equal(reply.reply, "Bạn muốn đổi sang loại nước nào?");
+  assert.ok(!reply.pendingConfirmation);
+  assert.equal((await services.cartService.getCartView(userId)).signature, before.signature);
+});
+
 test("the Haiku version of the six scenarios (demo-scenarios.vi.json) matches the live catalog", async () => {
   const dataset = JSON.parse(fs.readFileSync(path.join(__dirname, "../tests/data/agent-hard/demo-scenarios.vi.json"), "utf8"));
   const catalog = (await services.menuService.getMenuItems()).map(({ name, isActive, isAvailable }) => ({ name, isActive, isAvailable }));
