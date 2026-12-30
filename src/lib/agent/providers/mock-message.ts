@@ -76,8 +76,9 @@ function alignAccented(masked: string, folded: string, stripped: string): string
   }
   return stripped;
 }
-/** After the count: a unit, a polite request, "được không", a particle and end punctuation. Nothing else. */
-const DECREASE_ENDING = /^ ?(phần|phan|cái|cai|lon)?(?: (?:giúp|giup|giùm|gium|hộ) (?:mình|minh|em|tôi|toi|anh|chị|chi))?(?: (?:được|duoc|đc|dc) (?:không|khong|ko))?(?: (?:đi|nha|nhé|nhe|ạ))? ?[.!?]*$/iu;
+/** Read the unit separately so unfamiliar wording after it cannot hide an invalid count. */
+const DECREASE_UNIT = /^ ?(phần|phan|cái|cai|lon)(?![\p{L}\p{N}])/iu;
+const DECREASE_ENDING = /^(?: (?:giúp|giup|giùm|gium|hộ) (?:mình|minh|em|tôi|toi|anh|chị|chi))?(?: (?:được|duoc|đc|dc) (?:không|khong|ko))?(?: (?:đi|nha|nhé|nhe|ạ))? ?[.!?]*$/iu;
 /** “bớt 5k”, “bớt 200 nghìn”, “bớt 10%”: a price request, not a number of portions. */
 const MONEY_UNIT = /^ ?(?:%|(?:k|nghìn|nghin|ngàn|ngan|đ|đồng|dong|vnd|vnđ|tr|triệu|trieu)(?![\p{L}\p{N}]))/iu;
 
@@ -102,14 +103,16 @@ export function parseCartDecrease(message: string):
   const [, query, sign, count, ending] = match;
   const words = normalizeVietnamese(query).replace(/\bkhong duong\b/g, "");
   if (/\b(?:khong|dung|chua|va|roi|hoac|neu|thay|them|xoa|bot|gia|tang|giam|con|xuong|len|tu \d+)\b/.test(words)) return unreadable;
-  // “bớt 5000” and “bớt 5.000” are amounts of money too.
-  if (MONEY_UNIT.test(ending) || (!sign && /^\d{4,}$|^\d{1,3}(?:[.,]\d{3})+$/.test(count))) return unreadable;
+  // “bớt 5.000” can be a price request. “bớt 5.000 lon” is an impossible count.
+  const unit = DECREASE_UNIT.exec(ending);
+  const looksLikePrice = !sign && /^\d{4,}$|^\d{1,3}(?:[.,]\d{3})+$/.test(count);
+  if (!unit && (looksLikePrice || MONEY_UNIT.test(ending))) return unreadable;
   const decreaseBy = !sign && /^[1-9]\d{0,2}$/.test(count) ? Number(count) : 0;
   if (decreaseBy < 1 || decreaseBy > 100) return { clarification, invalidCount: true };
-  const tail = DECREASE_ENDING.exec(ending);
-  if (!tail) return unreadable;
+  const tail = unit ? ending.slice(unit[0].length) : ending;
+  if (!DECREASE_ENDING.test(tail)) return unreadable;
   // “lon” is also a size on the menu: “Pepsi … 1 lon” must not lower a cup of Pepsi.
-  const can = tail[1]?.toLowerCase() === "lon" && !/(?:^|[\s(])lon(?:$|[\s)])/iu.test(query);
+  const can = unit?.[1].toLowerCase() === "lon" && !/(?:^|[\s(])lon(?:$|[\s)])/iu.test(query);
   return { query: can ? `${query} lon` : query, decreaseBy };
 }
 
