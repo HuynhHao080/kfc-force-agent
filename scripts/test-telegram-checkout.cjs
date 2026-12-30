@@ -824,6 +824,139 @@ test("address intent: Telegram asks for a single destination and retires the old
   assert.equal((await cartOf(id))[0].quantity, 1);
 });
 
+test("mixed delivery: Telegram separates cart commands before and after the address", async () => {
+  const { id, send, press, state, orders } = await contactBatch(98);
+  const messages = [
+    "Giao tới 24 Lê Lợi rồi đổi Pepsi thành 7Up lon",
+    "Địa chỉ: 24 Lê Lợi và đổi Pepsi sang 7Up lon",
+    "Giao ở 24 Lê Lợi, đổi Pepsi thành 7Up lon nha",
+    "Đổi Pepsi thành 7Up lon rồi giao 24 Lê Lợi",
+    "Đổi Pepsi qua 7Up lon rồi giao 24 Lê Lợi",
+    "Đổi Pepsi lấy 7Up lon rồi giao 24 Lê Lợi",
+    "Thêm 1 Pepsi rồi giao 24 Lê Lợi",
+    "Giảm Pepsi bớt 1 rồi giao 24 Lê Lợi",
+    "Bỏ Pepsi rồi giao 24 Lê Lợi",
+    "Đổi Pepsi thành 7Up lon, giao đến 24 Lê Lợi",
+    "Giao 24 Lê Lợi, đổi Pepsi sang 7Up lon",
+    "Đổi pepsi thành 7up lon rồi ship 24 Lê Lợi",
+    "24 Lê Lợi thêm Pepsi",
+    "Bạn ơi thêm 1 Pepsi rồi giao 24 Lê Lợi",
+    "Giao tới 24 Lê Lợi rồi bỏ Milo",
+  ];
+  const session = await services.sessionService.getActiveSession(userOf(id));
+  const history = () => services.sessionService.getConversationContext(session.id);
+  const initialHistory = await history();
+  const initialCart = await cartOf(id);
+  const usage = (await state()).agentUsage;
+  await send("Minh Anh, 0900000398");
+  const waiting = (await state()).checkout;
+  assert.equal(waiting.step, "address");
+  const checkPrivate = async (line) => {
+    const reply = await send(line);
+    const current = await state();
+    assert.equal(button(reply, "order:"), undefined, line);
+    assert.equal(button(reply, "confirm:"), undefined, line);
+    assert.match(textOf(reply), /gửi riêng/i, line);
+    assert.deepEqual(current.agentUsage, usage, line);
+    assert.deepEqual(await history(), initialHistory, line);
+    assert.deepEqual(await cartOf(id), initialCart, line);
+    return current.checkout;
+  };
+  for (const line of messages) assert.deepEqual(await checkPrivate(line), waiting, line);
+
+  const old = button(await send("12 Đường Thử Nghiệm"), "order:");
+  assert.ok(old);
+  for (const line of messages) {
+    const prior = (await state()).checkout;
+    const current = await checkPrivate(line);
+    assert.notEqual(current.review.token, prior.review.token, line);
+    assert.deepEqual(current, { ...prior, review: { ...prior.review, token: current.review.token } }, line);
+  }
+  await press(old);
+  assert.deepEqual(await orders(), []);
+  const address = "24 Lê Lợi, phường Tăng Nhơn Phú, tầng 2, bỏ ở bảo vệ";
+  const fresh = button(await send("Giao tới " + address), "order:");
+  assert.ok(fresh);
+  assert.deepEqual(await orders(), []);
+  await press(fresh);
+  assert.deepEqual((await orders()).map((order) => order.shippingAddress.address), [address]);
+});
+
+test("mixed swap: Telegram keeps delivery details out of the agent and retires the order button", async () => {
+  const { id, send, press, state, orders } = await contactBatch(95);
+  const old = button(await send("Minh Anh, 0900000395, 12 Đường Thử Nghiệm"), "order:");
+  assert.ok(old);
+  const session = await services.sessionService.getActiveSession(userOf(id));
+  const history = () => services.sessionService.getConversationContext(session.id);
+  const before = await history();
+  const cart = await cartOf(id);
+  const usage = (await state()).agentUsage;
+  for (const line of [
+    "Đổi Pepsi thành 7Up lon rồi giao 24 Lê Lợi",
+    "Đổi Pepsi sang khoai tây chiên, mình ở 24 Lê Lợi",
+    "Doi Pepsi sang 7Up lon ship 24 Le Loi nha",
+    "Bạn đổi Pepsi sang khoai tây chiên rồi giao 24 Lê Lợi nhé",
+    "Đổi Pepsi sang 7Up lon\nGiao 24 Lê Lợi",
+    "Đổi Pepsi sang khoai tây chiên gửi về 24/3 Lê Lợi giúp mình nhé!",
+  ]) {
+    const prior = (await state()).checkout;
+    const reply = await send(line);
+    const current = (await state()).checkout;
+    assert.deepEqual(await history(), before, line);
+    assert.deepEqual((await state()).agentUsage, usage, line);
+    assert.match(textOf(reply), /gửi riêng/i, line);
+    assert.equal(button(reply, "confirm:"), undefined, line);
+    assert.equal(button(reply, "order:"), undefined, line);
+    assert.notEqual(current.review.token, prior.review.token, line);
+    assert.deepEqual(current, { ...prior, review: { ...prior.review, token: current.review.token } }, line);
+  }
+  await press(old);
+  assert.deepEqual(await orders(), []);
+  assert.deepEqual(await cartOf(id), cart);
+  const fresh = button(await send("Địa chỉ mới: 24/3 Đường Thử Nghiệm"), "order:");
+  assert.ok(fresh);
+  assert.deepEqual(await orders(), []);
+  await press(fresh);
+  assert.deepEqual((await orders()).map((order) => order.shippingAddress.address), ["24/3 Đường Thử Nghiệm"]);
+});
+
+test("mixed swap: Telegram accepts polite item-only swaps while waiting for an address", async () => {
+  const { id, send, press, state, orders } = await contactBatch(96);
+  await send("Minh Anh, 0900000396");
+  const waiting = (await state()).checkout;
+  assert.equal(waiting.step, "address");
+  const before = await state();
+  const mixed = await send("Đổi Pepsi thành 7Up lon rồi giao 24 Lê Lợi");
+  assert.equal(button(mixed, "confirm:"), undefined);
+  assert.equal(button(mixed, "order:"), undefined);
+  assert.deepEqual((await state()).agentUsage, before.agentUsage);
+  assert.deepEqual((await state()).checkout, waiting);
+  for (const suffix of ["nha", "giúp mình nhé"]) {
+    const reply = await send("Đổi Pepsi sang khoai tây chiên " + suffix);
+    assert.ok(button(reply, "confirm:"), suffix);
+    assert.equal(button(reply, "order:"), undefined);
+    assert.match((await cartOf(id))[0].nameSnapshot, /Pepsi/);
+    await press(button(reply, "skip:"));
+    assert.deepEqual((await state()).checkout, waiting);
+  }
+  assert.deepEqual(await orders(), []);
+});
+
+test("mixed swap: Telegram keeps bare quantity corrections separate from delivery instructions", async () => {
+  const { id, send, press, state, orders } = await contactBatch(97);
+  await send("Minh Anh, 0900000397, 12 Đường Thử Nghiệm");
+  const original = (await state()).checkout;
+  for (const quantity of ["mười hai", "100"]) {
+    const reply = await send("Đổi Pepsi thành " + quantity);
+    assert.ok(button(reply, "confirm:"), quantity);
+    assert.equal(button(reply, "order:"), undefined);
+    assert.equal((await cartOf(id))[0].quantity, 1);
+    await press(button(reply, "skip:"));
+    assert.deepEqual((await state()).checkout, original);
+  }
+  assert.deepEqual(await orders(), []);
+});
+
 test("address intent: Telegram still routes a drink substitution to the agent", async () => {
   const { send, state, orders } = await contactBatch(68);
   await send("Minh Anh, 0900000352, 12/3 Đường Thử Nghiệm");
@@ -876,6 +1009,302 @@ test("address intent: Telegram does not switch pickup to delivery on a typed des
   assert.equal(after.checkout.fulfillment, "pickup");
   assert.equal(after.checkout.address, undefined);
   assert.deepEqual(after.agentUsage, before.agentUsage);
+  assert.deepEqual(await orders(), []);
+});
+
+test("location change: Telegram asks for an address instead of saving a change of location", async () => {
+  const { send, state, orders } = await contactBatch(90);
+  const initial = await state();
+  const hint = "mình đang ở chỗ khác rồi bạn ơi";
+  for (const parts of [
+    ["Minh Anh, 0900000390, Địa chỉ: " + hint],
+    ["Minh Anh", "0900000390", "Địa chỉ: qua nhà bạn mình nha"],
+  ]) {
+    assert.equal(button(await send(...parts), "order:"), undefined);
+    assert.deepEqual((await state()).checkout, initial.checkout);
+  }
+  await send("Minh Anh, 0900000390");
+  const before = await state();
+  assert.equal(before.checkout.step, "address");
+  for (const line of [
+    hint, "Địa chỉ: " + hint, "qua nhà bạn mình nha", "mình chuyển chỗ rồi",
+    "minh dang o noi khac roi", "đổi chỗ khác giúp mình", "Giao chỗ khác được không",
+    "mình không ở đó nữa", "mình không ở địa chỉ đó nữa", "chuyển địa điểm giao hàng",
+  ]) {
+    const reply = await send(line);
+    assert.equal(button(reply, "order:"), undefined);
+    assert.match(textOf(reply), /địa chỉ giao hàng/i);
+    assert.deepEqual((await state()).checkout, before.checkout);
+    assert.deepEqual((await state()).agentUsage, before.agentUsage);
+  }
+  const address = "12/3 Đường Chợ Mới, Phường 4";
+  assert.ok(button(await send(address), "order:"));
+  assert.equal((await state()).checkout.address, address);
+  assert.deepEqual(await orders(), []);
+});
+
+test("location change: Telegram keeps an incomplete move private and confirms only the new address", async () => {
+  const { id, send, press, state, orders } = await contactBatch(91);
+  const address = "12 Đường Thử Nghiệm, Phường 4";
+  const old = button(await send("Minh Anh, 0900000391, " + address), "order:");
+  const before = await state();
+  const session = await services.sessionService.getActiveSession(userOf(id));
+  const history = () => services.sessionService.getConversationContext(session.id);
+  const previous = await history();
+  let edit;
+  let firstEdit;
+  for (const line of [
+    "mình đang ở chỗ khác rồi bạn ơi", "đổi chỗ khác giúp mình", "qua nhà bạn mình nha",
+    "minh dang o noi khac roi", "Mình chuyển chỗ rồi".normalize("NFD"),
+    "mình đang ở chỗ khác rồi, thêm 1 Pepsi", "Giao chỗ khác được không",
+    "mình muốn đổi nơi nhận", "chuyển địa điểm giao hàng", "mình không ở đó nữa",
+  ]) {
+    const prior = (await state()).checkout;
+    const reply = await send(line);
+    const now = await state();
+    assert.deepEqual(now.agentUsage, before.agentUsage);
+    assert.deepEqual(await history(), previous);
+    assert.notEqual(now.checkout.review.token, prior.review.token);
+    assert.deepEqual(now.checkout, { ...prior, review: { ...prior.review, token: now.checkout.review.token } });
+    assert.ok(textOf(reply).includes(address));
+    assert.match(textOf(reply), /địa chỉ mới/i);
+    assert.equal(button(reply, "order:"), undefined);
+    assert.equal(button(reply, "confirm:"), undefined);
+    edit = button(reply, BUTTON.reviewEdit(now.checkout.review.token, "address"));
+    assert.ok(edit);
+    firstEdit ??= edit;
+  }
+  assert.equal((await cartOf(id))[0].quantity, 1);
+  const latest = (await state()).checkout;
+  await press(firstEdit);
+  assert.deepEqual((await state()).checkout, latest);
+  await press(old);
+  assert.deepEqual(await orders(), []);
+  await press(edit);
+  assert.equal((await state()).checkout.step, "address");
+  const updated = "23/5 Đường Thử Nghiệm, Phường 3";
+  const review = await send(updated);
+  const current = button(review, "order:");
+  assert.ok(current);
+  assert.ok(textOf(review).includes(updated));
+  assert.deepEqual(await history(), previous);
+  assert.deepEqual((await state()).agentUsage, before.agentUsage);
+  await press(old);
+  assert.deepEqual(await orders(), []);
+  await press(current);
+  await press(current);
+  assert.deepEqual((await orders()).map((order) => order.shippingAddress.address), [updated]);
+});
+
+test("location change: Telegram clarifies rejected addresses and references to a previous delivery", async () => {
+  const { id, send, press, state, orders } = await contactBatch(94);
+  const rejected = [
+    "Địa chỉ: đừng giao tới 12 Đường Thử Nghiệm nữa", "Không giao ở đây nữa",
+    "Đừng giao chỗ này nữa", "12 Đường Thử Nghiệm, không phải 23 Đường Thử Nghiệm",
+    "Mình gửi nhầm địa chỉ rồi", "Địa chỉ này sai rồi", "Địa chỉ của mình thay đổi rồi",
+    "Địa chỉ: chỗ cũ nha", "Địa chỉ vẫn như cũ", "Giao như cũ giúp mình",
+    "Như lần trước nhé", "giao lai cho hom qua", "Ship như hôm qua giúp mình",
+    "Địa chỉ cũ nha", "Địa chỉ mới", "Địa chỉ mới của mình", "Giao lại địa chỉ đã lưu",
+    "Địa chỉ giao hàng chưa đúng", "Đừng gửi về nhà cũ", "Giao giúp mình như lần trước",
+    "Địa chỉ: không phải ở đó", "Địa chỉ này sai rồi".normalize("NFD"),
+  ];
+  const initial = await state();
+  const session = await services.sessionService.getActiveSession(userOf(id));
+  const history = () => services.sessionService.getConversationContext(session.id);
+  const before = await history();
+  for (const parts of [
+    ["Minh Anh, 0900000394, " + rejected[0]],
+    ["Minh Anh", "0900000394", "Địa chỉ: như lần trước nhé"],
+  ]) {
+    assert.equal(button(await send(...parts), "order:"), undefined);
+    assert.deepEqual((await state()).checkout, initial.checkout);
+  }
+  await send("Minh Anh, 0900000394");
+  const waiting = (await state()).checkout;
+  assert.equal(waiting.step, "address");
+  for (const line of rejected) {
+    const reply = await send(line);
+    assert.equal(button(reply, "order:"), undefined, line);
+    assert.match(textOf(reply), /địa chỉ giao hàng/i, line);
+    assert.deepEqual((await state()).checkout, waiting, line);
+  }
+
+  const original = "12 Đường Chợ Cũ, Phường 3";
+  const old = button(await send("Địa chỉ mới: " + original), "order:");
+  assert.ok(old);
+  assert.equal((await state()).checkout.address, original);
+  for (const line of rejected) {
+    const prior = (await state()).checkout;
+    const reply = await send(line);
+    const current = (await state()).checkout;
+    assert.equal(button(reply, "order:"), undefined, line);
+    assert.ok(button(reply, BUTTON.reviewEdit(current.review.token, "address")), line);
+    assert.notEqual(current.review.token, prior.review.token, line);
+    assert.deepEqual(current, { ...prior, review: { ...prior.review, token: current.review.token } }, line);
+  }
+  assert.deepEqual(await history(), before);
+  assert.deepEqual((await state()).agentUsage, initial.agentUsage);
+  await press(old);
+  assert.deepEqual(await orders(), []);
+  const updated = "24/3 Đường Hàng Không, giao cho bảo vệ";
+  const fresh = button(await send("Địa chỉ mới của mình là " + updated), "order:");
+  assert.ok(fresh);
+  assert.equal((await state()).checkout.address, updated);
+  assert.deepEqual(await orders(), []);
+  await press(fresh);
+  await press(fresh);
+  assert.deepEqual((await orders()).map((order) => order.shippingAddress.address), [updated]);
+});
+
+test("location change: Telegram keeps pickup and leaves an explicit delivery correction usable", async () => {
+  const pickup = await contactBatch(92, BUTTON.pickup);
+  await pickup.send("Minh Anh, 0900000392");
+  const reply = await pickup.send("Mình đang ở chỗ khác rồi bạn ơi");
+  assert.match(textOf(reply), /nhận tại quán/i);
+  assert.equal((await pickup.state()).checkout.fulfillment, "pickup");
+  assert.equal((await pickup.state()).checkout.address, undefined);
+  assert.deepEqual(await pickup.orders(), []);
+
+  const { send, state, orders } = await contactBatch(93);
+  await send("Minh Anh, 0900000393, 12 Đường Thử Nghiệm");
+  const before = await state();
+  await send("giao chỗ khác giúp mình");
+  const updated = "28 Đường Chợ Mới, Phường 2";
+  const revised = await send("Giao tới " + updated);
+  assert.ok(button(revised, "order:"));
+  assert.equal((await state()).checkout.address, updated);
+  assert.deepEqual((await state()).agentUsage, before.agentUsage);
+  assert.deepEqual(await orders(), []);
+});
+
+const reopenAddress = async ({ press, state }) => {
+  const id = BUTTON.reviewEdit((await state()).checkout.review.token, "address");
+  await press({ callback_data: id, text: "Đổi địa chỉ", id, title: "Đổi địa chỉ" });
+  assert.equal((await state()).checkout.step, "address");
+};
+
+test("clear address: Telegram keeps notes and place names that resemble a change of location", async () => {
+  const chat = await contactBatch(110);
+  await chat.send("Minh Anh, 0900000410");
+  for (const [line, address = line] of [
+    ["Địa chỉ: Sài Gòn Pearl, 92 Nguyễn Hữu Cảnh, Bình Thạnh", "Sài Gòn Pearl, 92 Nguyễn Hữu Cảnh, Bình Thạnh"],
+    ["địa chỉ Sài Gòn Centre, Quận 1"],
+    ["dia chi sai gon pearl, binh thanh"],
+    ["Địa chỉ: Cư xá Bắc Hải, Quận 10", "Cư xá Bắc Hải, Quận 10"],
+    ["dia chi cu xa Bac Hai, quan 10"],
+    ["Nơi nhận: cư xá Lữ Gia, Quận 11"],
+    ["Tòa soạn báo Hà Nội Mới, Hoàn Kiếm"],
+    ["Địa chỉ La Ngà, Định Quán, Đồng Nai"],
+    ["dia chi la 24 Le Loi, phuong 5", "24 Le Loi, phuong 5"],
+    ["địa chỉ cụ thể là 24 Lê Lợi, Phường 5", "24 Lê Lợi, Phường 5"],
+    ["địa chỉ khác: 24 Lê Lợi, Phường 5", "24 Lê Lợi, Phường 5"],
+    ["24 Lê Lợi, Phường 5, không giao cho bảo vệ"],
+    ["24 lê lợi phường 5, đừng giao trước 5 giờ"],
+    ["24 Lê Lợi, Phường 5, không ở đây thì gửi bảo vệ"],
+    ["24 Lê Lợi, Phường 5, gặp chị Dung giao hàng ở cổng"],
+    ["24 Lê Lợi, Phường 5, giao cho bảo vệ như lần trước"],
+    ["24 Lê Lợi, Phường 5, không phải hẻm đâu nha"],
+    ["Vinhomes Central Park, Bình Thạnh, không giao cho bảo vệ"],
+    ["chỗ mới thuê 24 Lê Lợi, Phường 5"],
+    ["quán cà phê Chỗ Cũ, 12 Nguyễn Ái Quốc"],
+    ["mình chuyển nhà rồi, giao tới 24 Lê Lợi, Phường 5"],
+  ]) {
+    const review = await chat.send(line);
+    const { checkout } = await chat.state();
+    assert.equal(checkout.step, "review", line);
+    assert.equal(checkout.address, address, line);
+    assert.ok(button(review, "order:"), line);
+    await reopenAddress(chat);
+  }
+  assert.deepEqual(await chat.orders(), []);
+});
+
+test("clear address: Telegram still asks when a message rejects a place or gives no usable one", async () => {
+  const { send, state, orders } = await contactBatch(111);
+  await send("Minh Anh, 0900000411");
+  const waiting = (await state()).checkout;
+  assert.equal(waiting.step, "address");
+  for (const line of [
+    "địa chỉ cũ của mình là 24 Lê Lợi", "đừng giao tới 12 Đường Thử Nghiệm, giao 24 Lê Lợi",
+    "24 Lê Lợi, không phải 24/1 Lê Lợi", "24 Lê Lợi, địa chỉ này sai rồi", "mình không ở 12 Đường Thử Nghiệm nữa",
+    "bạn ơi, giao như lần trước nha", "đừng giao tối nay nha bạn", "mình chuyển chỗ rồi, 5 phút nữa mình gửi lại",
+    "địa chỉ khác rồi bạn ơi",
+  ]) {
+    const reply = await send(line);
+    assert.match(textOf(reply), /địa chỉ giao hàng/i, line);
+    assert.equal(button(reply, "order:"), undefined, line);
+    assert.deepEqual((await state()).checkout, waiting, line);
+  }
+  assert.deepEqual(await orders(), []);
+});
+
+test("clear address: Telegram saves a written address at review without cutting its name", async () => {
+  const { send, press, state, orders } = await contactBatch(112);
+  const old = button(await send("Minh Anh, 0900000412, 12 Đường Thử Nghiệm"), "order:");
+  let fresh;
+  for (const [line, address = line] of [
+    ["Địa chỉ: Sài Gòn Pearl, 92 Nguyễn Hữu Cảnh", "Sài Gòn Pearl, 92 Nguyễn Hữu Cảnh"],
+    ["đổi địa chỉ: Cư xá Bắc Hải, Quận 10", "Cư xá Bắc Hải, Quận 10"],
+    ["địa chỉ cụ thể là 24 Lê Lợi, Phường 5", "24 Lê Lợi, Phường 5"],
+    ["đổi địa chỉ La Ngà, Định Quán, Đồng Nai", "La Ngà, Định Quán, Đồng Nai"],
+    ["đổi địa chỉ Thanh Đa, Bình Thạnh, lô C", "Thanh Đa, Bình Thạnh, lô C"],
+    ["đổi địa chỉ thành 24 Lê Lợi, Phường 5", "24 Lê Lợi, Phường 5"],
+    ["doi dia chi thanh 30 Le Loi, phuong 5", "30 Le Loi, phuong 5"],
+    ["26 Lê Lợi, Phường 5, không giao cho bảo vệ"],
+  ]) {
+    fresh = button(await send(line), "order:");
+    assert.ok(fresh, line);
+    assert.equal((await state()).checkout.address, address, line);
+  }
+  await press(fresh);
+  await press(old);
+  assert.deepEqual((await orders()).map((order) => order.shippingAddress.address), ["26 Lê Lợi, Phường 5, không giao cho bảo vệ"]);
+});
+
+test("clear request: Telegram hands a cart request to the agent unless it carries a delivery place", async () => {
+  const { send, press, state, orders } = await contactBatch(113);
+  const address = "12 Đường Thử Nghiệm";
+  await send("Minh Anh, 0900000413, " + address);
+  for (const line of [
+    "đổi pepsi thành 7up giùm mình", "đổi pepsi thành 7up nha bạn", "đổi pepsi thành 7up được không",
+    "đổi hết pepsi thành 7up", "đổi pepsi sang coca", "đổi pepsi thành 7up, cảm ơn", "đổi pepsi thành 7up dc ko shop",
+    "giảm phí ship được không", "thêm tương ớt khi giao nha", "thôi không giao nữa",
+  ]) {
+    const before = await state();
+    const reply = await send(line);
+    const after = await state();
+    assert.notDeepEqual(after.agentUsage, before.agentUsage, line);
+    assert.equal(after.checkout.address, address, line);
+    if (button(reply, "skip:")) await press(button(reply, "skip:"));
+  }
+  for (const line of [
+    "đổi pepsi thành 7up nhà 24 Lê Lợi", "đổi pepsi thành 7up, mình ở Thủ Đức", "đổi pepsi thành 7up lon quận 7",
+    "đổi pepsi thành 7up, 24 Lê Lợi", "thêm 1 pepsi giao qua cty FPT",
+  ]) {
+    const before = await state();
+    const reply = await send(line);
+    const after = await state();
+    assert.deepEqual(after.agentUsage, before.agentUsage, line);
+    assert.notEqual(after.checkout.review.token, before.checkout.review.token, line);
+    assert.equal(button(reply, "order:"), undefined, line);
+    assert.equal(button(reply, "confirm:"), undefined, line);
+  }
+  assert.deepEqual(await orders(), []);
+});
+
+test("clear request: Telegram asks which order to cancel instead of asking for an address", async () => {
+  const { send, state, orders } = await contactBatch(114);
+  await send("Minh Anh, 0900000414, 12 Đường Thử Nghiệm");
+  const before = await state();
+  for (const line of ["đừng giao nữa, hủy đơn giúp mình", "không giao nữa nha, hủy chốt đơn", "nhầm địa chỉ rồi, hủy chốt đơn giúp mình"]) {
+    assert.match(textOf(await send(line)), /dừng chốt đơn này hay huỷ một đơn đã đặt/, line);
+    const current = await state();
+    assert.deepEqual(current.checkout, before.checkout, line);
+    assert.deepEqual(current.agentUsage, before.agentUsage, line);
+  }
+  // Có nơi giao mới đi kèm: khoá nút cũ rồi hỏi lại, không chỉ trả lời phần hủy.
+  await send("hủy đơn, giao tới 24 Lê Lợi");
+  assert.notEqual((await state()).checkout.review.token, before.checkout.review.token);
   assert.deepEqual(await orders(), []);
 });
 

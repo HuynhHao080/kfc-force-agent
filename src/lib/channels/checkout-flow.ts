@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { checkoutCancelIntent } from "@/lib/agent/order-cancel-request";
+import { writtenNumber } from "@/lib/agent/providers/mock-message";
 import { DomainError } from "@/lib/domain-error";
 import { accepts, type GeoPoint } from "@/lib/store-distance";
 import { buttonGrid } from "./button-grid";
@@ -521,13 +522,15 @@ const NAME_LABEL = /^(?:họ (?:và )?tên|tên(?: người nhận)?|ho ten|ten)
 const PHONE_FIELD = /(?:sđt|sdt|số điện thoại|so dien thoai|điện thoại|phone)\s*:\s*/iu;
 const PHONE_LABEL = new RegExp("^" + PHONE_FIELD.source, "iu");
 const PHONE_SUFFIX = new RegExp("(?:^|[\\s,;|–-])" + PHONE_FIELD.source + "$", "iu");
-const ADDRESS_LABEL = /^(?:địa chỉ|dia chi|đc|dc)(?: giao hàng| giao hang)?\s*:\s*/iu;
+// “La Ngà”, “La Khê” là tên đất, nên “la” không dấu chỉ là từ nối khi ngay sau là số nhà.
+const ADDRESS_LABEL = /^(?:địa chỉ|dia chi|đc|dc)(?: giao hàng| giao hang)?(?:\s+(?:mới|moi|khác|khac|cụ thể|cu the))?(?:\s+(?:của|cua)\s+(?:mình|minh|tôi|toi|em))?(?:\s*:\s*|\s+(?:là\s+|la\s+(?=\d)))/iu;
 const PHONE_IN_LINE = /(?<!\d)(?:0|\+?84)(?:[\s.()-]*\d){9}(?!\d)/;
 const STREET = /^(?:so (?:nha )?)?\d+[a-z]?(?: |$)|^(?:duong|hem|ngo|chung cu|toa nha) /;
 const LOCALITY = /^(?:phuong|p|quan|q|huyen|xa|tinh|tp|thanh pho|khu pho|ap|thon) /;
 
 const WHOLE_CART = /^(?:xem|kiem tra|(?:xoa|bo|don)(?: (?:toan bo|tat ca|het))?|lam (?:trong|rong)) gio(?: hang)?$/;
 const CART_ACTION = /^(?:cho (?:minh|toi|em) |(?:minh|toi|em) muon )?(?:them|bot|giam|tang|doi|bo|xoa)(?: |$)/;
+const ITEM_SWAP = /\bdoi .+? (?:sang|thanh) .+/;
 const ITEM_COUNT = /^\d+ (?:phan|ly|lon|mieng|combo|ga|pepsi|burger)(?: |$)/;
 
 // Giữ dấu để phân biệt "Tầng 2" với "tăng 2", "Lý" với "ly" và "Phan" với "phần".
@@ -560,6 +563,79 @@ const PLAIN_QUESTION = /\b(?:bao nhieu|bao lau|bao gio|khi nao|luc nao|the nao|c
 const CHANGE_OF_MIND = /\b(?:khong|ko|khoi|thoi) (?:muon )?(?:mua|dat|lay|giao)(?: mon| don)?(?: nua| dau|$)|^(?:thoi )?huy(?: (?:don|di|nha|nhe|giup minh))*$/;
 const ADDRESS_CHOICE = /(?:^|[\s,;|])(?:hay|hoặc|hoac)(?=[\s,;|]|$)/iu;
 
+// Khách gõ có dấu thì phải đúng dấu: “Cư xá”, “Sài Gòn”, “Hà Nội Mới”, “Chợ Mới” không phải “cũ”, “sai”, “nơi mới”, “chỗ mới”.
+const SPELLED = new Set(["cũ", "sai", "mới", "khác", "nơi", "chỗ", "đó", "đây", "đấy"]);
+const SPELLED_PLAIN = new Set([...SPELLED].map(normalizeVietnamese));
+const PLAIN_PLACE = /(?<!\p{L})(?:sai gon|ha noi|cu (?:xa|the|chi|lao))(?!\p{L})/giu;
+
+function placeWords(line: string): string {
+  const typed = line.normalize("NFC").replace(PLAIN_PLACE, (name) => name.replace(" ", "")).replace(/\p{L}+/gu, (word) => {
+    const plain = normalizeVietnamese(word), spelled = word.toLowerCase();
+    return !SPELLED_PLAIN.has(plain) || spelled === plain || SPELLED.has(spelled) ? word : plain + "x";
+  });
+  return normalizeVietnamese(typed).replace(/\bdia chi giao(?: hang)?\b/g, "dia chi");
+}
+
+// Số giờ, số ngày và số phần ăn không phải số nhà.
+const COUNTED = /^\d+(?:h\d*\b| ?(?:gio|phut|tieng|lat|chut|ngay|tuan|thang|lan|nguoi|suat|phan|mon|ly|lon|mieng|cai|hop|combo)\b)/;
+
+/** Vị trí nơi giao đầu tiên nêu đủ rõ: số nhà kèm tên đường, hoặc “giao tới …” kèm tên nơi chốn. Không có thì trả -1. */
+function destinationAt(line: string): number {
+  for (const { index } of line.matchAll(/(?<![\p{L}\d/.:])\d|(?<=^|[,;|:\r\n]\s*)\p{L}/gu)) {
+    const rest = line.slice(index), place = rest.replace(DELIVERY_TO, ""), text = normalizeVietnamese(place);
+    if ((place !== rest && NAMED_PLACE.test(place)) || /^cu xa /.test(text) || NUMBERED_STREET.test(place)) return index;
+    if (!COUNTED.test(text) && !FOOD.test(text.split(" ", 3).join(" ")) && reviewStreet(place)) return index;
+  }
+  return -1;
+}
+
+// Nói địa chỉ sai hoặc phủ định một số nhà. Không chọn một vế trong câu sửa sai, kể cả khi vế kia đủ rõ.
+function rejectsAddress(text: string): boolean {
+  return /\b(?:sai|nham) (?:dia chi|dc|noi nhan)\b/.test(text)
+    || /\b(?:dia chi|dc)(?: nay| do| cua (?:minh|toi|em))? (?:bi |da )?(?:sai|nham|(?:khong|chua) dung|thay doi|doi roi)\b/.test(text)
+    || /\b(?:khong|ko) (?:con |phai |la |o )+\d/.test(text)
+    || /(?<!hang )\b(?:dung|khong|ko|khoi) (?:co |can |muon )?(?:giao|ship|gui|chuyen)(?: hang)?(?: (?:toi|den|ve|qua|sang|o|tai))? \d+\b(?! (?:gio|phut))/.test(text);
+}
+
+// Từ chối nơi vừa nhắc tới, hoặc chỉ nhắc lại nơi cũ.
+function pointsToOldPlace(text: string): boolean {
+  return /(?<!hang )\b(?:dung|khong|ko|khoi) (?:co |can |muon )?(?:(?:giao|ship)(?: hang)?(?: lai)?(?: (?:toi|den|ve|qua|sang|o|tai))?|(?:gui|chuyen)(?: hang)? (?:toi|den|ve|qua|sang)) (?:day|do|kia|dia chi|(?:cho|noi) (?:nay|do|kia))\b/.test(text)
+    || /\b(?:khong|ko) phai (?:la )?(?:o )?(?:day|do|kia|dia chi|(?:cho|noi) (?:nay|do|kia))\b/.test(text)
+    || /\b(?:dia chi|dc|noi nhan|noi giao|dia diem|cho) (?:cu|da luu|lan truoc|hom qua|hom truoc)\b/.test(text)
+    || /\b(?:giao|ship|gui|toi|den|ve|qua) nha cu\b/.test(text);
+}
+
+// Báo đổi chỗ mà không kèm nơi mới. “Cho mỗi người …” không phải “chỗ mới”.
+function saysPlaceChanged(text: string): boolean {
+  return /\b(?:cho|noi|dia diem|noi nhan|noi giao) (?:khac|moi)\b(?! nguoi\b)|\bdia chi khac\b/.test(text)
+    || /\b(?:dia chi|dc) moi(?: cua (?:minh|toi|em))?(?: la)?(?: nha| nhe| a)?$/.test(text)
+    || /\b(?:khong|ko) (?:con )?o (?:(?:dia chi|cho|noi) )?(?:do|day|cu)\b(?! thi\b)/.test(text)
+    || /\b(?:chuyen (?:cho|nha|noi o)|doi cho)(?: (?:roi|giup|nha|nhe)\b|$)/.test(text)
+    || /\b(?:doi|chuyen|sua) (?:cho|noi|dia diem) (?:nhan|giao)\b/.test(text)
+    || /\b(?:giao|ship|qua|sang|toi|den|ve) nha ban (?:minh|toi|em)\b/.test(text);
+}
+
+// Ba mẫu dưới cũng có thể là lời dặn sau địa chỉ, nên chỉ xét ở vế mở đầu, bỏ qua lời chào như “bạn ơi”.
+const SALUTATION = /^(?:(?:da|alo|hi|hello|ban|shop|quan|em|anh|chi|ad|minh|oi|a|nha|nhe)(?: |$))+$/;
+const SAME_AS_BEFORE = /^(?:(?:dc|van|cux?|lai) )*nhu (?:cu|lan truoc|hom qua|hom truoc)\b|\b(?:giao|ship|dia chi)\b.*\bnhu (?:cu|lan truoc|hom qua|hom truoc)\b/;
+const NOT_AN_ADDRESS = /(?<!hang )\b(?:dung|khong|ko|khoi) (?:co |can |muon )?(?:giao|ship|(?:gui|chuyen) (?:toi|den|ve|qua))\b|\b(?:khong|ko) phai (?:la )?(?:o|nha|duong|hem|ngo)\b/;
+
+/**
+ * Khách nhắc tới nơi giao mà chưa nói rõ giao ở đâu. Khi tin có số nhà, tên đường rõ ràng thì phần sau là lời dặn,
+ * ví dụ “24 Lê Lợi, không giao cho bảo vệ”. `asAddress` là false khi tin chưa được đọc như một địa chỉ.
+ */
+function needsNewAddress(line: string, asAddress = true): boolean {
+  const body = line.replace(ADDRESS_LABEL, "").trim() || line;
+  const text = placeWords(body), at = destinationAt(body);
+  // “Cũ” viết hoa giữa câu là tên riêng, ví dụ “quán Chỗ Cũ, 12 …”.
+  const before = at < 0 ? text : placeWords(body.slice(0, at).replace(/(?<=\p{L}\s)Cũ(?!\p{L})/gu, ""));
+  if (rejectsAddress(text) || pointsToOldPlace(before)) return true;
+  if (asAddress && at >= 0) return false;
+  if (saysPlaceChanged(text)) return true;
+  const opening = body.split(/[,;|\r\n]/).map(placeWords).find((part) => part && !SALUTATION.test(part)) ?? "";
+  return SAME_AS_BEFORE.test(opening) || (asAddress && NOT_AN_ADDRESS.test(opening));
+}
+
 // Câu đủ dài hoặc có số đầu dòng vẫn có thể là câu hỏi, kể cả sau nhãn “Địa chỉ:”.
 function addressQuestion(value: string): boolean {
   const text = normalizeVietnamese(value);
@@ -585,6 +661,33 @@ function checkoutCommand(line: string): boolean {
     || /^(?:ok|menu)$/.test(text) || /^h(?:ủy|uỷ)(?:\s|$)/iu.test(line);
 }
 
+// Riêng chữ “giao”, “ship” chưa phải nơi giao: “giảm phí ship được không”, “thêm tương ớt khi giao nha”.
+const WITH_PLACE = /\bdia chi\b|\bgui (?:den|toi|ve|qua)\b|\b(?:giao|ship|o|tai|ve) (?:so |nha )?\d+(?!\d| ?(?:h\d*|gio|phut)\b)|\b(?:minh|toi|em|nha) (?:dang )?o [a-z]|\b(?:phuong|quan|[pq]) ?\d/;
+
+// Không lưu yêu cầu giỏ vào nơi giao, cũng không chuyển địa chỉ kèm theo cho agent.
+// Xét cả hai thứ tự, kể cả khi khách không dùng dấu phẩy giữa hai yêu cầu.
+function mixesCartAndDelivery(line: string, text: string): boolean {
+  const destination = text.replace(/^doi (?:sang|thanh) /, "");
+  if (!WITH_PLACE.test(text) && !MENTIONS_DELIVERY.test(line) && !/(?<!\p{L})nhà\s+(?:số\s+)?\d/iu.test(line)
+    && !STREET.test(destination) && !NAMED_PLACE.test(line)) return false;
+
+  for (const part of line.split(/[,;|\r\n]+|\s+(?:rồi|roi|và|va|xong)\s+/iu)) {
+    const clause = part.trim();
+    for (const word of clause.matchAll(/\p{L}+/gu)) {
+      const verb = word[0].toLowerCase();
+      if (!CART_VERBS.has(verb) || verb === "đợi") continue;
+      const command = clause.slice(word.index);
+      const folded = normalizeVietnamese(command);
+      if (DELIVERY_NOTE.test(folded) || /^bo ma\b/.test(folded)) continue;
+      if (/^doi (?:dien|dia chi|dc|ten|so dien thoai|sdt|noi nhan|cho giao|gio giao|sang|thanh)\b/.test(folded)) continue;
+      // “Tăng Nhơn Phú” giữa địa chỉ không phải lệnh tăng món.
+      if (word.index && !FOOD.test(folded) && !NUMBERED_ACTION.test(command)) continue;
+      if (!placeOrName(command, "address")) return true;
+    }
+  }
+  return false;
+}
+
 function contactCommand(line: string): boolean {
   return !!(checkoutCancelIntent(line) || parsePromotionRemoval(line) || promotionCodeMention(line)
     || asksAboutPromotions(line) || asksToShareLocation(line) || asksAboutStores(line) || gateKeyword(line)
@@ -608,7 +711,8 @@ function inlineContact(value: string): string[] | null {
 
 async function mixedDetails(ctx: FlowContext, value: string): Promise<boolean> {
   const text = normalizeVietnamese(value);
-  if (PHONE_FIELD.test(value) || NUMBERED_ACTION.test(value) || (UNACCENTED_ACTION.test(value) && FOOD.test(text))
+  if (mixesCartAndDelivery(value, text) || PHONE_FIELD.test(value) || NUMBERED_ACTION.test(value)
+    || (UNACCENTED_ACTION.test(value) && FOOD.test(text))
     || /\b(?:bo ma|huy chot don)\b/.test(text)) return true;
   for (const part of value.split(/[,;|]/).slice(1)) {
     const segment = part.trim();
@@ -620,14 +724,24 @@ async function mixedDetails(ctx: FlowContext, value: string): Promise<boolean> {
   return false;
 }
 
-// Chỉ chuyển câu sửa giỏ đứng riêng cho agent. Phần ngoài động từ và số lượng
-// phải khớp tên món trên máy chủ, tránh gửi kèm lời nhắn hoặc thông tin giao hàng.
+// Một số lượng hoặc tên nước đứng riêng không cần tra thực đơn. Phải khớp trọn vế sau.
+function simpleSwapTarget(target: string): boolean {
+  const count = target.replace(/ (?:ly|lon|phan|mieng)$/, "");
+  return /^\d{1,3}$/.test(count) || writtenNumber(count) !== undefined || /^(?:7up|pepsi|lipton)(?: lon)?$/.test(target);
+}
+
+const POLITE_ENDING = /(?: (?:nha|nhe|a|di|voi|luon|ban|shop|em|oi|giup|gium|ho|cho|minh|toi|cam on|(?:duoc|dc) (?:khong|ko)))+$/;
+
+// Đối chiếu cả hai vế với giỏ và thực đơn, tránh chuyển kèm nơi giao cho agent.
 async function standaloneCartRequest(ctx: FlowContext, value: string): Promise<boolean> {
   const text = normalizeVietnamese(value);
   if (!/^[\p{L}\p{M}\d\s().!?-]+$/u.test(value)) return false;
   if (WHOLE_CART.test(text)) return true;
-  const items = text.replace(CART_ACTION, "").replace(/ (?:khoi|trong|vao) gio(?: hang)?$/, "")
-    .split(/ (?:sang|thanh) /).map((item) => item.replace(/^\d{1,2} (?:(?:phan|ly|lon|mieng) )?/, ""));
+  const swap = ITEM_SWAP.test(text);
+  const request = swap ? text.replace(POLITE_ENDING, "") : text;
+  const parts = request.replace(CART_ACTION, "").replace(/ (?:khoi|trong|vao) gio(?: hang)?$/, "").split(/ (?:sang|thanh) /);
+  if (swap && parts.length === 2 && simpleSwapTarget(parts[1])) parts.pop();
+  const items = parts.map((item) => item.replace(/^\d{1,2} (?:(?:phan|ly|lon|mieng) )?/, ""));
   if (items.some((item) => !/[a-z]/.test(item))) return false;
   const cart = await ctx.commerce.cart(ctx.userId);
   const names = (cart?.lines ?? []).map((line) => normalizeVietnamese(line.name));
@@ -686,6 +800,7 @@ async function contactBatch(ctx: FlowContext, draft: CheckoutDraft, lines: strin
     const hasAddressLabel = ADDRESS_LABEL.test(line);
     const hasNameLabel = NAME_LABEL.test(line);
     const supplied = line.replace(hasAddressLabel ? ADDRESS_LABEL : NAME_LABEL, "").trim();
+    if (needsNewAddress(supplied)) return clarify();
     const value = hasNameLabel ? supplied : supplied.replace(DELIVERY_TO, "");
     if (!value || contactCommand(value) || (await classifyCartLine(ctx, value, draft.step, hasAddressLabel)) !== "contact") return clarify();
     const folded = normalizeVietnamese(value);
@@ -755,6 +870,9 @@ async function reviewContactEdit(ctx: FlowContext, draft: CheckoutDraft, input: 
 
   const line = input.normalize("NFC").trim();
   const text = normalizeVietnamese(line);
+  // “Nhầm địa chỉ rồi, hủy chốt đơn”: checkoutText hỏi lại bằng nút, không chuyển cho agent.
+  const cancel = checkoutCancelIntent(line)?.kind;
+  if ((cancel === "draft" || cancel === "clarify") && destinationAt(line) < 0) return null;
   const request = line.replace(/^(?:(?:mình muốn|minh muon|tôi muốn|toi muon|em muốn|em muon|cho mình|cho minh)\s+)?(?:đổi|doi|sửa|sua|cập nhật|cap nhat|thay đổi|thay doi)\s+/iu, "");
   if (/^(?:sua|doi|cap nhat|thay doi) thong tin(?: |$)/.test(text)) return askField("");
   const label = REVIEW_FIELDS.find(([, pattern]) => pattern.test(request));
@@ -763,6 +881,26 @@ async function reviewContactEdit(ctx: FlowContext, draft: CheckoutDraft, input: 
   const destination = replacement ?? (DELIVERY_TO.test(request) ? request : line);
   const street = reviewStreet(destination);
   const address = DELIVERY_TO.test(destination) || street === "address";
+  if (needsNewAddress(line, address || label?.[0] === "address")) {
+    if (draft.fulfillment !== "delivery" || !draft.address)
+      return askField("Đơn nhận tại quán không dùng địa chỉ giao hàng. ");
+    // Giữ nguyên bản nháp và báo giá. Cả hai nút chỉ dùng được trên lần xem lại này.
+    const review = { ...previous, token: randomUUID() };
+    return {
+      patch: { checkout: { ...draft, review } },
+      replies: [ask(
+        "Đơn vẫn đang ghi địa chỉ " + draft.address +
+        "\nBạn muốn nhận ở đâu? Bấm “Đổi địa chỉ” rồi gửi địa chỉ mới nhé.",
+        [
+          { id: BUTTON.reviewEdit(review.token, "address"), title: "Đổi địa chỉ" },
+          { id: BUTTON.reviewEdit(review.token, "back"), title: "Xem lại đơn" },
+        ],
+      )],
+    };
+  }
+  // Không chuyển cả tin cho agent khi khách ghép nơi giao vào yêu cầu giỏ.
+  if (mixesCartAndDelivery(line, text))
+    return askField("Mình chưa sửa giỏ hay địa chỉ. Bạn gửi riêng yêu cầu sửa giỏ và địa chỉ nhận hàng nhé. ");
   if (!address && !phone && !PHONE_IN_LINE.test(line) && asksAboutStores(line)) return null;
   const extraField = line.split(/[,;|\r\n]/).slice(1).some((part) =>
     reviewStreet(part.trim()) || REVIEW_FIELDS.some(([, pattern]) => pattern.test(part.trim())));
@@ -787,7 +925,11 @@ async function reviewContactEdit(ctx: FlowContext, draft: CheckoutDraft, input: 
   const tail = label ? request.replace(label[1], "").trim() : destination;
   if (label && (!tail || /^(?:giup|gium|ho) (?:minh|toi|em)(?: nhe| nha| a)?$/.test(normalizeVietnamese(tail))))
     return editCheckoutReview(ctx, previous.token, field);
-  const value = label ? tail.replace(/^(?:(?:mới|moi)(?=\s|:|$)\s*)?(?:(?:thành|thanh|sang|là|la)(?=\s|:|$))?\s*:?\s*/iu, "") : tail;
+  // “Thanh Đa”, “La Ngà” là tên đất: từ nối gõ không dấu chỉ được bỏ khi ngay sau là số nhà.
+  const link = field === "address"
+    ? /^(?:(?:mới|moi)(?=\s|:|$)\s*)?(?:(?:thành|sang|là)(?=\s|:|$)|(?:thanh|la)(?=\s+\d|\s*:))?\s*:?\s*/iu
+    : /^(?:(?:mới|moi)(?=\s|:|$)\s*)?(?:(?:thành|thanh|sang|là|la)(?=\s|:|$))?\s*:?\s*/iu;
+  const value = field === "address" && ADDRESS_LABEL.test(request) ? request.replace(ADDRESS_LABEL, "") : label ? tail.replace(link, "") : tail;
   if (!value || value.includes("?") || /\b(?:hoac|hay la|ten nguoi nhan|dia chi|so dien thoai|sdt)\b/.test(normalizeVietnamese(value))
       || value.split(/[,;|]/).some((part) => NAME_LABEL.test(part.trim()) || ADDRESS_LABEL.test(part.trim())))
     return askField();
@@ -871,6 +1013,8 @@ export async function checkoutText(ctx: FlowContext, value: string): Promise<Flo
   if (ctx.commerce.runningPromotions && asksAboutPromotions(value))
     return advance(ctx, draft, promotionListText(await ctx.commerce.runningPromotions(), "checkout"));
   if (draft.step === "name" || draft.step === "phone" || draft.step === "address") {
+    if (needsNewAddress(value))
+      return clarify(draft.step === "address" ? "địa chỉ giao hàng" : undefined);
     if (draft.step === "address" && DELIVERY_TO.test(value)) return contactBatch(ctx, draft, [value]);
     if (checkoutCommand(value) || (draft.step === "address" && addressQuestion(value))) {
       const missing = { name: "tên người nhận", phone: "số điện thoại", address: "địa chỉ giao hàng" };
@@ -902,8 +1046,7 @@ export async function checkoutText(ctx: FlowContext, value: string): Promise<Flo
 
 /** Chỉ câu chắc chắn nói về giỏ hoặc hỏi món. Câu còn mơ hồ phải coi như có thể là lời đổi nơi nhận. */
 async function clearlyNotAddress(ctx: FlowContext, line: string): Promise<boolean> {
-  // "Đổi Pepsi sang …": món bị đổi có thật là đủ, món mới có thể không bán.
-  if (cartRequest(line)) return standaloneCartRequest(ctx, line.split(/\s(?:sang|thành|thanh)\s/iu, 1)[0]);
+  if (cartRequest(line)) return standaloneCartRequest(ctx, line);
   return addressQuestion(line) && /\b(?:an gi|uong gi|mon|combo|menu|thuc don)\b/.test(normalizeVietnamese(line))
     && !line.split(/\s+/).some((_, index, words) => NAMED_PLACE.test(words.slice(index).join(" ")));
 }
