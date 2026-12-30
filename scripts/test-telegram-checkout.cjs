@@ -656,6 +656,78 @@ test("vi: Telegram does not mistake quantities or a mixed request for a street",
   assert.deepEqual(await orders(), []);
 });
 
+// Real names and places whose unaccented form looks like a cart word ("đối" / "đổi", "tầng" / "tăng", "bờ" / "bỏ").
+test("contact: Telegram keeps real addresses that only resemble a cart request", async () => {
+  const { send, press, state, orders } = await contactBatch(50);
+  await send("Minh Anh, 0900000350");
+  const usage = (await state()).agentUsage;
+  for (const address of [
+    "đối diện chợ Tân Phong, Biên Hòa", "12 Trần Phú, đối diện Vincom", "12 Tran Phu, doi dien Vincom",
+    "Đội 3, thôn Bình Minh, xã An Phước", "12 Bình Minh, đội 3, xã An Phước", "Tầng trệt tòa nhà Pegasus, Biên Hòa",
+    "toa nha pegasus, tang 3, phong 305", "Bồ Đề, Long Biên, Hà Nội", "Bờ kè Nguyễn Văn Trị, Biên Hòa",
+    "5 Phan Trung, Biên Hòa", "10 ly thuong kiet, bien hoa", "12 phan dinh phung bien hoa",
+    "3 Ga Biên Hòa, phường Trung Dũng", "Tòa nhà Pegasus, tầng trệt", "12 Trần Phú, giao hàng ở cổng sau", "12 Trần Phú, bỏ ở bảo vệ",
+  ]) {
+    for (const line of [address, "Địa chỉ: " + address]) {
+      const review = await send(line);
+      const { checkout, agentUsage } = await state();
+      assert.equal(checkout.address, address, line);
+      assert.deepEqual(agentUsage, usage, line);
+      assert.ok(button(review, "order:"), line);
+      const menu = await press(button(review, "review-edit:"));
+      await press(buttonsOf(menu).find((entry) => entry.callback_data.endsWith(":address")));
+      assert.equal((await state()).checkout.step, "address");
+    }
+  }
+  assert.deepEqual(await orders(), []);
+});
+
+test("contact: Telegram reads a landmark after the phone as the address, and an unaccented street behind a label", async () => {
+  const { send, state } = await contactBatch(53);
+  await send("Minh Anh, 0900000353, đối diện chợ Tân Phong");
+  const { checkout } = await state();
+  assert.equal(checkout.customerName, "Minh Anh");
+  assert.equal(checkout.address, "đối diện chợ Tân Phong");
+  const other = await contactBatch(54);
+  await other.send("Minh Anh, 0900000354");
+  await other.send("Địa chỉ: 5 phan trung, bien hoa");
+  assert.equal((await other.state()).checkout.address, "5 phan trung, bien hoa");
+});
+
+test("contact: Telegram keeps short real names that only resemble a cart request", async () => {
+  const { send, press, state } = await contactBatch(51, BUTTON.pickup);
+  await send("Minh Anh, 0900000351");
+  const rename = async (line) => {
+    const review = (await state()).checkout.review;
+    assert.ok(review, line);
+    await press({ callback_data: BUTTON.reviewEdit(review.token, "name"), text: "Đổi tên người nhận" });
+    return send(line);
+  };
+  for (const name of ["Bơ", "Bo", "Đôi", "Tăng Bảo", "Tặng Lan", "Bố Nam", "Đội Kỹ Thuật"]) {
+    for (const line of [name, "Tên: " + name]) {
+      await rename(line);
+      assert.equal((await state()).checkout.customerName, name, line);
+    }
+  }
+});
+
+test("contact: Telegram still never stores a cart request as an address, even with a label", async () => {
+  const { id, send, state, orders } = await contactBatch(52);
+  await send("Minh Anh, 0900000352");
+  const before = (await state()).checkout;
+  for (const line of [
+    "đổi địa chỉ giao hàng", "tăng Pepsi lên 2", "tang 2 pepsi giup minh", "doi 2 pepsi sang 7up", "khoan đã, đợi chút",
+    "2 ly nước cam", "2 ly nuoc cam", "12 Trần Phú, tăng 2 Pepsi", "12 Tran Phu, tang 2 pepsi", "12 Trần Phú, bỏ Pepsi",
+    "Địa chỉ: thêm 1 Pepsi", "Địa chỉ: 12 Trần Phú, thêm 1 Pepsi", "Địa chỉ: đặt đơn giúp mình",
+  ]) {
+    const reply = await send(line);
+    assert.equal(button(reply, "order:"), undefined, line);
+    assert.deepEqual((await state()).checkout, before, line);
+  }
+  assert.equal((await cartOf(id))[0].quantity, 1);
+  assert.deepEqual(await orders(), []);
+});
+
 test("review text: Telegram updates only the requested contact, then requires a new confirmation", async () => {
   const { id, send, press, state, orders } = await contactBatch(40);
   let review = await send("An An, 0900000345, 12 Đường Thử Nghiệm");

@@ -535,6 +535,19 @@ const FLOOR = /^tầng\s+\d/iu;
 const NUMBERED_STREET = /^\d+\s+(?:phan|lý)\s+\p{L}+\s+\p{L}+/iu;
 const FAMILY_NAME = /^(?:Dương|Ngô)\s/iu;
 const TANG_NAME = /^tăng(?:\s+\p{L}+){2,4}$/iu;
+// Chữ khách gõ đúng là động từ sửa giỏ. "Đối", "đội", "tầng", "bờ" chỉ giống sau khi bỏ dấu nên không có ở đây.
+const CART_VERBS = new Set(["thêm", "them", "bớt", "bot", "giảm", "giam", "tăng", "tang", "đổi", "doi", "đợi", "bỏ", "bo", "xóa", "xoá", "xoa"]);
+const NUMBERED_ACTION = /(?<!\p{L})(?:thêm|them|bớt|bot|giảm|giam|tăng|đổi|bỏ|xóa|xoá|xoa)\s+\d/iu;
+const UNACCENTED_ACTION = /(?<!\p{L})(?:tang|doi|bo)\s+\d/iu;
+const FOOD = /\b(?:ga|com|burger|pepsi|7up|lipton|combo|khoai|mi|trung|sup|salad|popcorn|tenders?|banh|tom|nuoc|tra|ca phe|sua|cay|gion|ran)\b/;
+// Nơi chốn gõ không dấu, so trên chữ khách gõ đã bỏ dấu.
+const PLACE = /^(?:doi dien |doi \d|tang (?:\d|tret|ham|lung)|bo (?:ke|song|ho|de) )/;
+const LANDMARK = /^(?:đối diện|doi dien|đội\s+\d|doi\s+\d|tầng\s|bờ kè|bo ke)/iu;
+const SHORT_NAME = /^(?:[Bb]o(?:\s+\p{Lu}\p{L}*)*|Tăng\s+\p{Lu}\p{L}*)$/u;
+// "5 Phan Trung, Biên Hòa": tên đường trùng chữ với món trứng. Không viết hoa thì cần nhãn "Địa chỉ:".
+const PHAN_STREET = /^\d+[a-z]?\s+Phan\s+\p{Lu}\p{L}*\s*,/u;
+const LABELLED_PHAN_STREET = /^\d+[a-z]?\s+phan\s+\p{L}+\s*,/iu;
+const DELIVERY_NOTE = /^(?:bo|de|giao(?: hang)?) (?:o|tai|truoc|ngoai|sau|cho bao ve|cho le tan)(?: |$)/;
 
 function cartRequest(line: string): boolean {
   const text = normalizeVietnamese(line);
@@ -571,10 +584,14 @@ function inlineContact(value: string): string[] | null {
 }
 
 async function mixedDetails(ctx: FlowContext, value: string): Promise<boolean> {
-  const text = normalizeVietnamese(value.replace(/(?<!\p{L})tầng(?=\s+\d)/giu, ""));
-  if (PHONE_FIELD.test(value) || /\b(?:(?:them|bot|giam|tang|doi|bo|xoa) \d+|bo ma|huy chot don)\b/.test(text)) return true;
+  const text = normalizeVietnamese(value);
+  if (PHONE_FIELD.test(value) || NUMBERED_ACTION.test(value) || (UNACCENTED_ACTION.test(value) && FOOD.test(text))
+    || /\b(?:bo ma|huy chot don)\b/.test(text)) return true;
   for (const part of value.split(/[,;|]/).slice(1)) {
     const segment = part.trim();
+    const note = normalizeVietnamese(segment);
+    // "bỏ ở bảo vệ", "giao hàng ở cổng sau" là lời dặn đi kèm địa chỉ.
+    if (DELIVERY_NOTE.test(note) && !FOOD.test(note)) continue;
     if (contactCommand(segment) || (await classifyCartLine(ctx, segment, "address")) !== "contact") return true;
   }
   return false;
@@ -599,14 +616,33 @@ async function standaloneCartRequest(ctx: FlowContext, value: string): Promise<b
   return matches();
 }
 
+/** Câu chỉ giống yêu cầu giỏ sau khi bỏ dấu, hoặc không nhắc tới đồ ăn. Gọi sau khi đã đối chiếu với thực đơn. */
+function placeOrName(value: string, step: CheckoutDraft["step"]): boolean {
+  const text = normalizeVietnamese(value);
+  const words = value.normalize("NFC").toLowerCase().match(/[\p{L}\d]+/gu) ?? [];
+  if (WHOLE_CART.test(text) || /^(?:cho|minh|toi|em) /.test(text)) return false;
+  if (CART_ACTION.test(text)) {
+    if (!CART_VERBS.has(words[0] ?? "")) return true;
+    if (/^doi dien /i.test(value)) return true;
+    if (FOOD.test(text)) return false;
+    // So trên chữ khách gõ: "tang 3" là tầng, còn "tăng 3" vẫn là yêu cầu giỏ.
+    return PLACE.test(words.join(" ")) || (step === "name" && SHORT_NAME.test(value));
+  }
+  // "10 ly thuong kiet", "3 Ga Biên Hòa": có số và chữ đếm nhưng phần sau không phải đồ ăn.
+  const rest = words.slice(2);
+  if (rest.length < 2 || FOOD.test(normalizeVietnamese(rest.join(" ")))) return false;
+  const accented = /[^ -~]/.test(value);
+  return accented ? words[1] === "ga" : words[1] === "phan" || words[1] === "ly";
+}
+
 // "2 Phan Ga Ran" vẫn là yêu cầu giỏ. Chỉ nhận tên hoặc đường trùng từ khoá
 // sau khi đã đối chiếu phần đầu với giỏ và thực đơn, không đưa địa chỉ vào agent.
-async function classifyCartLine(ctx: FlowContext, value: string, step: CheckoutDraft["step"]) {
-  if (!cartRequest(value)) return "contact";
+async function classifyCartLine(ctx: FlowContext, value: string, step: CheckoutDraft["step"], labelled = false) {
+  if (!cartRequest(value) || PHAN_STREET.test(value) || (labelled && LABELLED_PHAN_STREET.test(value))) return "contact";
   const first = value.split(/[,;|]/, 1)[0].trim();
   if (await standaloneCartRequest(ctx, first))
     return first === value ? "cart" : "unclear";
-  if (step === "name" && TANG_NAME.test(value)) return "contact";
+  if (placeOrName(first, step) || (step === "name" && TANG_NAME.test(value))) return "contact";
   const streetSpelling = /\p{M}/u.test(first.normalize("NFD")) || /^\d+\s+Phan\s+\p{Lu}\p{L}*\s+\p{Lu}/u.test(first);
   if (NUMBERED_STREET.test(first) && streetSpelling) return "contact";
   return "unclear";
@@ -627,10 +663,10 @@ async function contactBatch(ctx: FlowContext, draft: CheckoutDraft, lines: strin
     const hasAddressLabel = ADDRESS_LABEL.test(line);
     const hasNameLabel = NAME_LABEL.test(line);
     const value = line.replace(hasAddressLabel ? ADDRESS_LABEL : NAME_LABEL, "").trim();
-    if (!value || contactCommand(value) || (await classifyCartLine(ctx, value, draft.step)) !== "contact") return clarify();
+    if (!value || contactCommand(value) || (await classifyCartLine(ctx, value, draft.step, hasAddressLabel)) !== "contact") return clarify();
     const folded = normalizeVietnamese(value);
     // Chỉ coi "Phường", "Quận" là phần nối tiếp để tránh nhầm tên như Phương Anh.
-    const street = FLOOR.test(value) || (STREET.test(folded) && !FAMILY_NAME.test(value));
+    const street = LANDMARK.test(value) || FLOOR.test(value) || (STREET.test(folded) && !FAMILY_NAME.test(value));
     if (!hasNameLabel && (hasAddressLabel || street || (parts.length && LOCALITY.test(folded)))) {
       if (draft.fulfillment !== "delivery" || draft.address || !/\p{L}/u.test(value)) return clarify();
       if (parts.length && (hasAddressLabel || street)) return clarify();
