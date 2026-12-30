@@ -622,6 +622,144 @@ test("vi: WhatsApp does not mistake quantities or a mixed request for a street",
   assert.deepEqual(await orders(), []);
 });
 
+test("review text: WhatsApp updates only the requested contact, then requires a new confirmation", async () => {
+  const { id, send, press, state, orders } = await contactBatch(40);
+  let review = await send("An An, 0900000345, 12 Đường Thử Nghiệm");
+  const initial = await state();
+  const expected = { customerName: "An An", phone: "0900000345", address: "12 Đường Thử Nghiệm" };
+  const changes = [
+    ["Đổi địa chỉ giao hàng thành 24 Đường Thử Nghiệm", "address", "24 Đường Thử Nghiệm"],
+    ["Đổi tên người nhận thành Minh Anh", "customerName", "Minh Anh"],
+    ["Đổi số điện thoại thành 0900 000 368", "phone", "0900000368"],
+    ["Địa chỉ: 10 Lý Thường Kiệt, Phường 4", "address", "10 Lý Thường Kiệt, Phường 4"],
+    ["SĐT: 0900000369", "phone", "0900000369"],
+    ["Tên: Ngô Minh An", "customerName", "Ngô Minh An"],
+    ["0900000370", "phone", "0900000370"],
+    ["26 Đường Thử Nghiệm", "address", "26 Đường Thử Nghiệm"],
+  ];
+  for (const [line, field, value] of changes) {
+    const old = button(review, "order:");
+    expected[field] = value;
+    review = await send(line);
+    const current = await state();
+    assert.deepEqual(current.agentUsage, initial.agentUsage);
+    assert.equal(current.checkout.step, "review");
+    assert.equal(current.checkout.startedAt, initial.checkout.startedAt);
+    assert.equal(current.checkout.cancelToken, initial.checkout.cancelToken);
+    assert.equal(current.checkout.review.expectedTotal, initial.checkout.review.expectedTotal);
+    assert.equal(current.checkout.promotionCode, undefined);
+    for (const key of Object.keys(expected)) assert.equal(current.checkout[key], expected[key]);
+    assert.ok(textOf(review).includes(value));
+    const next = button(review, "order:");
+    assert.ok(next);
+    assert.notEqual(next.id, old.id);
+    const stale = await press(old);
+    assert.match(textOf(stale), /bản xem lại cũ/i);
+    assert.equal(button(stale, "order:").id, next.id);
+    assert.deepEqual(await orders(), []);
+  }
+  const session = await services.sessionService.getActiveSession(userOf(id));
+  const history = JSON.stringify(await services.sessionService.getConversationContext(session.id));
+  for (const [line, , value] of changes) assert.ok(!history.includes(line) && !history.includes(value));
+  const confirm = button(review, "order:");
+  await press(confirm);
+  await press(confirm);
+  const placed = await orders();
+  assert.equal(placed.length, 1);
+  assert.equal(placed[0].customerName, expected.customerName);
+  assert.equal(placed[0].phone, expected.phone);
+  assert.equal(placed[0].shippingAddress.address, expected.address);
+});
+
+test("review text: WhatsApp asks instead of guessing and retires the previous order button", async () => {
+  const { send, press, state, orders } = await contactBatch(41);
+  let review = await send("An An, 0900000345, 12 Đường Thử Nghiệm");
+  const before = await state();
+  for (const lines of [
+    ["Sửa thông tin"], ["SĐT: 0900000369 hoặc 0900000370"], ["Đổi số điện thoại thành 0901"],
+    ["Tên: Minh Anh", "Địa chỉ: 24 Đường Thử Nghiệm"], ["Địa chỉ: 24 Đường Thử Nghiệm, thêm 1 Pepsi"],
+    ["Đổi tên người nhận thành An An, bỏ mã CHECK20"], ["Thêm 1 Pepsi, SĐT: 0900000369"],
+    ["Địa chỉ: 24 Đường Thử Nghiệm, Tên: Minh Anh"], ["Thêm 1 Pepsi, Địa chỉ: 24 Đường Thử Nghiệm"],
+    ["Đừng đổi địa chỉ thành 24 Đường Thử Nghiệm"], ["Địa chỉ: 24 Đường Thử Nghiệm hoặc 18 Đường Thử Nghiệm"],
+    ["Thêm 1 Pepsi", "24 Đường Thử Nghiệm"], ["Đổi địa chỉ thành 24 Đường Thử Nghiệm được không?"],
+  ]) {
+    const old = button(review, "order:");
+    const previousToken = (await state()).checkout.review.token;
+    const menu = await send(...lines);
+    const after = await state();
+    assert.deepEqual(after.agentUsage, before.agentUsage);
+    assert.equal(button(menu, "order:"), undefined);
+    assert.equal(button(menu, "confirm:"), undefined);
+    for (const key of ["customerName", "phone", "address", "promotionCode", "startedAt", "cancelToken"])
+      assert.equal(after.checkout[key], before.checkout[key]);
+    assert.notEqual(after.checkout.review.token, previousToken);
+    await press(old);
+    assert.deepEqual(await orders(), []);
+    review = await press(reviewChoice(menu, "back"));
+    assert.ok(button(review, "order:"));
+  }
+});
+
+test("review text: WhatsApp a menu question is not an address and a polite request is not a name", async () => {
+  const { send, state, orders } = await contactBatch(45);
+  await send("An An, 0900000345, 12 Đường Thử Nghiệm");
+  const before = await state();
+  const question = await send("2 người ăn gì?");
+  assert.equal(button(question, "order:"), undefined);
+  const asked = await state();
+  assert.deepEqual(asked.checkout, before.checkout);
+  assert.notDeepEqual(asked.agentUsage, before.agentUsage);
+  await send("Đổi tên người nhận giúp mình");
+  const after = await state();
+  assert.deepEqual(after.agentUsage, asked.agentUsage);
+  assert.equal(after.checkout.step, "name");
+  assert.equal(after.checkout.customerName, undefined);
+  assert.equal(after.checkout.address, before.checkout.address);
+  assert.deepEqual(await orders(), []);
+});
+
+test("review text: WhatsApp requests a missing phone without reusing the order or account number", async () => {
+  const { send, press, state, orders } = await contactBatch(42);
+  const old = button(await send("An An, 0900000345, 12 Đường Thử Nghiệm"), "order:");
+  const before = await state();
+  const question = await send("Đổi số điện thoại");
+  assert.match(textOf(question), /số điện thoại/i);
+  assert.equal((await state()).checkout.step, "phone");
+  assert.equal((await state()).checkout.phone, undefined);
+  await press(old);
+  assert.deepEqual(await orders(), []);
+  const review = await send("0900000382");
+  assert.ok(button(review, "order:"));
+  assert.equal((await state()).checkout.phone, "0900000382");
+  assert.deepEqual((await state()).agentUsage, before.agentUsage);
+});
+
+test("review text: WhatsApp keeps pickup separate from a delivery address", async () => {
+  const { send, press, state, orders } = await contactBatch(43, BUTTON.pickup);
+  const old = button(await send("An An, 0900000345"), "order:");
+  const before = await state();
+  const reply = await send("Đổi địa chỉ giao thành 24 Đường Thử Nghiệm");
+  assert.match(textOf(reply), /nhận tại quán/i);
+  await press(old);
+  const after = await state();
+  assert.equal(after.checkout.fulfillment, "pickup");
+  assert.equal(after.checkout.address, undefined);
+  assert.deepEqual(after.agentUsage, before.agentUsage);
+  assert.deepEqual(await orders(), []);
+});
+
+test("review text: WhatsApp a delayed correction cannot overwrite another draft", async (t) => {
+  const { send, state, orders } = await contactBatch(44);
+  await send("An An, 0900000345, 12 Đường Thử Nghiệm");
+  const replacement = newDraft();
+  const interrupted = interruptReviewWrite(t, { checkout: replacement });
+  const reply = await send("Đổi địa chỉ giao hàng thành 24 Đường Thử Nghiệm");
+  interrupted();
+  assert.deepEqual((await state()).checkout, replacement);
+  assert.equal(button(reply, "order:"), undefined);
+  assert.deepEqual(await orders(), []);
+});
+
 test("01 a proposal arrives with confirm/skip buttons and the server summary; typing 'xác nhận' never executes; the button does", async () => {
   const waId = "84900000101";
   const proposed = await say(waId, "Thêm 1 Pepsi");

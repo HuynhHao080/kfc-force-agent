@@ -473,6 +473,22 @@ export function reconcileReview(before: ConversationState, current: Conversation
   return result;
 }
 
+function reviewMenu(draft: CheckoutDraft, token: string, note = ""): OutboundMessage {
+  const row = (field: ReviewChoice, title: string) => ({ id: BUTTON.reviewEdit(token, field), title });
+  return {
+    kind: "list",
+    text: note + "Bạn muốn sửa mục nào? Các thông tin còn lại và giỏ hàng được giữ lại.",
+    buttonLabel: "Chọn thông tin",
+    rows: [
+      row("name", "Đổi tên người nhận"),
+      row("phone", "Đổi số điện thoại"),
+      ...(draft.fulfillment === "delivery" ? [row("address", "Đổi địa chỉ giao")] : []),
+      row("fulfillment", "Đổi cách nhận"),
+      row("back", "Quay lại xem đơn"),
+    ],
+  };
+}
+
 /** Các lựa chọn sửa chỉ áp dụng cho bản xem lại hiện tại của người gửi. */
 export async function editCheckoutReview(ctx: FlowContext, token: string, choice: ReviewChoice): Promise<FlowResult> {
   const draft = activeCheckout(ctx.state, ctx.now?.());
@@ -480,21 +496,7 @@ export async function editCheckoutReview(ctx: FlowContext, token: string, choice
   if (draft.step !== "review" || draft.review?.token !== token)
     return staleReview(ctx, draft, "Lựa chọn này thuộc bản xem lại cũ.");
   if (choice === "back") return advance(ctx, draft);
-  if (choice === "menu") {
-    const row = (field: ReviewChoice, title: string) => ({ id: BUTTON.reviewEdit(token, field), title });
-    return { replies: [{
-      kind: "list",
-      text: "Bạn muốn sửa mục nào? Các thông tin còn lại và giỏ hàng được giữ lại.",
-      buttonLabel: "Chọn thông tin",
-      rows: [
-        row("name", "Đổi tên người nhận"),
-        row("phone", "Đổi số điện thoại"),
-        ...(draft.fulfillment === "delivery" ? [row("address", "Đổi địa chỉ giao")] : []),
-        row("fulfillment", "Đổi cách nhận"),
-        row("back", "Quay lại xem đơn"),
-      ],
-    }] };
-  }
+  if (choice === "menu") return { replies: [reviewMenu(draft, token)] };
   if (choice === "address" && draft.fulfillment !== "delivery")
     return advance(ctx, draft, "Đơn nhận tại quán không cần địa chỉ giao hàng.");
   return advance(ctx, { ...draft, [EDITABLE_FIELD[choice]]: undefined, review: undefined, step: choice });
@@ -650,12 +652,77 @@ async function contactBatch(ctx: FlowContext, draft: CheckoutDraft, lines: strin
   return { ...result, replies: [...phoneReceived(ctx, next.phone), ...result.replies] };
 }
 
-/**
- * Tin chữ trong lúc chốt đơn: chỉ các bước tên, số điện thoại, địa chỉ nhận chữ. Bước khác trả null để
- * tin đi tới agent như bình thường (khách vẫn sửa giỏ được; giỏ đổi thì nút "Đặt đơn" cũ bị từ chối).
- */
+// Chỉ tách nhãn ở đầu tin. Giữ nguyên dấu tiếng Việt và dấu câu trong giá trị mới.
+const REVIEW_FIELDS = [
+  ["name", /^(?:họ (?:và )?tên|ho (?:va )?ten|tên|ten)(?: người nhận| nguoi nhan)?(?=\s|:|$)/iu],
+  ["phone", /^(?:sđt|sdt|số điện thoại|so dien thoai|điện thoại|dien thoai|phone)(?=\s|:|$)/iu],
+  ["address", /^(?:địa chỉ|dia chi|đc|dc)(?: giao(?: hàng| hang)?)?(?=\s|:|$)/iu],
+] as const;
+
+// Một số ở đầu câu cũng có thể là số phần ăn ("2 người ăn gì?").
+// Chỉ coi địa chỉ không có nhãn là yêu cầu sửa nếu có dấu hiệu tên đường.
+function reviewStreet(line: string): boolean {
+  if (FLOOR.test(line) || NUMBERED_STREET.test(line)) return true;
+  if (FAMILY_NAME.test(line)) return false;
+  const text = normalizeVietnamese(line);
+  return /^(?:so )?(?:\d+[a-z]? )?(?:duong|hem|ngo|chung cu|toa nha) /.test(text)
+    || (/^\d+[a-z]?\s/iu.test(line) && (line.split(",").slice(1).some((part) => LOCALITY.test(normalizeVietnamese(part)))
+      || /^\d+[a-z]?\s+\p{Lu}\p{L}*\s+\p{Lu}\p{L}*/u.test(line)));
+}
+
+async function reviewContactEdit(ctx: FlowContext, draft: CheckoutDraft, input: string): Promise<FlowResult | null> {
+  const previous = draft.review;
+  if (!previous) return restart();
+  // Kể cả khi phải hỏi lại, không để nút cũ đặt đơn với thông tin khách đang sửa.
+  const askField = (note = "Mình chưa đổi thông tin. "): FlowResult => {
+    const review = { ...previous, token: randomUUID() };
+    return { patch: { checkout: { ...draft, review } }, replies: [reviewMenu(draft, review.token, note)] };
+  };
+
+  const line = input.normalize("NFC").trim();
+  const text = normalizeVietnamese(line);
+  const request = line.replace(/^(?:(?:mình muốn|minh muon|tôi muốn|toi muon|em muốn|em muon|cho mình|cho minh)\s+)?(?:đổi|doi|sửa|sua|cập nhật|cap nhat|thay đổi|thay doi)\s+/iu, "");
+  if (/^(?:sua|doi|cap nhat|thay doi) thong tin(?: |$)/.test(text)) return askField("");
+  const label = REVIEW_FIELDS.find(([, pattern]) => pattern.test(request));
+  const phone = validPhone(line);
+  const address = reviewStreet(line);
+  if (!phone && !PHONE_IN_LINE.test(line) && asksAboutStores(line)) return null;
+  const extraField = line.split(/[,;|\r\n]/).slice(1).some((part) =>
+    reviewStreet(part.trim()) || REVIEW_FIELDS.some(([, pattern]) => pattern.test(part.trim())));
+  const privateText = PHONE_IN_LINE.test(line) || line.includes(REDACTED) || extraField
+    || /\b(?:ten nguoi nhan|sdt|so dien thoai|dia chi|(?:sua|doi|cap nhat) ten)\b/.test(text);
+  if (!label && !phone && !address) return privateText ? askField() : null;
+  if (/[\r\n]/.test(line) || line.includes(REDACTED)) return askField();
+  if (!label && address && cartRequest(line)) {
+    const kind = await classifyCartLine(ctx, line, "address");
+    if (kind === "cart") return null;
+    if (kind === "unclear") return askField();
+  }
+
+  const field = label?.[0] ?? (phone ? "phone" : "address");
+  if (field === "address" && draft.fulfillment !== "delivery")
+    return askField("Đơn nhận tại quán không dùng địa chỉ giao hàng. ");
+  const tail = label ? request.replace(label[1], "").trim() : line;
+  if (label && (!tail || /^(?:giup|gium|ho) (?:minh|toi|em)(?: nhe| nha| a)?$/.test(normalizeVietnamese(tail))))
+    return editCheckoutReview(ctx, previous.token, field);
+  const value = label ? tail.replace(/^(?:(?:mới|moi)(?=\s|:|$)\s*)?(?:(?:thành|thanh|sang|là|la)(?=\s|:|$))?\s*:?\s*/iu, "") : line;
+  if (!value || value.includes("?") || /\b(?:hoac|hay la|ten nguoi nhan|dia chi|so dien thoai|sdt)\b/.test(normalizeVietnamese(value))
+      || value.split(/[,;|]/).some((part) => NAME_LABEL.test(part.trim()) || ADDRESS_LABEL.test(part.trim())))
+    return askField();
+
+  // Dùng lại kiểm tra của bước nhập, báo giá từ máy chủ và tạo mã mới cả khi tổng tiền giữ nguyên.
+  const next = { ...draft, step: field, [EDITABLE_FIELD[field]]: undefined, review: undefined };
+  const result = await contactBatch(ctx, next, [field === "address" ? "Địa chỉ: " + value : value]);
+  return result.patch ? result : askField();
+}
+
+/** Trả null cho yêu cầu ngoài checkout, ví dụ khách muốn tiếp tục sửa giỏ. */
 export async function checkoutText(ctx: FlowContext, value: string): Promise<FlowResult | null> {
   const draft = activeCheckout(ctx.state, ctx.now?.());
+  if (draft?.step === "review") {
+    const edit = await reviewContactEdit(ctx, draft, value);
+    if (edit) return edit;
+  }
   if (draft && (draft.step === "name" || draft.step === "phone" || draft.step === "address")) {
     value = value.normalize("NFC").trim();
     // Bộ lọc riêng tư có thể đã che cả số điện thoại và số nhà viết sát nhau.
