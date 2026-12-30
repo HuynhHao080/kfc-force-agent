@@ -824,6 +824,81 @@ test("address intent: Telegram asks for a single destination and retires the old
   assert.equal((await cartOf(id))[0].quantity, 1);
 });
 
+test("mixed swap: Telegram keeps delivery details out of the agent and retires the order button", async () => {
+  const { id, send, press, state, orders } = await contactBatch(95);
+  const old = button(await send("Minh Anh, 0900000395, 12 Đường Thử Nghiệm"), "order:");
+  assert.ok(old);
+  const session = await services.sessionService.getActiveSession(userOf(id));
+  const history = () => services.sessionService.getConversationContext(session.id);
+  const before = await history();
+  const cart = await cartOf(id);
+  const usage = (await state()).agentUsage;
+  for (const line of [
+    "Đổi Pepsi thành 7Up lon rồi giao 24 Lê Lợi",
+    "Đổi Pepsi sang khoai tây chiên, mình ở 24 Lê Lợi",
+    "Doi Pepsi sang 7Up lon ship 24 Le Loi nha",
+    "Bạn đổi Pepsi sang khoai tây chiên rồi giao 24 Lê Lợi nhé",
+    "Đổi Pepsi sang 7Up lon\nGiao 24 Lê Lợi",
+    "Đổi Pepsi sang khoai tây chiên gửi về 24/3 Lê Lợi giúp mình nhé!",
+  ]) {
+    const prior = (await state()).checkout;
+    const reply = await send(line);
+    const current = (await state()).checkout;
+    assert.deepEqual(await history(), before, line);
+    assert.deepEqual((await state()).agentUsage, usage, line);
+    assert.match(textOf(reply), /gửi riêng/i, line);
+    assert.equal(button(reply, "confirm:"), undefined, line);
+    assert.equal(button(reply, "order:"), undefined, line);
+    assert.notEqual(current.review.token, prior.review.token, line);
+    assert.deepEqual(current, { ...prior, review: { ...prior.review, token: current.review.token } }, line);
+  }
+  await press(old);
+  assert.deepEqual(await orders(), []);
+  assert.deepEqual(await cartOf(id), cart);
+  const fresh = button(await send("Địa chỉ mới: 24/3 Đường Thử Nghiệm"), "order:");
+  assert.ok(fresh);
+  assert.deepEqual(await orders(), []);
+  await press(fresh);
+  assert.deepEqual((await orders()).map((order) => order.shippingAddress.address), ["24/3 Đường Thử Nghiệm"]);
+});
+
+test("mixed swap: Telegram accepts polite item-only swaps while waiting for an address", async () => {
+  const { id, send, press, state, orders } = await contactBatch(96);
+  await send("Minh Anh, 0900000396");
+  const waiting = (await state()).checkout;
+  assert.equal(waiting.step, "address");
+  const before = await state();
+  const mixed = await send("Đổi Pepsi thành 7Up lon rồi giao 24 Lê Lợi");
+  assert.equal(button(mixed, "confirm:"), undefined);
+  assert.equal(button(mixed, "order:"), undefined);
+  assert.deepEqual((await state()).agentUsage, before.agentUsage);
+  assert.deepEqual((await state()).checkout, waiting);
+  for (const suffix of ["nha", "giúp mình nhé"]) {
+    const reply = await send("Đổi Pepsi sang khoai tây chiên " + suffix);
+    assert.ok(button(reply, "confirm:"), suffix);
+    assert.equal(button(reply, "order:"), undefined);
+    assert.match((await cartOf(id))[0].nameSnapshot, /Pepsi/);
+    await press(button(reply, "skip:"));
+    assert.deepEqual((await state()).checkout, waiting);
+  }
+  assert.deepEqual(await orders(), []);
+});
+
+test("mixed swap: Telegram keeps bare quantity corrections separate from delivery instructions", async () => {
+  const { id, send, press, state, orders } = await contactBatch(97);
+  await send("Minh Anh, 0900000397, 12 Đường Thử Nghiệm");
+  const original = (await state()).checkout;
+  for (const quantity of ["mười hai", "100"]) {
+    const reply = await send("Đổi Pepsi thành " + quantity);
+    assert.ok(button(reply, "confirm:"), quantity);
+    assert.equal(button(reply, "order:"), undefined);
+    assert.equal((await cartOf(id))[0].quantity, 1);
+    await press(button(reply, "skip:"));
+    assert.deepEqual((await state()).checkout, original);
+  }
+  assert.deepEqual(await orders(), []);
+});
+
 test("address intent: Telegram still routes a drink substitution to the agent", async () => {
   const { send, state, orders } = await contactBatch(68);
   await send("Minh Anh, 0900000352, 12/3 Đường Thử Nghiệm");

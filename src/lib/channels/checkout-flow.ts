@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { checkoutCancelIntent } from "@/lib/agent/order-cancel-request";
+import { writtenNumber } from "@/lib/agent/providers/mock-message";
 import { DomainError } from "@/lib/domain-error";
 import { accepts, type GeoPoint } from "@/lib/store-distance";
 import { buttonGrid } from "./button-grid";
@@ -528,6 +529,7 @@ const LOCALITY = /^(?:phuong|p|quan|q|huyen|xa|tinh|tp|thanh pho|khu pho|ap|thon
 
 const WHOLE_CART = /^(?:xem|kiem tra|(?:xoa|bo|don)(?: (?:toan bo|tat ca|het))?|lam (?:trong|rong)) gio(?: hang)?$/;
 const CART_ACTION = /^(?:cho (?:minh|toi|em) |(?:minh|toi|em) muon )?(?:them|bot|giam|tang|doi|bo|xoa)(?: |$)/;
+const ITEM_SWAP = /\bdoi .+? (?:sang|thanh) .+/;
 const ITEM_COUNT = /^\d+ (?:phan|ly|lon|mieng|combo|ga|pepsi|burger)(?: |$)/;
 
 // Giữ dấu để phân biệt "Tầng 2" với "tăng 2", "Lý" với "ly" và "Phan" với "phần".
@@ -654,14 +656,22 @@ async function mixedDetails(ctx: FlowContext, value: string): Promise<boolean> {
   return false;
 }
 
-// Chỉ chuyển câu sửa giỏ đứng riêng cho agent. Phần ngoài động từ và số lượng
-// phải khớp tên món trên máy chủ, tránh gửi kèm lời nhắn hoặc thông tin giao hàng.
+// Một số lượng hoặc tên nước đứng riêng không cần tra thực đơn. Phải khớp trọn vế sau.
+function simpleSwapTarget(target: string): boolean {
+  const count = target.replace(/ (?:ly|lon|phan|mieng)$/, "");
+  return /^\d{1,3}$/.test(count) || writtenNumber(count) !== undefined || /^(?:7up|pepsi|lipton)(?: lon)?$/.test(target);
+}
+
+// Đối chiếu cả hai vế với giỏ và thực đơn, tránh chuyển kèm nơi giao cho agent.
 async function standaloneCartRequest(ctx: FlowContext, value: string): Promise<boolean> {
   const text = normalizeVietnamese(value);
   if (!/^[\p{L}\p{M}\d\s().!?-]+$/u.test(value)) return false;
   if (WHOLE_CART.test(text)) return true;
-  const items = text.replace(CART_ACTION, "").replace(/ (?:khoi|trong|vao) gio(?: hang)?$/, "")
-    .split(/ (?:sang|thanh) /).map((item) => item.replace(/^\d{1,2} (?:(?:phan|ly|lon|mieng) )?/, ""));
+  const swap = ITEM_SWAP.test(text);
+  const request = swap ? text.replace(/ (?:nha|nhe|a)$/, "").replace(/ giup (?:minh|toi|em)$/, "") : text;
+  const parts = request.replace(CART_ACTION, "").replace(/ (?:khoi|trong|vao) gio(?: hang)?$/, "").split(/ (?:sang|thanh) /);
+  if (swap && parts.length === 2 && simpleSwapTarget(parts[1])) parts.pop();
+  const items = parts.map((item) => item.replace(/^\d{1,2} (?:(?:phan|ly|lon|mieng) )?/, ""));
   if (items.some((item) => !/[a-z]/.test(item))) return false;
   const cart = await ctx.commerce.cart(ctx.userId);
   const names = (cart?.lines ?? []).map((line) => normalizeVietnamese(line.name));
@@ -815,6 +825,9 @@ async function reviewContactEdit(ctx: FlowContext, draft: CheckoutDraft, input: 
   const destination = replacement ?? (DELIVERY_TO.test(request) ? request : line);
   const street = reviewStreet(destination);
   const address = DELIVERY_TO.test(destination) || street === "address";
+  // Không chuyển cả tin cho agent khi khách ghép nơi giao vào yêu cầu đổi món.
+  if (!label && !replacement && !address && ITEM_SWAP.test(text) && !(await standaloneCartRequest(ctx, line)))
+    return askField("Mình chưa đổi món hay địa chỉ. Bạn gửi riêng yêu cầu đổi món và địa chỉ nhận hàng nhé. ");
   if (!address && !phone && !PHONE_IN_LINE.test(line) && asksAboutStores(line)) return null;
   const extraField = line.split(/[,;|\r\n]/).slice(1).some((part) =>
     reviewStreet(part.trim()) || REVIEW_FIELDS.some(([, pattern]) => pattern.test(part.trim())));
@@ -957,8 +970,7 @@ export async function checkoutText(ctx: FlowContext, value: string): Promise<Flo
 
 /** Chỉ câu chắc chắn nói về giỏ hoặc hỏi món. Câu còn mơ hồ phải coi như có thể là lời đổi nơi nhận. */
 async function clearlyNotAddress(ctx: FlowContext, line: string): Promise<boolean> {
-  // "Đổi Pepsi sang …": món bị đổi có thật là đủ, món mới có thể không bán.
-  if (cartRequest(line)) return standaloneCartRequest(ctx, line.split(/\s(?:sang|thành|thanh)\s/iu, 1)[0]);
+  if (cartRequest(line)) return standaloneCartRequest(ctx, line);
   return addressQuestion(line) && /\b(?:an gi|uong gi|mon|combo|menu|thuc don)\b/.test(normalizeVietnamese(line))
     && !line.split(/\s+/).some((_, index, words) => NAMED_PLACE.test(words.slice(index).join(" ")));
 }
