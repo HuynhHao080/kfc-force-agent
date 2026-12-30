@@ -555,7 +555,7 @@ const MENTIONS_DELIVERY = new RegExp("(?:^|[\\s,;|])" + DELIVERY_PHRASE.source, 
 const HOUSE_NUMBER = /^(?:(?:số|so)(?:\s+(?:nhà|nha))?\s+)?\d+[a-z]?(?:\/\d+[a-z]?)*\s+/iu;
 // Nơi nhận không có số nhà. So trên chữ khách gõ để "chợ" không lẫn với "cho", "quán" không lẫn với "quận".
 const NAMED_PLACE = /^(?:ktx|k[ýy] t[úu]c x[áa]|b[ệe]nh vi[ệe]n|tr[ườu][ờo]ng|đ[ạa]i h[ọo]c|dai hoc|chợ|si[êe]u th[ịi]|vincom|lotte|aeon|big ?c|c[ôo]ng ty|c[ôo]ng vi[êe]n|kh[áa]ch s[ạa]n|b[ếe]n xe|khu (?:ph[ốo]|c[ôo]ng nghi[ệe]p|d[âa]n c[ưu]|đ[ôo] th[ịi]|do thi)|t[òo]a nh[àa]|chung c[ưu]|qu[áa]n|c[ổo]ng)(?=\s|$)/iu;
-// Câu hỏi và đổi ý không có dấu "?". Phần cần dấu thì so trên chữ khách gõ: "ở đâu" khác "ở đầu hẻm".
+// Câu hỏi và đổi ý không có dấu "?". Chỉ nhận "ở đâu vậy", vì bỏ dấu thì "ở đầu hẻm" cũng thành "o dau".
 const PLAIN_QUESTION = /\b(?:bao nhieu|bao lau|bao gio|khi nao|luc nao|the nao|cho nao|o dau (?:vay|the|a)|phi (?:ship|giao))\b|^(?:cho (?:(?:minh|toi|em) )?)?xem (?:thuc don|menu|mon)\b|(?<!hang )\b(?:khong|ko)(?: (?:vay|a|ban|shop|nhi|em|anh|chi))*$/;
 const CHANGE_OF_MIND = /\b(?:khong|ko|khoi|thoi) (?:muon )?(?:mua|dat|lay|giao)(?: mon| don)?(?: nua| dau|$)|^(?:thoi )?huy(?: (?:don|di|nha|nhe|giup minh))*$/;
 const ADDRESS_CHOICE = /(?:^|[\s,;|])(?:hay|hoặc|hoac)(?=[\s,;|]|$)/iu;
@@ -567,7 +567,7 @@ function addressQuestion(value: string): boolean {
     || ADDRESS_CHOICE.test(value)
     || /^\d+\/\d+\s+(?:giao|ship|đặt|dat|lúc|luc)\s/iu.test(value)
     || /\b(?:kiem tra|tra cuu|xem|theo doi) (?:trang thai |tinh trang |ma )?don\b(?! (?:o|tai) )/.test(text)
-    || PLAIN_QUESTION.test(text) || CHANGE_OF_MIND.test(text) || /(?<!\p{L})ở đâu(?!\p{L})/iu.test(value)
+    || PLAIN_QUESTION.test(text) || CHANGE_OF_MIND.test(text)
     || /\b(?:trang thai don|tinh trang don|don hang (?:dang )?(?:o dau|toi dau|den dau))\b/.test(text)
     || /\b(?:an gi|mon nao|combo nao|goi mon gi|gia bao nhieu|may gio|duoc khong)\b/.test(text);
 }
