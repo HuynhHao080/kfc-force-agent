@@ -200,7 +200,7 @@ A1 → B1 → B7 → C1–C3 → C4 → B2–B5 → E1: đã xong và đã vào 
 | 22/12 | Thử phá AI v1, Baseline | 25/25 | 0,09 USD | khoảng 3,62 USD |
 | 22/12 | Diễn tập trên AWS (`a59c17f`) | 12/20 (CloudWatch) | khoảng 0,09 USD | khoảng 3,71 USD |
 | 23/12 | Thử bot Telegram trên AWS (25 lượt) và 4 lượt trước khi có bot | 29 (CloudWatch) | khoảng 0,28 USD | khoảng 3,99 USD |
-| 24/12 | Chạy lại câu "còn dư tiền" trên bot AWS (`db457c1`) | 2/4 (CloudWatch) | khoảng 0,02 USD | **khoảng 4,01 USD** |
+| 24/12 | Chạy lại câu "còn dư tiền" trên bot AWS (`db457c1`) | 2/4 (CloudWatch) | khoảng 0,02 USD | khoảng 4,01 USD |
 | 30/12 | Thử lời nhắc địa chỉ trên bot AWS (`9f61103`) | 1/4 (CloudWatch) | khoảng 0,01 USD | **khoảng 4,02 USD** |
 
-Còn khoảng 0,99 USD trong ngân sách, dành cho quay video.
+Ngày 26/12 trần được nâng từ 5 lên 12 USD, nên còn khoảng 7,98 USD, chủ yếu dành cho đợt đo trong [kế hoạch chi tiết](lecturer-feedback-plan.md) và quay video.
