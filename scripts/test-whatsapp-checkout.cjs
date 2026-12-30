@@ -857,6 +857,66 @@ test("location change: WhatsApp keeps an incomplete move private and confirms on
   assert.deepEqual((await orders()).map((order) => order.shippingAddress.address), [updated]);
 });
 
+test("location change: WhatsApp clarifies rejected addresses and references to a previous delivery", async () => {
+  const { id, send, press, state, orders } = await contactBatch(94);
+  const rejected = [
+    "Địa chỉ: đừng giao tới 12 Đường Thử Nghiệm nữa", "Không giao ở đây nữa",
+    "Đừng giao chỗ này nữa", "12 Đường Thử Nghiệm, không phải 23 Đường Thử Nghiệm",
+    "Mình gửi nhầm địa chỉ rồi", "Địa chỉ này sai rồi", "Địa chỉ của mình thay đổi rồi",
+    "Địa chỉ: chỗ cũ nha", "Địa chỉ vẫn như cũ", "Giao như cũ giúp mình",
+    "Như lần trước nhé", "giao lai cho hom qua", "Ship như hôm qua giúp mình",
+    "Địa chỉ cũ nha", "Địa chỉ mới", "Địa chỉ mới của mình", "Giao lại địa chỉ đã lưu",
+    "Địa chỉ giao hàng chưa đúng", "Đừng gửi về nhà cũ", "Giao giúp mình như lần trước",
+    "Địa chỉ: không phải ở đó", "Địa chỉ này sai rồi".normalize("NFD"),
+  ];
+  const initial = await state();
+  const session = await services.sessionService.getActiveSession(userOf(id));
+  const history = () => services.sessionService.getConversationContext(session.id);
+  const before = await history();
+  for (const parts of [
+    ["Minh Anh, 0900000394, " + rejected[0]],
+    ["Minh Anh", "0900000394", "Địa chỉ: như lần trước nhé"],
+  ]) {
+    assert.equal(button(await send(...parts), "order:"), undefined);
+    assert.deepEqual((await state()).checkout, initial.checkout);
+  }
+  await send("Minh Anh, 0900000394");
+  const waiting = (await state()).checkout;
+  assert.equal(waiting.step, "address");
+  for (const line of rejected) {
+    const reply = await send(line);
+    assert.equal(button(reply, "order:"), undefined, line);
+    assert.match(textOf(reply), /địa chỉ giao hàng/i, line);
+    assert.deepEqual((await state()).checkout, waiting, line);
+  }
+
+  const original = "12 Đường Chợ Cũ, Phường 3";
+  const old = button(await send("Địa chỉ mới: " + original), "order:");
+  assert.ok(old);
+  assert.equal((await state()).checkout.address, original);
+  for (const line of rejected) {
+    const prior = (await state()).checkout;
+    const reply = await send(line);
+    const current = (await state()).checkout;
+    assert.equal(button(reply, "order:"), undefined, line);
+    assert.ok(button(reply, BUTTON.reviewEdit(current.review.token, "address")), line);
+    assert.notEqual(current.review.token, prior.review.token, line);
+    assert.deepEqual(current, { ...prior, review: { ...prior.review, token: current.review.token } }, line);
+  }
+  assert.deepEqual(await history(), before);
+  assert.deepEqual((await state()).agentUsage, initial.agentUsage);
+  await press(old);
+  assert.deepEqual(await orders(), []);
+  const updated = "24/3 Đường Hàng Không, giao cho bảo vệ";
+  const fresh = button(await send("Địa chỉ mới của mình là " + updated), "order:");
+  assert.ok(fresh);
+  assert.equal((await state()).checkout.address, updated);
+  assert.deepEqual(await orders(), []);
+  await press(fresh);
+  await press(fresh);
+  assert.deepEqual((await orders()).map((order) => order.shippingAddress.address), [updated]);
+});
+
 test("location change: WhatsApp keeps pickup and leaves an explicit delivery correction usable", async () => {
   const pickup = await contactBatch(92, BUTTON.pickup);
   await pickup.send("Minh Anh, 0900000392");

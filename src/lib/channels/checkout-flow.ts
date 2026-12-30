@@ -521,7 +521,7 @@ const NAME_LABEL = /^(?:họ (?:và )?tên|tên(?: người nhận)?|ho ten|ten)
 const PHONE_FIELD = /(?:sđt|sdt|số điện thoại|so dien thoai|điện thoại|phone)\s*:\s*/iu;
 const PHONE_LABEL = new RegExp("^" + PHONE_FIELD.source, "iu");
 const PHONE_SUFFIX = new RegExp("(?:^|[\\s,;|–-])" + PHONE_FIELD.source + "$", "iu");
-const ADDRESS_LABEL = /^(?:địa chỉ|dia chi|đc|dc)(?: giao hàng| giao hang)?\s*:\s*/iu;
+const ADDRESS_LABEL = /^(?:địa chỉ|dia chi|đc|dc)(?: giao hàng| giao hang)?(?:\s+(?:mới|moi))?(?:\s+(?:của|cua)\s+(?:mình|minh|tôi|toi|em))?(?:\s*:\s*|\s+(?:là|la)\s+)/iu;
 const PHONE_IN_LINE = /(?<!\d)(?:0|\+?84)(?:[\s.()-]*\d){9}(?!\d)/;
 const STREET = /^(?:so (?:nha )?)?\d+[a-z]?(?: |$)|^(?:duong|hem|ngo|chung cu|toa nha) /;
 const LOCALITY = /^(?:phuong|p|quan|q|huyen|xa|tinh|tp|thanh pho|khu pho|ap|thon) /;
@@ -560,9 +560,31 @@ const PLAIN_QUESTION = /\b(?:bao nhieu|bao lau|bao gio|khi nao|luc nao|the nao|c
 const CHANGE_OF_MIND = /\b(?:khong|ko|khoi|thoi) (?:muon )?(?:mua|dat|lay|giao)(?: mon| don)?(?: nua| dau|$)|^(?:thoi )?huy(?: (?:don|di|nha|nhe|giup minh))*$/;
 const ADDRESS_CHOICE = /(?:^|[\s,;|])(?:hay|hoặc|hoac)(?=[\s,;|]|$)/iu;
 
+// Lời phủ định có thể chứa cả số nhà, tên đường. Không chọn một vế trong câu sửa sai.
+// Giữ tên đường như “Hàng Không, giao cho bảo vệ” sau khi bỏ dấu câu.
+function rejectsDestination(text: string): boolean {
+  return /(?<!hang )\b(?:dung|khong|ko|khoi) (?:co |can |muon )?(?:giao|ship|(?:gui|chuyen) (?:den|toi|ve|qua))\b/.test(text)
+    || /\b(?:khong|ko) phai (?:la )?(?:\d|o\b|dia chi\b|cho |nha |duong |hem |ngo )/.test(text)
+    || /\b(?:sai|nham) (?:dia chi|dc|noi nhan)\b/.test(text)
+    || /\b(?:dia chi|dc)(?: nay| do| cua (?:minh|toi|em))? (?:bi |da )?(?:sai|nham|(?:khong|chua) dung|thay doi|doi roi)\b/.test(text);
+}
+
+// Chỉ nhận “như cũ” đứng riêng hoặc gắn với nơi giao, tránh bắt cả câu hỏi về món.
+function refersToPreviousDelivery(line: string, text: string): boolean {
+  if (/(?<!\p{L})(?:chỗ|cho)\s+(?:cũ|cu|hôm qua|hom qua|hôm trước|hom truoc|lần trước|lan truoc)(?!\p{L})/iu.test(line)
+    || /\b(?:dia chi|dc|noi nhan|noi giao|dia diem) (?:cu|da luu|lan truoc|hom qua|hom truoc)\b/.test(text)
+    || /\b(?:giao|ship) (?:ve |den |toi |qua )?nha cu\b/.test(text)) return true;
+  const previous = /\bnhu (?:cu|lan truoc|hom qua|hom truoc)\b/.exec(text);
+  if (!previous) return false;
+  const prefix = text.slice(0, previous.index).trim();
+  return /^(?:van|cu|lai)?$/.test(prefix) || /\b(?:giao|ship|dia chi|dc)\b/.test(prefix);
+}
+
 // Khách báo đã chuyển chỗ nhưng chưa chỉ rõ nơi giao. Dùng chung cho tin riêng và tin gộp.
 function needsNewAddress(line: string): boolean {
-  const text = normalizeVietnamese(line);
+  const text = normalizeVietnamese(line).replace(/\bdia chi giao(?: hang)?\b/g, "dia chi");
+  if (rejectsDestination(text) || refersToPreviousDelivery(line, text)) return true;
+  if (/\b(?:dia chi|dc) moi(?: cua (?:minh|toi|em))?(?: la)?(?: nha| nhe| a)?$/.test(text)) return true;
   // So trên chữ gốc để không chặn địa danh “Chợ Mới” hoặc câu “cho mỗi người …”.
   return /(?<!\p{L})(?:chỗ|cho)\s+(?:khác|khac|mới|moi)(?!\p{L}|\s+nguoi\b)/iu.test(line)
     || /\b(?:noi|dia diem|noi nhan|noi giao) (?:khac|moi)\b|\bdia chi khac\b/.test(text)
@@ -817,7 +839,8 @@ async function reviewContactEdit(ctx: FlowContext, draft: CheckoutDraft, input: 
   const tail = label ? request.replace(label[1], "").trim() : destination;
   if (label && (!tail || /^(?:giup|gium|ho) (?:minh|toi|em)(?: nhe| nha| a)?$/.test(normalizeVietnamese(tail))))
     return editCheckoutReview(ctx, previous.token, field);
-  const value = label ? tail.replace(/^(?:(?:mới|moi)(?=\s|:|$)\s*)?(?:(?:thành|thanh|sang|là|la)(?=\s|:|$))?\s*:?\s*/iu, "") : tail;
+  const value = field === "address" && ADDRESS_LABEL.test(request) ? request.replace(ADDRESS_LABEL, "")
+    : label ? tail.replace(/^(?:(?:mới|moi)(?=\s|:|$)\s*)?(?:(?:thành|thanh|sang|là|la)(?=\s|:|$))?\s*:?\s*/iu, "") : tail;
   if (!value || value.includes("?") || /\b(?:hoac|hay la|ten nguoi nhan|dia chi|so dien thoai|sdt)\b/.test(normalizeVietnamese(value))
       || value.split(/[,;|]/).some((part) => NAME_LABEL.test(part.trim()) || ADDRESS_LABEL.test(part.trim())))
     return askField();
