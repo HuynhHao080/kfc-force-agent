@@ -4,7 +4,7 @@ import { activeCheckout, editCheckoutReview, reconcileReview, staleCheckoutChoic
 import type { ConversationState, InboundMessage, OutboundMessage } from "./types";
 import type { ChannelCommercePort } from "./commerce";
 import type { TranscriptPort } from "./transcript";
-import { bindCheckoutCancel, cancelCheckoutFromButton, checkoutText, chooseCheckoutPrompt, chooseStorePrompt, chooseSavedContact, placeOrder, saveContact, shareContact, shareLocation, startCheckout, type FlowContext, type FlowResult } from "./checkout-flow";
+import { bindCheckoutCancel, cancelCheckoutFromButton, checkoutText, chooseCheckoutPrompt, chooseStorePrompt, chooseSavedContact, guardReviewAddress, placeOrder, saveContact, shareContact, shareLocation, startCheckout, type FlowContext, type FlowResult } from "./checkout-flow";
 import { AGENT_ERROR_WITH_BUTTONS, browse } from "./browse-flow";
 import { BUTTON, CANCEL_CHECKOUT_BUTTON, isBrowseAction, parseButton, proposalMessage, withCheckoutButton } from "./messages";
 import { gateKeyword, redactTurn } from "./compliance-gate";
@@ -423,6 +423,9 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
           if (text) {
             const draft = activeCheckout(state, now());
             const consumed = await checkoutText(context(), text);
+            // Đổi mã trước khi gọi agent, nên nút cũ hết hiệu lực cả khi agent lỗi hay khách hết lượt.
+            const addressGuard = consumed ? null : await guardReviewAddress(context(), text);
+            if (addressGuard?.patch) await change(() => addressGuard.patch!);
             const decision = consumed ? null : await rateCheck();
             if (consumed && draft) await applyPrompt(consumed);
             else if (consumed) await apply(consumed);
@@ -442,6 +445,9 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
               if (request === "stop" || request === "human") return await askChannelChoice(request);
               if (request === "erase" && deps.erasure) return await askErasure();
               replies.push(turn.reply);
+              // Đề xuất đổi giỏ có nút riêng; xác nhận xong thì bản xem lại đằng nào cũng phải báo giá lại.
+              const proposal = turn.reply.kind === "buttons" && turn.reply.buttons.some((button) => parseButton(button.id)?.kind === "confirm");
+              if (addressGuard && !proposal) replies.push(...addressGuard.replies);
               outcome = turn.outcome;
               if ("declined" in turn && turn.declined) await event("OFF_TOPIC_DECLINED");
               // C-WA-6b: after two turns in a row without a usable answer, offer a person.
