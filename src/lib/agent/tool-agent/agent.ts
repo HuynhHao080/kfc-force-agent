@@ -468,7 +468,7 @@ export class ToolAgent {
       if (!result.success) {
         trace.outcome = "provider_error";
         steps.push(serverStep("model_error", false));
-        throw Object.assign(new Error(result.error.message), { trace: { ...trace, latencyMs: Date.now() - started } });
+        throw Object.assign(new Error(result.error.message), { failureCode: result.error.code, trace: { ...trace, latencyMs: Date.now() - started } });
       }
       trace.inputTokens += result.response.usage?.inputTokens ?? 0;
       trace.outputTokens += result.response.usage?.outputTokens ?? 0;

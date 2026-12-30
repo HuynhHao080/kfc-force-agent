@@ -533,6 +533,56 @@ test("19 when the AI cannot answer, the customer still orders with buttons", asy
   }
 });
 
+test("19b the day's AI calls are used up: the same buttons at once, staff after the second message (#265)", async () => {
+  const fs = require("node:fs"), path = require("node:path");
+  const { ToolAgent } = require("../src/lib/agent/tool-agent/agent.ts");
+  const { BedrockService } = require("../src/lib/aws/bedrock.ts");
+  const saved = { AWS_REGION: process.env.AWS_REGION, BEDROCK_DAILY_REQUEST_LIMIT: process.env.BEDROCK_DAILY_REQUEST_LIMIT };
+  const usage = path.join(process.env.LOCAL_DATA_DIR, "bedrock-usage.json");
+  Object.assign(process.env, { AWS_REGION: "ap-southeast-1", BEDROCK_DAILY_REQUEST_LIMIT: "40" });
+  fs.writeFileSync(usage, JSON.stringify({ day: new Date().toISOString().slice(0, 10), used: 40 }));
+  let sent = 0;
+  const service = new BedrockService({ modelId: "global.anthropic.claude-haiku-4-5-20251001-v1:0" });
+  // Replaced after construction, so the real daily budget still stands in front of it.
+  service.client = { send: async () => { sent++; throw new Error("no call may leave this test"); } };
+  const errorButtons = ["Xem thực đơn", "Giỏ hàng"], errorText = /Bạn vẫn chọn món và chốt đơn được bằng nút bên dưới/;
+  try {
+    services.toolAgent = new ToolAgent(service);
+    const vy = customer(700000028);
+    const logs = await captureLogs(async () => {
+      await vy.say("cho mình món gì ngon");
+      assert.match(vy.last().text, errorText);
+      assert.deepEqual(vy.labels(), errorButtons, "an empty cart leaves no other button to go on with");
+      assert.ok(!texts(vy).includes(notices.HUMAN_OFFER), "one failure is not enough");
+      await vy.say("2 người ăn gì được");
+      assert.equal(vy.last().text, notices.HUMAN_OFFER, "the second failure in a row offers a person");
+      // The buttons need no AI: menu, item, confirm, then the cart.
+      await addPepsi(vy);
+      assert.deepEqual(await vy.cart(), ["1 × Pepsi (Lon)"]);
+      await vy.say("thêm gì nữa cho ngon");
+      assert.match(vy.last().text, errorText);
+      assert.deepEqual(vy.labels(), errorButtons, "the same answer with something in the cart");
+      await vy.tap("Giỏ hàng");
+      assert.ok(vy.labels().includes("Chốt đơn"));
+    });
+    assert.doesNotMatch(logs, /700000028|món gì ngon/);
+    assert.equal(sent, 0);
+
+    // An answered message starts the count again.
+    const an = customer(700000029);
+    await captureLogs(async () => { await an.say("cho mình món gì ngon"); });
+    assert.equal((await an.state()).failedTurns, 1);
+    services.toolAgent = new ToolAgent({ invokeWithTools: async () => ({ success: true, response: { content: [{ type: "text", text: "Bạn muốn ăn gì nè?" }], stopReason: "end_turn" } }) });
+    await captureLogs(async () => { await an.say("tư vấn giúp mình"); });
+    assert.equal(an.last().text, "Bạn muốn ăn gì nè?");
+    assert.equal((await an.state()).failedTurns, undefined);
+  } finally {
+    services.toolAgent = null;
+    for (const [key, value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    fs.unlinkSync(usage);
+  }
+});
+
 test("20 asking for discount codes: listed at any point, while the order in progress stays where it was", async () => {
   const at = (hours) => new Date(Date.now() + hours * 3600000).toISOString();
   await services.promotionService.save({ code: "BOT5K", title: "Đặt qua chat", discountType: "fixed", value: 5000, minimumSubtotal: 0, maxDiscount: 0, isActive: true, startsAt: at(-1), endsAt: at(24) });
