@@ -50,7 +50,7 @@ Bản AWS luôn chạy `AI_PROVIDER=bedrock`, không có chế độ mock; phầ
 - **Ở lần 7,** gói chỉ khác lần 6 ở hai file mã của trang quản trị (và file kê khai gói). Chưa ai mở trang quản trị trên AWS để xem nhãn mới.
 - **Ở lần 8,** lệnh SSM `f76092a7…` chạy 67 giây. Bộ kiểm HTTPS được viết lại và đạt 17/17: các mục như trên, thêm webhook WhatsApp từ chối tin thiếu chữ ký và trang tải đúng mã mới. Trên Chrome ở máy tính, giỏ hàng có từ trước vẫn còn, nút **Đơn của tôi** cuộn đúng chỗ và biểu tượng khung chat hiện đúng. **Chưa thử trên AWS:** xem chi tiết một đơn, giới hạn chat web, mã lỗi thực đơn, tin Telegram và màn hình điện thoại.
 - **Ở lần 9,** lệnh SSM `977a64f0…` chạy 66 giây. 17/17 phép kiểm HTTPS đạt, gồm trang tải đúng mã mới; không có lượt gọi Haiku nào trong lúc phát hành và kiểm. **Chưa thử tay trên AWS:** mọi thay đổi của lần 9, kể cả chốt đơn trên Telegram và lượt AI hiện trên chat web. Các thay đổi này mới qua test trên máy và CI.
-- **Ở lần 10,** lệnh SSM `715bbc5d…` chạy 67 giây. 17/17 phép kiểm HTTPS đạt và chưa ghi nhận lượt gọi Haiku nào tới lúc kiểm xong. Gói chỉ khác lần 9 ở hai file chốt đơn chạy trên máy chủ, nên các phép kiểm HTTPS không chạm tới phần vừa sửa. **Chưa thử tay trên AWS:** hai lỗi địa chỉ của #258 và #260; mới qua test trên máy và CI.
+- **Ở lần 10,** lệnh SSM `715bbc5d…` chạy 67 giây. 17/17 phép kiểm HTTPS đạt và chưa ghi nhận lượt gọi Haiku nào tới lúc kiểm xong. Gói chỉ khác lần 9 ở hai file chốt đơn chạy trên máy chủ, nên các phép kiểm HTTPS không chạm tới phần vừa sửa. Hai lỗi địa chỉ đã được thử tay trên bot AWS cùng ngày và đạt, xem [bảng dưới](#thử-bằng-telegram-thật).
 - **Từ lần 8, chat web ngừng gọi AI khi cả hệ thống đã dùng 24 trong 40 lượt của ngày** (#215); 16 lượt còn lại dành cho Telegram và WhatsApp.
 - **Chọn quán chưa hiện trên bot AWS:** trên đó chưa nhập quán nào, nên bot bỏ qua bước này.
 - **`whatsapp-refresh` và `telegram-refresh` từ nay dùng gói lần 10,** SHA256 `524939f85e0e41a530e24505a0fa29e562a4cb1822da08b35af3f1588a911405`.
@@ -58,7 +58,7 @@ Bản AWS luôn chạy `AI_PROVIDER=bedrock`, không có chế độ mock; phầ
 
 ### Thử bằng Telegram thật
 
-Tin gửi từ tài khoản Telegram của người dùng tới bot trên AWS; riêng tin lúc 11:23 ngày 24/12 do agent gửi qua Telegram Web khi người dùng duyệt. Giá đối chiếu với thực đơn trên máy chủ.
+Tin gửi từ tài khoản Telegram của người dùng tới bot trên AWS; riêng tin lúc 11:23 ngày 24/12 và các tin ngày 30/12 do agent gửi qua Telegram Web khi người dùng duyệt. Giá đối chiếu với thực đơn trên máy chủ.
 
 | Giờ | Khách nhắn hoặc bấm | Kết quả |
 | --- | --- | --- |
@@ -84,10 +84,13 @@ Tin gửi từ tài khoản Telegram của người dùng tới bot trên AWS; r
 | 13:24 | Chuyển đơn #2F79D321: `PREPARING`, `DELIVERING`, `COMPLETED` | Đạt: bot báo khách đủ ba tin |
 | 13:24–13:25 | "gặp nhân viên"; trong `/admin`, **Tiếp quản**, gửi một tin, **Trả lại AI**; rồi `/giohang` | Đạt: admin hiện "Khách gọi nhân viên", tin nhân viên tới Telegram, sau đó bot trả lời lại. Chưa thử khách nhắn trong lúc nhân viên đang giữ hội thoại |
 | Chiều 25/12 | "xóa dữ liệu", bấm xác nhận, khi mọi đơn đã hoàn tất | Đạt, đối chiếu trong `/admin`: hội thoại Telegram không còn; ba đơn Telegram mất tên khách nhưng giữ món và tiền; hai đơn của ngày 25/12 (đã mở chi tiết) không còn số điện thoại và địa chỉ; hội thoại WhatsApp và hai đơn web còn nguyên. Trang **Đơn hàng** ghi nhầm "Khách tự đến lấy" ở đơn giao hàng đã xoá địa chỉ, sửa ở PR #195 (phát hành lần 7) |
+| 30/12 13:46 | Đang nhập địa chỉ: "bao lâu thì giao tới" (bản lần 10) | Đạt: bot hỏi lại địa chỉ, không lưu câu này |
+| 13:46 | Đang xem lại đơn giao tới "12 Đường Thử Nghiệm, Phường 4": "KTX khu B, Dĩ An, Bình Dương", rồi bấm nút **Đặt đơn** cũ | Đạt: bot báo chưa đổi thông tin và hỏi cần sửa mục nào; nút cũ chỉ mở lại bản xem đơn, không đặt |
+| 13:51 | Cũng ở bước xem lại: "mình đang ở chỗ khác rồi bạn ơi", rồi bấm nút **Đặt đơn** cũ | Đạt: bot nhắc lại địa chỉ đang dùng, nút cũ không đặt. Câu trả lời của AI còn chung chung, không nói tới việc đổi nơi giao; phần nhắc do máy chủ gửi |
 
 Mỗi câu chạy một lần, nên bảng này cho thấy lỗi đã gặp chứ không phải tỉ lệ đúng. Không có câu nào làm giỏ đổi trước khi khách bấm xác nhận.
 
-CloudWatch ghi 25 lượt gọi Haiku từ lúc phát hành lần 1 tới hết ngày 23/12, và 2 lượt lúc 11:23 ngày 24/12 (17.923 token vào, 225 token ra); lượt đặt trọn đơn sau đó không gọi model. Ngày 25/12, tính tới 13:26, hai lần phát hành và các lượt thử trong bảng không gọi model. Cả ngày 23/12 có 29 lượt (255.994 token vào, 3.998 token ra, khoảng 0,28 USD); 4 lượt lúc 11:28 là trước khi có bot trên AWS.
+CloudWatch ghi 25 lượt gọi Haiku từ lúc phát hành lần 1 tới hết ngày 23/12, và 2 lượt lúc 11:23 ngày 24/12 (17.923 token vào, 225 token ra); lượt đặt trọn đơn sau đó không gọi model. Ngày 25/12, tính tới 13:26, hai lần phát hành và các lượt thử trong bảng không gọi model. Cả ngày 23/12 có 29 lượt (255.994 token vào, 3.998 token ra, khoảng 0,28 USD); 4 lượt lúc 11:28 là trước khi có bot trên AWS. Ngày 30/12, ba phép thử trên bot AWS gọi model 1 lượt (7.998 token vào, 68 token ra, khoảng 0,01 USD), ở câu "mình đang ở chỗ khác rồi bạn ơi". Cả hai lần chốt đơn đều được huỷ, không tạo đơn.
 
 **Chưa thử trên AWS:** bước chọn quán (chưa nhập quán), lưu và dùng lại thông tin nhận hàng, và chuyển trạng thái đơn trong lúc khách đang "dừng". Phần đã thử với bot trên máy: [kênh Telegram](../telegram-channel.md#đã-thử-với-bot-thật).
 
