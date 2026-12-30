@@ -3,6 +3,8 @@ import type { OrderStatus } from "@/lib/types/order";
 import type { Promotion } from "@/lib/types/promotion";
 import type { StoreView } from "@/lib/types/store";
 import { DomainError } from "@/lib/domain-error";
+import { withUserLock } from "@/lib/server/user-lock";
+import { SHOP_ORDER_GATE } from "@/lib/services/shop-service";
 import { channelOfCustomerId } from "./channel-ids";
 
 export interface ChannelCartLine {
@@ -59,6 +61,8 @@ export interface ChannelCommercePort {
   /** Các quán demo đang bật kèm tình trạng lúc này. Chỉ đọc; không có hoặc rỗng thì không hỏi quán. */
   stores?(): Promise<StoreView[]>;
   pendingConfirmation(userId: string): Promise<PendingConfirmation | null>;
+  /** Chỉ rút đề xuất huỷ còn hiệu lực của chính khách, không thay đổi đơn hoặc giỏ. */
+  withdrawOrderCancel(userId: string, code?: string): Promise<"withdrawn" | "mismatch" | "none">;
   /** Như DELETE /api/chat: chỉ bỏ đúng đề xuất khách đang thấy. */
   skipProposal(userId: string, confirmationId: string): Promise<"skipped" | "changed" | "none">;
   /** Ném DomainError khi giỏ trống, có món vừa hết (ITEM_UNAVAILABLE), cửa hàng đóng hoặc chưa đủ tiền tối thiểu. */
@@ -168,6 +172,30 @@ export function servicesCommercePort(): ChannelCommercePort & { browse: ChannelB
       return (await load()).storeService.active();
     },
     pendingConfirmation: pendingOf,
+    async withdrawOrderCancel(userId, code) {
+      const { sessionService } = await load();
+      const { activeConfirmation } = await import("@/lib/agent/confirmation");
+      const { readPendingOrderCancel } = await import("@/lib/agent/order-cancel");
+      const { orderCode } = await import("./checkout-flow");
+      // Cùng khoá với lúc xác nhận. Đọc lại trong khoá, không dùng đề xuất từ lượt trước.
+      return withUserLock(SHOP_ORDER_GATE, async () => {
+        const session = await sessionService.getActiveSession(userId);
+        if (!session) return "none";
+        const saved = await sessionService.getConversationContext(session.id);
+        const context = saved?.context;
+        const confirmation = activeConfirmation(context);
+        const pending = readPendingOrderCancel(context);
+        if (!confirmation || !pending || pending.confirmationId !== confirmation.id) return "none";
+        if (Array.isArray(context?.pendingActions) && context.pendingActions.length) return "none";
+        if (code && code !== orderCode(pending.orderId)) return "mismatch";
+        await sessionService.saveConversationContext({
+          sessionId: session.id,
+          context: { ...context, pendingOrderCancel: null, pendingConfirmation: null },
+          updatedAt: new Date().toISOString(),
+        });
+        return "withdrawn";
+      });
+    },
     async skipProposal(userId, confirmationId) {
       const pending = await pendingOf(userId);
       if (!pending) return "none";

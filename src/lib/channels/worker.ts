@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { ChannelStateService } from "./state-service";
-import { editCheckoutReview } from "./checkout-flow";
+import { activeCheckout, editCheckoutReview, reconcileReview, staleCheckoutChoice } from "./checkout-flow";
 import type { ConversationState, InboundMessage, OutboundMessage } from "./types";
 import type { ChannelCommercePort } from "./commerce";
 import type { TranscriptPort } from "./transcript";
-import { browseStores, cancelCheckout, checkoutText, chooseFulfillment, chooseStore, chooseSavedContact, placeOrder, saveContact, shareContact, shareLocation, startCheckout, useProfileName, type FlowContext, type FlowResult } from "./checkout-flow";
+import { bindCheckoutCancel, cancelCheckoutFromButton, checkoutText, chooseCheckoutPrompt, chooseStorePrompt, chooseSavedContact, placeOrder, saveContact, shareContact, shareLocation, startCheckout, type FlowContext, type FlowResult } from "./checkout-flow";
 import { AGENT_ERROR_WITH_BUTTONS, browse } from "./browse-flow";
-import { BUTTON, isBrowseAction, parseButton, proposalMessage, withCheckoutButton } from "./messages";
+import { BUTTON, CANCEL_CHECKOUT_BUTTON, isBrowseAction, parseButton, proposalMessage, withCheckoutButton } from "./messages";
 import { gateKeyword, redactTurn } from "./compliance-gate";
 import {
   CHANNEL_CHOICE, CHANNEL_CHOICE_BUTTONS, CHANNEL_CONTINUE, ERASURE_BLOCKED_ACTIVE, ERASURE_CONFIRM, ERASURE_DONE, ERASURE_EXPIRED, ERASURE_KEPT,
@@ -252,7 +252,12 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
           const pressed = turnMessages.filter((message) => message.kind !== "text").map((message) =>
             message.kind === "unsupported" ? "[Khách gửi nội dung chưa hỗ trợ: ảnh, sticker…]"
               : message.kind === "contact" ? "[Khách bấm nút chia sẻ số điện thoại]"
-              : message.kind === "location" ? `[Khách gửi vị trí${state.checkout?.step === "store" ? " để chọn quán" : ""}]` : `[Khách bấm nút: ${message.text ?? message.replyId}]`);
+              : message.kind === "location" ? `[Khách gửi vị trí${state.checkout?.step === "store" ? " để chọn quán" : ""}]`
+              : message.replyId?.startsWith(BUTTON.cancelCheckout) ? `[Khách bấm nút: ${CANCEL_CHECKOUT_BUTTON.title}]`
+              : message.replyId?.startsWith("fulfillment:") ? "[Khách chọn cách nhận món]"
+              : message.replyId?.startsWith("name:") ? "[Khách bấm nút tên người nhận]"
+              : message.replyId?.startsWith("contact:") ? "[Khách bấm nút thông tin nhận hàng]"
+              : `[Khách bấm nút: ${message.text ?? message.replyId}]`);
           const content = [text, ...pressed].filter(Boolean).join("\n");
           if (content) await deps.transcript?.append(userId, { role: "user", content });
         };
@@ -381,12 +386,27 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
         const replies: OutboundMessage[] = [...notices];
         let outcome: TurnOutcome = "ignored";
         const context = (): FlowContext => ({ userId, state, commerce: deps.commerce, ...(deps.now ? { now: deps.now } : {}) });
-        const apply = async (result: FlowResult) => {
-          const patch = result.patch;
-          if (patch) state = await deps.states.update(first.channel, userId, () => patch);
+        const apply = async (flow: FlowResult | ((current: ConversationState) => FlowResult)) => {
+          const resolve = (current: ConversationState) => bindCheckoutCancel(current, typeof flow === "function" ? flow(current) : flow);
+          let result = resolve(state);
+          if (result.patch) await change((current) => {
+            // Khi CAS thử lại, kiểm nút trên trạng thái mới nhất trước khi ghi.
+            if (typeof flow === "function") result = resolve(current);
+            return result.patch ?? {};
+          });
           if (result.event) await event(result.event.type, result.event.detail);
           replies.push(...result.replies);
           outcome = outcome === "agent_error" ? outcome : "checkout";
+        };
+        // Kết quả tính trên nháp trước không được ghi đè nháp mới khi CAS thử lại.
+        const applyPrompt = (result: FlowResult) => {
+          const revision = state.revision;
+          return apply((current) => {
+            const at = now();
+            if (current.revision === revision && activeCheckout(current, at)) return result;
+            // Nếu đã dùng vị trí để tính khoảng cách, vẫn ghi nhận đồng ý dù bỏ kết quả.
+            return { ...staleCheckoutChoice(current, at), event: result.event };
+          });
         };
         // Đếm lượt gọi agent ngay trên bản ghi mới nhất (compare-and-set), nên đúng cả khi nhiều Lambda cùng chạy.
         const rateCheck = async (): Promise<RateDecision> => {
@@ -401,9 +421,11 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
         try {
           const text = turnText;
           if (text) {
+            const draft = activeCheckout(state, now());
             const consumed = await checkoutText(context(), text);
             const decision = consumed ? null : await rateCheck();
-            if (consumed) await apply(consumed);
+            if (consumed && draft) await applyPrompt(consumed);
+            else if (consumed) await apply(consumed);
             else if (decision && !decision.allowed) {
               // C-SEC-8: quá số lượt cho phép. Báo một lần, các tin sau im lặng tới khi hết hạn chặn.
               if (decision.notify) {
@@ -460,21 +482,34 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
               replies.push(...(port ? await browse({ userId, channel, commerce: { ...deps.commerce, browse: port } }, action) : [STALE_BUTTON_REPLY]));
               outcome = "replied";
             } else if (action.kind === "checkout") await apply(await startCheckout(context()));
-            else if (action.kind === "cancelCheckout") await apply(cancelCheckout(channel, state.checkout?.locationKeyboard));
-            else if (action.kind === "savedContact") await apply(await chooseSavedContact(context(), action.choice));
+            else if (action.kind === "cancelCheckout") await apply((current) => cancelCheckoutFromButton(current, action.token, now()));
+            else if (action.kind === "savedContact") await applyPrompt(await chooseSavedContact(context(), action.choice, action.token));
+            else if (action.kind === "fulfillment" || action.kind === "profileName") await applyPrompt(await chooseCheckoutPrompt(context(), action));
             else if (action.kind === "saveContact") await apply(await saveContact(context(), action.orderId));
-            else if (action.kind === "fulfillment") await apply(await chooseFulfillment(context(), action.value));
-            else if (action.kind === "store") await apply(await chooseStore(context(), action.id));
-            else if (action.kind === "storeAreas") await apply(await browseStores(context(), action.page));
-            else if (action.kind === "storeArea") await apply(await browseStores(context(), action.page, action.key));
-            else if (action.kind === "profileName") await apply(await useProfileName(context()));
-            else if (action.kind === "reviewEdit") await apply(await editCheckoutReview(context(), action.token, action.choice));
-            else if (action.kind === "order") await apply(await placeOrder(context(), action.token));
+            else if (action.kind === "store" || action.kind === "storeAreas" || action.kind === "storeArea")
+              await applyPrompt(await chooseStorePrompt(context(), action));
+            else if (action.kind === "reviewEdit" || action.kind === "order") {
+              const before = state;
+              const result = action.kind === "reviewEdit"
+                ? await editCheckoutReview(context(), action.token, action.choice)
+                : await placeOrder(context(), action.token);
+              await apply((current) => reconcileReview(before, current, result, now()));
+            }
           }
           const contact = [...turnMessages].reverse().find((message) => message.kind === "contact");
-          if (contact) await apply(await shareContact(context(), contact.phone));
+          if (contact) {
+            const askingPhone = activeCheckout(state, now())?.step === "phone";
+            const result = await shareContact(context(), contact.phone);
+            if (askingPhone) await applyPrompt(result);
+            else await apply(result);
+          }
           const point = [...turnMessages].reverse().find((message) => message.kind === "location")?.location;
-          if (point) await apply(await shareLocation(context(), point));
+          if (point) {
+            const choosingStore = activeCheckout(state, now())?.step === "store";
+            const result = await shareLocation(context(), point);
+            if (choosingStore) await applyPrompt(result);
+            else await apply(result);
+          }
           if (replies.length === notices.length && turnMessages.some((message) => message.kind === "unsupported")) {
             replies.push(UNSUPPORTED_REPLY);
             outcome = "unsupported";

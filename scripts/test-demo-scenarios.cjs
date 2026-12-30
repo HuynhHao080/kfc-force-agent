@@ -135,9 +135,9 @@ test("Demo 1 + 5: natural ordering with a change mid-sentence, then review, expl
   assert.equal((await services.orderService.getUserOrders(userOf(waId))).length, 0, "free text never creates an order");
 
   noModel();
-  await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
-  await say(waId, { id: BUTTON.pickup, title: "Nhận tại quán" });
-  const review = await say(waId, { id: BUTTON.profileName, title: "Dùng tên này" });
+  const methods = await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
+  const recipient = await press(waId, button(methods, BUTTON.pickup));
+  const review = await press(waId, button(recipient, BUTTON.profileName));
   const total = found.fries.price + found.one.price + found.can.price;
   assert.match(textOf(review).replace(/\s/g, " "), new RegExp(`Tổng: ${vnd(total)}`), "the review shows the server total before anything is ordered");
   assert.match(textOf(review), /Giá demo, chưa thanh toán\./);
@@ -351,9 +351,9 @@ test("B6: the customer cancels a CONFIRMED order on WhatsApp with the confirm bu
   const place = async () => {
     await services.cartService.addMenuItem(id, egg, 1);
     noModel();
-    await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
-    await say(waId, { id: BUTTON.pickup, title: "Nhận tại quán" });
-    const review = await say(waId, { id: BUTTON.profileName, title: "Dùng tên này" });
+    const methods = await say(waId, { id: BUTTON.checkout, title: "Chốt đơn" });
+    const recipient = await press(waId, button(methods, BUTTON.pickup));
+    const review = await press(waId, button(recipient, BUTTON.profileName));
     assert.match(textOf(await press(waId, button(review, "order:"))), /Đặt đơn thành công/);
     return (await services.orderService.getUserOrders(id)).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   };

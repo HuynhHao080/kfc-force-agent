@@ -1,11 +1,11 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { normalizeVietnamese } from "@/lib/menu-search";
 import { accepts, distanceLabel, nearestStores, NEAREST_COUNT, offers, openingLabel, type Fulfillment, type GeoPoint } from "@/lib/store-distance";
 import { storeLines } from "@/lib/store-question";
 import type { Store, StoreView } from "@/lib/types/store";
 import { buttonGrid, paged, type Button } from "./button-grid";
-import type { FlowContext } from "./checkout-flow";
-import { BUTTON, CANCEL_CHECKOUT_BUTTON } from "./messages";
+import type { FlowContext, FlowResult } from "./checkout-flow";
+import { BUTTON, CANCEL_CHECKOUT_BUTTON, type StoreAction } from "./messages";
 import type { CheckoutDraft, OutboundMessage } from "./types";
 
 /**
@@ -15,6 +15,28 @@ import type { CheckoutDraft, OutboundMessage } from "./types";
 
 export const SHARE_LOCATION = "Gửi vị trí của tôi";
 export const BY_AREA: Button = { id: BUTTON.storeAreas(0), title: "Chọn theo khu vực" };
+
+// 20 ký tự để cả nút dài nhất (store:<uuid>:<mã>) chỉ cần 63 byte trên Telegram.
+// Mỗi danh sách có khoá riêng. Gắn mã với từng nút để không cần giữ danh sách quán gần khách.
+const storeTag = (key: string, id: string) => createHmac("sha256", key).update(id).digest("base64url").slice(0, 20);
+
+export function storeListPrompt(draft: CheckoutDraft, list: OutboundMessage, ...before: OutboundMessage[]): FlowResult {
+  const storePromptKey = randomUUID();
+  const reply = list.kind !== "buttons" ? list : {
+    ...list,
+    buttons: list.buttons.map((button) => button.id === BUTTON.cancelCheckout ? button : {
+      ...button, id: `${button.id}:${storeTag(storePromptKey, button.id)}`,
+    }),
+  };
+  return { patch: { checkout: { ...draft, storePromptKey } }, replies: [...before, reply] };
+}
+
+export function matchesStorePrompt(draft: CheckoutDraft, action: StoreAction): boolean {
+  if (draft.step !== "store" || !draft.storePromptKey || !action.tag) return false;
+  const id = action.kind === "store" ? BUTTON.store(action.id)
+    : action.kind === "storeAreas" ? BUTTON.storeAreas(action.page) : BUTTON.storeArea(action.key, action.page);
+  return action.tag === storeTag(draft.storePromptKey, id);
+}
 
 export type StoreDecision =
   /** Chưa bật quán nào, hoặc kênh khác Telegram: đơn vào điểm nhận món chung. */

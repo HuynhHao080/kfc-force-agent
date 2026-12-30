@@ -19,6 +19,7 @@ const RECORD_ID = /^[a-zA-Z0-9_-]{1,100}$/;
 /** Khoá của khu vực trong id nút (`areaKey`, store-step.ts). */
 const AREA_KEY = /^[0-9a-f]{12}$/;
 const PAGE = /^\d{1,3}$/;
+const STORE_TAG = /^[a-zA-Z0-9_-]{20}$/;
 /** Telegram giới hạn id nút 64 byte; mã quá dài thì bỏ nút đó, không bao giờ cắt mã. */
 export const fitsButtonId = (id: string) => Buffer.byteLength(id, "utf8") <= 64;
 
@@ -52,7 +53,7 @@ export const BUTTON = {
   /** "Chọn món khác" trên thẻ món: bỏ đúng đề xuất của thẻ đó rồi mở lại thực đơn. */
   other: (id: string) => `other:${id}`,
   /** Thông tin nhận hàng khách cho lưu (Telegram, checkout-flow.ts). */
-  savedContact: (choice: SavedContactChoice) => `contact:${choice}`,
+  savedContact: (choice: SavedContactChoice, token: string) => `contact:${choice}:${token}`,
   /** "Lưu cho lần sau": mang mã của đơn trong lời mời, để nút cũ không lưu nhầm thông tin của đơn đặt sau đó. */
   saveContact: (orderId: string) => `contact:save:${orderId}`,
   /** Chọn quán khi chốt đơn (Telegram, store-step.ts). */
@@ -75,13 +76,16 @@ export type BrowseAction =
 const BROWSE_KINDS: ReadonlySet<string> = new Set<BrowseAction["kind"]>(["nav", "category", "item", "cart", "line", "reorder", "other"]);
 export const isBrowseAction = (action: ButtonAction): action is BrowseAction => BROWSE_KINDS.has(action.kind);
 
+export type StoreAction =
+  | { kind: "store"; id: string; tag?: string }
+  | { kind: "storeAreas"; page: number; tag?: string }
+  | { kind: "storeArea"; key: string; page: number; tag?: string };
+
 export type ButtonAction =
   | BrowseAction
-  | { kind: "savedContact"; choice: SavedContactChoice }
+  | StoreAction
+  | { kind: "savedContact"; choice: SavedContactChoice; token?: string }
   | { kind: "saveContact"; orderId: string }
-  | { kind: "store"; id: string }
-  | { kind: "storeAreas"; page: number }
-  | { kind: "storeArea"; key: string; page: number }
   | { kind: "erase"; token: string }
   | { kind: "keepData" }
   | { kind: "reviewEdit"; token: string; choice: ReviewChoice }
@@ -89,9 +93,9 @@ export type ButtonAction =
   | { kind: "confirm"; id: string }
   | { kind: "skip"; id: string }
   | { kind: "checkout" }
-  | { kind: "cancelCheckout" }
-  | { kind: "fulfillment"; value: "pickup" | "delivery" }
-  | { kind: "profileName" }
+  | { kind: "cancelCheckout"; token?: string }
+  | { kind: "fulfillment"; value: "pickup" | "delivery"; token?: string }
+  | { kind: "profileName"; token?: string }
   | { kind: "order"; token: string };
 
 export function parseButton(replyId: string | undefined): ButtonAction | null {
@@ -118,14 +122,23 @@ export function parseButton(replyId: string | undefined): ButtonAction | null {
   if (kind === "contact") {
     const orderId = value.startsWith("save:") ? value.slice("save:".length) : "";
     if (RECORD_ID.test(orderId)) return { kind: "saveContact", orderId };
-    const choice = SAVED_CONTACT_CHOICES.find((candidate) => candidate === value);
-    return choice ? { kind: "savedContact", choice } : null;
+    const [selection, token, extra] = value.split(":");
+    const choice = SAVED_CONTACT_CHOICES.find((candidate) => candidate === selection);
+    if (!choice || extra !== undefined) return null;
+    if (token === undefined) return { kind: "savedContact", choice }; // Nút cũ chỉ được mời xem lại.
+    return UUID.test(token) ? { kind: "savedContact", choice, token } : null;
   }
-  if (kind === "store" && UUID.test(value)) return { kind: "store", id: value };
-  if (kind === "store-areas" && PAGE.test(value)) return { kind: "storeAreas", page: Number(value) };
-  if (kind === "store-area") {
-    const [key, page, extra] = value.split(":");
-    return AREA_KEY.test(key) && PAGE.test(page ?? "") && extra === undefined ? { kind: "storeArea", key, page: Number(page) } : null;
+  if (kind === "store" || kind === "store-areas" || kind === "store-area") {
+    // Vẫn nhận ra nút cũ thiếu mã để mời khách tiếp tục từ đúng bản nháp.
+    const parts = value.split(":");
+    const key = kind === "store-area" ? parts.shift() : undefined;
+    const [target, tag, extra] = parts;
+    if (extra !== undefined || (tag !== undefined && !STORE_TAG.test(tag))) return null;
+    if (kind === "store") return UUID.test(target) ? { kind, id: target, tag } : null;
+    if (!PAGE.test(target)) return null;
+    const page = Number(target);
+    if (kind === "store-areas") return { kind: "storeAreas", page, tag };
+    return key && AREA_KEY.test(key) ? { kind: "storeArea", key, page, tag } : null;
   }
   if (kind === "reorder" && RECORD_ID.test(value)) return { kind: "reorder", orderId: value };
   if (kind === "again" && RECORD_ID.test(value)) return { kind: "reorder", orderId: value, fromNotice: true };
@@ -136,10 +149,21 @@ export function parseButton(replyId: string | undefined): ButtonAction | null {
   if (replyId === BUTTON.keepData) return { kind: "keepData" };
   if (kind === "erase" && UUID.test(value)) return { kind: "erase", token: value };
   if (replyId === BUTTON.checkout) return { kind: "checkout" };
+  // Nút cũ không có mã vẫn được nhận diện để hướng dẫn khách tiếp tục, không dùng để huỷ.
   if (replyId === BUTTON.cancelCheckout) return { kind: "cancelCheckout" };
-  if (replyId === BUTTON.pickup) return { kind: "fulfillment", value: "pickup" };
-  if (replyId === BUTTON.delivery) return { kind: "fulfillment", value: "delivery" };
-  if (replyId === BUTTON.profileName) return { kind: "profileName" };
+  if (replyId.startsWith(BUTTON.cancelCheckout + ":")) {
+    const token = replyId.slice(BUTTON.cancelCheckout.length + 1);
+    return UUID.test(token) ? { kind: "cancelCheckout", token } : null;
+  }
+  if (kind === "fulfillment" || kind === "name") {
+    const [choice, token, extra] = value.split(":");
+    // Nút gửi trước khi nâng cấp chỉ dùng để nhắc khách quay lại bước hiện tại.
+    if (extra !== undefined || (token !== undefined && !UUID.test(token))) return null;
+    if (kind === "fulfillment" && (choice === "pickup" || choice === "delivery"))
+      return { kind, value: choice, token };
+    if (kind === "name" && choice === "profile") return { kind: "profileName", token };
+    return null;
+  }
   if (kind === "channel" && (value === "stop" || value === "human" || value === "continue")) return { kind: "channel", choice: value };
   return null;
 }

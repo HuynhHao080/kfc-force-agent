@@ -356,16 +356,37 @@ test("18 the location keyboard never outlives the step", async () => {
   const gone = (why) => { assert.equal(vy.keys(), null, why); };
   await checkout(vy);
   await vy.say(ACTION.areas);
-  // Checkout is started again, so the keyboard is back while the older list is still on screen.
-  const picks = ["Quán demo A", ACTION.cancel].map((label) => vy.press(vy.find(label)));
-  for (const [index, pick] of picks.entries()) {
-    await vy.say("/giohang");
-    await vy.tap("Chốt đơn");
-    if ((await vy.state()).checkout.step !== "store") { await vy.tap(ACTION.cancel); await checkout(vy); }
-    assert.ok(vy.keys(), "asked again");
-    await vy.post([pick]);
-    gone(`older button ${index}`);
-  }
+  // Reopening the question retires the previous store list. Cancellation stays valid for the draft.
+  const [pick, cancel] = ["Quán demo A", ACTION.cancel].map((label) => vy.press(vy.find(label)));
+  const first = (await vy.state()).checkout;
+  await vy.say("/giohang");
+  await vy.tap("Chốt đơn");
+  assert.ok(vy.keys(), "asked again");
+  await vy.post([pick]);
+  gone("older store button");
+  const kept = (await vy.state()).checkout;
+  assert.equal(kept.step, "store");
+  assert.equal(kept.storeId, undefined);
+  assert.equal(kept.cancelToken, first.cancelToken);
+  await vy.say(ACTION.cancel);
+  assert.equal((await vy.state()).checkout, null);
+
+  await checkout(vy);
+  assert.ok(vy.keys(), "asked again");
+  const before = (await vy.state()).checkout;
+  assert.ok(before.cancelToken);
+  assert.notEqual(before.cancelToken, first.cancelToken);
+  await vy.post([cancel]);
+  gone("older cancellation button");
+  const after = (await vy.state()).checkout;
+  assert.equal(after.cancelToken, before.cancelToken);
+  assert.equal(after.step, "store");
+  assert.equal(after.fulfillment, before.fulfillment);
+  assert.equal(after.locationKeyboard, undefined);
+  assert.ok(vy.find("Tiếp tục chốt đơn"));
+  await vy.say(ACTION.cancel);
+  assert.equal((await vy.state()).checkout, null);
+  gone("cancelled the current draft");
   await checkout(vy);
   await vy.say(ACTION.cancel);
   gone("cancelled on the keyboard");
@@ -397,6 +418,147 @@ test("19 a store button from an older list does not change an order in progress"
   assert.match(vy.last().text, /Đổi quán[^]*Tên người nhận/);
   await nameAndPhone(vy);
   assert.match(vy.last().text, /Nhận tại: Quán demo A/);
+});
+
+test("19a a button from the cancelled pickup draft cannot choose a store for delivery", async () => {
+  await openStores(storeInput("Quán demo A"), storeInput("Quán demo B"));
+  const vy = customer(700000291);
+  await checkout(vy);
+  await vy.say(ACTION.areas);
+  const old = vy.press(vy.find("Quán demo A"));
+  await vy.say(ACTION.cancel);
+  assert.equal((await vy.state()).checkout, null);
+  await checkout(vy, "Giao hàng");
+  const before = (await vy.state()).checkout;
+  assert.equal(before.fulfillment, "delivery");
+  await vy.post([old]);
+  assert.deepEqual((await vy.state()).checkout, { ...before, locationKeyboard: undefined });
+  assert.equal(vy.keys(), null);
+  await vy.tap("Tiếp tục chốt đơn");
+  await vy.say(ACTION.areas);
+  await vy.tap("Quán demo B");
+  assert.equal((await vy.state()).checkout.step, "name");
+  assert.match(vy.last().text, /Đã chọn Quán demo B/);
+  assert.deepEqual(await vy.orders(), []);
+});
+
+test("19b only the current area and store buttons work, including after reopening the same area", async () => {
+  const { "Quán demo B": b } = await openStores(storeInput("Quán demo A"), storeInput("Quán demo B", { area: "Khu B" }));
+  const vy = customer(700000292);
+  await checkout(vy);
+  await vy.say(ACTION.areas);
+  const areaA = vy.press(vy.find(/^Khu A/));
+  await vy.tap(/^Khu A/);
+  const storeA = vy.press(vy.find("Quán demo A"));
+  await vy.tap("Chọn khu vực khác");
+  await vy.tap(/^Khu B/);
+  const current = vy.find("Quán demo B");
+  const before = (await vy.state()).checkout;
+  for (const stale of [areaA, storeA]) {
+    await vy.post([stale]);
+    assert.deepEqual((await vy.state()).checkout, before);
+    assert.ok(vy.find("Tiếp tục chốt đơn"));
+  }
+  await vy.post([vy.press(current)]);
+  assert.equal((await vy.state()).checkout.storeId, b.id);
+  await nameAndPhone(vy);
+  await vy.tap("Đổi quán");
+  await vy.say(ACTION.areas);
+  await vy.tap(/^Khu A/);
+  const reopened = (await vy.state()).checkout;
+  await vy.post([storeA]);
+  assert.deepEqual((await vy.state()).checkout, reopened);
+  assert.equal(reopened.step, "store");
+  assert.equal(reopened.storeId, undefined);
+});
+
+test("19c a new nearest list retires old choices, even for the same stores; closed stores are rechecked", async () => {
+  const { "Quán demo A": a } = await openStores(storeInput("Quán demo A"), storeInput("Quán demo B"));
+  const vy = customer(700000293);
+  await checkout(vy);
+  await vy.location(HERE);
+  const old = vy.press(vy.find("Quán demo A"));
+  await vy.location(HERE);
+  const current = vy.find("Quán demo A");
+  const before = (await vy.state()).checkout;
+  await vy.post([old]);
+  assert.deepEqual((await vy.state()).checkout, before);
+  assert.equal(before.storeId, undefined);
+  await edit(a.id, { acceptingOrders: false });
+  await vy.post([vy.press(current)]);
+  assert.match(vy.last().text, /tạm ngừng nhận đơn/);
+  assert.equal((await vy.state()).checkout.step, "store");
+  assert.equal((await vy.state()).checkout.storeId, undefined);
+  assert.doesNotMatch(JSON.stringify(await vy.state()) + onDisk(), LEAK);
+});
+
+test("19d legacy or altered buttons cannot choose a different store; current buttons fit Telegram", async () => {
+  const { "Quán demo A": a, "Quán demo B": b } = await openStores(storeInput("Quán demo A"), storeInput("Quán demo B"));
+  const vy = customer(700000294);
+  await checkout(vy);
+  await vy.say(ACTION.areas);
+  const { entry, button } = vy.find("Quán demo A");
+  assert.ok(entry.inline.flat().every((item) => Buffer.byteLength(item.callback_data) <= 64));
+  const before = (await vy.state()).checkout;
+  for (const data of [`store:${a.id}`, "store-areas:0", button.callback_data.replace(a.id, b.id), button.callback_data + ":extra"]) {
+    await vy.post([vy.press({ entry, button: { callback_data: data } })]);
+    assert.deepEqual((await vy.state()).checkout, before);
+    assert.deepEqual(await vy.orders(), []);
+  }
+});
+
+for (const [index, choice] of ["store", "area", "typed store", "location"].entries()) {
+  test(`19e a delayed ${choice} result cannot overwrite the next draft`, async (t) => {
+    await openStores(storeInput("Quán demo A"), storeInput("Quán demo B", { area: "Khu B" }));
+    const vy = customer(700000295 + index);
+    await checkout(vy);
+    await vy.say(ACTION.areas);
+    if (choice === "store") await vy.tap(/^Khu A/);
+    const service = services.channelStateService;
+    const update = service.update.bind(service);
+    const replacement = { step: "fulfillment", startedAt: new Date().toISOString(), cancelToken: require("node:crypto").randomUUID() };
+    const hook = t.mock.method(service, "update", async (channel, user, change) => {
+      await update(channel, user, () => ({ checkout: replacement }));
+      return update(channel, user, change);
+    }, { times: 1 });
+    if (choice === "location") await vy.location(HERE);
+    else if (choice === "typed store") await vy.say("Quán demo A");
+    else await vy.tap(choice === "store" ? "Quán demo A" : /^Khu A/);
+    assert.equal(hook.mock.callCount(), 1);
+    assert.deepEqual((await vy.state()).checkout, replacement);
+    assert.ok(vy.find("Tiếp tục chốt đơn"));
+    assert.deepEqual(await vy.cart(), ["1 × Pepsi (Lon)"]);
+    assert.deepEqual(await vy.orders(), []);
+    if (choice === "location") assert.equal((await events(vy)).length, 1);
+  });
+}
+
+test("19f an old page button cannot replace the current list; a legacy draft can request a fresh list", async () => {
+  await openStores(...Array.from({ length: 9 }, (_, index) => storeInput(`Quán số ${index + 1}`)));
+  const vy = customer(700000299);
+  await checkout(vy);
+  await vy.say(ACTION.areas);
+  const next = vy.press(vy.find("Sau"));
+  await vy.post([next]);
+  await vy.tap("Trước");
+  const before = (await vy.state()).checkout;
+  await vy.post([next]);
+  assert.deepEqual((await vy.state()).checkout, before);
+  assert.ok(vy.find("Tiếp tục chốt đơn"));
+  const { storePromptKey, ...legacy } = before;
+  assert.ok(storePromptKey);
+  await services.channelStateService.update("telegram", vy.userId, () => ({ checkout: legacy }));
+  await vy.post([vy.press({ entry: vy.last(), button: { callback_data: "store-areas:0" } })]);
+  assert.deepEqual((await vy.state()).checkout, legacy);
+  await vy.tap("Tiếp tục chốt đơn");
+  await vy.say(ACTION.areas);
+  await vy.tap("Sau");
+  await vy.tap("Quán số 9");
+  assert.match(vy.last().text, /Đã chọn Quán số 9/);
+  const chosen = (await vy.state()).checkout;
+  assert.equal(chosen.storePromptKey, undefined);
+  assert.equal(chosen.startedAt, legacy.startedAt);
+  assert.equal(chosen.cancelToken, legacy.cancelToken);
 });
 
 test("20 WhatsApp never gets the store step", async () => {
