@@ -560,6 +560,18 @@ const PLAIN_QUESTION = /\b(?:bao nhieu|bao lau|bao gio|khi nao|luc nao|the nao|c
 const CHANGE_OF_MIND = /\b(?:khong|ko|khoi|thoi) (?:muon )?(?:mua|dat|lay|giao)(?: mon| don)?(?: nua| dau|$)|^(?:thoi )?huy(?: (?:don|di|nha|nhe|giup minh))*$/;
 const ADDRESS_CHOICE = /(?:^|[\s,;|])(?:hay|hoặc|hoac)(?=[\s,;|]|$)/iu;
 
+// Khách báo đã chuyển chỗ nhưng chưa chỉ rõ nơi giao. Dùng chung cho tin riêng và tin gộp.
+function needsNewAddress(line: string): boolean {
+  const text = normalizeVietnamese(line);
+  // So trên chữ gốc để không chặn địa danh “Chợ Mới” hoặc câu “cho mỗi người …”.
+  return /(?<!\p{L})(?:chỗ|cho)\s+(?:khác|khac|mới|moi)(?!\p{L}|\s+nguoi\b)/iu.test(line)
+    || /\b(?:noi|dia diem|noi nhan|noi giao) (?:khac|moi)\b|\bdia chi khac\b/.test(text)
+    || /\b(?:khong|ko) (?:con )?o (?:(?:dia chi|cho|noi) )?(?:do|day|cu)\b/.test(text)
+    || /\b(?:chuyen (?:cho|nha|noi o)|doi cho)(?: roi| giup| nha| nhe|$)/.test(text)
+    || /\b(?:doi|chuyen|sua) (?:cho|noi|dia diem) (?:nhan|giao)\b/.test(text)
+    || /\b(?:qua|sang|toi|den|ve) nha ban (?:minh|toi|em)\b/.test(text);
+}
+
 // Câu đủ dài hoặc có số đầu dòng vẫn có thể là câu hỏi, kể cả sau nhãn “Địa chỉ:”.
 function addressQuestion(value: string): boolean {
   const text = normalizeVietnamese(value);
@@ -686,6 +698,7 @@ async function contactBatch(ctx: FlowContext, draft: CheckoutDraft, lines: strin
     const hasAddressLabel = ADDRESS_LABEL.test(line);
     const hasNameLabel = NAME_LABEL.test(line);
     const supplied = line.replace(hasAddressLabel ? ADDRESS_LABEL : NAME_LABEL, "").trim();
+    if (needsNewAddress(supplied)) return clarify();
     const value = hasNameLabel ? supplied : supplied.replace(DELIVERY_TO, "");
     if (!value || contactCommand(value) || (await classifyCartLine(ctx, value, draft.step, hasAddressLabel)) !== "contact") return clarify();
     const folded = normalizeVietnamese(value);
@@ -755,6 +768,23 @@ async function reviewContactEdit(ctx: FlowContext, draft: CheckoutDraft, input: 
 
   const line = input.normalize("NFC").trim();
   const text = normalizeVietnamese(line);
+  if (needsNewAddress(line)) {
+    if (draft.fulfillment !== "delivery" || !draft.address)
+      return askField("Đơn nhận tại quán không dùng địa chỉ giao hàng. ");
+    // Giữ nguyên bản nháp và báo giá. Cả hai nút chỉ dùng được trên lần xem lại này.
+    const review = { ...previous, token: randomUUID() };
+    return {
+      patch: { checkout: { ...draft, review } },
+      replies: [ask(
+        "Đơn vẫn đang ghi địa chỉ " + draft.address +
+        "\nBạn muốn nhận ở đâu? Bấm “Đổi địa chỉ” rồi gửi địa chỉ mới nhé.",
+        [
+          { id: BUTTON.reviewEdit(review.token, "address"), title: "Đổi địa chỉ" },
+          { id: BUTTON.reviewEdit(review.token, "back"), title: "Xem lại đơn" },
+        ],
+      )],
+    };
+  }
   const request = line.replace(/^(?:(?:mình muốn|minh muon|tôi muốn|toi muon|em muốn|em muon|cho mình|cho minh)\s+)?(?:đổi|doi|sửa|sua|cập nhật|cap nhat|thay đổi|thay doi)\s+/iu, "");
   if (/^(?:sua|doi|cap nhat|thay doi) thong tin(?: |$)/.test(text)) return askField("");
   const label = REVIEW_FIELDS.find(([, pattern]) => pattern.test(request));
@@ -871,6 +901,8 @@ export async function checkoutText(ctx: FlowContext, value: string): Promise<Flo
   if (ctx.commerce.runningPromotions && asksAboutPromotions(value))
     return advance(ctx, draft, promotionListText(await ctx.commerce.runningPromotions(), "checkout"));
   if (draft.step === "name" || draft.step === "phone" || draft.step === "address") {
+    if (needsNewAddress(value))
+      return clarify(draft.step === "address" ? "địa chỉ giao hàng" : undefined);
     if (draft.step === "address" && DELIVERY_TO.test(value)) return contactBatch(ctx, draft, [value]);
     if (checkoutCommand(value) || (draft.step === "address" && addressQuestion(value))) {
       const missing = { name: "tên người nhận", phone: "số điện thoại", address: "địa chỉ giao hàng" };
