@@ -622,6 +622,157 @@ test("vi: WhatsApp does not mistake quantities or a mixed request for a street",
   assert.deepEqual(await orders(), []);
 });
 
+for (const [index, line] of [
+  "2 người ăn gì?", "Kiểm tra đơn hàng", "Địa chỉ: Có combo nào ngon không?",
+].entries()) {
+  test("address intent: WhatsApp stays at the address prompt for a question " + index, async () => {
+    const { send, state, orders } = await contactBatch(60 + index);
+    await send("Minh Anh, 0900000352");
+    const before = await state();
+    assert.equal(before.checkout.step, "address");
+    const reply = await send(line);
+    assert.equal(button(reply, "order:"), undefined);
+    assert.match(textOf(reply), /địa chỉ giao hàng/i);
+    assert.deepEqual((await state()).checkout, before.checkout);
+    assert.deepEqual((await state()).agentUsage, before.agentUsage);
+    assert.ok(button(await send("12 Phan Đình Phùng, Phường 4"), "order:"));
+    assert.deepEqual(await orders(), []);
+  });
+}
+
+for (const [index, [line, address]] of [
+  ["Giao tới 32 Đường Thử Nghiệm", "32 Đường Thử Nghiệm"],
+  ["Đối diện chợ Tân Phong", "Đối diện chợ Tân Phong"],
+  ["12/3 Đường Thử Nghiệm", "12/3 Đường Thử Nghiệm"],
+  ["Số 24B/2/6A lê lợi, phường 4", "Số 24B/2/6A lê lợi, phường 4"],
+  ["Giao cho mình ở 32 Đường Thử Nghiệm", "32 Đường Thử Nghiệm"],
+  ["ship giup em den 12/3 le loi", "12/3 le loi"],
+  ["Đổi sang 32 Đường Thử Nghiệm", "32 Đường Thử Nghiệm"],
+  ["Mình muốn đổi sang 12/3 đường thử nghiệm", "12/3 đường thử nghiệm"],
+].entries()) {
+  test("address intent: WhatsApp confirms only the revised destination " + index, async () => {
+    const { id, send, press, state, orders } = await contactBatch(70 + index);
+    const old = button(await send("Minh Anh, 0900000352, 12 Đường Thử Nghiệm"), "order:");
+    const before = await state();
+    const reply = await send(line);
+    const after = await state();
+    assert.deepEqual(after.agentUsage, before.agentUsage);
+    const session = await services.sessionService.getActiveSession(userOf(id));
+    assert.ok(!JSON.stringify(await services.sessionService.getConversationContext(session.id)).includes(address));
+    assert.equal(after.checkout.address, address);
+    for (const key of ["customerName", "phone", "startedAt", "cancelToken"])
+      assert.equal(after.checkout[key], before.checkout[key]);
+    assert.equal(after.checkout.review.expectedTotal, before.checkout.review.expectedTotal);
+    assert.ok(textOf(reply).includes("Giao tới: " + address));
+    const current = button(reply, "order:");
+    assert.ok(current);
+    assert.notEqual(current.id, old.id);
+    assert.match(textOf(await press(old)), /bản xem lại cũ/i);
+    assert.deepEqual(await orders(), []);
+    await press(current);
+    await press(current);
+    const placed = await orders();
+    assert.equal(placed.length, 1);
+    assert.equal(placed[0].shippingAddress.address, address);
+  });
+}
+
+test("address intent: WhatsApp asks for a single destination and retires the old order button", async () => {
+  const { id, send, press, state, orders } = await contactBatch(67);
+  await send("Minh Anh, 0900000352");
+  const before = await state();
+  for (const line of [
+    "12/3 Đường Thử Nghiệm hay 26 Đường Khác", "Giao cho em ở chỗ cũ",
+    "Địa chỉ: 12/3 Lê Lợi hoặc 15 Lê Lợi", "12/3 giao lúc 10 giờ",
+  ]) {
+    assert.equal(button(await send(line), "order:"), undefined);
+    assert.deepEqual((await state()).checkout, before.checkout);
+  }
+  const review = await send("Giao giúp mình tới 12/3 Đường Thử Nghiệm");
+  const old = button(review, "order:");
+  assert.ok(old);
+  const original = (await state()).checkout;
+  assert.equal(original.address, "12/3 Đường Thử Nghiệm");
+  const session = await services.sessionService.getActiveSession(userOf(id));
+  const history = () => services.sessionService.getConversationContext(session.id);
+  const initialHistory = await history();
+  for (const line of [
+    "Giao tới 32 Đường Thử Nghiệm hay 12 Đường Khác", "Đổi sang 12/3 Đường Khác hay 14/5 Lê Lợi",
+    "Thêm 1 Pepsi, giao cho mình ở 32 Đường Thử Nghiệm", "Thêm 1 Pepsi giao giúp em tới 12/3 Lê Lợi",
+    "32 nguyễn ái quốc", "Đừng giao cho mình ở 12/3 Đường Khác", "Giao cho em ở 12/3 Đường Khác?",
+    "Đừng đổi sang 12/3 Đường Khác", "12/3 giao lúc 10 giờ", "Thêm 1 Pepsi, 12/3 Đường Khác",
+  ]) {
+    const token = (await state()).checkout.review.token;
+    const reply = await send(line);
+    if (line.includes(" hay ")) assert.match(textOf(reply), /một địa chỉ nhận hàng/);
+    assert.equal(button(reply, "order:"), undefined);
+    assert.equal(button(reply, "confirm:"), undefined);
+    const current = await state();
+    assert.equal(current.checkout.address, original.address);
+    assert.notEqual(current.checkout.review.token, token);
+    assert.deepEqual(current.agentUsage, before.agentUsage);
+    assert.deepEqual(await history(), initialHistory);
+  }
+  await press(old);
+  assert.deepEqual(await orders(), []);
+  assert.equal((await cartOf(id))[0].quantity, 1);
+});
+
+test("address intent: WhatsApp still routes a drink substitution to the agent", async () => {
+  const { send, state, orders } = await contactBatch(68);
+  await send("Minh Anh, 0900000352, 12/3 Đường Thử Nghiệm");
+  const before = await state();
+  assert.equal(before.checkout.step, "review");
+  const reply = await send("Đổi Pepsi sang 7Up");
+  const after = await state();
+  assert.notDeepEqual(after.agentUsage, before.agentUsage);
+  assert.deepEqual(after.checkout, before.checkout);
+  assert.equal(button(reply, "order:"), undefined);
+  assert.deepEqual(await orders(), []);
+});
+
+test("address intent: WhatsApp rejects questions in a batch and keeps mixed directions private", async () => {
+  const { send, state, press, orders } = await contactBatch(65);
+  const before = await state();
+  for (const line of ["2 nguoi an gi", "Địa chỉ: Kiểm tra đơn hàng", "Địa chỉ: Có combo nào ngon không?"]) {
+    const reply = await send("Minh Anh, 0900000352, " + line);
+    assert.equal(button(reply, "order:"), undefined);
+    assert.deepEqual((await state()).checkout, before.checkout);
+  }
+  const old = button(await send("Minh Anh, 0900000352, Địa chỉ: Giao tới 12 Đường Thử Nghiệm"), "order:");
+  assert.equal((await state()).checkout.address, "12 Đường Thử Nghiệm");
+  for (const line of [
+    "Giao tới 32 Đường Thử Nghiệm, thêm 1 Pepsi", "Thêm 1 Pepsi giao tới 32 Đường Thử Nghiệm",
+    "Đối diện chợ Tân Phong?", "Đổi địa chỉ thành 2 người ăn gì", "Địa chỉ: Kiểm tra đơn hàng",
+    "Giao tới chỗ như hôm trước", "Giao hàng đến mấy giờ", "Giao tới 32 Đường Thử Nghiệm hoặc 12 Đường Khác",
+  ]) {
+    const previous = (await state()).checkout;
+    const reply = await send(line);
+    assert.equal(button(reply, "order:"), undefined);
+    assert.equal(button(reply, "confirm:"), undefined);
+    const after = await state();
+    assert.deepEqual(after.agentUsage, before.agentUsage);
+    assert.equal(after.checkout.address, previous.address);
+    assert.notEqual(after.checkout.review.token, previous.review.token);
+  }
+  await press(old);
+  assert.deepEqual(await orders(), []);
+});
+
+test("address intent: WhatsApp does not switch pickup to delivery on a typed destination", async () => {
+  const { send, state, press, orders } = await contactBatch(66, BUTTON.pickup);
+  const old = button(await send("Minh Anh, 0900000352"), "order:");
+  const before = await state();
+  const reply = await send("Giao hàng đến 32 Đường Thử Nghiệm");
+  assert.match(textOf(reply), /nhận tại quán/i);
+  await press(old);
+  const after = await state();
+  assert.equal(after.checkout.fulfillment, "pickup");
+  assert.equal(after.checkout.address, undefined);
+  assert.deepEqual(after.agentUsage, before.agentUsage);
+  assert.deepEqual(await orders(), []);
+});
+
 test("review text: WhatsApp updates only the requested contact, then requires a new confirmation", async () => {
   const { id, send, press, state, orders } = await contactBatch(40);
   let review = await send("An An, 0900000345, 12 Đường Thử Nghiệm");
