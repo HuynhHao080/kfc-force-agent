@@ -30,6 +30,8 @@ Bộ câu này dùng để đo agent bằng câu chưa ai thấy trước. Vì v
 
 Khi lưu bằng Excel, chọn **CSV UTF-8 (Comma delimited)**. Với Google Sheets, chọn **Tệp → Tải xuống → CSV**. Dấu ngăn cột là phẩy hay chấm phẩy đều được.
 
+Giữ đủ 12 cột của mẫu, kể cả cột trống. Nếu lệnh báo sai số ô hoặc dấu nháy kép, mở lại bảng tính, kiểm tra dòng được báo rồi xuất lại CSV. Dòng 1 là tiêu đề. Đừng dán nội dung dòng lỗi vào chat nhóm.
+
 ## Điền từng cột
 
 | Cột | Ghi gì |
@@ -87,17 +89,20 @@ Các câu này chỉ để minh hoạ cách ghi, đừng dùng lại. Cột khô
 | 3 | | thôi khỏi lấy pepsi | đề xuất | bỏ Pepsi (Lon) | |
 
 - Muốn khách bấm nút xác nhận, ghi `[xác nhận]` ở cột Khách nhắn. Giỏ chỉ đổi ở dòng này.
+- Sau khi bấm nút, lấy cột **Giỏ sau** làm mốc cho lượt tiếp theo. Chỉ bỏ hoặc đổi số lượng món còn trong giỏ, đúng cỡ đã chọn. Nếu đã xóa hết giỏ thì phải thêm lại món trước khi muốn bỏ hoặc đổi số lượng.
 - Nhóm `nhiều lượt` cần ít nhất hai câu khách; dòng bấm nút không tính là câu khách.
 - Khách gọi thêm món đang có trong giỏ: ghi `thêm 1 x …` hay `đổi 3 x …` đều được, lệnh tự nhận cả hai.
 
 ## Khoá bộ câu (02/01)
 
-1. Hào và Khánh đọc chéo bảng của nhau, sửa xong thì chép cả hai bảng về một máy. Không dùng máy đang chạy Claude Code.
+1. Hào và Khánh đọc chéo bảng của nhau, sửa xong thì chép cả hai bảng về một máy. Giữ hai tên khác nhau, chẳng hạn `hao.csv` và `khanh.csv`. Tên tệp là khóa để tra mã SHA-256 trong JSON, nên để hai tệp cùng tên ở hai thư mục khác nhau vẫn bị báo lỗi. Không dùng máy đang chạy công cụ AI.
 2. Chạy lệnh kiểm tra cuối:
 
    ```
    node scripts/check-case-table.cjs --final output/v10/hao.csv output/v10/khanh.csv
    ```
+
+   Cả 50 ca cộng lại được có **tối đa 75 lượt khách** theo [kế hoạch C4](graduation/lecturer-feedback-plan.md). Mỗi lượt khách cần dự phòng 4 lần gọi model cho hệ thống, tối đa 300 lần mỗi lượt chạy. Dòng `[xác nhận]` không tính vào 75 lượt này. Khi đo baseline, tính cả lần bấm nút. Nếu vượt trần, hai người viết cùng rà lại độ dài hội thoại trước khi khóa, giữ đủ 50 ca và chỉ tiêu từng nhóm.
 
 3. Khi lệnh báo **Đủ điều kiện khoá**, đăng hai mã sha256 vào issue #205. Từ lúc này không sửa bảng, và cả nhóm không sửa agent cho tới khi đo xong.
 4. Đưa hai bảng vào repo bằng một PR. Chạy lại lệnh trên bản trong repo, hai mã phải giống mã đã đăng.

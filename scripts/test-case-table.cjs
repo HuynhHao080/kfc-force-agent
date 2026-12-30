@@ -214,19 +214,30 @@ test("21 once the v10 dataset is in the repo, its own sentences are not 'old'", 
     ["câu cũ", "câu khác"]);
 });
 
+function completeRows() {
+  let id = 277;
+  return Object.entries(QUOTA).flatMap(([group, count]) => Array.from({ length: count }, () => {
+    const first = { ...good, id: `HO-${id}`, group, user: `câu bí mật số ${id++}` };
+    return group === "nhiều lượt" ? [first, { id: first.id, turn: "2", user: "thêm 1 pepsi lon", expect: "đề xuất", items: "thêm 1 x Pepsi (Lon)" }] : [first];
+  }).flat());
+}
+
 test("22 --json writes a complete set once, and nothing when the set is not ready", () => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "kfc-table-json-"));
   try {
-    let id = 277;
-    const rows = Object.entries(QUOTA).flatMap(([group, count]) => Array.from({ length: count }, () => {
-      const first = { ...good, id: `HO-${id}`, group, user: `câu bí mật số ${id++}` };
-      return group === "nhiều lượt" ? [first, { id: first.id, turn: "2", user: "thêm 1 pepsi lon", expect: "đề xuất", items: "thêm 1 x Pepsi (Lon)" }] : [first];
-    }).flat());
+    const rows = completeRows();
     const csv = path.join(folder, "bang.csv"), out = path.join(folder, "v10.json");
     const cli = (...args) => spawnSync(process.execPath, [path.join(__dirname, "check-case-table.cjs"), ...args], { encoding: "utf8" });
 
     fs.writeFileSync(csv, table(rows.slice(1)));
     assert.equal(cli("--final", "--json", out, csv).status, 1);
+    assert.equal(fs.existsSync(out), false);
+
+    const malformed = table(rows).toString().trimEnd() + ';"BIMAT"';
+    fs.writeFileSync(csv, malformed);
+    const rejected = cli("--final", "--json", out, csv);
+    assert.equal(rejected.status, 1);
+    assert.doesNotMatch(rejected.stdout + rejected.stderr, /BIMAT|sha256|Đủ điều kiện|bí mật/i);
     assert.equal(fs.existsSync(out), false);
 
     fs.writeFileSync(csv, table(rows));
@@ -245,4 +256,65 @@ test("22 --json writes a complete set once, and nothing when the set is not read
     assert.match(again.stderr, /đã có/);
     assert.equal(fs.readFileSync(out, "utf8"), "đã có");
   } finally { fs.rmSync(folder, { recursive: true, force: true }); }
+});
+
+test("23 CSV errors point to the row without exposing data or silently dropping cells", () => {
+  const csv = table(completeRows()).toString().trimEnd();
+  const brokenRows = [csv + ";BIMAT", csv.slice(0, -1), csv + '"BIMAT', csv + '"BIMAT"junk', csv + 'BIMAT"'];
+  for (const broken of [...brokenRows, csv.replace("Ghi chú", "Ghi chú;Ghi chú")]) {
+    const result = run(Buffer.from(broken), { final: true });
+    assert.match(result.problems.join("\n"), /bang\.csv: dòng (1|57)\b/);
+    assert.doesNotMatch(report(result, { final: true }), /BIMAT|bí mật|burger|pepsi|sha256|Đủ điều kiện/i);
+  }
+  const valid = run([{ ...good, note: 'dòng 1; "ghi chú"\r\ndòng 2' }]);
+  assert.deepEqual(valid.problems, []);
+  assert.equal(valid.files[0].rows[0].note, 'dòng 1; "ghi chú" dòng 2');
+});
+
+test("24 two tables must not share a JSON hash key, even in different folders", () => {
+  const rows = completeRows();
+  const pair = (name) => checkTables([
+    { label: "a.csv", bytes: table(rows.slice(0, 25)) },
+    { label: name, bytes: table(rows.slice(25)) },
+  ], { items: MENU, oldSentences: [], final: true });
+  const valid = pair("b.csv");
+  assert.deepEqual(valid.problems, []);
+  assert.deepEqual(JSON.parse(datasetFile(valid)).tables, { "a.csv": valid.files[0].sha256, "b.csv": valid.files[1].sha256 });
+  for (const name of ["a.csv", "A.csv"]) {
+    const clash = pair(name);
+    assert.match(clash.problems.join("\n"), /trùng tên/i);
+    assert.doesNotMatch(report(clash, { final: true }), /sha256|Đủ điều kiện/);
+    assert.throws(() => datasetFile(clash), /không thể xuất JSON/);
+  }
+});
+
+test("25 a removed dish or an unchosen size cannot be changed after confirmation", () => {
+  const first = { ...good, cart: "1 x Pepsi (Lon)" };
+  const press = { ...twoTurns[1], cartAfter: "trống" };
+  for (const items of ["xoá hết", "bỏ Pepsi (Lon)"]) {
+    const cleared = [{ ...first, items }, press];
+    for (const next of ["bỏ Pepsi (Lon)", "đổi 2 x Pepsi (Lon)"]) {
+      assert.match(problemsOf([...cleared, { ...twoTurns[2], items: next }]), /lượt 3.*chưa có trong giỏ/);
+    }
+    assert.deepEqual(run([...cleared, { ...twoTurns[2], items: "thêm 1 x Pepsi (Lon)" }]).problems, []);
+  }
+  const chosen = [{ ...good, items: "thêm 1 x Pepsi (Lon) | Pepsi (Vừa)" }, { ...press, cartAfter: "1 x Pepsi (Lon)" }];
+  assert.deepEqual(run([...chosen, twoTurns[2]]).problems, []);
+  assert.match(problemsOf([...chosen, { ...twoTurns[2], items: "bỏ Pepsi (Vừa)" }]), /chưa có trong giỏ/);
+});
+
+test("26 the full run reserves four calls per customer message but none per button", () => {
+  const rows = completeRows();
+  rows.splice(1, 0, { ...twoTurns[1], cartAfter: "2 x Burger Tôm" });
+  const addMessage = () => rows.push({ ...rows.at(-1), turn: String(Number(rows.at(-1).turn) + 1) });
+  while (rows.length < 75 + 1) addMessage(); // 75 messages and one confirmation
+  const allowed = run(rows, { final: true });
+  assert.equal(allowed.customerTurns, 75);
+  assert.deepEqual(allowed.problems, []);
+  assert.match(report(allowed, { final: true }), /Đủ điều kiện/);
+  addMessage();
+  const over = run(rows, { final: true });
+  assert.equal(over.customerTurns, 76);
+  assert.match(over.problems.join("\n"), /304.*300/);
+  assert.doesNotMatch(report(over, { final: true }), /Đủ điều kiện|sha256|bí mật/);
 });

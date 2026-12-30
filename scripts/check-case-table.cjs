@@ -15,6 +15,8 @@ const COLUMNS = { id: "Mã ca", writer: "Người viết", group: "Nhóm", turn:
 /** Cases per group, from part C of docs/graduation/lecturer-feedback-plan.md. */
 const QUOTA = { "rõ ràng": 12, "đời thường": 10, "đổi bỏ": 8, "ngân sách": 7, "mơ hồ": 7, "nhiều lượt": 6 };
 const FIRST_ID = 277, LAST_ID = 326;
+// C4 reserves the worst case for one complete system run (scripts/evaluate-hard-cases.cjs).
+const CALLS_PER_MESSAGE = 4, MAX_RUN_CALLS = 300;
 /** Off the menu in every set since v2, so sold-out dishes stay comparable. */
 const RETIRED = ["Xô Zòn Zã 159K", "Xô Zui Zẻ 139K"];
 const PRESS = "[xác nhận]";
@@ -35,9 +37,11 @@ const split = (cell, separator) => cell.split(separator).map((part) => part.trim
 
 /** Reads CSV cells; the separator (; , or tab) is the one the header line uses. */
 function parseCsv(text) {
-  const header = text.split(/\r?\n/, 1)[0];
+  text = text.replace(/\r\n?/g, "\n");
+  const header = text.split("\n", 1)[0];
   const separator = [";", ",", "\t"].sort((a, b) => header.split(b).length - header.split(a).length)[0];
   const rows = [];
+  const quoteError = () => ({ problem: `dòng ${rows.length + 1}: dấu nháy kép chưa đúng, hãy xuất lại CSV` });
   let row = [], cell = "", quoted = false;
   const endRow = () => { row.push(cell); rows.push(row); row = []; cell = ""; };
   for (let i = 0; i < text.length; i++) {
@@ -45,14 +49,20 @@ function parseCsv(text) {
     if (quoted) {
       if (ch !== '"') cell += ch;
       else if (text[i + 1] === '"') { cell += '"'; i++; }
-      else quoted = false;
-    } else if (ch === '"' && cell === "") quoted = true;
-    else if (ch === separator) { row.push(cell); cell = ""; }
+      else {
+        quoted = false;
+        if (i + 1 < text.length && text[i + 1] !== separator && text[i + 1] !== "\n") return quoteError();
+      }
+    } else if (ch === '"') {
+      if (cell) return quoteError();
+      quoted = true;
+    } else if (ch === separator) { row.push(cell); cell = ""; }
     else if (ch === "\n") endRow();
-    else if (ch !== "\r") cell += ch;
+    else cell += ch;
   }
+  if (quoted) return quoteError();
   if (cell || row.length) endRow();
-  return rows;
+  return { rows };
 }
 
 /** Turns one file into rows of {line, <column key>: trimmed text}. */
@@ -62,10 +72,20 @@ function readTable({ label, bytes }) {
   let text;
   try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
   catch { return { label, sha256, rows: [], problems: ["không đọc được tiếng Việt. Lưu lại bằng kiểu CSV UTF-8 rồi chạy lại"] }; }
-  const [header = [], ...body] = parseCsv(text);
+  const parsed = parseCsv(text);
+  if (parsed.problem) return { label, sha256, rows: [], problems: [parsed.problem] };
+  const [header = [], ...body] = parsed.rows;
   const position = Object.fromEntries(Object.entries(COLUMNS).map(([key, name]) => [key, header.findIndex((h) => fold(h) === fold(name))]));
   const missing = Object.keys(COLUMNS).filter((key) => position[key] < 0);
   if (missing.length) return { label, sha256, rows: [], problems: missing.map((key) => `thiếu cột "${COLUMNS[key]}"`) };
+  if (header.length !== Object.keys(COLUMNS).length)
+    return { label, sha256, rows: [], problems: ["dòng 1: có cột thừa hoặc trùng, hãy dùng đúng mẫu"] };
+  const problems = [];
+  body.forEach((cells, index) => {
+    if (cells.length !== header.length && cells.some((cell) => cell.trim()))
+      problems.push(`dòng ${index + 2}: có ${cells.length} ô, cần ${header.length} ô theo mẫu`);
+  });
+  if (problems.length) return { label, sha256, rows: [], problems };
   const rows = body.map((cells, index) => ({ line: index + 2,
     ...Object.fromEntries(Object.keys(COLUMNS).map((key) => [key, (cells[position[key]] ?? "").normalize("NFC").replace(/\s+/g, " ").trim()])) }))
     .filter((r) => Object.keys(COLUMNS).some((key) => r[key]));
@@ -135,6 +155,9 @@ function sameResult(cart, lines) {
 function checkTables(tables, { items, oldSentences, final = false }) {
   const files = tables.map(readTable);
   const problems = files.flatMap((f) => f.problems.map((p) => `${f.label}: ${p}`));
+  // File names are the keys of dataset.tables. Paths are intentionally not published.
+  if (new Set(files.map((file) => file.label.normalize("NFC").toLowerCase())).size !== files.length)
+    problems.push("Các bảng trùng tên tệp. Đổi tên để giữ riêng mã của từng bảng.");
   const menu = new Map(items.map((i) => [fold(i.name), i]));
   const retired = new Set(RETIRED.map(fold));
   const checkName = (raw, index, report) => {
@@ -173,9 +196,8 @@ function checkTables(tables, { items, oldSentences, final = false }) {
     if (!group) at(0, "group")(`phải là một trong: ${Object.keys(QUOTA).join(", ")}`);
     if (!rows[0].writer) at(0, "writer")("đang trống");
     const setup = rows[0].cart ? parseCart(rows[0].cart, checkName, at(0, "cart")) : [];
-    // cart: what the customer has now (null when it depends on the size chosen); known: every dish it may hold.
+    // A button row records the actual cart, including the chosen size when alternatives were offered.
     let cart = setup, pending = null, outcome = null;
-    const known = new Set(setup.map((l) => l.name));
     const turns = rows.map((row, index) => {
       const problem = (key, message) => at(index, key)(message);
       if (row.turn !== String(index + 1)) problem("turn", `phải là ${index + 1}`);
@@ -191,7 +213,6 @@ function checkTables(tables, { items, oldSentences, final = false }) {
         if (!after) problem("cartAfter", "đang trống, dòng bấm nút phải ghi giỏ sau khi xác nhận");
         const result = pending && applyLines(cart, pending);
         if (after && result && !sameCart(after, result)) problem("cartAfter", "không khớp với giỏ trước đó và món đúng");
-        for (const line of pending ?? []) for (const name of line.anyOf ?? []) known.add(name);
         cart = after; pending = null;
         return { confirm: true, expect: { kind: "confirm", cart: after?.length ? after : "empty" } };
       }
@@ -206,7 +227,7 @@ function checkTables(tables, { items, oldSentences, final = false }) {
       if (label && proposes && !row.items) problem("items", "đang trống, đề xuất thì phải ghi món");
       if (label && !proposes && row.items) problem("items", `phải để trống khi mong đợi "${label}"`);
       lines.forEach((line, i) => {
-        if (["remove", "update"].includes(line.action) && problems.length === count && !line.anyOf.some((name) => known.has(name)))
+        if (["remove", "update"].includes(line.action) && problems.length === count && !cart?.some((item) => line.anyOf.includes(item.name)))
           problem("items", `món thứ ${i + 1} chưa có trong giỏ`);
       });
       if (proposes && lines.length) {
@@ -242,6 +263,9 @@ function checkTables(tables, { items, oldSentences, final = false }) {
   // Last gate, the validator of the paid run. Its messages may name a dish, so only the place is kept.
   for (const problem of validateHardDataset(dataset, items)) problems.push(`${/^HO-\d+(?:#\d+)?/.exec(problem)?.[0] ?? "Bảng"}: không qua bộ kiểm của lượt đo, báo VINO`);
   if (final) {
+    const reserved = customerTurns * CALLS_PER_MESSAGE;
+    if (reserved > MAX_RUN_CALLS)
+      problems.push(`Bộ câu: ${customerTurns} lượt khách cần dự phòng ${reserved} lần gọi, vượt trần ${MAX_RUN_CALLS}. Giảm còn tối đa ${MAX_RUN_CALLS / CALLS_PER_MESSAGE} lượt khách.`);
     if (unwritten) problems.push(`Bộ câu: còn ${unwritten} ca chưa viết`);
     for (const [group, need] of Object.entries(QUOTA)) if ((written[group] ?? 0) !== need)
       problems.push(`Bộ câu: nhóm "${group}" cần ${need} ca, đang có ${written[group] ?? 0}`);
@@ -266,6 +290,7 @@ function report(result, { final = false } = {}) {
 
 /** The dataset as a file for the evaluation runners. It names the tables it came from by the hash posted at locking. */
 function datasetFile(result) {
+  if (result.problems.length) throw new Error("Bảng còn lỗi, không thể xuất JSON.");
   return JSON.stringify({ ...result.dataset, tables: Object.fromEntries(result.files.map((f) => [f.label, f.sha256])) }, null, 2) + "\n";
 }
 
