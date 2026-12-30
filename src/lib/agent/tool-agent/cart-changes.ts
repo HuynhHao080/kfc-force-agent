@@ -13,6 +13,13 @@ function lineNamed<T extends CartLineRef>(id: string | undefined, cart: T[]): T 
   return cart.find((line) => line.id === id) ?? (byItem.length === 1 ? byItem[0] : undefined);
 }
 
+/** The menu item a change takes more of (R-SOLDOUT-01): what an addition adds, or the item of a line whose quantity goes up. */
+export function itemTakenMore(change: CartChange, cart: CartLineRef[]): string | undefined {
+  if (change.action === "add") return change.item_id;
+  const line = change.action === "set_quantity" ? lineNamed(change.item_id, cart) : undefined;
+  return line && (change.quantity ?? 0) > line.quantity ? line.menuItemId : undefined;
+}
+
 /**
  * Additions of one item become a single addition (HO-269: 3 lines of 100 passed the limit line by line), unless an
  * operation between them empties or resets that line.

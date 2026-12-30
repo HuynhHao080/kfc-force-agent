@@ -127,6 +127,29 @@ const PRICE_MOVES = /\bgia(?: (?!minh\b|ban\b)\S+){0,3} (?:da|vua) (?:doi|tang|g
 /** A sold-out statement right after a product name ("Pepsi (Lon) tạm hết rồi"); "… hết 40.000 ₫" is a cost, not this. */
 const SOLD_OUT_AFTER_NAME = /^\s*(?:(?:hien|hien tai|da|dang|vua|bi|cung|thi|nay)\s+)*(?:tam het|het hang|het roi|ngung ban|ngung kinh doanh|khong con ban|khong ban|khong con|het(?=\s*$|\s+(?:ban|minh|nen|nhe)\b))\b/;
 const SOLD_OUT_BEFORE_NAME = /^(?:(?:hien|hien tai|quan|ben minh|da|dang|vua) )*(?:tam het|het hang|ngung ban|khong con ban|khong ban)(?: mon)?$/;
+/** "trong thực đơn", "trong menu của quán" (folded). */
+const ON_MENU = "(?:trong|tren|o) (?:thuc don|menu)(?: (?:cua )?(?:quan|kfc|cua hang|(?:ben )?minh))?";
+/** Who sells: the shop, its menu, or "mình" speaking for it. "của mình" belongs to something else, such as a cart. */
+const SELLER = "(?:(?:quan|shop|cua hang|nha hang)(?: minh)?|ben minh|kfc|(?<!cua )minh|(?:thuc don|menu)(?: (?:cua )?(?:quan|kfc|cua hang|(?:ben )?minh))?)";
+const AT_PRESENT = "(?:(?:hien(?: (?:tai|nay))?|hom nay|bay gio|da|dang|vua|cung|thi) )*";
+const LACKS = "(?:(?:khong|chua) (?:co(?: (?:ban|san))?|con(?: ban)?|ban|kinh doanh|phuc vu)|(?:tam )?het(?: hang)?|ngung ban)";
+/** What may follow without changing which item is meant; "phô mai", "size lớn", "kèm khoai", "trong giỏ" do change it. */
+const CLAUSE_END = "(?: (?:roi|mat|nhe|nha|a|ban|oi|dau|nua|hom nay|hien tai|hien nay|luc nay|bay gio|" + ON_MENU + "))*"
+  + "(?: (?:nhung|nen|ma|vi) .*| (?:va|hay|hoac)(?: (?!(?:cung|chung|kem|combo|trong|rieng|khuyen|giam|uu)\\b)\\S+){1,5})?$";
+/** Folded text before and after an item name that together say the shop does not sell it. */
+const SAYS_NOT_SOLD: [before: RegExp, after: RegExp][] = [
+  // "quán không có X", "bên mình hết X rồi"
+  [new RegExp(`(?:^| )${SELLER} ${AT_PRESENT}${LACKS}(?: mon)?$`), new RegExp(`^${CLAUSE_END}`)],
+  // "mình không tìm thấy X trong thực đơn"
+  [/(?:^| )(?:khong|chua) (?:co|thay|tim (?:thay|duoc|ra))(?: mon)?$/, new RegExp(`^ ${ON_MENU}${CLAUSE_END}`)],
+  // "mình tìm X trong thực đơn nhưng không có"
+  [/(?:^| )(?:tim(?: kiem)?|tra|kiem tra)(?: mon)?$/, new RegExp(`^(?: ${ON_MENU})? (?:nhung|ma) (?:khong|chua) (?:co|thay|tim thay)${CLAUSE_END}`)],
+  // "X không có trong thực đơn", "X thì quán không bán", "X hiện không có"
+  [/^/, new RegExp(`^ ${AT_PRESENT}(?:(?:${SELLER} ${AT_PRESENT})?(?:khong|chua) (?:co|thay|tim thay|nam|con) ${ON_MENU}`
+    + `|${SELLER} ${AT_PRESENT}${LACKS}|khong co san|hien(?: (?:tai|nay))? khong co)${CLAUSE_END}`)],
+];
+/** The clause is about a cart, an order or a combo, or only supposes something ("nếu quán hết …"). */
+const NOT_THE_SHOP = / (?:combo|set|xo|phan|de xuat|danh sach|(?<!(?:bay|hien) )gio|(?<!thuc )don|neu|khi|lo) /;
 // Split prose without breaking prices such as "23.000 ₫".
 const SENTENCE_BOUNDARY = /[!?;\n]+|(?<!\d)\.|\.(?!\d)/;
 /** A sentence that states a cart change (folded text): items named in it must be in the proposal (R-REPLY-04). */
@@ -292,6 +315,33 @@ function findHits(original: string, names: NamedItem[]): { item: NamedItem; at: 
   return hits.sort((a, b) => a.at - b.at);
 }
 
+/** Names people use for every size: "Pepsi" for "Pepsi (Lon)", "Pepsi (Đại)"; on sale while one of them is. */
+function sizeFamilies(catalog: CatalogFact[]): NamedItem[] {
+  const families = new Map<string, NamedItem>();
+  for (const item of catalog) {
+    const name = item.name.replace(/\s*\([^)]*\)/g, "").trim(), key = normalizeVietnamese(name);
+    if (name === item.name) continue;
+    families.set(key, { ...item, name, key, available: item.available || !!families.get(key)?.available });
+  }
+  return [...families.values()];
+}
+
+/**
+ * Items on sale that a sentence says the shop does not have (#268: "Quán không có Burger Tôm." passed after a turn that
+ * read only the cart). Clauses are read one by one, so "giỏ đang trống, không có Burger Tôm để bỏ ra" is about the cart.
+ */
+function wronglyMissing(sentence: string, sold: NamedItem[]): string[] {
+  return sentence.split(/,(?!\d)/).flatMap((clause) => {
+    const folded = ` ${normalizeVietnamese(separateNumbers(clause))} `;
+    return findHits(folded, sold).filter(({ item, at, end }) => {
+      const before = folded.slice(0, at).split(/ (?:nhung|con|ma)(?= )/).at(-1) ?? "", after = folded.slice(end).trimEnd();
+      // "dưới 30.000 ₫ thì quán không có …" is about the budget.
+      return item.available && !NOT_THE_SHOP.test(`${before} `) && !amounts(before).length
+        && SAYS_NOT_SOLD.some(([lead, rest]) => lead.test(before) && rest.test(after));
+    }).map(({ item }) => item.name);
+  });
+}
+
 function quantityJustBefore(prefix: string): number | undefined {
   const count = COUNT_BEFORE_NAME.exec(prefix)?.[1];
   if (!count) return undefined;
@@ -439,6 +489,9 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
     .map((item) => ({ ...item, key: normalizeVietnamese(item.name) }))
     .filter((item) => item.key.length >= 5)
     .sort((a, b) => b.key.length - a.key.length);
+  const sold = [...names, ...sizeFamilies(evidence.catalog)].sort((a, b) => b.key.length - a.key.length);
+  const onSaleNotOut = (name: string) => fail("R-REPLY-01",
+    `"${name}" đang bán, có trong thực đơn và không hết hàng. Nếu đề xuất bị chặn, kiểm tra lại item_id lấy từ search_menu.`);
   const referencedIds: string[] = [];
   // Demo scenario 1 (18/12): "Mình đề xuất thêm 1 × Khoai Tây Chiên (Lớn)… Gà và nước bạn chọn loại nào? - 1 Miếng Gà Rán…"
   // was blocked as naming items outside the proposal, although the prompt asks for exactly that. Items offered in the
@@ -462,6 +515,7 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
     if (at >= 0) cursor = at + sentence.length;
     const offered = at >= choiceFrom && !CHANGE_CLAIM.test(original);
     const hits = findHits(original, names);
+    wronglyMissing(sentence, sold).forEach(onSaleNotOut);
     const changes = [CHANGE_CLAIM, BOT_ACTS, PRESS_BUTTON].some((pattern) => pattern.test(original));
     if (sentence.trim() && !BULLET.test(sentence)) suggestionList = !changes && SUGGESTS_EXTRA.test(original) && sentence.trimEnd().endsWith(":");
     const suggested = !changes && (BULLET.test(sentence) ? suggestionList : SUGGESTS_EXTRA.test(original));
@@ -484,8 +538,7 @@ export function checkReply(reply: string, evidence: Evidence): GuardResult {
       const before = original.slice(0, hit.at).trim();
       const after = original.slice(hit.end, hits[index + 1]?.at ?? Infinity);
       const unavailable = SOLD_OUT_AFTER_NAME.test(after) || (index === 0 && SOLD_OUT_BEFORE_NAME.test(before));
-      if (hit.item.available && unavailable)
-        fail("R-REPLY-01", `"${hit.item.name}" đang bán, không hết hàng. Nếu đề xuất bị chặn, kiểm tra lại item_id lấy từ search_menu.`);
+      if (hit.item.available && unavailable) onSaleNotOut(hit.item.name);
       // Removing an unavailable item from a cart is allowed and needs no availability claim.
       const removal = /\b(?:xoa|bo|bot)(?: \d+)?$/.test(before) && /\b(?:khoi|trong) gio\b/.test(after);
       if (!hit.item.available && !unavailable && !removal)
