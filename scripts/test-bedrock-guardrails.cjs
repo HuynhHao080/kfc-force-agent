@@ -413,6 +413,9 @@ check("Quota failure codes reach the provider without a transport call or budget
       const response = await provider.generateResponse("synthetic", "synthetic");
       assert.equal(response.success, false);
       assert.equal(response.error.code, code);
+      const step = await service.invokeWithTools("synthetic", [{ role: "user", content: "synthetic" }], []);
+      assert.equal(step.success, false);
+      assert.equal(step.error.code, code, "the tool loop reports the same reason (#265)");
       assert.equal(fs.readFileSync(file, "utf8"), saved);
     }
     assert.equal(calls, 0);

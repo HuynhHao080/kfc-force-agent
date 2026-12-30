@@ -16,7 +16,7 @@ Kênh chat thứ hai, thêm ngày 21/12/2026. Từ ngày 23/12 bot chạy trên 
 | Nhân viên tiếp quản (tab "Hội thoại" có cả khách Telegram, ghi kênh và chat id đã che) | Service đã test offline; route admin và giao diện **chưa có test tự động**; đã thử tay với bot thật |
 | Poller local (`npm run telegram:poll`), task VS Code "Telegram demo" | Đã code, đã test offline phần chuyển tin theo thứ tự và log lỗi; đã chạy với Bot API giả và bot thật |
 | Chạy trên AWS bằng webhook (cấu hình từ Secrets Manager, đăng ký webhook sau mỗi lần phát hành) | Đã code, đã test offline với Bot API giả ([thiết kế](superpowers/specs/2026-12-23-telegram-aws-design.md)). **Đã phát hành ngày 23/12**, bản hiện tại ngày 25/12 ([hồ sơ AWS](graduation/aws-readiness.md#bot-telegram-trên-aws)) |
-| AI lỗi hoặc hết lượt trong ngày: câu báo lỗi kèm nút *Xem thực đơn*, *Giỏ hàng* | Đã code, đã test offline |
+| AI lỗi hoặc hết lượt trong ngày: câu báo lỗi kèm nút *Xem thực đơn*, *Giỏ hàng*; hai tin lỗi liên tiếp thì mời gặp nhân viên | Đã code, đã test offline qua đúng lớp Bedrock khi hạn mức ngày đã hết (`npm run test:telegram-ordering`, test 19b). **Bản AWS ngày 30/12 chưa có phần sửa [#265](https://github.com/HuynhHao080/kfc-force-agent/issues/265)**: ở đó khách có giỏ trống chỉ nhận câu báo lỗi, không có nút và không được mời gặp nhân viên |
 | Thử với bot Telegram thật | Đã thử trên máy (AI mock) và trên AWS (Haiku thật): [bảng bên dưới](#đã-thử-với-bot-thật) |
 | Cổng Lambda/SQS | **Không làm**: Telegram chạy trong một tiến trình web, trên máy local cũng như trên EC2 |
 

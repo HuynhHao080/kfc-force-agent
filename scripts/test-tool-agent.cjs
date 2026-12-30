@@ -3547,3 +3547,24 @@ test("129 the menu tool returns the options of a product in display order", asyn
     assert.deepEqual(result.data.options.map((option) => option.id), ["option_spicy_level_001", "option_size_002"], operation);
   }
 });
+
+test("130 a failed model call keeps its reason for the web and the chat channels, never the provider's text (#265)", async () => {
+  const failing = (code) => ({ invokeWithTools: async () => ({ success: false, error: { type: "bedrock_error", ...(code ? { code } : {}), message: "SECRET_DETAIL" } }) });
+  const logs = [], quiet = console.error;
+  console.error = (...args) => logs.push(args.join(" "));
+  try {
+    for (const [code, sentence] of [["AI_DAILY_LIMIT", /Hạn mức AI chung hôm nay đã hết/], ["AI_DISABLED", /AI đang được tắt/], [undefined, /hệ thống AI đang gặp sự cố/]]) {
+      const result = await turn(failing(code), user(), "xin chào");
+      assert.equal(result.failureCode, code ?? "AI_UNAVAILABLE");
+      assert.match(result.reply.normalize("NFC"), sentence);
+      assert.deepEqual([result.requiresConfirmation, result.pendingConfirmation, result.actions], [false, null, []]);
+      assert.equal((await services.sessionService.getMessages(result.sessionId)).at(-1).failureCode, code ?? "AI_UNAVAILABLE", "kept in the history too");
+    }
+    // A failure of our own (the disk, a bug) is a failed turn as well; its system code is not a reason to show.
+    const broken = await turn({ invokeWithTools: async () => { throw Object.assign(new Error("SECRET_DETAIL"), { code: "ENOSPC" }); } }, user(), "xin chào");
+    assert.equal(broken.failureCode, "AI_UNAVAILABLE");
+  } finally { console.error = quiet; }
+  assert.doesNotMatch(logs.join("\n"), /SECRET_DETAIL/);
+  const answered = await turn(scripted([text("Bạn muốn ăn gì nè?")]), user(), "tư vấn giúp mình");
+  assert.equal(answered.failureCode, undefined);
+});

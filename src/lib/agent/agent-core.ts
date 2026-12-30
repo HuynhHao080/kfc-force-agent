@@ -284,6 +284,16 @@ function createLLMProvider(bedrockService: BedrockService, localModel: LocalMode
 
 export const services = new ServiceContainer();
 
+/** What the customer reads when the AI gave no answer. The provider's own text is never shown. */
+const FAILURE_REPLIES = {
+  AI_DAILY_LIMIT:
+    "Hạn mức AI chung hôm nay đã hết. Bạn có thể tiếp tục chọn món trên thực đơn và dùng các thẻ món đã có.",
+  AI_DISABLED:
+    "AI đang được tắt theo cấu hình hạn mức. Bạn có thể tiếp tục tìm và chọn món trên thực đơn.",
+  AI_UNAVAILABLE:
+    "Dịch vụ AI đang gặp sự cố. Bạn có thể thử gửi lại hoặc tiếp tục chọn món trên thực đơn.",
+};
+
 function providerFailure(
   error: LLMError,
   sessionId: string,
@@ -291,16 +301,8 @@ function providerFailure(
 ): AgentCoreResult {
   console.error("LLM provider failure:", error.type);
   const failureCode = error.code ?? "AI_UNAVAILABLE";
-  const replies = {
-    AI_DAILY_LIMIT:
-      "Hạn mức AI chung hôm nay đã hết. Bạn có thể tiếp tục chọn món trên thực đơn và dùng các thẻ món đã có.",
-    AI_DISABLED:
-      "AI đang được tắt theo cấu hình hạn mức. Bạn có thể tiếp tục tìm và chọn món trên thực đơn.",
-    AI_UNAVAILABLE:
-      "Dịch vụ AI đang gặp sự cố. Bạn có thể thử gửi lại hoặc tiếp tục chọn món trên thực đơn.",
-  };
   return {
-    reply: replies[failureCode],
+    reply: FAILURE_REPLIES[failureCode],
     failureCode,
     sessionId,
     actions: [],
@@ -1975,12 +1977,13 @@ async function runToolAgent(
       ...(result.channelRequest ? { channelRequest: result.channelRequest } : {}),
     };
   } catch (error) {
-    const trace = (error as { trace?: ToolAgentTrace }).trace;
+    const { trace, failureCode } = error as { trace?: ToolAgentTrace; failureCode?: LLMError["code"] };
     if (trace) observe(trace);
     else monitor.steps.push(serverStep("model_error", false));
     console.error("tool_agent_failure", error instanceof Error ? error.name : "unknown", trace ? JSON.stringify(trace) : "");
     return {
-      reply: "Xin lỗi, hệ thống AI đang gặp sự cố. Vui lòng thử lại sau.",
+      reply: failureCode ? FAILURE_REPLIES[failureCode] : "Xin lỗi, hệ thống AI đang gặp sự cố. Vui lòng thử lại sau.",
+      failureCode: failureCode ?? "AI_UNAVAILABLE",
       sessionId, actions: [], requiresConfirmation: false, execution: [],
     };
   }

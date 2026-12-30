@@ -277,7 +277,14 @@ export class BedrockService {
         },
       };
     } catch (error) {
-      return { success: false, error: { message: error instanceof Error ? error.message : "Bedrock invocation failed", type: "bedrock_error" } };
+      return {
+        success: false,
+        error: {
+          ...(error instanceof BedrockBudgetError ? { code: error.code } : {}),
+          message: error instanceof Error ? error.message : "Bedrock invocation failed",
+          type: "bedrock_error",
+        },
+      };
     }
   }
 }

@@ -560,6 +560,12 @@ test("C-WA-6b: 2 lần liên tiếp không trả lời được → đề nghị
   e.deps.agent.chat = async () => { throw new Error("bedrock down"); };
   await captureLogs(async () => { await e.turn("84900000062", "a"); await e.turn("84900000062", "b"); });
   assert.equal(e.texts().at(-1), notices.HUMAN_OFFER);
+  // So does an answer that only says the AI failed (#265): WhatsApp keeps its own apology, not the web's sentence.
+  const limited = harness();
+  limited.deps.agent.chat = async () => ({ reply: "Hạn mức AI chung hôm nay đã hết.", failureCode: "AI_DAILY_LIMIT" });
+  assert.equal(await limited.turn("84900000063", "a"), "agent_error");
+  await limited.turn("84900000063", "b");
+  assert.deepEqual(limited.texts(), [notices.GREETING_NOTICE, AGENT_ERROR_REPLY.text, AGENT_ERROR_REPLY.text, notices.HUMAN_OFFER]);
 });
 
 test("C-BR-5: preview đề xuất và bản xem lại đơn có cụm \"chưa thanh toán\"", () => {
