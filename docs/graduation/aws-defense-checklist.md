@@ -4,9 +4,14 @@ Bảo vệ 23/01/2027. Phân vai dự kiến cho Hào ở cửa sổ khách và 
 Đây là phiếu nghiệm thu ca HO-222 trên **web dự phòng** trong [issue #125](https://github.com/HuynhHao080/kfc-force-agent/issues/125).
 Buổi bảo vệ dùng Telegram trên AWS làm kênh chính theo [dàn ý bảo vệ](defense-demo.md).
 
-**HO-222 trên web vẫn chờ nghiệm thu.** Theo [hồ sơ lần 9 của Vĩ trong PR #257](https://github.com/HuynhHao080/kfc-force-agent/pull/257),
-lệnh SSM thành công sau 66 giây, 17/17 phép kiểm HTTPS đạt và không có lượt gọi Haiku nào trong đợt phát hành và kiểm tra.
-Trước khi quay, Vĩ cần đối chiếu gói với container `kfc-app` trên host và chốt số lượt Haiku 4.5 cho nhóm.
+**HO-222 trên web vẫn chờ nghiệm thu.** Trước khi quay, Vĩ cần đối chiếu gói với container `kfc-app` trên host,
+mở bảng bếp và chốt số lượt Haiku 4.5 cho nhóm.
+
+- **Phát hành lần 10.** Vĩ ghi trong [PR #261](https://github.com/HuynhHao080/kfc-force-agent/pull/261) rằng lệnh SSM thành công sau 67 giây.
+  Kết quả đạt 17/17 phép kiểm HTTPS. Các phép kiểm này chưa gọi Haiku và chưa thử phần xử lý địa chỉ.
+- **Thử Telegram sau phát hành.** [Ba phép thử của Vĩ](https://github.com/HuynhHao080/kfc-force-agent/blob/f45676f91065d64949acc9e762b9fb3bee0a5b74/docs/graduation/aws-readiness.md?plain=1#L87-L93)
+  lúc 13:46–13:51 ngày 30/12 dùng một lượt Haiku. Bot hỏi lại khi khách hỏi thời gian giao và chặn nút đặt đơn cũ khi khách đổi nơi nhận.
+  Cả hai lần chốt đơn đều được huỷ. Nhóm vẫn cần tạo đơn trên web và đối chiếu mã đơn với bảng bếp.
 
 ## Kiểm tra trước khi quay
 
@@ -66,16 +71,16 @@ API health chưa cho biết model, phiên bản gói hay hạn mức. Vĩ kiểm
 
 Lượt Haiku ngày 22/12 chạy qua API trên bản `a59c17f`. Nhóm vẫn cần thao tác trực tiếp trên `/chat` và đối chiếu đơn ở bảng bếp.
 
-Tệp `aws-readiness.md` tại commit ứng dụng `4c0b1f5` mới ghi đến lần 8. Vĩ bổ sung
-[hồ sơ lần 9](https://github.com/HuynhHao080/kfc-force-agent/blob/393a4c229b5c4ee54500c566c4b09a41203acc42/docs/graduation/aws-readiness.md?plain=1#L31-L55)
-sau khi phát hành ngày **30/12/2026 lúc 10:15 (giờ Việt Nam)**. Lấy commit và S3 VersionId ở hàng 9,
-SHA-256 đầy đủ ở dòng `whatsapp-refresh` và `telegram-refresh`. Gói lần 8 chỉ dùng khi cần quay lại bản trước.
+Tệp `aws-readiness.md` tại commit ứng dụng `9f61103` mới ghi đến lần 9. Dùng
+[hồ sơ lần 10](https://github.com/HuynhHao080/kfc-force-agent/blob/f45676f91065d64949acc9e762b9fb3bee0a5b74/docs/graduation/aws-readiness.md?plain=1#L31-L57)
+cho bản phát hành ngày **30/12/2026 lúc 12:01 (giờ Việt Nam)**. Lấy commit và S3 VersionId ở hàng 10,
+SHA-256 đầy đủ ở dòng `whatsapp-refresh` và `telegram-refresh`. Gói lần 9 chỉ dùng khi cần quay lại bản trước.
 
-| Thông tin theo hồ sơ lần 9 | Giá trị cần đối chiếu |
+| Thông tin theo hồ sơ lần 10 | Giá trị cần đối chiếu |
 | --- | --- |
-| Commit Git | [`4c0b1f5`](https://github.com/HuynhHao080/kfc-force-agent/commit/4c0b1f571398424d766c5742cdb808b4cdf624e5) |
-| SHA-256 gói | `aa18f222a73763bfa7c1f8e029b442f99f22ebd841da8729f6f333828af286f1` |
-| S3 VersionId | `Z4aZZj3gR7Ad9sA4zyrJpMVniSM8Srpn` |
+| Commit Git | [`9f61103`](https://github.com/HuynhHao080/kfc-force-agent/commit/9f61103bc48ece6fb696f8f7f7703927fabf16fd) |
+| SHA-256 gói | `524939f85e0e41a530e24505a0fa29e562a4cb1822da08b35af3f1588a911405` |
+| S3 VersionId | `nfkA5AG63HKFA4Mq3veZYylCQJ8QM_Tv` |
 | Đích | `kfc-graduation-pilot`, tài khoản đuôi `0407`, vùng `ap-southeast-1` |
 
 1. Vĩ kiểm tra hồ sơ của lần phát hành gần nhất. Nếu có bản mới, dùng **commit, SHA-256 đầy đủ và S3 VersionId của cùng lần phát hành**.
@@ -145,13 +150,13 @@ Nếu chưa có kết quả trên host hoặc có mục không khớp, dừng tr
 
 ## Chốt lượt Haiku trước khi gửi tin
 
-Mở lại `/chat` và kiểm tra [dòng hạn mức](https://github.com/HuynhHao080/kfc-force-agent/blob/4c0b1f571398424d766c5742cdb808b4cdf624e5/src/components/storefront/assistant-usage.tsx#L5-L15).
+Mở lại `/chat` và kiểm tra [dòng hạn mức](https://github.com/HuynhHao080/kfc-force-agent/blob/9f61103bc48ece6fb696f8f7f7703927fabf16fd/src/components/storefront/assistant-usage.tsx#L5-L15).
 Khi còn lượt cho web, ghi số hiện trên dòng **AI còn …/40 lượt hôm nay**. Đây là hạn mức chung của web, Telegram và WhatsApp,
-đặt lại lúc 00:00 UTC, tức 07:00 giờ Việt Nam. Khi còn [16 lượt trở xuống](https://github.com/HuynhHao080/kfc-force-agent/blob/4c0b1f571398424d766c5742cdb808b4cdf624e5/src/lib/web-chat-budget.ts#L6-L10),
-[máy chủ chặn tin mới cần AI trên web](https://github.com/HuynhHao080/kfc-force-agent/blob/4c0b1f571398424d766c5742cdb808b4cdf624e5/src/lib/server/web-chat-limit.ts#L15-L20).
+đặt lại lúc 00:00 UTC, tức 07:00 giờ Việt Nam. Khi còn [16 lượt trở xuống](https://github.com/HuynhHao080/kfc-force-agent/blob/9f61103bc48ece6fb696f8f7f7703927fabf16fd/src/lib/web-chat-budget.ts#L6-L10),
+[máy chủ chặn tin mới cần AI trên web](https://github.com/HuynhHao080/kfc-force-agent/blob/9f61103bc48ece6fb696f8f7f7703927fabf16fd/src/lib/server/web-chat-limit.ts#L15-L20).
 Các nút chọn món và xác nhận vẫn dùng được.
 
-Một tin đổi món ở [chế độ tools](https://github.com/HuynhHao080/kfc-force-agent/blob/4c0b1f571398424d766c5742cdb808b4cdf624e5/src/lib/agent/tool-agent/agent.ts#L81) có thể gọi model tối đa bốn lần.
+Một tin đổi món ở [chế độ tools](https://github.com/HuynhHao080/kfc-force-agent/blob/9f61103bc48ece6fb696f8f7f7703927fabf16fd/src/lib/agent/tool-agent/agent.ts#L81) có thể gọi model tối đa bốn lần.
 Để dành đủ 16 lượt cho hai kênh nhắn tin, nhóm nên bắt đầu khi còn ít nhất 20/40 lượt.
 Ví dụ, 18 lượt vẫn trên ngưỡng chặn chung, nhưng sau bốn lần gọi có thể chỉ còn 14.
 
