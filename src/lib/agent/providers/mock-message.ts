@@ -76,34 +76,40 @@ function alignAccented(masked: string, folded: string, stripped: string): string
   }
   return stripped;
 }
+/** After the count: a unit, a polite request, "được không", a particle and end punctuation. Nothing else. */
+const DECREASE_ENDING = /^ ?(phần|phan|cái|cai|lon)?(?: (?:giúp|giup|giùm|gium|hộ) (?:mình|minh|em|tôi|toi|anh|chị|chi))?(?: (?:được|duoc|đc|dc) (?:không|khong|ko))?(?: (?:đi|nha|nhé|nhe|ạ))? ?[.!?]*$/iu;
+/** “bớt 5k”, “bớt 200 nghìn”, “bớt 10%”: a price request, not a number of portions. */
+const MONEY_UNIT = /^ ?(?:%|(?:k|nghìn|nghin|ngàn|ngan|đ|đồng|dong|vnd|vnđ|tr|triệu|trieu)(?![\p{L}\p{N}]))/iu;
+
 /**
  * Keep a relative count separate from the final quantity used by UPDATE_CART.
  * `invalidCount`: the sentence names an item but its count is impossible (-1, 0, 1.5, 101), so no caller may act on it.
+ * The count is judged before the ending, so “bớt 0?” is refused just like “bớt 0”.
  * Any other clarification only means this parser cannot read the sentence.
  */
 export function parseCartDecrease(message: string):
   | { query: string; decreaseBy: number }
   | { clarification: string; invalidCount: boolean }
   | null {
-  const text = message.normalize("NFC").trim();
+  const text = message.normalize("NFC").trim().replace(/[^\S\r\n]+/g, " ");
   if (!/^(?:giảm|giam)\s+.+?\s+(?:bớt|bot)(?:\s|$)/iu.test(text)) return null;
+  const clarification = "Bạn muốn bớt bao nhiêu phần của món nào? Hãy ghi một số nguyên dương, ví dụ “Giảm Pepsi bớt 1”.";
+  const unreadable = { clarification, invalidCount: false };
   // Only the number after “bớt” is a count. Keep SKU text (e.g. “4 Bánh Trứng”)
   // intact so the cart resolver can require an exact match before proposing it.
-  const match = /^(?:giảm|giam)[ \t]+([\p{L}\p{N}()&"!. \t-]+?)[ \t]+(?:bớt|bot)[ \t]+([-+−–]?\d+(?:[.,]\d+)?)(?:[ \t]+(phần|phan|cái|cai|lon))?(?:[ \t]+(?:giúp|giup|giùm|gium|hộ)[ \t]+(?:mình|minh|em|tôi|toi|anh|chị|chi))?(?:[ \t]+(?:nha|nhé|nhe|ạ))?[.!]?$/iu.exec(text);
-  const query = match?.[1].trim() ?? "";
-  const count = match?.[2] ?? "";
+  const match = /^(?:giảm|giam) ([\p{L}\p{N}()&"!. -]+?),?\s+(?:bớt|bot)\s+\(?([-+−–])? ?([.,]?\d(?:[\d.,]*\d)?)\)?(.*)$/isu.exec(text);
+  if (!match) return unreadable;
+  const [, query, sign, count, ending] = match;
   const words = normalizeVietnamese(query).replace(/\bkhong duong\b/g, "");
-  const clarification = "Bạn muốn bớt bao nhiêu phần của món nào? Hãy ghi một số nguyên dương, ví dụ “Giảm Pepsi bớt 1”.";
-  // “bớt 5000” or “bớt 5.000” is an amount of money, not a number of portions.
-  const money = /^\d{4,}$|^\d{1,3}[.,]\d{3}$/.test(count);
-  if (!query || money ||
-      /\b(?:khong|dung|chua|va|roi|hoac|neu|thay|them|xoa|bot|gia|tang|giam|con|xuong|len|tu \d+)\b/.test(words)) {
-    return { clarification, invalidCount: false };
-  }
-  const decreaseBy = /^[1-9]\d{0,2}$/.test(count) ? Number(count) : 0;
+  if (/\b(?:khong|dung|chua|va|roi|hoac|neu|thay|them|xoa|bot|gia|tang|giam|con|xuong|len|tu \d+)\b/.test(words)) return unreadable;
+  // “bớt 5000” and “bớt 5.000” are amounts of money too.
+  if (MONEY_UNIT.test(ending) || (!sign && /^\d{4,}$|^\d{1,3}(?:[.,]\d{3})+$/.test(count))) return unreadable;
+  const decreaseBy = !sign && /^[1-9]\d{0,2}$/.test(count) ? Number(count) : 0;
   if (decreaseBy < 1 || decreaseBy > 100) return { clarification, invalidCount: true };
+  const tail = DECREASE_ENDING.exec(ending);
+  if (!tail) return unreadable;
   // “lon” is also a size on the menu: “Pepsi … 1 lon” must not lower a cup of Pepsi.
-  const can = match?.[3]?.toLowerCase() === "lon" && !/(?:^|[\s(])lon(?:$|[\s)])/iu.test(query);
+  const can = tail[1]?.toLowerCase() === "lon" && !/(?:^|[\s(])lon(?:$|[\s)])/iu.test(query);
   return { query: can ? `${query} lon` : query, decreaseBy };
 }
 

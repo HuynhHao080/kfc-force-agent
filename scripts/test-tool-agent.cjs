@@ -1678,7 +1678,8 @@ test("VI-045 sends a decrease sentence it cannot parse to the model instead of e
   for (const message of [
     "Giảm Pepsi bớt hai", "Giảm Pepsi bớt một lon", "Giảm Pepsi bớt 1 rồi thêm 1 Burger Tôm",
     "Giảm giá cho mình bớt chút được không", "Giảm giá Pepsi bớt 0", "Giảm cay thì có bớt ngon không",
-    "Giảm Pepsi bớt 5k", "Giảm Pepsi bớt 5000", "Giảm Pepsi bớt 5.000",
+    "Giảm Pepsi bớt 5k", "Giảm Pepsi bớt 5000", "Giảm Pepsi bớt 5.000", "Giảm Pepsi bớt 5000?", "Giảm Pepsi bớt 1.500.000",
+    "Giảm Pepsi bớt 200 nghìn được không?", "Giảm Pepsi bớt 0.5%", "Giảm Pepsi bớt hai?",
   ]) {
     const owner = user();
     await services.cartService.addMenuItem(owner, can, 4);
@@ -1696,6 +1697,10 @@ test("VI-045 never proposes an impossible count, even when the model would", asy
   for (const message of [
     "Giảm Pepsi lon bớt -1", "Giảm Pepsi bớt −1", "Giảm Pepsi bớt 0", "Giảm Pepsi bớt 1.5", "Giảm Pepsi bớt 1,5 lon",
     "Giảm Pepsi bớt 101", "Giảm Pepsi bớt 0 phần giúp mình nhé",
+    // The ending or the spacing must not hide an impossible count (review of #246).
+    "Giảm Pepsi lon bớt -1?", "Giảm Pepsi bớt 0?", "Giảm Pepsi bớt 1.5 lon?", "Giảm Pepsi bớt 101 được không?",
+    "Giảm Pepsi bớt - 1", "Giảm Pepsi bớt  -  1 lon ?", "Giảm Pepsi bớt -1lon", "Giảm Pepsi bớt\u00a00", "Giảm Pepsi bớt 0 rồi thêm 1 Burger Tôm",
+    "Giảm Pepsi bớt 0, cảm ơn", "Giảm Pepsi bớt -5000", "Giảm Pepsi, bớt 0", "Giảm Pepsi bớt (-1)", "Giảm Pepsi bớt .5", "Giảm Pepsi\nbớt 0",
   ]) {
     const owner = user();
     await services.cartService.addMenuItem(owner, can, 4);
@@ -1713,7 +1718,8 @@ test("VI-045 never proposes an impossible count, even when the model would", asy
 
 test("VI-045 subtracts on the server when the count comes with a unit or a polite ending", async () => {
   const can = await catalogItem("Pepsi (Lon)"), medium = await catalogItem("Pepsi (Vừa)");
-  for (const message of ["Giảm Pepsi bớt 1 lon", "giam pepsi bot 1 lon", "Giảm Pepsi (Lon) bớt 1 lon nhé", "Giảm Pepsi bớt 1 giúp mình", "Giảm Pepsi bớt 1 phần giùm em ạ"]) {
+  for (const message of ["Giảm Pepsi bớt 1 lon", "giam pepsi bot 1 lon", "Giảm Pepsi (Lon) bớt 1 lon nhé", "Giảm Pepsi bớt 1 giúp mình", "Giảm Pepsi bớt 1 phần giùm em ạ",
+    "Giảm Pepsi bớt 1 lon?", "Giảm Pepsi bớt 1 lon ?", "Giảm Pepsi bớt 1?", "Giảm Pepsi bớt 1 lon được không?", "Giảm  Pepsi  bớt  1  lon", "Giảm Pepsi bớt\u00a01lon!", "Giảm Pepsi, bớt 1 đi"]) {
     const owner = user(), model = scripted([]);
     await services.cartService.addMenuItem(owner, can, 4);
     const before = await services.cartService.getCartView(owner);
