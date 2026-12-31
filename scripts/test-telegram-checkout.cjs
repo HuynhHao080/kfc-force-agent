@@ -1314,7 +1314,7 @@ function withKfcNames(t) {
   const names = [
     "1 Cơm Gà Rán", "4 Phô Mai Viên", "6 Phô Mai Viên", "1 Bắp Cải Trộn (Vừa)", "Khoai Tây Chiên (Vừa)", "Khoai Tây Chiên (Lớn)", "7Up (Lon)",
     "Combo Mì Ý & Gà Tenders", "Combo Cơm Gà Rán & Súp", "Xô Zui Zẻ 139K", "4 Bánh Trứng",
-    "1 Miếng Gà Xốt Mắm Tỏi",
+    "1 Miếng Gà Xốt Mắm Tỏi", "1 Phần Cơm Gà Xốt Mắm Tỏi",
   ];
   menuService.getMenuItems = async () => {
     const items = await getMenuItems.call(menuService);
@@ -1332,6 +1332,7 @@ test("dish name: Telegram sends a dish typed at the address step to the agent in
     "1 Cơm Gà Rán", "1 com ga ran", "4 Phô Mai Viên", "cho mình 4 phô mai viên nha", "1 Bắp Cải Trộn (Vừa)", "1 Khoai Tây Chiên (Lớn)",
     "2 khoai tây chiên", "Khoai Tây Chiên (Vừa)", "1 7Up (Lon)", "1 Combo Mì Ý & Gà Tenders", "1 Cơm Gà Rán, 4 Phô Mai Viên",
     "1 cơm gà rán và 4 phô mai viên", "1 Xô Zui Zẻ 139K", "Cơm Gà Rán 4 Phô Mai Viên",
+    "Miếng Gà Xốt Mắm Tỏi", "Phần Cơm Gà Xốt Mắm Tỏi",
   ].entries()) {
     if (index === 8) {
       chat = await contactBatch(120);
@@ -1441,6 +1442,7 @@ test("dish name: Telegram separates an uncounted dish from a street address in e
     "Combo Mì Ý & Gà Tenders 24 Lê Lợi", "24 Lê Lợi Cơm Gà Rán", "24/3 Lê Lợi Khoai Tây Chiên (Lớn)",
     "24 Lê Lợi Cơm Gà Rán nha", "Cơm Gà Rán 12 Phan Đình Phùng",
     "24 Lê Lợi Gà Xốt Mắm Tỏi", "24 Lê Lợi Gà Xốt Mắm Tỏi nha",
+    "Miếng Gà Xốt Mắm Tỏi 24 Lê Lợi", "Phần Cơm Gà Xốt Mắm Tỏi 24 Lê Lợi",
   ];
   for (const line of mixed) {
     const reply = await send(line);

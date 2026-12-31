@@ -786,7 +786,12 @@ function streetBesideDish(part: string, names: string[]): string | null {
  * Trả các phần không phải tên món (rỗng khi cả tin chỉ gồm tên món), hoặc null khi tin không có món nào.
  */
 async function besidesDishes(ctx: FlowContext, value: string): Promise<string[] | null> {
-  const names = ((await ctx.commerce.browse?.dishNames?.()) ?? []).map((name) => normalizeVietnamese(name).replace(COUNT, ""));
+  const names = ((await ctx.commerce.browse?.dishNames?.()) ?? []).flatMap((name) => {
+    // “1 Miếng Gà Rán” có thể được gõ là “Miếng Gà Rán” hoặc “Gà Rán”.
+    const text = normalizeVietnamese(name);
+    const withUnit = text.replace(/^\d{1,2} /, ""), item = text.replace(COUNT, "");
+    return withUnit === item ? [item] : [item, withUnit];
+  });
   if (!names.length) return null;
   const isDish = (part: string, whole: boolean) => {
     const asked = (" " + normalizeVietnamese(part)).replace(POLITE_ENDING, "").trim().replace(ASKS_FOR, "");
