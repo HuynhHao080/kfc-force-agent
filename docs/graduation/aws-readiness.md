@@ -28,7 +28,7 @@ Bản AWS luôn chạy `AI_PROVIDER=bedrock`, không có chế độ mock; phầ
 
 ## Bot Telegram trên AWS
 
-**Bản đang chạy: `main` `fddf339`, phát hành ngày 30/12/2026 lúc 15:54 (giờ Việt Nam).** Website, webhook WhatsApp và bot Telegram chạy chung một tiến trình trên stack ở mục trên, không thêm tài nguyên AWS. Người dùng duyệt riêng từng lần phát hành.
+**Bản đang chạy: `main` `2e0ede4`, phát hành ngày 31/12/2026 lúc 16:09 (giờ Việt Nam).** Website, webhook WhatsApp và bot Telegram chạy chung một tiến trình trên stack ở mục trên, không thêm tài nguyên AWS. Người dùng duyệt riêng từng lần phát hành.
 
 | Lần | Giờ Việt Nam | `main` | Nội dung | Gói | S3 version |
 | --- | --- | --- | --- | --- | --- |
@@ -43,8 +43,9 @@ Bản AWS luôn chạy `AI_PROVIDER=bedrock`, không có chế độ mock; phầ
 | 9 | 30/12 10:15 | `4c0b1f5` | Chốt đơn: nút cũ không còn hủy hay đổi nhầm đơn mới, rút được yêu cầu hủy đơn (#250), nhận tên và địa chỉ thật có chữ giống lệnh sửa giỏ (#254); giảm số lượng món: máy chủ tự tính, số vô lý thì hỏi lại (#246, #252, #255); chat web: tổng tiền cuối sau khi đổi món (#235), lượt AI còn lại (#233), hai lỗi giao diện (#245); tùy chọn món ở hai kho dữ liệu (#231) | `aa18f222…` | `Z4aZZj3gR7Ad9sA4zyrJpMVniSM8Srpn` |
 | 10 | 30/12 12:01 | `9f61103` | Chốt đơn: nhắn đổi nơi nhận ở bước xem lại thì nút "Đặt đơn" cũ không còn đặt về địa chỉ cũ; câu hỏi và lời đổi ý không bị lưu làm địa chỉ (#258, #260) | `524939f8…` | `nfkA5AG63HKFA4Mq3veZYylCQJ8QM_Tv` |
 | 11 | 30/12 15:54 | `fddf339` | AI hết lượt trong ngày: tin báo lỗi trên Telegram giữ nút *Xem thực đơn*, *Giỏ hàng*, và hai tin lỗi liên tiếp thì mời gặp nhân viên (#266); chat: không tăng được số lượng món đã hết, câu "quán không có …" về món đang bán phải viết lại (#270) | `153048ea…` | `Ls1d5P70kgJfrIfg2jy4UO5di7WGuVCB` |
+| 12 | 31/12 16:09 | `2e0ede4` | Chốt đơn: khách nói đổi nơi giao mà chưa cho địa chỉ thì bot hỏi lại, không lưu câu đó làm địa chỉ (#272); tên món khách gõ khi bot hỏi địa chỉ không còn bị lưu làm địa chỉ giao, món viết chung với địa chỉ thì bot hỏi lại (#275, #279) | `940ef24e…` | `oymgq2zCtUSZ9wQsGvX8kp8rPFsjUGhP` |
 
-- **Cả mười một lần:** quét gói không thấy secret, lệnh SSM Success, host báo `WhatsApp: configured`, `Telegram: configured` và đã đặt webhook.
+- **Cả mười hai lần:** quét gói không thấy secret, lệnh SSM Success, host báo `WhatsApp: configured`, `Telegram: configured` và đã đặt webhook.
 - **Ở bảy lần đầu,** 16/16 phép kiểm HTTPS không gọi AI đạt: health, thực đơn, `/chat`, `/admin`, `/privacy`; API quản trị đòi đăng nhập; webhook Telegram từ chối yêu cầu thiếu hoặc sai mã bí mật và body 300 KB; webhook WhatsApp từ chối verify token sai.
 - **Ở lần 2,** vài phép kiểm phải chạy lại vì mất kết nối từ máy của nhóm tới CloudFront, giống hiện tượng ngày 22/12 ở bảng trên.
 - **Ở lần 6,** nhóm mở thêm trang thật ở khổ máy tính và điện thoại: dải thông báo và ba hình mới hiện đúng, file hình trùng với `main`.
@@ -53,10 +54,11 @@ Bản AWS luôn chạy `AI_PROVIDER=bedrock`, không có chế độ mock; phầ
 - **Ở lần 9,** lệnh SSM `977a64f0…` chạy 66 giây. 17/17 phép kiểm HTTPS đạt, gồm trang tải đúng mã mới; không có lượt gọi Haiku nào trong lúc phát hành và kiểm. **Chưa thử tay trên AWS:** mọi thay đổi của lần 9, kể cả chốt đơn trên Telegram và lượt AI hiện trên chat web. Các thay đổi này mới qua test trên máy và CI.
 - **Ở lần 10,** lệnh SSM `715bbc5d…` chạy 67 giây. 17/17 phép kiểm HTTPS đạt và chưa ghi nhận lượt gọi Haiku nào tới lúc kiểm xong. Gói chỉ khác lần 9 ở hai file chốt đơn chạy trên máy chủ, nên các phép kiểm HTTPS không chạm tới phần vừa sửa. Hai lỗi địa chỉ đã được thử tay trên bot AWS cùng ngày và đạt, xem [bảng dưới](#thử-bằng-telegram-thật).
 - **Ở lần 11,** lệnh SSM `553a15c3…` chạy 70 giây. 17/17 phép kiểm HTTPS đạt; CloudWatch không ghi lượt gọi Haiku nào từ lúc phát hành tới 16:02. Gói chỉ khác lần 10 ở tám file mã, không file nào thuộc giao diện, nên các phép kiểm HTTPS không chạm tới phần vừa sửa. **Chưa thử tay trên AWS:** nút khi AI hết lượt, món đã hết và câu nói sai về món đang bán; mới qua test trên máy và CI.
+- **Ở lần 12,** lệnh SSM `d9b20c72…` chạy 70 giây. 17/17 phép kiểm HTTPS đạt; CloudWatch không ghi lượt gọi Haiku nào từ lúc phát hành tới 16:28. Gói chỉ khác lần 11 ở hai file chốt đơn chạy trên máy chủ, nên các phép kiểm HTTPS không chạm tới phần vừa sửa. **Chưa thử tay trên AWS:** câu đổi nơi giao, tên món gõ ở bước địa chỉ và món viết chung với địa chỉ; mới qua test trên máy và CI.
 - **Từ lần 8, chat web ngừng gọi AI khi cả hệ thống đã dùng 24 trong 40 lượt của ngày** (#215); 16 lượt còn lại dành cho Telegram và WhatsApp.
 - **Chọn quán chưa hiện trên bot AWS:** trên đó chưa nhập quán nào, nên bot bỏ qua bước này.
-- **`whatsapp-refresh` và `telegram-refresh` từ nay dùng gói lần 11,** SHA256 `153048ea5ab7f402d876e016790ca5a1a7fefa7813a1b878f6a0d76f217c9f72`.
-- **Nếu phải quay lại bản trước:** gói lần 10, SHA256 `524939f85e0e41a530e24505a0fa29e562a4cb1822da08b35af3f1588a911405`.
+- **`whatsapp-refresh` và `telegram-refresh` từ nay dùng gói lần 12,** SHA256 `940ef24e9f5c699ae0ecd53a648185eb5bb048de9c46985df79e9548db1e6780`.
+- **Nếu phải quay lại bản trước:** gói lần 11, SHA256 `153048ea5ab7f402d876e016790ca5a1a7fefa7813a1b878f6a0d76f217c9f72`.
 
 ### Thử bằng Telegram thật
 
