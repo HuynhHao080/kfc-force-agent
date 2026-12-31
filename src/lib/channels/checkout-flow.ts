@@ -758,6 +758,29 @@ const COUNT = /^\d{1,2} (?:(?:phan|ly|lon|mieng) )?/;
 const CART_WORDS = /^(?:(?:cho|lay|minh|toi|em|muon|them|bot|giam|tang|doi|bo|xoa|sang|thanh)(?: |$))+/;
 const DISH_BREAK = /[,;|+\r\n]+|\s[-–—]\s|\s(?:và|va|với|voi)\s|\s(?=(?:giao|ship|mang|đem|dem|gửi|gui)\s)/iu;
 
+// Không có số lượng hay dấu ngăn thì cần cả tên món và một địa chỉ có số nhà.
+// Giữ nguyên cách viết số nhà (12/3, 24B) để phân biệt với số lượng của món tiếp theo.
+function streetBesideDish(part: string, names: string[]): string | null {
+  if (!/\d/.test(part)) return null;
+  const line = part.trim().replace(DELIVERY_TO, "");
+  const streetFirst = HOUSE_NUMBER.test(line);
+  for (const gap of line.matchAll(/\s+/gu)) {
+    const left = line.slice(0, gap.index), right = line.slice(gap.index + gap[0].length);
+    if (HOUSE_NUMBER.test(right) && names.includes(normalizeVietnamese(left).replace(CART_WORDS, ""))
+      && destinationAt(right) === 0) return right;
+    if (!streetFirst) continue;
+    // So hết tên món trước khi bỏ lời nhắn cuối câu: “Tỏi” trong “Gà Xốt Mắm Tỏi” cũng thành “toi”.
+    const tail = normalizeVietnamese(right);
+    const dish = names.some((name) => tail === name ||
+      (tail.startsWith(name + " ") && !tail.slice(name.length).replace(POLITE_ENDING, "")));
+    if (!dish || destinationAt(left) !== 0) continue;
+    // “24 Lê Lợi gần quán Cơm Gà Rán” dùng tên quán làm mốc.
+    if (/\b(?:gan|canh|doi dien|sat|truoc|sau|quan|nha hang|tiem)$/.test(normalizeVietnamese(left))) return null;
+    return left;
+  }
+  return null;
+}
+
 /**
  * “1 Cơm Gà Rán” có dạng số nhà kèm tên đường, nên phải so với thực đơn, kể cả món tạm hết.
  * Trả các phần không phải tên món (rỗng khi cả tin chỉ gồm tên món), hoặc null khi tin không có món nào.
@@ -775,13 +798,19 @@ async function besidesDishes(ctx: FlowContext, value: string): Promise<string[] 
     return names.some((name) => name === item || (FOOD.test(item) && name.startsWith(item + " ")));
   };
   if (isDish(value, true)) return [];
-  // Món viết liền với nội dung khác, ví dụ “1 cơm gà rán 24 Lê Lợi”. Phải có số lượng và đủ tên, có thể thiếu cỡ.
+  // Ưu tiên tên đầy đủ trước tên đã bỏ cỡ.
   const joined = [...new Set(names.flatMap((name) => [name, name.replace(/ (?:lon|vua|dai|tieu chuan|l)$/, "")]))]
     .sort((a, b) => b.length - a.length);
   let found = false;
   const rest = value.split(DISH_BREAK).flatMap((part) => {
     if (!part.trim()) return [];
     if (isDish(part, false)) return found = true, [];
+    const street = streetBesideDish(part, joined);
+    if (street) {
+      found = true;
+      // “Cơm Gà Rán 4 Phô Mai Viên” là hai món, dù phần sau trông giống số nhà và tên đường.
+      return isDish(street, false) ? [] : [street];
+    }
     // Bỏ lần lượt từng món, phần còn lại chỉ có động từ như “thêm”, “đổi … thành” thì không tính.
     let text = normalizeVietnamese(part);
     const before = text;
