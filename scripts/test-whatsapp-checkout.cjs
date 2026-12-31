@@ -1281,6 +1281,47 @@ test("dish name: WhatsApp asks again when a dish and an address share one messag
   assert.deepEqual(await orders(), []);
 });
 
+test("dish name: WhatsApp finds a dish joined to an address without a comma or a quantity", async (t) => {
+  withKfcNames(t);
+  const { send, state, orders } = await contactBatch(121);
+  await send("Minh Anh, 0900000421");
+  const start = await state();
+  await send("xóa 1 pepsi khỏi giỏ");
+  const waiting = await state();
+  assert.notDeepEqual(waiting.agentUsage, start.agentUsage);
+  assert.equal(waiting.checkout.address, undefined);
+  const mixed = [
+    "Cơm Gà Rán, 24 Lê Lợi, Phường 5", "Khoai Tây Chiên (Lớn), 24 Lê Lợi", "1 Cơm Gà Rán giao tới 24 Lê Lợi", "1 Cơm Gà Rán - 24 Lê Lợi, Phường 5",
+    "24 Lê Lợi - 1 Cơm Gà Rán", "giao tới 24 Lê Lợi 1 Cơm Gà Rán", "1 cơm gà rán 24 Lê Lợi", "1 cơm gà rán mang tới 24 Lê Lợi",
+    "1 Cơm Gà Rán + 1 pepsi, 24 Lê Lợi", "1 Cơm Gà Rán ship về ktx khu B", "Cơm Gà Rán giao 24 Lê Lợi",
+  ];
+  for (const line of mixed) {
+    const reply = await send(line);
+    const after = await state();
+    assert.deepEqual(after.checkout, waiting.checkout, line);
+    assert.deepEqual(after.agentUsage, waiting.agentUsage, line);
+    assert.equal(button(reply, "order:"), undefined, line);
+  }
+  await send("12 Đường Thử Nghiệm, Phường 4");
+  for (const line of mixed) {
+    const before = await state();
+    const reply = await send(line);
+    const after = await state();
+    assert.equal(after.checkout.address, "12 Đường Thử Nghiệm, Phường 4", line);
+    assert.deepEqual(after.agentUsage, before.agentUsage, line);
+    assert.equal(button(reply, "order:"), undefined, line);
+  }
+  // Không có nơi giao đi kèm thì vẫn là yêu cầu chọn món.
+  for (const line of ["1 Cơm Gà Rán giao nhanh nha", "1 Cơm Gà Rán + 4 Phô Mai Viên", "đổi 1 pepsi thành 1 lipton 1 7up", "thêm 1 cơm gà rán 1 pepsi"]) {
+    const before = await state();
+    await send(line);
+    const after = await state();
+    assert.notDeepEqual(after.agentUsage, before.agentUsage, line);
+    assert.equal(after.checkout.address, "12 Đường Thử Nghiệm, Phường 4", line);
+  }
+  assert.deepEqual(await orders(), []);
+});
+
 test("dish name: WhatsApp still accepts people and places that share words with the menu", async (t) => {
   withKfcNames(t);
   const named = await contactBatch(118);
@@ -1292,6 +1333,7 @@ test("dish name: WhatsApp still accepts people and places that share words with 
   for (const line of [
     "24 phố Mai Dịch, Cầu Giấy", "24 pho Mai Dich, Cau Giay", "12 Trà Khúc, Tân Bình", "5 Phan Trung, Biên Hòa", "3 Ga Biên Hòa, Đồng Nai",
     "24 Lê Lợi, cạnh quán Cơm Gà", "10 Lý Thường Kiệt, Quận 10", "7 Bánh Văn Trân, Tân Bình",
+    "24 Lê Lợi - Phường 5 - gần chợ", "quán Cơm Gà Rán, 24 Lê Lợi", "24 Lê Lợi, đối diện quán Cơm Gà Rán",
   ]) {
     const review = await chat.send(line);
     assert.equal((await chat.state()).checkout.address, line);

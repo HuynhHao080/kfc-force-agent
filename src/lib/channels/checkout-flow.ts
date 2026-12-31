@@ -755,6 +755,8 @@ async function standaloneCartRequest(ctx: FlowContext, value: string): Promise<b
 
 const ASKS_FOR = /^(?:(?:cho|lay|minh|toi|em|muon) )+/;
 const COUNT = /^\d{1,2} (?:(?:phan|ly|lon|mieng) )?/;
+const CART_WORDS = /^(?:(?:cho|lay|minh|toi|em|muon|them|bot|giam|tang|doi|bo|xoa|sang|thanh)(?: |$))+/;
+const DISH_BREAK = /[,;|+\r\n]+|\s[-–—]\s|\s(?:và|va|với|voi)\s|\s(?=(?:giao|ship|mang|đem|dem|gửi|gui)\s)/iu;
 
 /**
  * “1 Cơm Gà Rán” có dạng số nhà kèm tên đường, nên phải so với thực đơn, kể cả món tạm hết.
@@ -766,14 +768,31 @@ async function besidesDishes(ctx: FlowContext, value: string): Promise<string[] 
   const isDish = (part: string, whole: boolean) => {
     const asked = (" " + normalizeVietnamese(part)).replace(POLITE_ENDING, "").trim().replace(ASKS_FOR, "");
     const item = asked.replace(COUNT, "");
+    if (!item) return false;
     // Không có số lượng thì “Trà”, “cơm gà” còn có thể là tên người hoặc tên quán làm mốc.
-    if (!item || (item === asked && (!whole || !item.includes(" ")))) return false;
+    if (item === asked && !whole) return item.includes(" ") && names.includes(item);
+    if (item === asked && !item.includes(" ")) return false;
     return names.some((name) => name === item || (FOOD.test(item) && name.startsWith(item + " ")));
   };
   if (isDish(value, true)) return [];
-  const parts = value.split(/[,;|\r\n]+|\s(?:và|va|với|voi)\s/iu).filter((part) => part.trim());
-  const rest = parts.filter((part) => !isDish(part, false)).map((part) => part.trim());
-  return rest.length < parts.length ? rest : null;
+  // Món viết liền với nội dung khác, ví dụ “1 cơm gà rán 24 Lê Lợi”. Phải có số lượng và đủ tên, có thể thiếu cỡ.
+  const joined = [...new Set(names.flatMap((name) => [name, name.replace(/ (?:lon|vua|dai|tieu chuan|l)$/, "")]))]
+    .sort((a, b) => b.length - a.length);
+  let found = false;
+  const rest = value.split(DISH_BREAK).flatMap((part) => {
+    if (!part.trim()) return [];
+    if (isDish(part, false)) return found = true, [];
+    // Bỏ lần lượt từng món, phần còn lại chỉ có động từ như “thêm”, “đổi … thành” thì không tính.
+    let text = normalizeVietnamese(part);
+    const before = text;
+    for (const name of joined)
+      text = text.replace(new RegExp("(^| )\\d{1,2} (?:(?:phan|ly|lon|mieng) )?" + name + "(?= |$)", "g"), "$1|");
+    if (text === before) return [part.trim()];
+    found = true;
+    // Bỏ động từ vì “đổi 1 …” không dấu trùng với địa danh “đội 1”.
+    return text.split("|").map((side) => (" " + side.trim()).replace(POLITE_ENDING, "").trim().replace(CART_WORDS, "")).filter(Boolean);
+  });
+  return found ? rest : null;
 }
 
 /** Phần đi kèm tên món có thể là nơi giao, số điện thoại hay tên người nhận nên không chuyển cho agent. */
@@ -806,7 +825,9 @@ function placeOrName(value: string, step: CheckoutDraft["step"]): boolean {
 // sau khi đã đối chiếu phần đầu với giỏ và thực đơn, không đưa địa chỉ vào agent.
 async function classifyCartLine(ctx: FlowContext, value: string, step: CheckoutDraft["step"], labelled = false) {
   const rest = await besidesDishes(ctx, value);
-  if (rest) return rest.length ? "unclear" : "cart";
+  if (rest && !rest.length) return "cart";
+  // “Xóa 1 pepsi khỏi giỏ” không có nơi giao nên vẫn xét như yêu cầu sửa giỏ.
+  if (rest && (rest.some(mayHoldContact) || !CART_ACTION.test(normalizeVietnamese(value)))) return "unclear";
   if (!cartRequest(value) || PHAN_STREET.test(value) || (labelled && LABELLED_PHAN_STREET.test(value))) return "contact";
   const first = value.split(/[,;|]/, 1)[0].trim();
   if (await standaloneCartRequest(ctx, first))
