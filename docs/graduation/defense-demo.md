@@ -100,8 +100,15 @@ khi mở chi tiết đơn. Các ảnh phục vụ chương 4 vẫn theo [mục 4
 `519d04a`, dữ liệu thử và model giả trả lời theo kịch bản. Trước khi xác nhận giỏ vẫn có 2 Pepsi,
 sau đó còn đúng 2 7Up, tổng 40.000 ₫. Đơn `#284A0868` xuất hiện một lần trên bảng bếp,
 chi tiết đơn cùng tổng với bên khách. Khách thấy lần lượt **Đang chuẩn bị** và **Sẵn sàng nhận**.
-Chạy lại phần nghiệp vụ bằng `npm run test:demo`, đạt 8/8 ca.
-Buổi quay trên AWS với Haiku vẫn theo phần chuẩn bị ở trên.
+
+**Kiểm tra nghiệp vụ trên máy.** Ngày 01/01/2027, nhóm chạy lại `npm run test:demo` với dữ liệu thử và model giả.
+
+| Mã nguồn | Kết quả | Phạm vi |
+|---|---|---|
+| [`519d04a`](https://github.com/HuynhHao080/kfc-force-agent/blob/519d04a48dcc7ca1550ba147919344c4b8e0600c/scripts/test-demo-scenarios.cjs) | 8/8 | Bộ kiểm tra của bản diễn tập trên Edge ngày 23/12. |
+| [`303aa2c`](https://github.com/HuynhHao080/kfc-force-agent/blob/303aa2ce5025157b22903571c346c2b6688931b1/scripts/test-demo-scenarios.cjs) | 9/9 | Thêm ca xoá món cuối, kiểm tra tổng giỏ về 0 ₫ và chặn xác nhận lặp. Ca đổi món còn kiểm tra khôi phục đơn khi mất phản hồi. |
+
+Ca HO-222 trên web AWS với Haiku vẫn chờ [đối chiếu bản chạy và quay trực tiếp](aws-defense-checklist.md#đối-chiếu-cùng-vĩ).
 
 ### Cảnh riêng: máy chủ chặn AI
 

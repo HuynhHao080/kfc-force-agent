@@ -7,7 +7,7 @@ Buổi bảo vệ dùng Telegram trên AWS làm kênh chính theo [dàn ý bảo
 **HO-222 trên web vẫn chờ nghiệm thu.** Trước khi quay, Vĩ cần đối chiếu gói với container `kfc-app` trên host,
 mở bảng bếp và chốt số lượt Haiku 4.5 cho nhóm.
 
-- **Phát hành lần 13.** Theo [PR #284 của Vĩ](https://github.com/HuynhHao080/kfc-force-agent/pull/284), lệnh SSM thành công sau 72 giây
+- **Phát hành lần 13, mã ứng dụng `bbfc8f7`.** Theo [PR #284 của Vĩ](https://github.com/HuynhHao080/kfc-force-agent/pull/284), lệnh SSM thành công sau 72 giây
   và 17/17 phép kiểm HTTPS đạt. Các phép kiểm này chưa đi qua bước nhập tên và địa chỉ.
 - **Thử trên Telegram ngày 01/01/2027.** [Biên bản thử tay](https://github.com/HuynhHao080/kfc-force-agent/blob/52045af87bbbc3ca00324db6e3895bb6141f46d3/docs/graduation/aws-readiness.md?plain=1#L96-L106)
   ghi bốn ca địa chỉ lúc 12:09 trên **bản 12**. Sau khi lên **bản 13**, lúc 13:58–13:59, bot hỏi lại tên khi khách hỏi giờ mở cửa
@@ -72,10 +72,12 @@ API health chưa cho biết model, phiên bản gói hay hạn mức. Vĩ kiểm
 
 Lượt Haiku ngày 22/12 chạy qua API trên bản `a59c17f`. Nhóm vẫn cần thao tác trực tiếp trên `/chat` và đối chiếu đơn ở bảng bếp.
 
-Tệp `aws-readiness.md` tại commit ứng dụng `bbfc8f7` mới ghi đến lần 12. Dùng
-[hồ sơ lần 13](https://github.com/HuynhHao080/kfc-force-agent/blob/52045af87bbbc3ca00324db6e3895bb6141f46d3/docs/graduation/aws-readiness.md?plain=1#L31-L63)
-cho bản phát hành ngày **01/01/2027 lúc 13:43 (giờ Việt Nam)**. Lấy commit và S3 VersionId ở hàng 13,
-SHA-256 đầy đủ ở dòng `whatsapp-refresh` và `telegram-refresh`. Gói lần 12 chỉ dùng khi cần quay lại bản trước.
+**Dùng [hồ sơ lần 13 tại `52045af`](https://github.com/HuynhHao080/kfc-force-agent/blob/52045af87bbbc3ca00324db6e3895bb6141f46d3/docs/graduation/aws-readiness.md?plain=1#L31-L63) để đối chiếu với máy chủ.**
+Hàng 13 ghi mã ứng dụng `bbfc8f7` và S3 VersionId của gói phát hành ngày **01/01/2027 lúc 13:43 (giờ Việt Nam)**.
+Dòng `whatsapp-refresh` và `telegram-refresh` ghi SHA-256 đầy đủ của gói này.
+
+Vĩ cập nhật hồ sơ sau khi phát hành. Vì vậy, nếu mở `aws-readiness.md` ngay trong mã nguồn `bbfc8f7`,
+bạn sẽ thấy lần 12 là lần gần nhất. Chỉ dùng gói lần 12 khi cần quay lại bản trước.
 
 | Thông tin theo hồ sơ lần 13 | Giá trị cần đối chiếu |
 | --- | --- |
