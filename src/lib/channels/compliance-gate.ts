@@ -23,6 +23,8 @@ const KEYWORDS: Record<GateKeyword, string[]> = {
   // C-DP-3
   erase: ["xoa du lieu", "xoa du lieu cua toi", "xoa thong tin", "xoa thong tin cua toi", "xoa het du lieu", "delete my data"],
 };
+// Bỏ dấu thì “đúng”, “dùng”, “Dũng”, “đừng” cũng thành “dung”, nhưng không phải yêu cầu ngừng nhận tin (C-WA-3). “dung”, “dưng”, “dứng” vẫn được hiểu là “dừng” gõ thiếu hoặc nhầm dấu.
+const ANOTHER_DUNG = /(?<!\p{L})(?:đ[uúùủũụưứừửữự]|d[úùủũụự])ng(?!\p{L})/iu;
 const LEADING = /^(?:(?:cho|cho minh|cho em|cho toi|minh|toi|em|muon|minh muon|toi muon|em muon|xin|vui long|please|i want)\s+)+/;
 const TRAILING = /(?:\s+(?:nhe|nha|di|a|oi|voi|giup|giup minh|giup voi|ngay|please))+$/;
 
@@ -31,7 +33,7 @@ export function gateKeyword(text: string): GateKeyword | null {
   const folded = normalizeVietnamese(text).replace(LEADING, "").replace(TRAILING, "").trim();
   if (!folded || folded.split(" ").length > 6) return null;
   for (const [keyword, phrases] of Object.entries(KEYWORDS) as [GateKeyword, string[]][])
-    if (phrases.includes(folded)) return keyword;
+    if (phrases.includes(folded)) return keyword === "stop" && ANOTHER_DUNG.test(text.normalize("NFC")) ? null : keyword;
   return null;
 }
 

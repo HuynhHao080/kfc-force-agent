@@ -10,6 +10,7 @@ import type { ChannelCommercePort, ChannelQuote } from "./commerce";
 import { BUTTON, CANCEL_CHECKOUT_BUTTON, DEMO_PRICE_NOTE, EDIT_CART_BUTTON, fitsButtonId, money, withCheckoutButton } from "./messages";
 import type { CheckoutDraft, ConversationState, OutboundMessage } from "./types";
 import { activeStores, areaKey, areaList, askStore, asksToShareLocation, BY_AREA, decideStore, LOCATION_CONSENT_VERSION, matchesStorePrompt, nearestList, SHARE_LOCATION, storeListPrompt } from "./store-step";
+import { notAName } from "./receiver-name";
 import { vietnamPhoneFromWaId } from "./whatsapp/identity";
 import type { ButtonAction, ReviewChoice, SavedContactChoice, StoreAction } from "./messages";
 import { normalizeVietnamese } from "@/lib/menu-search";
@@ -901,7 +902,9 @@ async function contactBatch(ctx: FlowContext, draft: CheckoutDraft, lines: strin
     const supplied = line.replace(hasAddressLabel ? ADDRESS_LABEL : NAME_LABEL, "").trim();
     if (needsNewAddress(supplied)) return clarify();
     const value = hasNameLabel ? supplied : supplied.replace(DELIVERY_TO, "");
-    if (!value || contactCommand(value) || (await classifyCartLine(ctx, value, draft.step, hasAddressLabel)) !== "contact") return clarify();
+    // Cả tin chỉ có “dung” thì Compliance Gate đã xử lý. Có nhãn hoặc đi kèm số điện thoại thì đó là tên Dung.
+    const isDung = draft.step === "name" && !next.customerName && /^dung$/i.test(value);
+    if (!value || (!isDung && contactCommand(value)) || (await classifyCartLine(ctx, value, draft.step, hasAddressLabel)) !== "contact") return clarify();
     const folded = normalizeVietnamese(value);
     // Chỉ coi "Phường", "Quận" là phần nối tiếp để tránh nhầm tên như Phương Anh.
     const street = LANDMARK.test(value) || (value !== supplied && NAMED_PLACE.test(value)) || (STREET.test(folded) && !FAMILY_NAME.test(value));
@@ -915,7 +918,8 @@ async function contactBatch(ctx: FlowContext, draft: CheckoutDraft, lines: strin
       continue;
     }
     const name = validName(value);
-    if (draft.step !== "name" || next.customerName || !name || !/^[\p{L}\p{M} .’'-]+$/u.test(name)) return clarify();
+    if (draft.step !== "name" || next.customerName || !name || !/^[\p{L}\p{M} .’'-]+$/u.test(name)
+      || (!hasNameLabel && notAName(name))) return clarify();
     next.customerName = name;
   }
   if (parts.length) {
@@ -1130,6 +1134,7 @@ export async function checkoutText(ctx: FlowContext, value: string): Promise<Flo
   if (draft.step === "name") {
     const name = validName(value);
     if (name && /[\d,;|]/u.test(name)) return clarify();
+    if (name && notAName(name)) return clarify("tên người nhận");
     return name ? advance(ctx, { ...draft, customerName: name }) : advance(ctx, draft, "Tên cần từ 2 đến 100 ký tự và có chữ cái.");
   }
   if (draft.step === "phone")

@@ -1401,6 +1401,89 @@ test("dish name: WhatsApp still accepts people and places that share words with 
   }
 });
 
+test("name step: WhatsApp asks for the name again instead of saving a question or a message", async () => {
+  const { send, state, orders } = await contactBatch(123);
+  const before = await state();
+  for (const line of [
+    "quán mở cửa mấy giờ vậy bạn", "bao lâu thì có món", "cho mình hỏi có khuyến mãi gì không", "ủa phí ship bao nhiêu", "tới lấy liền được không", "sao phải cần tên",
+    "Lấy tên gì bây giờ?", "xong chưa", "bạn là ai", "quan mo cua may gio vay ban", "phi ship bao nhieu", "co can ten that ko",
+    "không đặt nữa", "khoan đã", "chờ mình chút", "để mình coi lại", "nhầm rồi", "bạn ơi", "alo", "mình lấy liền", "khong dat nua",
+    "dùng tên này", "Đúng rồi", "ok bạn", "tên cũ", "không cần tên", "tên gì cũng được", "không đặt nữa".normalize("NFD"),
+  ]) {
+    const reply = await send(line);
+    const current = await state();
+    assert.deepEqual(current.checkout, before.checkout, line);
+    assert.deepEqual(current.agentUsage, before.agentUsage, line);
+    assert.ok(textOf(reply).includes("tên người nhận"), line);
+    assert.equal(button(reply, "order:"), undefined, line);
+  }
+  await send("Minh Anh, 0900000423, 12 Đường Thử Nghiệm");
+  assert.equal((await state()).checkout.customerName, "Minh Anh");
+  assert.deepEqual(await orders(), []);
+});
+
+test("name step: WhatsApp still accepts real names that share words with a question", async () => {
+  const { send, press, state } = await contactBatch(124, BUTTON.pickup);
+  await send("Minh Anh, 0900000424");
+  const rename = async (line) => {
+    const review = (await state()).checkout.review;
+    assert.ok(review, line);
+    const id = BUTTON.reviewEdit(review.token, "name"), title = "Đổi tên người nhận";
+    await press({ callback_data: id, text: title, id, title });
+    await send(line);
+    return (await state()).checkout.customerName;
+  };
+  for (const name of [
+    "Nguyễn Văn Được", "nguyễn văn được", "nguyen van duoc", "Sao Mai", "nguyễn thị sao", "Khổng Tú Quỳnh", "khổng đạt", "khong tu quynh",
+    "Đậu Thị Lan", "dau thi lan", "nguyen thi may", "Lại Văn Nam", "Nguyễn Văn Hay", "nguyễn văn thế", "Trần Văn Không", "Nguyễn Hữu Đang",
+    "Huy", "Dũng", "dũng", "chị Dung", "dung anh", "tên Như", "Mình Tên Lan", "mình tên Lan", "em Hoa ạ", "Lan nha", "ghi tên Lan giúp mình", "Tony Ko", "anh K",
+  ]) assert.equal(await rename(name), name);
+  // Tên ghi sau nhãn luôn được nhận, kể cả khi trùng với một câu nhắn.
+  for (const name of ["Không Biết", "nguyễn văn đó", "Dung"]) assert.equal(await rename("Tên: " + name), name);
+});
+
+test("name step: WhatsApp takes a customer called Dũng or Dung at their word and never stops the messages", async () => {
+  for (const [index, lines] of [["Dũng"], ["Dung, 0900000427"], ["Dung", "0900000427"], ["Dũng", "0900000427"]].entries()) {
+    const { send, state } = await contactBatch(127 + index, BUTTON.pickup);
+    await send(...lines);
+    const current = await state();
+    assert.equal(current.optedOutAt, undefined, lines.join(" / "));
+    assert.equal(current.checkout?.customerName, lines[0].split(",")[0], lines.join(" / "));
+  }
+  // "Đúng" không phải tên và cũng không phải "dừng": bot hỏi lại tên, đơn đang chốt vẫn còn.
+  const { send, state } = await contactBatch(131);
+  const before = await state();
+  for (const line of ["Đúng", "đúng ạ", "dùng"]) {
+    const reply = await send(line);
+    const current = await state();
+    assert.equal(current.optedOutAt, undefined, line);
+    assert.deepEqual(current.checkout, before.checkout, line);
+    assert.ok(textOf(reply).includes("tên người nhận"), line);
+  }
+});
+
+test("name step: WhatsApp keeps a question out of the name when it comes with a phone number or edits the order", async () => {
+  const first = await contactBatch(125);
+  const empty = await first.state();
+  for (const lines of [["bao lâu thì có món, 0900000425"], ["bao lâu thì có món", "0900000425"], ["0900000425", "phi ship bao nhieu"]]) {
+    await first.send(...lines);
+    assert.deepEqual((await first.state()).checkout, empty.checkout, lines.join(" / "));
+  }
+  const { send, state, orders } = await contactBatch(126, BUTTON.pickup);
+  const old = button(await send("Minh Anh, 0900000426"), "order:");
+  assert.ok(old);
+  const usage = (await state()).agentUsage;
+  for (const line of ["đổi tên người nhận được không", "đổi tên người nhận thành gì cũng được", "Tên người nhận là ai vậy"]) {
+    const reply = await send(line);
+    const current = await state();
+    assert.equal(current.checkout.customerName, "Minh Anh", line);
+    assert.equal(current.checkout.step, "review", line);
+    assert.deepEqual(current.agentUsage, usage, line);
+    assert.equal(button(reply, "order:"), undefined, line);
+  }
+  assert.deepEqual(await orders(), []);
+});
+
 test("address guard: WhatsApp retires the old order button and repeats the address when a review message goes to the agent", async () => {
   const { send, press, state, orders } = await contactBatch(80);
   const address = "12 Đường Thử Nghiệm, Phường 4";
