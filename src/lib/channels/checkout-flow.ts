@@ -758,12 +758,52 @@ const COUNT = /^\d{1,2} (?:(?:phan|ly|lon|mieng) )?/;
 const CART_WORDS = /^(?:(?:cho|lay|minh|toi|em|muon|them|bot|giam|tang|doi|bo|xoa|sang|thanh)(?: |$))+/;
 const DISH_BREAK = /[,;|+\r\n]+|\s[-–—]\s|\s(?:và|va|với|voi)\s|\s(?=(?:giao|ship|mang|đem|dem|gửi|gui)\s)/iu;
 
+const PLACE_LINK = /^(?:ở|o|tại|tai)\s+/iu;
+
+function isDeliveryPlace(value: string): boolean {
+  // Giữ cách viết số nhà (12/3, 24B) và loại số lượng của món tiếp theo.
+  if (HOUSE_NUMBER.test(value)) return destinationAt(value) === 0;
+  return NAMED_PLACE.test(value) || reviewStreet(value) === "address";
+}
+
+// Không có dấu ngăn thì phải nhận ra cả tên món lẫn nơi giao, kể cả “KTX khu B”.
+function placeBesideDish(part: string, names: string[]): string | null {
+  const line = part.trim().replace(DELIVERY_TO, "").replace(PLACE_LINK, "");
+  const placeFirst = HOUSE_NUMBER.test(line) || isDeliveryPlace(line);
+  const item = (text: string) => normalizeVietnamese(text).replace(CART_WORDS, "").replace(COUNT, "");
+  const request = item(line);
+  const dishFirst = names.some((name) => request.startsWith(name + " "));
+  if (!placeFirst && !dishFirst) return null;
+  for (const gap of line.matchAll(/\s+/gu)) {
+    const left = line.slice(0, gap.index), right = line.slice(gap.index + gap[0].length);
+    if (dishFirst && names.includes(item(left))) {
+      const place = right.replace(PLACE_LINK, "");
+      if (isDeliveryPlace(place)) return place;
+    }
+    if (!placeFirst) continue;
+    // So hết tên món trước khi bỏ lời nhắn cuối câu: “Tỏi” trong “Gà Xốt Mắm Tỏi” cũng thành “toi”.
+    const tail = normalizeVietnamese(right).replace(COUNT, "");
+    const dish = names.some((name) => tail === name ||
+      (tail.startsWith(name + " ") && !tail.slice(name.length).replace(POLITE_ENDING, "")));
+    if (!dish || !isDeliveryPlace(left)) continue;
+    // “24 Lê Lợi gần quán Cơm Gà Rán” dùng tên quán làm mốc.
+    if (/\b(?:gan|canh|doi dien|sat|truoc|sau|quan|nha hang|tiem)$/.test(normalizeVietnamese(left))) return null;
+    return left;
+  }
+  return null;
+}
+
 /**
  * “1 Cơm Gà Rán” có dạng số nhà kèm tên đường, nên phải so với thực đơn, kể cả món tạm hết.
  * Trả các phần không phải tên món (rỗng khi cả tin chỉ gồm tên món), hoặc null khi tin không có món nào.
  */
 async function besidesDishes(ctx: FlowContext, value: string): Promise<string[] | null> {
-  const names = ((await ctx.commerce.browse?.dishNames?.()) ?? []).map((name) => normalizeVietnamese(name).replace(COUNT, ""));
+  const names = ((await ctx.commerce.browse?.dishNames?.()) ?? []).flatMap((name) => {
+    // “1 Miếng Gà Rán” có thể được gõ là “Miếng Gà Rán” hoặc “Gà Rán”.
+    const text = normalizeVietnamese(name);
+    const withUnit = text.replace(/^\d{1,2} /, ""), item = text.replace(COUNT, "");
+    return withUnit === item ? [item] : [item, withUnit];
+  });
   if (!names.length) return null;
   const isDish = (part: string, whole: boolean) => {
     const asked = (" " + normalizeVietnamese(part)).replace(POLITE_ENDING, "").trim().replace(ASKS_FOR, "");
@@ -775,13 +815,19 @@ async function besidesDishes(ctx: FlowContext, value: string): Promise<string[] 
     return names.some((name) => name === item || (FOOD.test(item) && name.startsWith(item + " ")));
   };
   if (isDish(value, true)) return [];
-  // Món viết liền với nội dung khác, ví dụ “1 cơm gà rán 24 Lê Lợi”. Phải có số lượng và đủ tên, có thể thiếu cỡ.
+  // Ưu tiên tên đầy đủ trước tên đã bỏ cỡ.
   const joined = [...new Set(names.flatMap((name) => [name, name.replace(/ (?:lon|vua|dai|tieu chuan|l)$/, "")]))]
     .sort((a, b) => b.length - a.length);
   let found = false;
   const rest = value.split(DISH_BREAK).flatMap((part) => {
     if (!part.trim()) return [];
     if (isDish(part, false)) return found = true, [];
+    const place = placeBesideDish(part, joined);
+    if (place) {
+      found = true;
+      // “Cơm Gà Rán 4 Phô Mai Viên” là hai món, dù phần sau trông giống số nhà và tên đường.
+      return isDish(place, false) ? [] : [place];
+    }
     // Bỏ lần lượt từng món, phần còn lại chỉ có động từ như “thêm”, “đổi … thành” thì không tính.
     let text = normalizeVietnamese(part);
     const before = text;
