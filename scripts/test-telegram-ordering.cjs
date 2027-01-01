@@ -425,6 +425,31 @@ test("12b each offer saves the details of its own order, never those of a newer 
   assert.equal((await thief.state()).savedContact, undefined);
   assert.doesNotMatch(texts(thief), /0901234567|0900000155/);
 });
+test("12c \"dung\" without accents while choosing how to receive the food or reusing saved details asks first, then returns to the same question", async () => {
+  const id = 700000112, vy = customer(id);
+  await addPepsi(vy);
+  const first = await orderWithSharedPhone(vy, id);
+  await vy.tap("Lưu cho lần sau");
+  await finish(vy, first.id);
+  const { savedContact } = await vy.state();
+  await addPepsi(vy);
+  await vy.tap("Chốt đơn");
+  const asksFirst = async (word, question) => {
+    await vy.say(word);
+    assert.deepEqual(vy.labels(), ["Ngừng nhận tin", "Gặp nhân viên", "Tiếp tục chốt đơn"], word);
+    await vy.tap("Tiếp tục chốt đơn");
+    assert.match(vy.last().text, question, word);
+    assert.equal((await vy.state()).optedOutAt, undefined, word);
+  };
+  for (const word of ["dung", "dung lai"]) await asksFirst(word, /nhận món thế nào/);
+  await vy.tap("Nhận tại quán");
+  for (const word of ["dung", "dung lai"]) await asksFirst(word, /Vy · 0901234567/);
+  await vy.tap("Dùng thông tin này");
+  assert.ok(vy.find("Đặt đơn"));
+  assert.deepEqual((await vy.state()).savedContact, savedContact);
+  assert.equal(agentCalls, 0, "no AI call");
+});
+
 test("13 orders: status and reorder at today's price, only the customer's own", async () => {
   const id = 700000013, vy = customer(id);
   await vy.say("/donhang");

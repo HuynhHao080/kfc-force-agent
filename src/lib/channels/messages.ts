@@ -33,6 +33,8 @@ export const BUTTON = {
   pickup: "fulfillment:pickup",
   delivery: "fulfillment:delivery",
   profileName: "name:profile",
+  /** "Tên là Dung", kèm mã của lần chốt đơn đang hỏi (C-WA-3c). */
+  nameDung: "name:dung",
   order: (token: string) => `order:${token}`,
   /** Quyền xoá dữ liệu (C-DP-3): xác nhận xoá theo mã của lần yêu cầu, hoặc giữ lại. */
   erase: (token: string) => `erase:${token}`,
@@ -96,6 +98,7 @@ export type ButtonAction =
   | { kind: "cancelCheckout"; token?: string }
   | { kind: "fulfillment"; value: "pickup" | "delivery"; token?: string }
   | { kind: "profileName"; token?: string }
+  | { kind: "nameDung"; token?: string }
   | { kind: "order"; token: string };
 
 export function parseButton(replyId: string | undefined): ButtonAction | null {
@@ -162,6 +165,7 @@ export function parseButton(replyId: string | undefined): ButtonAction | null {
     if (kind === "fulfillment" && (choice === "pickup" || choice === "delivery"))
       return { kind, value: choice, token };
     if (kind === "name" && choice === "profile") return { kind: "profileName", token };
+    if (kind === "name" && choice === "dung") return { kind: "nameDung", token };
     return null;
   }
   if (kind === "channel" && (value === "stop" || value === "human" || value === "continue")) return { kind: "channel", choice: value };

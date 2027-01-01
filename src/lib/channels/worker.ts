@@ -7,10 +7,10 @@ import type { TranscriptPort } from "./transcript";
 import { bindCheckoutCancel, cancelCheckoutFromButton, checkoutText, chooseCheckoutPrompt, chooseStorePrompt, chooseSavedContact, guardReviewAddress, placeOrder, saveContact, shareContact, shareLocation, startCheckout, type FlowContext, type FlowResult } from "./checkout-flow";
 import { AGENT_ERROR_WITH_BUTTONS, browse } from "./browse-flow";
 import { BUTTON, CANCEL_CHECKOUT_BUTTON, isBrowseAction, parseButton, proposalMessage, withCheckoutButton } from "./messages";
-import { gateKeyword, redactTurn } from "./compliance-gate";
+import { gateKeyword, isPlainDung, redactTurn } from "./compliance-gate";
 import {
   CHANNEL_CHOICE, CHANNEL_CHOICE_BUTTONS, CHANNEL_CONTINUE, ERASURE_BLOCKED_ACTIVE, ERASURE_CONFIRM, ERASURE_DONE, ERASURE_EXPIRED, ERASURE_KEPT,
-  greetingNotice, HUMAN_HANDOFF, HUMAN_OFFER, HUMAN_WAITING, OPT_OUT_CONFIRM, RATE_LIMITED_DAY_NOTICE, RATE_LIMITED_NOTICE,
+  greetingNotice, HUMAN_HANDOFF, HUMAN_OFFER, HUMAN_WAITING, NAME_IS_DUNG, NAME_OR_STOP, OPT_OUT_CONFIRM, RATE_LIMITED_DAY_NOTICE, RATE_LIMITED_NOTICE,
   SENSITIVE_DATA_WARNING, STAFF_SILENT, STAFF_SILENT_BUTTON,
 } from "./notices";
 import { AGENT_RATE_LIMIT, checkAgentRate, type AgentRateLimit, type RateDecision } from "./rate-limit";
@@ -304,10 +304,17 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
         };
         // Yêu cầu bằng câu thường mà agent nhận ra: không làm ngay, hỏi lại bằng nút (agent có thể nhầm ngừng nhận tin
         // với gặp nhân viên, held-out HO-37). Chỉ từ khoá đúng hoặc nút bấm mới ngừng nhận tin hay gọi nhân viên.
+        // Cũng dùng cho tin chỉ có "dung" không dấu (C-WA-3c).
         const askChannelChoice = async (understood: "stop" | "human"): Promise<TurnOutcome> => {
           await event("CHANNEL_CHOICE_ASKED", understood);
-          const ask: OutboundMessage = { kind: "buttons", text: CHANNEL_CHOICE,
-            buttons: (["stop", "human", "continue"] as const).map((value) => ({ id: BUTTON.channel(value), title: CHANNEL_CHOICE_BUTTONS[value] })) };
+          const [stop, human, goOn] = (["stop", "human", "continue"] as const).map((value) => ({ id: BUTTON.channel(value), title: CHANNEL_CHOICE_BUTTONS[value] }));
+          // Đang chốt đơn thì nút cuối đưa khách về đúng bước đang dở.
+          const draft = activeCheckout(state, now());
+          const resume = draft ? { id: BUTTON.checkout, title: "Tiếp tục chốt đơn" } : goOn;
+          // Đang hỏi tên người nhận thì "Dung" cũng là tên người.
+          const ask: OutboundMessage = draft?.step === "name" && draft.cancelToken && isPlainDung(turnText)
+            ? { kind: "buttons", text: NAME_OR_STOP, buttons: [{ id: `${BUTTON.nameDung}:${draft.cancelToken}`, title: NAME_IS_DUNG }, stop, resume] }
+            : { kind: "buttons", text: CHANNEL_CHOICE, buttons: [stop, human, resume] };
           return (await deliver([...notices, ask])) ? "replied" : "send_failed";
         };
         // 4. "dừng": ghi opt-out, gửi đúng một tin xác nhận cuối (C-WA-3).
@@ -373,6 +380,7 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
         if (state.humanRequestedAt) {
           if (keyword !== "resume_bot" && choice !== "continue") {
             await transcribe(turnText);
+            if (keyword === "maybe_stop") return askChannelChoice("stop");
             return (await deliver([...notices, { kind: "text", text: HUMAN_WAITING }])) ? "human_requested" : "send_failed";
           }
           await change(() => ({ humanRequestedAt: undefined }));
@@ -383,6 +391,8 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
           await event("NOTICE_SHOWN");
           notices.unshift({ kind: "text", text: greetingNotice(first.channel) });
         }
+        // "dung" gõ không dấu chưa chắc là "dừng": hỏi lại bằng nút, không ngừng ngay và không gọi agent (C-WA-3c).
+        if (keyword === "maybe_stop") return askChannelChoice("stop");
 
         // 10. Agent → policy → xác nhận → Outbound Guard.
         const replies: OutboundMessage[] = [...notices];
@@ -492,7 +502,7 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
             } else if (action.kind === "checkout") await apply(await startCheckout(context()));
             else if (action.kind === "cancelCheckout") await apply((current) => cancelCheckoutFromButton(current, action.token, now()));
             else if (action.kind === "savedContact") await applyPrompt(await chooseSavedContact(context(), action.choice, action.token));
-            else if (action.kind === "fulfillment" || action.kind === "profileName") await applyPrompt(await chooseCheckoutPrompt(context(), action));
+            else if (action.kind === "fulfillment" || action.kind === "profileName" || action.kind === "nameDung") await applyPrompt(await chooseCheckoutPrompt(context(), action));
             else if (action.kind === "saveContact") await apply(await saveContact(context(), action.orderId));
             else if (action.kind === "store" || action.kind === "storeAreas" || action.kind === "storeArea")
               await applyPrompt(await chooseStorePrompt(context(), action));

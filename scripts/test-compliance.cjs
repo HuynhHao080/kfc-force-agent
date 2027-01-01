@@ -127,10 +127,12 @@ test("C-WA-3a: sau \"dừng\" chỉ có một tin xác nhận cuối; không g�
   const notified = await notifyOrderStatus({ states: h.states, sender: h.deps.sender, now: h.deps.now }, { id: "ord_1", userId: channelUserId(waId, ID_SECRET), status: "PREPARING" });
   assert.equal(notified, "opted_out");
   assert.equal(h.sent.length, 1, "order status is not sent after opt-out");
-  for (const word of ["stop", "STOP", "dung", "hủy nhận tin", "huy nhan tin", "unsubscribe"]) assert.equal(gateKeyword(word), "stop", word);
+  for (const word of ["stop", "STOP", "hủy nhận tin", "huy nhan tin", "unsubscribe"]) assert.equal(gateKeyword(word), "stop", word);
   // Whole-message match only: "dùng" without diacritics is also "dung".
   // Gõ thiếu hoặc nhầm thanh của "dừng" vẫn được hiểu là muốn ngừng.
   for (const word of ["dừng", "Dừng", "DỪNG LẠI", "dừng nha", "dừng".normalize("NFD"), "dưng", "Dưng lại", "dứng"]) assert.equal(gateKeyword(word), "stop", word);
+  // Gõ không dấu thì không biết khách muốn nói "dừng", "đúng", "dùng" hay tên là Dung: bot hỏi lại (C-WA-3c).
+  for (const word of ["dung", "Dung", "DUNG", "dung nha", "em Dung", "Dung ạ", "cho mình dung", "dung lai"]) assert.equal(gateKeyword(word), "maybe_stop", word);
   // Bỏ dấu thì các chữ này cũng thành "dung". Khách trả lời "đúng" hay tên Dũng không phải là yêu cầu ngừng nhận tin.
   for (const word of ["đúng", "Đúng ạ", "đúng nha", "ĐÚNG", "dùng", "dùng lại", "Dũng", "Dũng ạ", "đừng", "đúng".normalize("NFD")]) assert.equal(gateKeyword(word), null, word);
   for (const sentence of ["mình muốn dung combo", "dùng thẻ được không", "dừng lại ở 2 phần gà nhé bạn ơi cho mình thêm pepsi"]) assert.notEqual(gateKeyword(sentence), "stop", sentence);
@@ -146,6 +148,55 @@ test("C-WA-3b: \"bắt đầu\" / \"start\" mở lại sau khi opt-out", async (
   assert.ok(types.includes("OPT_IN_AGAIN"));
   assert.equal(h.asked.at(-1).message, "bắt đầu", "the agent answers again");
   assert.equal(gateKeyword("Start"), "start");
+});
+
+test("C-WA-3c: \"dung\" gõ không dấu được hỏi lại bằng nút, không tự ngừng nhận tin và không gọi agent", async () => {
+  const { BUTTON } = require("../src/lib/channels/messages.ts");
+  const h = harness();
+  const press = (waId, id) => h.worker.handleTurn([message(waId, undefined, { kind: "button_reply", replyId: id })]);
+  const waId = "84900000012", other = "84900000013";
+  // Tin đầu tiên của khách mới: câu chào và thông báo dữ liệu vẫn đi trước câu hỏi.
+  assert.equal(await h.turn(waId, "dung"), "replied");
+  assert.deepEqual(h.texts(), [notices.GREETING_NOTICE, notices.CHANNEL_CHOICE]);
+  assert.deepEqual(h.sent.at(-1).out.buttons.map((b) => b.id), [BUTTON.channel("stop"), BUTTON.channel("human"), BUTTON.channel("continue")]);
+  assert.equal(h.asked.length, 0, "no agent call");
+  assert.equal((await h.state(waId)).optedOutAt, undefined);
+  let events = await h.events(waId);
+  assert.ok(events.includes("CHANNEL_CHOICE_ASKED") && !events.includes("OPT_OUT"));
+  // Bấm "Tiếp tục đặt món": không ngừng. Hỏi lại rồi bấm "Ngừng nhận tin": ngừng như gõ "dừng", sau đó im lặng.
+  assert.equal(await press(waId, BUTTON.channel("continue")), "replied");
+  assert.equal(h.texts().at(-1), notices.CHANNEL_CONTINUE);
+  assert.equal(await h.turn(waId, "Dung"), "replied");
+  assert.equal(await press(waId, BUTTON.channel("stop")), "opted_out");
+  assert.equal(h.texts().at(-1), notices.OPT_OUT_CONFIRM);
+  const count = h.sent.length;
+  assert.equal(await h.turn(waId, "dung"), "opted_out");
+  assert.equal(h.sent.length, count, "still silent after opt-out");
+
+  // Khách đang chờ nhân viên: vẫn có đường ngừng nhận tin, và nhân viên đọc được tin này.
+  await h.turn(other, "gặp nhân viên");
+  assert.equal(await h.turn(other, "dung"), "replied");
+  assert.equal(h.texts().at(-1), notices.CHANNEL_CHOICE);
+  assert.ok((await h.state(other)).humanRequestedAt, "the request for staff stays");
+  assert.ok(h.transcript.some((entry) => entry.content === "dung"));
+  events = await h.events(other);
+  assert.ok(!events.includes("OPT_OUT"));
+  assert.equal(await press(other, BUTTON.channel("stop")), "opted_out");
+});
+
+test("C-WA-3c: nhân viên đang tiếp quản thì \"dung\" được chuyển cho nhân viên, bot không chen vào", async () => {
+  const { ChannelStaffService } = require("../src/lib/channels/staff-service.ts");
+  const h = harness();
+  const waId = "84900000018", id = channelUserId(waId, ID_SECRET);
+  await h.turn(waId, "menu có gì");
+  const staff = new ChannelStaffService(h.repository, { transcript: { recent: async () => [], append: async () => {} }, invalidateProposal: async () => {}, now: h.deps.now });
+  await staff.takeOver(id, "admin", (await h.state(waId)).revision);
+  h.sent.length = 0;
+  assert.equal(await h.turn(waId, "dung"), "human");
+  assert.deepEqual(h.texts(), []);
+  assert.equal((await h.state(waId)).optedOutAt, undefined);
+  assert.ok(h.transcript.some((entry) => entry.content === "dung"), "staff reads it");
+  assert.equal(await h.turn(waId, "dừng"), "opted_out", "the sure word still works while staff has the chat");
 });
 
 test("C-WA-4: tin ở giờ 23:59 được gửi, ở 24:01 bị chặn và ghi OUTBOUND_BLOCKED (fake clock)", async () => {
