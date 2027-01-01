@@ -221,7 +221,7 @@ Với bản phát hành cũ, người phụ trách chạy lại `bash /opt/kfc/r
 - Gộp tin giữ các tin mới nhất trong giới hạn 1000 ký tự của chat; tin cũ hơn trong cùng cụm bị bỏ.
 - Thử lại sau lỗi mạng có thể làm khách nhận trùng một tin, nếu thực ra Meta đã nhận tin trước đó.
 - Nút có tiêu đề tối đa 20 ký tự; nhãn "Xác nhận thao tác" có 17 ký tự nên vừa.
-- Ở bước nhập tên, số điện thoại hoặc địa chỉ, tin chữ được hiểu là dữ liệu của bước đó. Khách muốn sửa giỏ giữa chừng thì bấm "Huỷ chốt đơn" trước. Trước khi đặt, khách luôn thấy bản xem lại.
+- Ở bước nhập tên, số điện thoại hoặc địa chỉ, tin chữ được hiểu là dữ liệu của bước đó. Câu hỏi và lời nhắn nhận ra được thì không lưu, bot hỏi lại mục đang chờ; câu lạ vẫn có thể lọt nên khách cần xem lại thông tin trước khi đặt. Khách muốn sửa giỏ giữa chừng thì bấm "Huỷ chốt đơn" trước. Trước khi đặt, khách luôn thấy bản xem lại.
 - Prompt của agent vẫn ghi "Thanh toán, giao hàng: hướng dẫn khách dùng giao diện"; trên WhatsApp, giao diện đó là nút "Chốt đơn". Chưa đổi prompt vì đổi prompt cần đo lại bằng Bedrock thật (tốn phí).
 - Chưa hỗ trợ ghi chú đơn trong chat.
 
