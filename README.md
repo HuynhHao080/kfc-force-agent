@@ -36,7 +36,7 @@ AI đã bổ sung ngữ cảnh catalog, tìm theo khoảng giá và bộ 38 câu
 
 Ba thành viên dùng branch và clone/worktree riêng, đọc [CONTRIBUTING.md](CONTRIBUTING.md) và [AGENTS.md](AGENTS.md) trước khi giao việc cho agent. Skill dùng chung được lưu trong `.agents/skills/kfc-team-development`. Trước commit chạy `npm run team:check`; chỉ merge qua PR có review và CI. Chủ repo cần bật branch protection trên GitHub theo hướng dẫn; file trong repo không tự bật các quyền đó.
 
-## Trạng thái ngày 25/12/2026
+## Trạng thái ngày 01/01/2027
 
 Thời gian thực hiện từ 01/10/2026 đến 30/01/2027. Đóng băng mã ngày 15/01/2027, bảo vệ ngày 23/01/2027. Việc còn lại ở [kế hoạch hoàn thiện](docs/graduation/final-plan.md).
 
