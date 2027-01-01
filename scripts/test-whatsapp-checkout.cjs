@@ -1337,6 +1337,12 @@ test("dish name: WhatsApp separates an uncounted dish from a street address in e
     "24 Lê Lợi Cơm Gà Rán nha", "Cơm Gà Rán 12 Phan Đình Phùng",
     "24 Lê Lợi Gà Xốt Mắm Tỏi", "24 Lê Lợi Gà Xốt Mắm Tỏi nha",
     "Miếng Gà Xốt Mắm Tỏi 24 Lê Lợi", "Phần Cơm Gà Xốt Mắm Tỏi 24 Lê Lợi",
+    "Cơm Gà Rán KTX khu B", "Khoai Tây Chiên (Lớn) chung cư Bình Minh", "Cơm Gà Rán đường Lê Lợi",
+    "Cơm Gà Rán hẻm 12 Lê Lợi", "Cơm Gà Rán ở 24 Lê Lợi", "Cho mình Cơm Gà Rán tại 24 Lê Lợi",
+    "KTX khu B Cơm Gà Rán", "Chung cư Bình Minh Khoai Tây Chiên (Lớn)", "Đường Lê Lợi Cơm Gà Rán",
+    "Hẻm 12 Lê Lợi Cơm Gà Rán", "Cơm Gà Rán tại bệnh viện Thử Nghiệm", "Cơm Gà Rán ở 12/3 Đường Thử Nghiệm",
+    "com ga ran tai 24 le loi", "Ở KTX khu B Gà Xốt Mắm Tỏi nha",
+    "1 Cơm Gà Rán ở KTX khu B", "1 Cơm Gà Rán tại chung cư Bình Minh", "KTX khu B 1 Cơm Gà Rán",
   ];
   for (const line of mixed) {
     const reply = await send(line);
@@ -1385,6 +1391,8 @@ test("dish name: WhatsApp still accepts people and places that share words with 
     "24 Lê Lợi, cạnh quán Cơm Gà", "10 Lý Thường Kiệt, Quận 10", "7 Bánh Văn Trân, Tân Bình",
     "24 Lê Lợi - Phường 5 - gần chợ", "quán Cơm Gà Rán, 24 Lê Lợi", "24 Lê Lợi, đối diện quán Cơm Gà Rán",
     "quán Cơm Gà Rán 24 Lê Lợi", "24 Lê Lợi đối diện quán Cơm Gà Rán", "24 Lê Lợi gần Cơm Gà Rán",
+    "KTX khu B gần quán Cơm Gà Rán", "Chung cư Bình Minh cạnh Khoai Tây Chiên (Lớn)",
+    "Đường Lê Lợi đối diện quán Cơm Gà Rán", "Ký túc xá khu B, cổng sau",
   ]) {
     const review = await chat.send(line);
     assert.equal((await chat.state()).checkout.address, line);
