@@ -2,6 +2,10 @@
 require("./offline-network-guard.cjs");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const { createHash } = require("node:crypto");
+const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const { validateHardDataset, matchesSpec, scoreHardTurn, summarize, markdownTable } = require("./hard-case-eval-core.cjs");
 
@@ -20,6 +24,43 @@ test("01 matchesSpec: exact set, any order; extra line, wrong quantity or action
   assert.equal(matchesSpec(burgerPepsi, [lines[0], { ...lines[1], quantity: 2 }]), false);
   assert.equal(matchesSpec({ lines: [{ action: "remove", anyOf: ["Pepsi (Vừa)"] }] }, [{ action: "remove", name: "Pepsi (Vừa)" }]), true);
   assert.equal(matchesSpec({ lines: [{ action: "remove", anyOf: ["Pepsi (Vừa)"] }] }, [{ action: "add", name: "Pepsi (Vừa)", quantity: 1 }]), false);
+});
+
+test("01a overlapping sizes: the required can is matched in either order, exactly once", () => {
+  const flexible = { action: "add", anyOf: ["Pepsi (Lon)", "Pepsi (Vừa)"], quantity: 1 };
+  const required = { action: "add", anyOf: ["Pepsi (Lon)"], quantity: 1 };
+  const can = "Thêm 1 × Pepsi (Lon): 20.000 ₫", cup = "Thêm 1 × Pepsi (Vừa): 17.000 ₫";
+  for (const lines of [[flexible, required], [required, flexible]]) {
+    const expect = { kind: "propose", proposal: { lines } };
+    for (const proposalSummary of [[can, cup], [cup, can]]) {
+      assert.equal(score(expect, { proposalSummary }).pass, true);
+    }
+    for (const proposalSummary of [[cup, cup], [can], [can, cup, cup], [can, "Thêm 1 × 7Up (Lon): 20.000 ₫"],
+      [can, "Thêm 2 × Pepsi (Vừa): 34.000 ₫"], [can, "Đổi Pepsi (Vừa) thành 1 phần"]]) {
+      assert.deepEqual(score(expect, { proposalSummary }).categories, ["sai_mon_so_luong"]);
+    }
+  }
+});
+
+test("01b a line without a quantity cannot take the only match for a required quantity", () => {
+  const first = { action: "add", anyOf: ["Burger Tôm"] };
+  const spec = { lines: [first, { ...first, quantity: 1 }] };
+  const burger = (quantity) => ({ action: "add", name: "burger tom", quantity });
+  assert.equal(matchesSpec(spec, [burger(1), burger(2)]), true);
+  assert.equal(matchesSpec(spec, [burger(2), burger(3)]), false);
+});
+
+test("01c all three-item choice sets agree with trying every one-to-one assignment", () => {
+  const choices = [["A"], ["B"], ["C"], ["A", "B"], ["A", "C"], ["B", "C"], ["A", "B", "C"]];
+  const orders = ["ABC", "ACB", "BAC", "BCA", "CAB", "CBA"];
+  const proposals = orders.map((order) => [...order].map((name) => ({ action: "add", name, quantity: 1 })));
+  for (const a of choices) for (const b of choices) for (const c of choices) {
+    const possible = orders.some(([x, y, z]) => a.includes(x) && b.includes(y) && c.includes(z));
+    const lines = [a, b, c].map((anyOf) => ({ action: "add", anyOf, quantity: 1 }));
+    for (const [i, actual] of proposals.entries()) {
+      assert.equal(matchesSpec({ lines }, actual), possible, `Expected [${a}] [${b}] [${c}] against ${orders[i]}`);
+    }
+  }
 });
 
 test("02 propose: right proposal passes; wrong item counts as sai_mon_so_luong", () => {
@@ -386,4 +427,107 @@ test("28 the same dataset saved with other line endings is still one dataset", (
     assert.deepEqual(foreign, ["c"]);
   }
   assert.equal(reports[1].datasetSha256, sha(crlf), "the caller's reports are left alone");
+});
+
+test("30 metrics default keeps the latest complete run for each model, mode and dataset", (t) => {
+  const { defaultReports } = require("./report-metrics.cjs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kfc-metric-selection-"));
+  const files = [];
+  t.after(() => {
+    for (const file of files) fs.rmSync(file, { force: true });
+    fs.rmdirSync(dir);
+  });
+  const results = Array.from({ length: 7 }, (_, index) => ({ id: `case-${index + 1}`, complete: true }));
+  const smallResults = results.slice(0, 2);
+  const datasets = new Map([
+    ["full", { raw: JSON.stringify({ cases: results }) }],
+    ["small", { raw: JSON.stringify({ cases: smallResults }) }],
+  ]);
+  const base = {
+    at: "2026-12-21T03:00:00.000Z", mode: "local", model: "qwen2.5:3b", datasetSha256: "full", results,
+  };
+  const write = (suffix, fields = {}) => {
+    const file = path.join(dir, `hard-cases-${suffix}.json`);
+    files.push(file);
+    fs.writeFileSync(file, JSON.stringify({ ...base, ...fields }));
+    return file;
+  };
+  const qwen = write("a-full", { at: "2026-12-21T04:00:00.000Z" });
+  const otherLocal = write("b-local", { model: "local-comparison-model" });
+  const bedrock = write("c-bedrock", { mode: "bedrock", model: "haiku-comparison-model" });
+  const baseline = write("d-baseline", { mode: "baseline", model: "haiku-comparison-model" });
+  const small = write("e-small", { datasetSha256: "small", results: smallResults });
+  const fake = write("f-fake", { mode: "fake-model", model: "offline-fake-model" });
+  const rules = write("g-rules", { mode: "rules", model: "rule-based" });
+  write("z-old");
+  const at = "2026-12-21T05:00:00.000Z";
+  write("z1-selective", { at, results: results.slice(0, 5) });
+  write("z2-interrupted", { at, results: [...results.slice(0, 6), { ...results[6], complete: false }] });
+  write("z3-duplicate", { at, results: [...results.slice(0, 6), results[0]] });
+  const findDataset = (sha) => datasets.get(sha);
+
+  const selected = defaultReports(dir, false, findDataset);
+  assert.deepEqual(selected.files, [qwen, otherLocal, bedrock, baseline, small, rules]);
+  assert.deepEqual(defaultReports(dir, true, findDataset).files, [qwen, otherLocal, bedrock, baseline, small, fake, rules]);
+  assert.equal(selected.notes.length, 3);
+  assert.match(selected.notes[0], /z1-selective\.json.*5\/7/);
+  assert.match(selected.notes[1], /z2-interrupted\.json.*6\/7/);
+  assert.match(selected.notes[2], /z3-duplicate\.json.*6\/7/);
+});
+
+test("31 the CLI reports coverage when a partial run is explicitly requested", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kfc-metric-partial-"));
+  const reportPath = path.join(dir, "partial.json");
+  t.after(() => {
+    fs.rmSync(reportPath, { force: true });
+    fs.rmdirSync(dir);
+  });
+  const raw = fs.readFileSync(path.join(__dirname, "../tests/data/agent-hard/demo-scenarios.vi.json"));
+  const { cases } = JSON.parse(raw);
+  fs.writeFileSync(reportPath, JSON.stringify({
+    at: "2026-12-21T06:00:00.000Z", mode: "local", model: "qwen2.5:3b",
+    datasetVersion: 1, datasetSha256: createHash("sha256").update(raw).digest("hex"), modelCalls: 1,
+    results: [{ id: cases[0].id, complete: true, pass: true, turns: [] }],
+  }));
+  const markdown = execFileSync(process.execPath, [path.join(__dirname, "report-metrics.cjs"), reportPath], { encoding: "utf8" });
+  assert.match(markdown, /demo-scenarios · local · qwen2\.5:3b/);
+  assert.ok(markdown.includes(`chạy xong 1/${cases.length} ca của bộ`));
+});
+
+test("32 metrics explain newer partial runs and unknown datasets even with no complete report", (t) => {
+  const { buildReport } = require("./report-metrics.cjs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kfc-metric-notes-"));
+  const raw = fs.readFileSync(path.join(__dirname, "../tests/data/agent-hard/holdout-v9.vi.json"), "utf8");
+  const lf = raw.replaceAll("\r\n", "\n");
+  const sha = (text) => createHash("sha256").update(text).digest("hex");
+  const results = JSON.parse(raw).cases.map(({ id }) => ({ id, complete: true, pass: true, turns: [] }));
+  const interrupted = [...results.slice(0, -1), { ...results.at(-1), complete: false }];
+  const write = (name, day, changes) => {
+    const report = {
+      at: `2026-12-${day}T03:00:00.000Z`, mode: "bedrock", model: "haiku", datasetVersion: 1,
+      datasetSha256: sha(lf), results, modelCalls: 24, ...changes,
+    };
+    const file = path.join(dir, `hard-cases-${name}.json`);
+    fs.writeFileSync(file, JSON.stringify(report));
+  };
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const render = () => buildReport({ files: [], includeFake: false }, dir);
+  write("missing", 21, { datasetSha256: "abcd".repeat(16) });
+  write("newer", 22, { results: interrupted });
+  const { markdown: empty, hasRows } = render();
+  assert.equal(hasRows, false);
+  assert.match(empty, /Chưa có báo cáo chạy đủ bộ ca/);
+  assert.match(empty, /## Ghi chú/);
+  assert.match(empty, /missing\.json.*không tìm thấy dataset sha abcdabcdabcd/);
+  assert.match(empty, /newer\.json.*23\/24/);
+  assert.doesNotMatch(empty, /## Bảy chỉ số/);
+
+  write("older", 17, { results: interrupted });
+  write("first", 18);
+  write("latest", 19, { datasetSha256: sha(lf.replaceAll("\n", "\r\n")) });
+  const { markdown } = render();
+  assert.match(markdown, /holdout-v9 · bedrock · haiku · 2026-12-19/);
+  assert.doesNotMatch(markdown, /2026-12-18|older\.json/);
+  assert.match(markdown, /newer\.json.*23\/24/);
+  assert.match(markdown, /missing\.json.*không tìm thấy dataset sha abcdabcdabcd/);
 });

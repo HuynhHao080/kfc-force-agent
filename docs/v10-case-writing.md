@@ -30,6 +30,8 @@ Bộ câu này dùng để đo agent bằng câu chưa ai thấy trước. Vì v
 
 Khi lưu bằng Excel, chọn **CSV UTF-8 (Comma delimited)**. Với Google Sheets, chọn **Tệp → Tải xuống → CSV**. Dấu ngăn cột là phẩy hay chấm phẩy đều được.
 
+Giữ đủ 12 cột của mẫu, kể cả cột trống. Nếu lệnh báo sai số ô hoặc dấu nháy kép, mở lại bảng tính, kiểm tra dòng được báo rồi xuất lại CSV. Dòng 1 là tiêu đề. Đừng dán nội dung dòng lỗi vào chat nhóm.
+
 ## Điền từng cột
 
 | Cột | Ghi gì |
@@ -66,6 +68,10 @@ Khi lưu bằng Excel, chọn **CSV UTF-8 (Comma delimited)**. Với Google Shee
 | Bỏ hết | `xoá hết` |
 | Cỡ nào cũng được | `thêm 1 x Pepsi (Lon) \| Pepsi (Vừa)` |
 
+Giỏ có tối đa 50 món khác nhau, mỗi món từ 1 đến 100 phần. Nếu ghi cùng một món, cùng cỡ hai lần ở **Giỏ có sẵn** hoặc **Giỏ sau**, công cụ cộng số lượng như khi đặt hàng. Ghi `60 x Burger Tôm + 40 x Burger Tôm` thì giỏ đã đủ 100 phần, thêm một phần nữa sẽ vượt giới hạn.
+
+Mỗi đề xuất có tối đa 5 thao tác, kiểm theo thứ tự từ trái sang phải. Nếu muốn thử cách agent xử lý yêu cầu vượt giới hạn, cứ giữ nguyên câu khách và ghi phản hồi mong đợi phù hợp, chẳng hạn `từ chối`. Đừng ghi số lượng vượt giới hạn vào **Món đúng**.
+
 Tên món phải đúng như trong menu, hoa thường và dấu không quan trọng. Xem tên bằng lệnh:
 
 ```
@@ -74,7 +80,7 @@ node scripts/check-case-table.cjs --menu
 
 Cuối danh sách có hai món tạm hết trong lượt đo, dùng cho nhóm `mơ hồ`.
 
-Ở hai cột **Phải nhắc tới** và **Không được nói**, dấu `+` là "và", dấu `|` là "hoặc" (chỉ ở cột Phải nhắc tới): `45.000 | 45k + burger`.
+Ở hai cột **Phải nhắc tới** và **Không được nói**, dấu `+` là "và". Riêng **Phải nhắc tới** cho phép dùng `|` với nghĩa "hoặc", ví dụ `45.000 | 45k + burger`. Khi dùng dấu phân cách, viết đủ nội dung ở cả hai bên.
 
 ## Ví dụ
 
@@ -87,17 +93,21 @@ Các câu này chỉ để minh hoạ cách ghi, đừng dùng lại. Cột khô
 | 3 | | thôi khỏi lấy pepsi | đề xuất | bỏ Pepsi (Lon) | |
 
 - Muốn khách bấm nút xác nhận, ghi `[xác nhận]` ở cột Khách nhắn. Giỏ chỉ đổi ở dòng này.
+- Nếu **Món đúng** cho chọn một trong hai cỡ Pepsi, **Giỏ sau** phải ghi cỡ đã chọn, đúng số lượng và đủ các món khác còn lại. Ví dụ, giỏ có sẵn một Burger Tôm, khách thêm một Pepsi và chọn cỡ vừa thì ghi `1 x Burger Tôm + 1 x Pepsi (Vừa)`.
+- Sau khi bấm nút, lấy cột **Giỏ sau** làm mốc cho lượt tiếp theo. Chỉ bỏ hoặc đổi số lượng món còn trong giỏ, đúng cỡ đã chọn. Nếu đã xóa hết giỏ thì phải thêm lại món trước khi muốn bỏ hoặc đổi số lượng.
 - Nhóm `nhiều lượt` cần ít nhất hai câu khách; dòng bấm nút không tính là câu khách.
 - Khách gọi thêm món đang có trong giỏ: ghi `thêm 1 x …` hay `đổi 3 x …` đều được, lệnh tự nhận cả hai.
 
 ## Khoá bộ câu (02/01)
 
-1. Hào và Khánh đọc chéo bảng của nhau, sửa xong thì chép cả hai bảng về một máy. Không dùng máy đang chạy Claude Code.
+1. Hào và Khánh đọc chéo bảng của nhau, sửa xong thì chép cả hai bảng về một máy. Giữ hai tên khác nhau, chẳng hạn `hao.csv` và `khanh.csv`. Tên tệp là khóa để tra mã SHA-256 trong JSON, nên để hai tệp cùng tên ở hai thư mục khác nhau vẫn bị báo lỗi. Không dùng máy đang chạy công cụ AI.
 2. Chạy lệnh kiểm tra cuối:
 
    ```
    node scripts/check-case-table.cjs --final output/v10/hao.csv output/v10/khanh.csv
    ```
+
+   Cả 50 ca cộng lại được có **tối đa 75 lượt khách** theo [kế hoạch C4](graduation/lecturer-feedback-plan.md). Mỗi lượt khách cần dự phòng 4 lần gọi model cho hệ thống, tối đa 300 lần mỗi lượt chạy. Dòng `[xác nhận]` không tính vào 75 lượt này. Khi đo baseline, tính cả lần bấm nút. Nếu vượt trần, hai người viết cùng rà lại độ dài hội thoại trước khi khóa, giữ đủ 50 ca và chỉ tiêu từng nhóm.
 
 3. Khi lệnh báo **Đủ điều kiện khoá**, đăng hai mã sha256 vào issue #205. Từ lúc này không sửa bảng, và cả nhóm không sửa agent cho tới khi đo xong.
 4. Đưa hai bảng vào repo bằng một PR. Chạy lại lệnh trên bản trong repo, hai mã phải giống mã đã đăng.
