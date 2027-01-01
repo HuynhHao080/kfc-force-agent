@@ -31,8 +31,11 @@ export function ChatWindow({
   beforeInput,
 }: ChatWindowProps) {
   const [input, setInput] = useState("");
+  const [taskVersion, setTaskVersion] = useState(0);
   const [followingLatest, setFollowingLatest] = useState(true);
   const fillTask = (message: string) => {
+    // Picking even the same suggestion replaces the draft and its voice session.
+    setTaskVersion(previous => previous + 1);
     setInput(message);
     requestAnimationFrame(() => document.getElementById(inputId ?? "assistant-message")?.focus());
   };
@@ -101,6 +104,7 @@ export function ChatWindow({
       )}
       {beforeInput}
       <ChatInput
+        key={taskVersion}
         id={inputId}
         value={input}
         onChange={setInput}
