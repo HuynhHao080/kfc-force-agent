@@ -1797,6 +1797,65 @@ test("review text: Telegram a delayed correction cannot overwrite another draft"
   assert.deepEqual(await orders(), []);
 });
 
+test("review pause: Telegram keeps the draft but requires a fresh confirmation after hesitation", async () => {
+  for (const [index, method] of [BUTTON.delivery, BUTTON.pickup].entries()) {
+    const { id, send, press, state, orders } = await contactBatch(170 + index, method);
+    const details = ["Lan", "0900000470"];
+    if (method === BUTTON.delivery) details.push("12 Đường Thử Nghiệm");
+    let review = await send(...details);
+    const cart = await cartOf(id);
+    for (const line of [
+      "Hủy đơn", "hủy đơn #ABC", "Khoan đặt đơn", "Mình chưa muốn đặt", "Đừng đặt nữa", "khong dat nua",
+      "Khoan đặt đơn giúp mình nhé", "Để mình kiểm tra lại", "Khoan đã, đợi chút", "Cho mình suy nghĩ thêm",
+    ]) {
+      const old = button(review, "order:");
+      assert.ok(old);
+      const before = await state();
+      const reply = await send(line);
+      const after = await state();
+      assert.notEqual(after.checkout.review.token, before.checkout.review.token, line);
+      assert.deepEqual(after.checkout, {
+        ...before.checkout, review: { ...before.checkout.review, token: after.checkout.review.token },
+      }, line);
+      assert.deepEqual(after.agentUsage, before.agentUsage, line);
+      assert.ok(button(reply, BUTTON.cancelCheckout), line);
+      assert.equal(button(reply, "order:"), undefined, line);
+      await press(old);
+      assert.deepEqual(await orders(), [], line);
+      assert.deepEqual(await cartOf(id), cart, line);
+      // Each question is a new Telegram message, not a double tap on the same keyboard.
+      const resume = button(reply, BUTTON.checkout);
+      const tap = rawTap(id, resume.callback_data, resume.text);
+      tap.callback_query.message.message_id = tap.update_id;
+      review = await deliver(tap);
+      assert.ok(button(review, "order:"), line);
+      assert.deepEqual(await orders(), [], line);
+    }
+    const current = button(review, "order:");
+    await press(current);
+    await press(current);
+    assert.equal((await orders()).length, 1);
+  }
+});
+
+test("review pause: Telegram handles a pause and an old order tap in one turn", async () => {
+  for (const [index, line] of ["hủy đơn giúp mình", "Không đặt nữa"].entries()) {
+    const { id, send, press, state, orders } = await contactBatch(172 + index, BUTTON.pickup);
+    const old = button(await send("Lan", "0900000472"), "order:");
+    const before = await state();
+    const cart = await cartOf(id);
+    const reply = await deliver([textUpdate(id, line), rawTap(id, old.callback_data, old.text)]);
+    assert.deepEqual(await orders(), [], line);
+    const after = await state();
+    assert.notEqual(after.checkout.review.token, before.checkout.review.token, line);
+    assert.deepEqual(after.agentUsage, before.agentUsage, line);
+    await press(button(reply, BUTTON.cancelCheckout));
+    assert.equal((await state()).checkout, null);
+    assert.deepEqual(await cartOf(id), cart);
+    assert.deepEqual(await orders(), []);
+  }
+});
+
 test("cancel intent: Telegram ignores old draft buttons and still accepts the current one", async () => {
   const chat = 555000253;
   const send = (value) => deliver(textUpdate(chat, value));
@@ -1853,7 +1912,14 @@ test("cancel intent: Telegram distinguishes the draft from a placed order at eac
     assert.equal(button(reply, "order:"), undefined);
     assert.equal(button(reply, "confirm:"), undefined);
     const after = await state();
-    assert.deepEqual(after.checkout, before.checkout);
+    if (step === "review") {
+      assert.notEqual(after.checkout.review.token, before.checkout.review.token);
+      assert.deepEqual(after.checkout, {
+        ...before.checkout, review: { ...before.checkout.review, token: after.checkout.review.token },
+      });
+    } else {
+      assert.deepEqual(after.checkout, before.checkout);
+    }
     assert.deepEqual(after.agentUsage, before.agentUsage);
   };
   await clarify("Huỷ đơn giúp mình", "name");

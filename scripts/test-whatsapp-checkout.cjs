@@ -1927,6 +1927,61 @@ test("07 cancel and empty cart: cancelling keeps the cart; checkout needs items;
   assert.match(textOf(unknown), /không còn dùng được/);
 });
 
+test("review pause: WhatsApp keeps the draft but requires a fresh confirmation after hesitation", async () => {
+  for (const [index, method] of [BUTTON.delivery, BUTTON.pickup].entries()) {
+    const { id, send, press, state, orders } = await contactBatch(170 + index, method);
+    const details = ["Lan", "0900000470"];
+    if (method === BUTTON.delivery) details.push("12 Đường Thử Nghiệm");
+    let review = await send(...details);
+    const cart = await cartOf(id);
+    for (const line of [
+      "Hủy đơn", "hủy đơn #ABC", "Khoan đặt đơn", "Mình chưa muốn đặt", "Đừng đặt nữa", "khong dat nua",
+      "Khoan đặt đơn giúp mình nhé", "Để mình kiểm tra lại", "Khoan đã, đợi chút", "Cho mình suy nghĩ thêm",
+    ]) {
+      const old = button(review, "order:");
+      assert.ok(old);
+      const before = await state();
+      const reply = await send(line);
+      const after = await state();
+      assert.notEqual(after.checkout.review.token, before.checkout.review.token, line);
+      assert.deepEqual(after.checkout, {
+        ...before.checkout, review: { ...before.checkout.review, token: after.checkout.review.token },
+      }, line);
+      assert.deepEqual(after.agentUsage, before.agentUsage, line);
+      assert.ok(button(reply, BUTTON.cancelCheckout), line);
+      assert.equal(button(reply, "order:"), undefined, line);
+      await press(old);
+      assert.deepEqual(await orders(), [], line);
+      assert.deepEqual(await cartOf(id), cart, line);
+      review = await press(button(reply, BUTTON.checkout));
+      assert.ok(button(review, "order:"), line);
+      assert.deepEqual(await orders(), [], line);
+    }
+    const current = button(review, "order:");
+    await press(current);
+    await press(current);
+    assert.equal((await orders()).length, 1);
+  }
+});
+
+test("review pause: WhatsApp handles a pause and an old order tap in one turn", async () => {
+  for (const [index, line] of ["hủy đơn giúp mình", "Không đặt nữa"].entries()) {
+    const { id, send, press, state, orders } = await contactBatch(172 + index, BUTTON.pickup);
+    const old = button(await send("Lan", "0900000472"), "order:");
+    const before = await state();
+    const cart = await cartOf(id);
+    const reply = await say(id, [line, old]);
+    assert.deepEqual(await orders(), [], line);
+    const after = await state();
+    assert.notEqual(after.checkout.review.token, before.checkout.review.token, line);
+    assert.deepEqual(after.agentUsage, before.agentUsage, line);
+    await press(button(reply, BUTTON.cancelCheckout));
+    assert.equal((await state()).checkout, null);
+    assert.deepEqual(await cartOf(id), cart);
+    assert.deepEqual(await orders(), []);
+  }
+});
+
 test("cancel intent: WhatsApp rejects an earlier checkout button without losing the new review", async () => {
   const waId = "84900000253";
   const state = () => services.channelStateService.get("whatsapp", userOf(waId));
