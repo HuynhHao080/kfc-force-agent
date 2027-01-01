@@ -129,6 +129,10 @@ test("C-WA-3a: sau \"dừng\" chỉ có một tin xác nhận cuối; không g�
   assert.equal(h.sent.length, 1, "order status is not sent after opt-out");
   for (const word of ["stop", "STOP", "dung", "hủy nhận tin", "huy nhan tin", "unsubscribe"]) assert.equal(gateKeyword(word), "stop", word);
   // Whole-message match only: "dùng" without diacritics is also "dung".
+  // Gõ thiếu hoặc nhầm thanh của "dừng" vẫn được hiểu là muốn ngừng.
+  for (const word of ["dừng", "Dừng", "DỪNG LẠI", "dừng nha", "dừng".normalize("NFD"), "dưng", "Dưng lại", "dứng"]) assert.equal(gateKeyword(word), "stop", word);
+  // Bỏ dấu thì các chữ này cũng thành "dung". Khách trả lời "đúng" hay tên Dũng không phải là yêu cầu ngừng nhận tin.
+  for (const word of ["đúng", "Đúng ạ", "đúng nha", "ĐÚNG", "dùng", "dùng lại", "Dũng", "Dũng ạ", "đừng", "đúng".normalize("NFD")]) assert.equal(gateKeyword(word), null, word);
   for (const sentence of ["mình muốn dung combo", "dùng thẻ được không", "dừng lại ở 2 phần gà nhé bạn ơi cho mình thêm pepsi"]) assert.notEqual(gateKeyword(sentence), "stop", sentence);
 });
 
