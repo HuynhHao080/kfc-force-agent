@@ -92,23 +92,34 @@ def inspect_evidence(contents):
     return {"unitGroups": counts[0], "recoveryGroups": counts[1], "httpGroups": counts[2], "totalGroups": sum(counts)}
 
 
+def verify_current_sources(root, contents):
+    # Historical verification remains independent of the current checkout.
+    from submission_sources import source_files
+
+    expected = source_files(root)
+    archived = {name for name in contents if not name.startswith("evidence/")}
+    missing = expected.keys() - archived
+    if missing:
+        raise ValueError(f"Missing source in ZIP: {min(missing)}")
+    extra = archived - expected.keys()
+    if extra:
+        raise ValueError(f"Unexpected source in ZIP: {min(extra)}")
+    for name, path in expected.items():
+        require(path.read_bytes() == contents[name], f"Checkout differs: {name}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path, nargs="?")
-    parser.add_argument("--current", action="store_true", help="Also compare archived source files with this checkout")
+    parser.add_argument("--current", action="store_true", help="Compare the full source list and file contents with this checkout")
     args = parser.parse_args()
     archives = sorted((ROOT / "output/submission").glob("*-source.zip"))
     archive = args.archive or (archives[-1] if archives else None)
     require(archive is not None, "No submission ZIP; run npm run submission:pack")
     digest, manifest, contents = inspect_archive(archive)
-    evidence = inspect_evidence(contents)
     if args.current:
-        for record in manifest["files"]:
-            if not record["path"].startswith("evidence/"):
-                current = ROOT / record["path"]
-                require(current.is_file() and not current.is_symlink()
-                        and hashlib.sha256(current.read_bytes()).hexdigest() == record["sha256"],
-                        f"Checkout differs: {record['path']}")
+        verify_current_sources(ROOT, contents)
+    evidence = inspect_evidence(contents)
     result = {"passed": True, "archive": archive.name, "sha256": digest, "files": len(manifest["files"]),
               "currentSourcesCompared": args.current, **evidence,
               "scope": "Artifact integrity, recorded local check results and evaluation provenance; not an independent test run or secret-content scanner"}
