@@ -1293,19 +1293,29 @@ test("clear request: Telegram hands a cart request to the agent unless it carrie
   assert.deepEqual(await orders(), []);
 });
 
+function assertReviewRetired(before, after, line) {
+  assert.notEqual(after.checkout.review.token, before.checkout.review.token, line);
+  assert.deepEqual(after.checkout, {
+    ...before.checkout, review: { ...before.checkout.review, token: after.checkout.review.token },
+  }, line);
+  assert.deepEqual(after.agentUsage, before.agentUsage, line);
+}
+
 test("clear request: Telegram asks which order to cancel instead of asking for an address", async () => {
-  const { send, state, orders } = await contactBatch(114);
-  await send("Minh Anh, 0900000414, 12 Đường Thử Nghiệm");
-  const before = await state();
+  const { send, press, state, orders } = await contactBatch(114);
+  let review = await send("Minh Anh, 0900000414, 12 Đường Thử Nghiệm");
   for (const line of ["đừng giao nữa, hủy đơn giúp mình", "không giao nữa nha, hủy chốt đơn", "nhầm địa chỉ rồi, hủy chốt đơn giúp mình"]) {
+    const before = await state();
     assert.match(textOf(await send(line)), /dừng chốt đơn này hay huỷ một đơn đã đặt/, line);
-    const current = await state();
-    assert.deepEqual(current.checkout, before.checkout, line);
-    assert.deepEqual(current.agentUsage, before.agentUsage, line);
+    assertReviewRetired(before, await state(), line);
+    review = await press(button(review, "order:"));
+    assert.deepEqual(await orders(), [], line);
   }
   // Có nơi giao mới đi kèm: khoá nút cũ rồi hỏi lại, không chỉ trả lời phần hủy.
+  const before = await state();
   await send("hủy đơn, giao tới 24 Lê Lợi");
   assert.notEqual((await state()).checkout.review.token, before.checkout.review.token);
+  await press(button(review, "order:"));
   assert.deepEqual(await orders(), []);
 });
 
@@ -2072,6 +2082,58 @@ test("review text: Telegram a delayed correction cannot overwrite another draft"
   assert.deepEqual(await orders(), []);
 });
 
+test("review pause: Telegram keeps the draft but requires a fresh confirmation after hesitation", async () => {
+  for (const [index, method] of [BUTTON.delivery, BUTTON.pickup].entries()) {
+    const { id, send, press, state, orders } = await contactBatch(170 + index, method);
+    const details = ["Lan", "0900000470"];
+    if (method === BUTTON.delivery) details.push("12 Đường Thử Nghiệm");
+    let review = await send(...details);
+    const cart = await cartOf(id);
+    for (const line of [
+      "Hủy đơn", "hủy đơn #ABC", "Khoan đặt đơn", "Mình chưa muốn đặt", "Đừng đặt nữa", "khong dat nua",
+      "Khoan đặt đơn giúp mình nhé", "Để mình kiểm tra lại", "Khoan đã, đợi chút", "Cho mình suy nghĩ thêm",
+    ]) {
+      const old = button(review, "order:");
+      assert.ok(old);
+      const before = await state();
+      const reply = await send(line);
+      assertReviewRetired(before, await state(), line);
+      assert.ok(button(reply, BUTTON.cancelCheckout), line);
+      assert.equal(button(reply, "order:"), undefined, line);
+      await press(old);
+      assert.deepEqual(await orders(), [], line);
+      assert.deepEqual(await cartOf(id), cart, line);
+      // Each question is a new Telegram message, not a double tap on the same keyboard.
+      const resume = button(reply, BUTTON.checkout);
+      const tap = rawTap(id, resume.callback_data, resume.text);
+      tap.callback_query.message.message_id = tap.update_id;
+      review = await deliver(tap);
+      assert.ok(button(review, "order:"), line);
+      assert.deepEqual(await orders(), [], line);
+    }
+    const current = button(review, "order:");
+    await press(current);
+    await press(current);
+    assert.equal((await orders()).length, 1);
+  }
+});
+
+test("review pause: Telegram handles a pause and an old order tap in one turn", async () => {
+  for (const [index, line] of ["hủy đơn giúp mình", "Không đặt nữa"].entries()) {
+    const { id, send, press, state, orders } = await contactBatch(172 + index, BUTTON.pickup);
+    const old = button(await send("Lan", "0900000472"), "order:");
+    const before = await state();
+    const cart = await cartOf(id);
+    const reply = await deliver([textUpdate(id, line), rawTap(id, old.callback_data, old.text)]);
+    assert.deepEqual(await orders(), [], line);
+    assertReviewRetired(before, await state(), line);
+    await press(button(reply, BUTTON.cancelCheckout));
+    assert.equal((await state()).checkout, null);
+    assert.deepEqual(await cartOf(id), cart);
+    assert.deepEqual(await orders(), []);
+  }
+});
+
 test("cancel intent: Telegram ignores old draft buttons and still accepts the current one", async () => {
   const chat = 555000253;
   const send = (value) => deliver(textUpdate(chat, value));
@@ -2128,8 +2190,12 @@ test("cancel intent: Telegram distinguishes the draft from a placed order at eac
     assert.equal(button(reply, "order:"), undefined);
     assert.equal(button(reply, "confirm:"), undefined);
     const after = await state();
-    assert.deepEqual(after.checkout, before.checkout);
-    assert.deepEqual(after.agentUsage, before.agentUsage);
+    if (step === "review") {
+      assertReviewRetired(before, after, message);
+    } else {
+      assert.deepEqual(after.checkout, before.checkout);
+      assert.deepEqual(after.agentUsage, before.agentUsage);
+    }
   };
   await clarify("Huỷ đơn giúp mình", "name");
   await press(BUTTON.checkout, "Tiếp tục chốt đơn");
