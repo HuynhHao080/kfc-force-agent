@@ -15,15 +15,18 @@ verifier = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(verifier)
 
 
-class G11PackagingTests(unittest.TestCase):
+class PackagingTests(unittest.TestCase):
     def setUp(self):
-        directory = tempfile.TemporaryDirectory(prefix="kfc-g11-pack-")
+        directory = tempfile.TemporaryDirectory(prefix="kfc-source-pack-")
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.script = self.root / "scripts" / "package-submission.py"
         self.script.parent.mkdir()
         shutil.copyfile(Path(__file__).with_name(self.script.name), self.script)
         (self.root / "package.json").write_text('{"version": "test"}', encoding="utf-8")
+        self.webhook = self.root / "infra/aws/telegram-webhook.py"
+        self.webhook.parent.mkdir(parents=True)
+        self.webhook.write_bytes(b"# synthetic Telegram webhook\n")
 
     def pack(self):
         return subprocess.run(
@@ -31,11 +34,50 @@ class G11PackagingTests(unittest.TestCase):
             text=True, encoding="utf-8",
         )
 
-    def test_only_g11_html_is_packaged_with_no_participant_exports(self):
+    def add_g11_tool(self):
         tool = "tools/g11-order-timing.html"
         html = "<title>Đo thời gian</title>".encode()
         (self.root / "tools").mkdir()
         (self.root / tool).write_bytes(html)
+        return tool, html
+
+    def test_package_includes_webhook_without_local_aws_files(self):
+        self.add_g11_tool()
+        for name in ["target.json", "runtime.env", "other.py"]:
+            (self.webhook.parent / name).write_bytes(b"local fixture")
+        result = self.pack()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        _, _, contents = verifier.inspect_archive(Path(json.loads(result.stdout)["archive"]))
+        self.assertEqual(
+            {name: data for name, data in contents.items() if name.startswith("infra/aws/")},
+            {"infra/aws/telegram-webhook.py": self.webhook.read_bytes()},
+        )
+
+    def test_missing_webhook_stops_packaging_before_writing_a_zip(self):
+        self.add_g11_tool()
+        self.webhook.unlink()
+        result = self.pack()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("infra/aws/telegram-webhook.py", result.stderr)
+        self.assertFalse(list(self.root.rglob("*.zip")))
+
+    def test_linked_webhook_stops_packaging_before_writing_a_zip(self):
+        self.add_g11_tool()
+        target = self.webhook.with_name("other.py")
+        self.webhook.rename(target)
+        try:
+            self.webhook.symlink_to(target)
+        except OSError as error:
+            if getattr(error, "winerror", None) == 1314:
+                self.skipTest("Windows requires permission to create symlinks")
+            raise
+        result = self.pack()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("infra/aws/telegram-webhook.py", result.stderr)
+        self.assertFalse(list(self.root.rglob("*.zip")))
+
+    def test_only_g11_html_is_packaged_with_no_participant_exports(self):
+        tool, html = self.add_g11_tool()
         (self.root / "docs").mkdir()
         (self.root / "docs/menu.json").write_text("{}", encoding="utf-8")
         private = [

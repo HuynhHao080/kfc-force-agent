@@ -23,13 +23,15 @@ root_files = [
     ".agents/skills/kfc-team-development/agents/openai.yaml",
 ]
 root_files += [f"infra/aws/{name}" for name in ["bootstrap.sh", "build-template.py", "release.sh", "runtime-config.py", "stack.json", "target.example.json"]]
-# Include the standalone stopwatch only. Its neighbouring files may be participant data.
-g11_name = "tools/g11-order-timing.html"
-g11_tool = ROOT / g11_name
-if not g11_tool.is_file() or g11_tool.resolve() != g11_tool:
-    raise RuntimeError(f"Missing or linked G11 tool: {g11_name}")
+# The stopwatch and the AWS release builder need these exact files. Their neighbours
+# can contain participant exports or local AWS configuration.
+entries = {}
+for name in ("tools/g11-order-timing.html", "infra/aws/telegram-webhook.py"):
+    path = ROOT / name
+    if not path.is_file() or path.resolve() != path:
+        raise RuntimeError(f"Missing or linked submission file: {name}")
+    entries[name] = path
 
-entries = {g11_name: g11_tool}
 for directory in roots:
     for path in (ROOT / directory).rglob("*"):
         # Also exclude G11 downloads saved under a source root, including browser copies.
