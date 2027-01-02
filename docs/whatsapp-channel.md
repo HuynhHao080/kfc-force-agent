@@ -137,11 +137,13 @@ Quy tắc đầy đủ và hiện trạng từng mã ở [tuân thủ](complianc
 Từ khoá chỉ khớp khi cả tin nhắn là từ khoá (cho phép vài từ đệm như "cho mình … nhé"). Không khớp chuỗi con, vì "dung" (dừng, gõ không dấu) trùng với "dùng", và "nhân viên ơi cho 2 gà" vẫn là gọi món.
 
 **Tin chỉ có "dung" hoặc "dung lai" không dấu (C-WA-3c).** Chữ này có thể là "dừng", "đúng", "dùng" hoặc tên Dung, nên bot không ngừng ngay mà hỏi lại bằng nút, không gọi AI:
-- Ở bước nhập tên: **Tên là Dung**, **Ngừng nhận tin**, **Tiếp tục chốt đơn**. Nút tên chỉ có hiệu lực trong đúng lần chốt đơn đó.
+- Ở bước nhập tên: **Tên là Dung**, **Ngừng nhận tin**, **Tiếp tục chốt đơn**. Nút tên chỉ dùng được cho đúng câu hỏi tên đang chờ.
 - Ở chỗ khác: **Ngừng nhận tin**, **Gặp nhân viên** và **Tiếp tục đặt món**; đang chốt đơn thì nút cuối là **Tiếp tục chốt đơn**, đưa khách về bước đang dở.
 - Nhân viên đang tiếp quản thì tin được chuyển cho nhân viên đọc, bot không hỏi. Khách đã ngừng nhận tin thì bot vẫn im lặng.
 
 "dừng" có dấu, kể cả gõ nhầm thành "dưng" hay "dứng", và "stop" vẫn ngừng ngay.
+
+Các tin gửi sát nhau được đọc như một lượt. Gửi "dừng" hai lần vẫn ngừng. "dừng" đến cùng lượt với một nút thì vẫn ngừng, còn "dung" không dấu thì bot làm theo nút khách vừa bấm.
 
 **Xoá dữ liệu (C-DP-3).** Khách gõ "xóa dữ liệu" / "xóa thông tin của tôi" / "delete my data" thì nhận nút **Xóa dữ liệu** / **Giữ lại** (nút có hiệu lực 30 phút; ghi `ERASURE_REQUESTED`). Bấm Xóa:
 - Khách còn đơn chưa hoàn tất hoặc chưa huỷ: không xoá, báo khách gõ lại sau khi đơn xong, vì bếp còn cần tên, số điện thoại, địa chỉ.

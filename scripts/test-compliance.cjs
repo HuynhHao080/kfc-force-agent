@@ -9,7 +9,7 @@ const { ChannelStateService } = require("../src/lib/channels/state-service.ts");
 const { MockChannelRepository } = require("../src/lib/db/repositories/implementations/mock-repository.ts");
 const { createChannelWorker, AGENT_ERROR_REPLY } = require("../src/lib/channels/worker.ts");
 const { createOutboundGuard, asksForSensitiveData, MAX_MESSAGES_PER_TURN } = require("../src/lib/channels/outbound-guard.ts");
-const { gateKeyword } = require("../src/lib/channels/compliance-gate.ts");
+const { gateKeyword, turnKeyword } = require("../src/lib/channels/compliance-gate.ts");
 const notices = require("../src/lib/channels/notices.ts");
 const { notifyOrderStatus } = require("../src/lib/channels/order-notifications.ts");
 const { readOutboundPolicy, readInboundAllowlist, readWhatsAppConfig } = require("../src/lib/channels/whatsapp/config.ts");
@@ -184,6 +184,32 @@ test("C-WA-3c: \"dung\" gõ không dấu được hỏi lại bằng nút, khôn
   assert.equal(await press(other, BUTTON.channel("stop")), "opted_out");
 });
 
+test("C-WA-3: các tin gửi sát nhau được đọc như một lượt, gửi \"dừng\" hai lần vẫn ngừng nhận tin", async () => {
+  for (const [texts, expected] of [
+    [["dừng", "dừng"], "stop"], [["stop", "Dừng ạ"], "stop"], [["hủy", "nhận tin"], "stop"], [["dung", "dừng"], "stop"],
+    [["dung", "dung"], "maybe_stop"], [["Dung", "ạ"], "maybe_stop"], [["gặp nhân viên", "gặp nhân viên"], "human"],
+    [["dừng", "cho mình 1 gà"], null], [["dung", "gặp nhân viên"], null], [["dừng", "bắt đầu"], null], [[], null],
+  ]) assert.equal(turnKeyword(texts), expected, texts.join(" / "));
+  const { BUTTON } = require("../src/lib/channels/messages.ts");
+  const h = harness();
+  const together = (waId, ...parts) => h.worker.handleTurn(parts.map((part) => typeof part === "string" ? message(waId, part) : message(waId, undefined, part)));
+  const pressed = { kind: "button_reply", replyId: BUTTON.nav("menu") }, sticker = { kind: "unsupported" };
+  const [twice, withButton, unsure, withSticker] = ["84900000021", "84900000022", "84900000023", "84900000024"];
+  for (const waId of [twice, withButton, unsure, withSticker]) await h.turn(waId, "xin chào");
+  const asked = h.asked.length;
+  assert.equal(await together(twice, "dừng", "dừng"), "opted_out");
+  assert.equal(h.texts().at(-1), notices.OPT_OUT_CONFIRM);
+  // "dừng" nói rõ thì ngừng cả khi cùng lượt có một nút; "dung" chưa rõ thì làm theo nút khách vừa bấm.
+  assert.equal(await together(withButton, "dừng", pressed), "opted_out");
+  assert.ok((await h.state(withButton)).optedOutAt);
+  await together(unsure, "dung", pressed);
+  assert.equal((await h.state(unsure)).optedOutAt, undefined);
+  assert.ok(!(await h.events(unsure)).includes("CHANNEL_CHOICE_ASKED"));
+  // Nhãn dán không phải là lựa chọn, nên vẫn hỏi lại.
+  assert.equal(await together(withSticker, "dung", sticker), "replied");
+  assert.equal(h.texts().at(-1), notices.CHANNEL_CHOICE);
+  assert.equal(h.asked.length, asked, "no agent call");
+});
 test("C-WA-3c: nhân viên đang tiếp quản thì \"dung\" được chuyển cho nhân viên, bot không chen vào", async () => {
   const { ChannelStaffService } = require("../src/lib/channels/staff-service.ts");
   const h = harness();
