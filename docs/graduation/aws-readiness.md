@@ -28,7 +28,7 @@ Bản AWS luôn chạy `AI_PROVIDER=bedrock`, không có chế độ mock; phầ
 
 ## Bot Telegram trên AWS
 
-**Bản đang chạy: `main` `b10fe5b`, phát hành ngày 02/01/2027 lúc 11:45 (giờ Việt Nam).** Website, webhook WhatsApp và bot Telegram chạy chung một tiến trình trên stack ở mục trên, không thêm tài nguyên AWS. Người dùng duyệt riêng từng lần phát hành.
+**Bản đang chạy: `main` `8ea9b23`, phát hành ngày 02/01/2027 lúc 12:57 (giờ Việt Nam).** Website, webhook WhatsApp và bot Telegram chạy chung một tiến trình trên stack ở mục trên, không thêm tài nguyên AWS. Người dùng duyệt riêng từng lần phát hành.
 
 | Lần | Giờ Việt Nam | `main` | Nội dung | Gói | S3 version |
 | --- | --- | --- | --- | --- | --- |
@@ -46,8 +46,9 @@ Bản AWS luôn chạy `AI_PROVIDER=bedrock`, không có chế độ mock; phầ
 | 12 | 31/12 16:09 | `2e0ede4` | Chốt đơn: khách nói đổi nơi giao mà chưa cho địa chỉ thì bot hỏi lại, không lưu câu đó làm địa chỉ (#272); tên món khách gõ khi bot hỏi địa chỉ không còn bị lưu làm địa chỉ giao, món viết chung với địa chỉ thì bot hỏi lại (#275, #279) | `940ef24e…` | `oymgq2zCtUSZ9wQsGvX8kp8rPFsjUGhP` |
 | 13 | 01/01/2027 13:43 | `bbfc8f7` | Chốt đơn: món viết liền với nơi giao, như "Burger Tôm ký túc xá khu A", không còn bị lưu làm địa chỉ (#281); phần lớn câu hỏi và lời nhắn ở bước nhập tên không còn bị lưu làm tên người nhận, khách chỉ nhắn "đúng", "dùng", "Dũng" hay "đừng" không còn bị hiểu là "dừng" (#283) | `0b5c5957…` | `czgu3L6.ciDGlTEq3tPyWR11C5P0Hz_2` |
 | 14 | 02/01/2027 11:45 | `b10fe5b` | Khách chỉ nhắn "dung" không dấu thì bot hỏi lại bằng nút, không ngừng nhận tin ngay; "dừng" hay "stop" gửi sát tin "dung" hoặc kèm nút vẫn ngừng (#286, #292). Câu hỏi phí giao hàng gõ lẫn dấu ở bước nhập tên không còn bị lưu làm tên người nhận (#288) | `4e1619bd…` | `oE9NFnRZrE1Ehzr2kb2ouHmWXSYiWLjM` |
+| 15 | 02/01/2027 12:57 | `8ea9b23` | Khách đang ngừng nhận tin mà nhắn "bắt đầu" thì nhận lời mời có sẵn, không gọi AI (#298) | `492f0639…` | `EVx4E1Qv3_JGhg9TXnNCtPiRtLyzHuJR` |
 
-- **Cả mười bốn lần:** quét gói không thấy secret, lệnh SSM Success, host báo `WhatsApp: configured`, `Telegram: configured` và đã đặt webhook.
+- **Cả mười lăm lần:** quét gói không thấy secret, lệnh SSM Success, host báo `WhatsApp: configured`, `Telegram: configured` và đã đặt webhook.
 - **Ở bảy lần đầu,** 16/16 phép kiểm HTTPS không gọi AI đạt: health, thực đơn, `/chat`, `/admin`, `/privacy`; API quản trị đòi đăng nhập; webhook Telegram từ chối yêu cầu thiếu hoặc sai mã bí mật và body 300 KB; webhook WhatsApp từ chối verify token sai.
 - **Ở lần 2,** vài phép kiểm phải chạy lại vì mất kết nối từ máy của nhóm tới CloudFront, giống hiện tượng ngày 22/12 ở bảng trên.
 - **Ở lần 6,** nhóm mở thêm trang thật ở khổ máy tính và điện thoại: dải thông báo và ba hình mới hiện đúng, file hình trùng với `main`.
@@ -59,10 +60,11 @@ Bản AWS luôn chạy `AI_PROVIDER=bedrock`, không có chế độ mock; phầ
 - **Ở lần 12,** lệnh SSM `d9b20c72…` chạy 70 giây. 17/17 phép kiểm HTTPS đạt; CloudWatch không ghi lượt gọi Haiku nào từ lúc phát hành tới 16:28. Gói chỉ khác lần 11 ở hai file chốt đơn chạy trên máy chủ, nên các phép kiểm HTTPS không chạm tới phần vừa sửa. Ngày 01/01/2027 đã thử tay trên bot AWS câu đổi nơi giao, món viết chung với địa chỉ và lệnh đổi địa chỉ, đều đạt, xem [bảng dưới](#thử-bằng-telegram-thật). **Chưa thử tay:** tin chỉ có tên món ở bước nhập địa chỉ.
 - **Ở lần 13,** lệnh SSM `d5339fde…` chạy 72 giây. 17/17 phép kiểm HTTPS đạt; CloudWatch không ghi lượt gọi Haiku nào từ lúc phát hành tới 13:54. Gói chỉ khác lần 12 ở ba file mã của phần chốt đơn và Compliance Gate, chạy trên máy chủ, nên các phép kiểm HTTPS không chạm tới phần vừa sửa. Cùng ngày đã thử tay trên bot AWS một câu hỏi ở bước nhập tên, tin "đúng" và tên "Dũng", đều đạt, xem [bảng dưới](#thử-bằng-telegram-thật). **Chưa thử tay:** món viết liền với nơi giao; mới qua test trên máy và CI. **Hạn chế đã biết:** tin chỉ có chữ "Dung" không dấu vẫn ngừng nhận tin (đã sửa ở lần 14); địa chỉ có tên nơi trùng nguyên tên món, như "Công ty Pepsi, 24 Lê Lợi", bị hỏi lại.
 - **Ở lần 14,** lệnh SSM `01e523d2…` chạy 70 giây. 17/17 phép kiểm HTTPS đạt; CloudWatch không ghi lượt gọi Haiku nào từ lúc phát hành tới 11:45. Gói chỉ khác lần 13 ở bảy file mã của phần kênh nhắn tin, chạy trên máy chủ, nên các phép kiểm HTTPS không chạm tới phần vừa sửa. Cùng ngày đã thử tay trên bot AWS câu hỏi phí giao hàng ở bước nhập tên, tin "dung" ở hai bước chốt đơn, nút "Tên là Dung" cũ và mới, "dung" rồi "dừng" gửi sát nhau, đều đạt, xem [bảng dưới](#thử-bằng-telegram-thật). **Hạn chế đã biết:** ở bước xem lại, khách nhắn "hủy đơn" rồi bấm nút **Đặt đơn** cũ thì đơn vẫn được đặt (issue #289); câu hỏi phí gõ tắt như "tiền ship" vẫn có thể bị lưu làm tên người nhận.
+- **Ở lần 15,** lệnh SSM `aa5fb49b…` chạy 67 giây. 17/17 phép kiểm HTTPS đạt; CloudWatch không ghi lượt gọi Haiku nào từ lúc phát hành tới 12:58. Gói chỉ khác lần 14 ở một file mã của phần kênh nhắn tin (`worker.ts`), chạy trên máy chủ, nên các phép kiểm HTTPS không chạm tới phần vừa sửa. **Chưa thử tay trên AWS:** câu trả lời mới cho "bắt đầu"; mới qua test trên máy và CI. **Hạn chế đã biết:** hai hạn chế của lần 14 vẫn còn (issue #289, #294); "bắt đầu" gửi sát một tin khác thì bot vẫn im lặng, khách phải nhắn riêng.
 - **Từ lần 8, chat web ngừng gọi AI khi cả hệ thống đã dùng 24 trong 40 lượt của ngày** (#215); 16 lượt còn lại dành cho Telegram và WhatsApp.
 - **Chọn quán chưa hiện trên bot AWS:** trên đó chưa nhập quán nào, nên bot bỏ qua bước này.
-- **`whatsapp-refresh` và `telegram-refresh` từ nay dùng gói lần 14,** SHA256 `4e1619bd38ece0d475a6e7a47998985c01301ea4bd7283faca45a9a9da98143b`.
-- **Nếu phải quay lại bản trước:** gói lần 13, SHA256 `0b5c595780885115052a4a10513536ea85d935cc04294fe8b1cfb8816830edd3`.
+- **`whatsapp-refresh` và `telegram-refresh` từ nay dùng gói lần 15,** SHA256 `492f063970d34f012b5c8f50632d31582348f52bd5853b2ee9a686545f269d5c`.
+- **Nếu phải quay lại bản trước:** gói lần 14, SHA256 `4e1619bd38ece0d475a6e7a47998985c01301ea4bd7283faca45a9a9da98143b`.
 
 ### Thử bằng Telegram thật
 
@@ -108,7 +110,7 @@ Tin gửi từ tài khoản Telegram của người dùng tới bot trên AWS; r
 | 11:53–11:54 | Ở bước xem lại chọn **Đổi tên người nhận**, rồi bấm nút **Tên là Dung** của câu hỏi trước đó | Đạt: bot báo nút đã cũ, không đổi thông tin |
 | 11:54 | "Dung", rồi nút **Tên là Dung** mới | Đạt: người nhận đổi thành Dung, giá giữ nguyên |
 | 11:54 | Ở bước xem lại: "dung" rồi "dừng" gửi sát nhau | Đạt: bot trả lời một tin và ngừng nhận tin; không tạo đơn |
-| 11:55 | "bắt đầu" | Mở lại đúng, giỏ còn nguyên. Câu trả lời do AI viết, chưa tự nhiên: "Mình đã nhận dữ liệu giỏ hàng của bạn…" (issue #295) |
+| 11:55 | "bắt đầu" | Mở lại đúng, giỏ còn nguyên. Câu trả lời do AI viết, chưa tự nhiên: "Mình đã nhận dữ liệu giỏ hàng của bạn…" (issue #295, đã sửa ở lần 15) |
 
 Mỗi câu chạy một lần, nên bảng này cho thấy lỗi đã gặp chứ không phải tỉ lệ đúng. Không có câu nào làm giỏ đổi trước khi khách bấm xác nhận.
 
