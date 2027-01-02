@@ -8,6 +8,7 @@ const vietnamDay = new Intl.DateTimeFormat("en-CA", {
   day: "2-digit",
 });
 export const orderDay = (date: string) => vietnamDay.format(new Date(date));
+export const shortOrderCode = (id: string) => id.slice(-8).toUpperCase();
 export interface OrderFilters {
   status: string;
   search: string;
@@ -41,6 +42,7 @@ export function invalidDateRange(
 export function filterOrders(orders: Order[], filters: OrderFilters): Order[] {
   if (invalidDateRange(filters)) return [];
   const query = normalize(filters.search.trim());
+  const codeQuery = query.startsWith("#") ? query.slice(1).trim() : "";
   return orders.filter((order) => {
     const date = orderDay(order.createdAt);
     return (
@@ -49,9 +51,10 @@ export function filterOrders(orders: Order[], filters: OrderFilters): Order[] {
         order.fulfillment === filters.fulfillment) &&
       (!filters.from || date >= filters.from) &&
       (!filters.to || date <= filters.to) &&
-      normalize(
+      (normalize(
         [order.id, order.customerName ?? "", order.phone ?? ""].join(" "),
-      ).includes(query)
+      ).includes(query) ||
+        (codeQuery !== "" && normalize(shortOrderCode(order.id)).includes(codeQuery)))
     );
   });
 }
