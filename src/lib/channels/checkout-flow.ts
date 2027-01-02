@@ -1048,18 +1048,30 @@ async function reviewContactEdit(ctx: FlowContext, draft: CheckoutDraft, input: 
   return result.patch ? result : askField();
 }
 
-// Chỉ nhận lời tạm dừng trọn câu ở bước xem lại. Không suy ra lệnh huỷ từ một phần tên hay địa chỉ.
-function asksToPauseReview(value: string): boolean {
-  const line = normalizeVietnamese(value)
+/** Câu ngắn ở bước xem lại: bỏ dấu và các từ đệm ở hai đầu. */
+function shortReviewLine(value: string): string {
+  return normalizeVietnamese(value)
     .replace(/^thoi /, "")
     .replace(/^(?:minh|toi|em) /, "")
     .replace(/ (?:nhe|nha|a|da|dau)$/, "")
     .replace(/ (?:giup|gium|ho) (?:minh|toi|em)$/, "");
+}
+
+// Bỏ dấu thì “đúng”, “dùng” cũng thành “dung” như “đừng”, “dừng”, nên phải loại khi chữ còn dấu.
+const YES_OR_USE = /(?<![\p{L}\p{M}])(?:đúng|dùng)(?![\p{L}\p{M}])/iu;
+
+// Chỉ nhận lời tạm dừng trọn câu ở bước xem lại. Không suy ra lệnh huỷ từ một phần tên hay địa chỉ.
+function asksToPauseReview(value: string): boolean {
+  if (YES_OR_USE.test(value.normalize("NFC"))) return false;
+  const line = shortReviewLine(value);
   if (/^(?:khoan|tu tu|doi y roi|(?:muon )?tam dung)$/.test(line)) return true;
   if (/^(?:khoan|(?:muon )?tam dung|dung|khong|ko|chua) (?:muon |co )?(?:dat|chot|mua)(?: don| don hang| hang| mon)?(?: nua| voi)?$/.test(line)) return true;
   if (/^(?:khoan da )?(?:cho|doi) (?:minh |em |toi )?(?:chut|ti|xiu)(?: thoi gian)?$/.test(line)) return true;
   return /^(?:de |cho )?(?:minh |em |toi )?(?:(?:xem|kiem tra) lai(?: don)?|suy nghi(?: them)?|sua don)$/.test(line);
 }
+
+// “Hủy” không nói rõ huỷ gì. Chỉ xét ở bước xem lại, vì ở bước nhập tên thì “Huy” là tên người.
+const saysOnlyCancel = (value: string) => /^(?:muon )?(?:huy|cancel)(?: bo)?(?: luon)?(?: di)?$/.test(shortReviewLine(value));
 
 /** Trả null cho yêu cầu ngoài checkout, ví dụ khách muốn tiếp tục sửa giỏ. */
 export async function checkoutText(ctx: FlowContext, value: string): Promise<FlowResult | null> {
@@ -1095,8 +1107,11 @@ export async function checkoutText(ctx: FlowContext, value: string): Promise<Flo
   }
   // Đơn đã đặt phải đi qua kiểm tra chủ đơn và nút xác nhận của agent.
   if (draft && cancel?.kind === "placed") return null;
-  if (draft && (cancel?.kind === "clarify" || (draft.step === "review" && asksToPauseReview(value)))) {
-    const note = cancel?.kind === "clarify"
+  // Đang chờ xác nhận đổi giỏ thì “hủy” là bỏ đề xuất đó: để agent xử lý như trước.
+  const unclearCancel = cancel?.kind === "clarify"
+    || (draft?.step === "review" && saysOnlyCancel(value) && !(await ctx.commerce.pendingConfirmation(ctx.userId)));
+  if (draft && (unclearCancel || (draft.step === "review" && asksToPauseReview(value)))) {
+    const note = unclearCancel
       ? "Bạn muốn dừng chốt đơn này hay huỷ một đơn đã đặt? Mình chưa huỷ gì cả. " +
         "Để huỷ đơn đã đặt, nhắn “huỷ đơn” kèm mã trên phiếu. Để dừng đơn đang nhập và giữ giỏ, bấm “Huỷ chốt đơn”."
       : "Mình chưa đặt đơn. Giỏ và thông tin nhận hàng vẫn được giữ. Bạn muốn xem lại hay huỷ bước chốt đơn?";

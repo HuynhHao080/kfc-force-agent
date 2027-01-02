@@ -2250,6 +2250,55 @@ test("review pause: WhatsApp handles a pause and an old order tap in one turn", 
   }
 });
 
+test("review pause: WhatsApp takes “đúng” and “dùng” as a yes, not as “đừng”", async () => {
+  // Bỏ dấu thì cả ba đều thành “dung”. Nút tới cùng lượt với tin hoặc tới sau.
+  const lines = ["Đúng, đặt đơn", "đúng đặt đơn nhé", "Đúng, chốt đơn".normalize("NFD"), "dùng mua"];
+  for (const [index, line] of [...lines, ...lines].entries()) {
+    const { id, send, press, state, orders } = await contactBatch(190 + index, BUTTON.pickup);
+    const order = button(await send("Lan", "0900000490"), "order:");
+    const { token } = (await state()).checkout.review;
+    if (index < lines.length) await say(id, [line, order]);
+    else {
+      assert.doesNotMatch(textOf(await send(line)), /chưa đặt đơn/, line);
+      assert.equal((await state()).checkout.review.token, token, line);
+      await press(order);
+    }
+    assert.equal((await orders()).length, 1, line);
+  }
+  // Gõ không dấu thì chưa rõ “đúng” hay “đừng”: hỏi lại, chưa đặt.
+  const { send, press, state, orders } = await contactBatch(199, BUTTON.pickup);
+  const order = button(await send("Lan", "0900000499"), "order:");
+  const before = await state();
+  assert.match(textOf(await send("dung dat don")), /chưa đặt đơn/);
+  assertReviewRetired(before, await state(), "dung dat don");
+  await press(order);
+  assert.deepEqual(await orders(), []);
+});
+
+test("review pause: WhatsApp asks first when the customer only says “hủy”", async () => {
+  const { id, send, press, state, orders } = await contactBatch(198, BUTTON.pickup);
+  let review = await send("Lan", "0900000498");
+  const cart = await cartOf(id);
+  for (const line of ["hủy", "Huỷ nhé", "hủy giúp mình", "thôi hủy đi", "mình muốn hủy bỏ", "huy"]) {
+    const before = await state();
+    const reply = await send(line);
+    assert.match(textOf(reply), /dừng chốt đơn này hay huỷ một đơn đã đặt/, line);
+    assertReviewRetired(before, await state(), line);
+    assert.ok(button(reply, BUTTON.cancelCheckout), line);
+    review = await press(button(review, "order:"));
+    assert.deepEqual(await orders(), [], line);
+    assert.deepEqual(await cartOf(id), cart, line);
+  }
+  // Có tên món thì vẫn là yêu cầu sửa giỏ.
+  assert.doesNotMatch(textOf(await send("hủy pepsi")), /dừng chốt đơn này/);
+  // Đang chờ xác nhận đổi giỏ thì “hủy” là bỏ đề xuất đó.
+  const change = button(await send("Thêm 2 Pepsi"), "confirm:");
+  assert.ok(change);
+  assert.doesNotMatch(textOf(await send("hủy")), /dừng chốt đơn này/);
+  await press(change);
+  assert.deepEqual(await cartOf(id), cart);
+});
+
 test("cancel intent: WhatsApp rejects an earlier checkout button without losing the new review", async () => {
   const waId = "84900000253";
   const state = () => services.channelStateService.get("whatsapp", userOf(waId));
