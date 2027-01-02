@@ -128,13 +128,20 @@ Quy tắc đầy đủ và hiện trạng từng mã ở [tuân thủ](complianc
 
 **Compliance Gate** (`compliance-gate.ts`, gọi trong `worker.ts`). Chạy cho mỗi lượt tin, trước agent, theo thứ tự:
 1. Che dữ liệu nhạy cảm (số thẻ/CCCD 12–19 chữ số; giá trị sau "STK", "OTP", "mật khẩu", "CCCD"…) thành `[đã che]`, trước khi lưu, ghi lịch sử hay gửi cho LLM. Khách nhận lời nhắc; ghi `SENSITIVE_DATA_REDACTED` (C-DP-4).
-2. "dừng"/"stop"/"hủy nhận tin"/"unsubscribe": ghi `optedOutAt`, gửi đúng một tin xác nhận cuối, ghi `OPT_OUT` (C-WA-3).
+2. "dừng"/"stop"/"hủy nhận tin"/"unsubscribe": ghi `optedOutAt`, gửi đúng một tin xác nhận cuối, ghi `OPT_OUT` (C-WA-3). Riêng "dung" gõ không dấu thì bot hỏi lại trước, xem dưới.
 3. Đang opt-out: chỉ nhận "bắt đầu"/"start" (ghi `OPT_IN_AGAIN`); tin khác bị bỏ qua, không lưu.
 4. "gặp nhân viên"/"nhân viên"/"người thật"/"human"/"agent": ghi `humanRequestedAt` và `HUMAN_REQUESTED`, báo khách, hiện badge trên tab Hội thoại. Bot không tự đặt món cho tới khi khách gõ "tiếp tục với bot" hoặc nhân viên bấm "Trả lại AI". Trong lúc chờ, khách được nhắc cách quay lại bot (C-WA-6).
 5. Mode HUMAN: như giai đoạn 6, gồm tin báo khi nhân viên im lặng quá 10 phút (C-WA-6c).
 6. Khách mới: gửi `GREETING_NOTICE` (danh tính "Force Agent Demo", không phải kênh chính thức của KFC Việt Nam, dữ liệu đi qua Meta và AWS, lưu 90 ngày, cách gặp nhân viên, cách dừng, cách xoá dữ liệu) trước phản hồi đầu tiên; ghi `NOTICE_SHOWN` (C-DP-1, C-BR-3, C-WA-7).
 
 Từ khoá chỉ khớp khi cả tin nhắn là từ khoá (cho phép vài từ đệm như "cho mình … nhé"). Không khớp chuỗi con, vì "dung" (dừng, gõ không dấu) trùng với "dùng", và "nhân viên ơi cho 2 gà" vẫn là gọi món.
+
+**Tin chỉ có "dung" hoặc "dung lai" không dấu (C-WA-3c).** Chữ này có thể là "dừng", "đúng", "dùng" hoặc tên Dung, nên bot không ngừng ngay mà hỏi lại bằng nút, không gọi AI:
+- Ở bước nhập tên: **Tên là Dung**, **Ngừng nhận tin**, **Tiếp tục chốt đơn**. Nút tên chỉ có hiệu lực trong đúng lần chốt đơn đó.
+- Ở chỗ khác: **Ngừng nhận tin**, **Gặp nhân viên** và **Tiếp tục đặt món**; đang chốt đơn thì nút cuối là **Tiếp tục chốt đơn**, đưa khách về bước đang dở.
+- Nhân viên đang tiếp quản thì tin được chuyển cho nhân viên đọc, bot không hỏi. Khách đã ngừng nhận tin thì bot vẫn im lặng.
+
+"dừng" có dấu, kể cả gõ nhầm thành "dưng" hay "dứng", và "stop" vẫn ngừng ngay.
 
 **Xoá dữ liệu (C-DP-3).** Khách gõ "xóa dữ liệu" / "xóa thông tin của tôi" / "delete my data" thì nhận nút **Xóa dữ liệu** / **Giữ lại** (nút có hiệu lực 30 phút; ghi `ERASURE_REQUESTED`). Bấm Xóa:
 - Khách còn đơn chưa hoàn tất hoặc chưa huỷ: không xoá, báo khách gõ lại sau khi đơn xong, vì bếp còn cần tên, số điện thoại, địa chỉ.

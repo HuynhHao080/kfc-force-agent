@@ -4,7 +4,7 @@ import { writtenNumber } from "@/lib/agent/providers/mock-message";
 import { DomainError } from "@/lib/domain-error";
 import { accepts, type GeoPoint } from "@/lib/store-distance";
 import { buttonGrid } from "./button-grid";
-import { gateKeyword } from "./compliance-gate";
+import { gateKeyword, isPlainDung } from "./compliance-gate";
 import { proposalMessage } from "./messages";
 import type { ChannelCommercePort, ChannelQuote } from "./commerce";
 import { BUTTON, CANCEL_CHECKOUT_BUTTON, DEMO_PRICE_NOTE, EDIT_CART_BUTTON, fitsButtonId, money, withCheckoutButton } from "./messages";
@@ -406,7 +406,7 @@ const restart = (): FlowResult => ({ patch: { checkout: null }, replies: [withCh
 /** Chỉ chuyển bước theo nút mà máy chủ đã gửi cho chính câu hỏi hiện tại. */
 export async function chooseCheckoutPrompt(
   ctx: FlowContext,
-  action: Extract<ButtonAction, { kind: "fulfillment" | "profileName" }>,
+  action: Extract<ButtonAction, { kind: "fulfillment" | "profileName" | "nameDung" }>,
 ): Promise<FlowResult> {
   const now = ctx.now?.() ?? new Date();
   const draft = activeCheckout(ctx.state, now);
@@ -421,6 +421,9 @@ export async function chooseCheckoutPrompt(
     }
     return staleCheckoutChoice(ctx.state, now);
   }
+  if (action.kind === "nameDung")
+    return draft.step === "name" && draft.cancelToken === action.token
+      ? advance(ctx, { ...draft, customerName: "Dung" }) : staleCheckoutChoice(ctx.state, now);
   if (draft.step !== "name" || draft.profileOffer?.token !== action.token)
     return staleCheckoutChoice(ctx.state, now);
   const name = validName(ctx.state.profileName);
@@ -903,7 +906,7 @@ async function contactBatch(ctx: FlowContext, draft: CheckoutDraft, lines: strin
     if (needsNewAddress(supplied)) return clarify();
     const value = hasNameLabel ? supplied : supplied.replace(DELIVERY_TO, "");
     // Cả tin chỉ có “dung” thì Compliance Gate đã xử lý. Có nhãn hoặc đi kèm số điện thoại thì đó là tên Dung.
-    const isDung = draft.step === "name" && !next.customerName && /^dung$/i.test(value);
+    const isDung = draft.step === "name" && !next.customerName && isPlainDung(value);
     if (!value || (!isDung && contactCommand(value)) || (await classifyCartLine(ctx, value, draft.step, hasAddressLabel)) !== "contact") return clarify();
     const folded = normalizeVietnamese(value);
     // Chỉ coi "Phường", "Quận" là phần nối tiếp để tránh nhầm tên như Phương Anh.

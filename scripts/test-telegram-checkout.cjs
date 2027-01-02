@@ -82,6 +82,7 @@ async function deliver(updates) {
 }
 const textOf = (out) => out.map((body) => body.text ?? "").join("\n");
 const buttonsOf = (out) => out.flatMap((body) => body.reply_markup?.inline_keyboard?.flat() ?? []);
+const titlesOf = (out) => buttonsOf(out).map((entry) => entry.text);
 const button = (out, prefix) => buttonsOf(out).find((entry) => entry.callback_data.startsWith(prefix));
 const userOf = (chatId) => telegramUserId(String(chatId), process.env.CHANNEL_ID_SECRET);
 const cartOf = async (chatId) => (await services.cartService.getCartView(userOf(chatId)))?.items ?? [];
@@ -1588,6 +1589,137 @@ test("name step: Telegram keeps a question out of the name when it comes with a 
     assert.equal(button(reply, "order:"), undefined, line);
   }
   assert.deepEqual(await orders(), []);
+});
+
+test("dung: Telegram asks a customer who sends only “Dung” at the name step and saves the name after one press", async () => {
+  for (const [index, line] of ["Dung", "em Dung", "dung ạ"].entries()) {
+    const { send, press, state, orders } = await contactBatch(132 + index, BUTTON.pickup);
+    const before = await state();
+    const reply = await send(line);
+    const asked = await state();
+    assert.equal(asked.optedOutAt, undefined, line);
+    assert.deepEqual(asked.checkout, before.checkout, line);
+    assert.deepEqual(asked.agentUsage, before.agentUsage, line);
+    assert.equal(textOf(reply), notices.NAME_OR_STOP, line);
+    assert.deepEqual(titlesOf(reply), ["Tên là Dung", "Ngừng nhận tin", "Tiếp tục chốt đơn"], line);
+    const yes = button(reply, BUTTON.nameDung);
+    assert.ok(textOf(await press(yes)).includes("số điện thoại"), line);
+    const named = await state();
+    assert.equal(named.checkout.customerName, "Dung", line);
+    assert.equal(named.checkout.step, "phone", line);
+    assert.equal(named.checkout.startedAt, before.checkout.startedAt, line);
+    const review = await send("0900000432");
+    assert.ok(button(review, "order:"), line);
+    assert.ok(textOf(review).includes("Dung"), line);
+    assert.deepEqual(await orders(), [], line);
+  }
+});
+
+test("dung: Telegram stops, goes on or uses the account name from the question about “Dung”", async () => {
+  // Bấm "Ngừng nhận tin": ngừng như gõ "dừng", và nút tên gửi trước đó không mở lại được gì.
+  const stop = await contactBatch(135);
+  const question = await stop.send("Dung");
+  assert.equal(textOf(await stop.press(button(question, "channel:stop"))), notices.OPT_OUT_CONFIRM);
+  const stopped = await stop.state();
+  assert.ok(stopped.optedOutAt);
+  assert.equal(stopped.checkout, null);
+  assert.deepEqual(await stop.press(button(question, BUTTON.nameDung)), []);
+  assert.deepEqual(await stop.send("dung"), []);
+  // "dung" có thể là "dùng" hay "đúng": quay lại câu hỏi tên, nút "Dùng tên này" vẫn còn.
+  const again = await promptSession(10);
+  await again.ask("name");
+  const resumed = await again.press(button(await again.send("dung"), BUTTON.checkout));
+  assert.ok(button(resumed, BUTTON.profileName));
+  assert.equal((await again.state()).step, "name");
+  // Nút "Dùng tên này" ở câu hỏi trước vẫn bấm được.
+  const earlier = await promptSession(11);
+  const profile = await earlier.ask("name");
+  await earlier.send("dung");
+  await earlier.press(profile);
+  assert.equal((await earlier.state()).customerName, "An");
+  // "dừng" có dấu và "stop" vẫn ngừng ngay, không hỏi lại.
+  for (const [index, word] of ["dừng", "stop"].entries()) {
+    const sure = await contactBatch(136 + index);
+    assert.equal(textOf(await sure.send(word)), notices.OPT_OUT_CONFIRM, word);
+    assert.ok((await sure.state()).optedOutAt, word);
+  }
+});
+
+test("dung: Telegram takes the “Tên là Dung” button only for the checkout that asked", async () => {
+  const { send, press, state, ask } = await promptSession(12);
+  await ask("name");
+  const old = button(await send("Dung"), BUTTON.nameDung);
+  assert.ok(Buffer.byteLength(old.callback_data) <= 64);
+  await send("Huỷ chốt đơn");
+  await ask("name");
+  const before = await state();
+  for (const stale of [old, { ...old, callback_data: BUTTON.nameDung }]) {
+    assert.ok(button(await press(stale), BUTTON.checkout));
+    assert.deepEqual(await state(), before);
+  }
+  // Nút đúng lần chốt đơn nhưng đã qua bước tên: không đổi gì, chỉ nhắc quay lại bước hiện tại.
+  const current = button(await send("Dung"), BUTTON.nameDung);
+  assert.notEqual(current.callback_data, old.callback_data);
+  await send("Lan");
+  const named = await state();
+  assert.equal(named.step, "phone");
+  assert.ok(button(await press(current), BUTTON.checkout));
+  assert.deepEqual(await state(), named);
+});
+
+test("dung: Telegram brings the customer back to the step in progress", async () => {
+  const chat = await contactBatch(138);
+  // Mỗi nút nằm ở một tin riêng, như ngoài thật, để không bị coi là bấm đúp.
+  const press = (entry) => {
+    const update = rawTap(chat.id, entry.callback_data, entry.text);
+    update.callback_query.message.message_id = update.update_id;
+    return deliver(update);
+  };
+  const check = async (step, words = ["dung", "dung lai", "Dung nha"]) => {
+    for (const word of words) {
+      const before = await chat.state();
+      assert.equal(before.checkout.step, step);
+      const reply = await chat.send(word);
+      const after = await chat.state();
+      assert.equal(after.optedOutAt, undefined, step + " / " + word);
+      assert.deepEqual(after.checkout, before.checkout, step + " / " + word);
+      assert.deepEqual(after.agentUsage, before.agentUsage, step + " / " + word);
+      assert.equal(textOf(reply), notices.CHANNEL_CHOICE, step + " / " + word);
+      assert.deepEqual(titlesOf(reply), ["Ngừng nhận tin", "Gặp nhân viên", "Tiếp tục chốt đơn"], step + " / " + word);
+      assert.notEqual(textOf(await press(button(reply, BUTTON.checkout))), "", step + " / " + word);
+      assert.equal((await chat.state()).checkout.step, step, step + " / " + word);
+    }
+  };
+  await check("name", ["dung lai"]);
+  await chat.send("Minh Anh");
+  await check("phone");
+  await chat.send("0900000438");
+  await check("address");
+  await chat.send("12 Đường Thử Nghiệm, Phường 4");
+  await check("review");
+  const review = await press(button(await chat.send("dung"), BUTTON.checkout));
+  await press(button(review, "order:"));
+  const [order] = await chat.orders();
+  assert.equal(order.customerName, "Minh Anh");
+  assert.equal(order.shippingAddress.address, "12 Đường Thử Nghiệm, Phường 4");
+});
+
+test("dung: Telegram keeps a waiting proposal and takes “em Dung” with a phone number as a name", async () => {
+  const shop = await promptSession(13);
+  const proposal = await shop.send("Thêm 1 Pepsi");
+  const reply = await shop.send("dung");
+  assert.equal(textOf(reply), notices.CHANNEL_CHOICE);
+  assert.deepEqual(titlesOf(reply), ["Ngừng nhận tin", "Gặp nhân viên", "Tiếp tục đặt món"]);
+  await shop.press(button(proposal, "confirm:"));
+  assert.equal((await cartOf(shop.id))[0].quantity, 2);
+  const named = await contactBatch(139, BUTTON.pickup);
+  await named.send("em Dung, 0900000439");
+  assert.equal((await named.state()).checkout.customerName, "em Dung");
+  const unclear = await contactBatch(140, BUTTON.pickup);
+  const before = await unclear.state();
+  await unclear.send("dung lai, 0900000440");
+  assert.deepEqual((await unclear.state()).checkout, before.checkout);
+  assert.equal((await unclear.state()).optedOutAt, undefined);
 });
 
 test("address guard: Telegram retires the old order button and repeats the address when a review message goes to the agent", async () => {

@@ -147,7 +147,7 @@ Bước này chỉ có khi admin đã bật ít nhất một quán. Khách bấm
 
 Các quy tắc còn lại giống WhatsApp:
 
-- "dừng" để ngừng nhận tin (C-WA-3), "gặp nhân viên" (C-WA-6), "xóa dữ liệu" (C-DP-3);
+- "dừng" để ngừng nhận tin, "dung" gõ không dấu thì bot [hỏi lại bằng nút](whatsapp-channel.md#tuân-thủ-compliance-gate-và-outbound-guard-kế-hoạch-v2) (C-WA-3), "gặp nhân viên" (C-WA-6), "xóa dữ liệu" (C-DP-3);
 - che dữ liệu nhạy cảm (C-DP-4), giới hạn 5 tin mỗi lượt (C-WA-9), giới hạn lượt gọi agent (C-SEC-8);
 - luật không dùng chữ "KFC" ngoài câu miễn trừ (C-BR-7).
 

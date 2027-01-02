@@ -74,6 +74,10 @@ export const CHANNEL_CHOICE = "Để chắc mình hiểu đúng ý bạn, bạn 
 export const CHANNEL_CHOICE_BUTTONS = { stop: "Ngừng nhận tin", human: "Gặp nhân viên", continue: "Tiếp tục đặt món" } as const;
 export const CHANNEL_CONTINUE = "Ok, mình tiếp tục hỗ trợ bạn đặt món nhé. Bạn muốn gọi gì?";
 
+/** Khách chỉ nhắn "Dung" khi bot đang hỏi tên: có thể là tên, có thể là "dừng" gõ không dấu (C-WA-3c). Câu và nút mới, cần nhóm duyệt. */
+export const NAME_OR_STOP = "“Dung” là tên người nhận hay bạn muốn ngừng nhận tin? Bạn bấm chọn giúp mình nhé.";
+export const NAME_IS_DUNG = "Tên là Dung";
+
 /*
  * Quyền xoá dữ liệu (C-DP-3). Bổ sung ngoài mục 6.6 (mục này chỉ nêu từ khoá và cách xử lý), cần người dùng duyệt.
  */

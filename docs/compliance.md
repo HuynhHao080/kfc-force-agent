@@ -61,7 +61,7 @@ Compliance Gate (`compliance-gate.ts` + `worker.ts`), Outbound Guard (`outbound-
 |---|---|---|---|---|---|---|
 | C-WA-1 | MUST NOT | Không chủ động nhắn người chưa nhắn trước | Outbound Guard từ chối nếu khách chưa có `lastInboundAt` | `C-WA-1: chặn gửi tới khách chưa từng nhắn` | **Đạt** | `outbound-guard.ts` chặn khi không có `lastInboundAt`; `scripts/test-compliance.cjs`: `C-WA-1` |
 | C-WA-2 | MUST | Số test: chỉ gửi tới `WHATSAPP_TEST_RECIPIENT_ALLOWLIST` | Outbound Guard kiểm allowlist khi `WHATSAPP_ENV=test` | `C-WA-2: chặn số ngoài allowlist` | **Đạt** | `WHATSAPP_ENV=test` (mặc định) + `WHATSAPP_TEST_RECIPIENT_ALLOWLIST` (số hoặc mã `wa_…`), allowlist rỗng thì không gửi cho ai (`whatsapp/config.ts`, `outbound-guard.ts`); `scripts/test-compliance.cjs`: `C-WA-2` |
-| C-WA-3 | MUST | Tôn trọng yêu cầu ngừng nhận tin (`stop`, `dừng`, `dung`, `hủy nhận tin`, `huy nhan tin`, `unsubscribe`) | Compliance Gate đặt `optedOutAt`, gửi một tin xác nhận cuối, ghi `OPT_OUT`; `bắt đầu`/`start` mở lại, ghi `OPT_IN_AGAIN` | `C-WA-3a`, `C-WA-3b` | **Đạt** | Gate trong `worker.ts` + `compliance-gate.ts`, Guard chặn sau opt-out (kể cả báo trạng thái đơn); `scripts/test-compliance.cjs`: `C-WA-3a`, `C-WA-3b`. Từ khoá khớp cả tin nhắn, không khớp chuỗi con ("dung" ≠ "dùng"). Khách gõ có dấu thì "đúng", "dùng", "Dũng", "đừng" không phải là "dừng" |
+| C-WA-3 | MUST | Tôn trọng yêu cầu ngừng nhận tin (`stop`, `dừng`, `hủy nhận tin`, `huy nhan tin`, `unsubscribe`). Riêng `dung` gõ không dấu thì hỏi lại trước khi ngừng | Compliance Gate đặt `optedOutAt`, gửi một tin xác nhận cuối, ghi `OPT_OUT`; `bắt đầu`/`start` mở lại, ghi `OPT_IN_AGAIN`. `dung`, `dung lai` không dấu: hỏi lại bằng nút, ghi `CHANNEL_CHOICE_ASKED`; khách bấm **Ngừng nhận tin** thì ngừng như trên | `C-WA-3a`, `C-WA-3b`, `C-WA-3c` | **Đạt** | Gate trong `worker.ts` + `compliance-gate.ts`, Guard chặn sau opt-out (kể cả báo trạng thái đơn); `scripts/test-compliance.cjs`: `C-WA-3a`, `C-WA-3b`, `C-WA-3c`. Từ khoá khớp cả tin nhắn, không khớp chuỗi con ("dung" ≠ "dùng"). Khách gõ có dấu thì "đúng", "dùng", "Dũng", "đừng" không phải là "dừng". Gõ không dấu thì "dung" có thể là "dừng", "đúng", "dùng" hoặc tên Dung, nên bot hỏi lại thay vì ngừng ngay (đổi ngày 01/01/2027, issue #285) |
 | C-WA-4 | MUST | Tin tự do chỉ trong 24 giờ kể từ tin gần nhất của khách | Outbound Guard so `now - lastInboundAt < 24h`; vượt thì chặn, ghi `OUTBOUND_BLOCKED` | `C-WA-4: 23:59 gửi, 24:01 chặn` (fake clock) | **Đạt** | Guard: `now - lastInboundAt >= 24h` → chặn, ghi `OUTBOUND_BLOCKED`; `scripts/test-compliance.cjs`: `C-WA-4` (fake clock) |
 | C-WA-5 | MUST NOT | Không gửi template ngoài 24 giờ | Guard từ chối `kind: "template"` trừ khi `WHATSAPP_ALLOW_TEMPLATES=1` | `C-WA-5: template bị chặn ở cấu hình mặc định` | **Đạt** | Kiểu `template` trong `OutboundMessage`; Guard chặn trừ khi `WHATSAPP_ALLOW_TEMPLATES=1`; `scripts/test-compliance.cjs`: `C-WA-5` |
 | C-WA-6 | MUST | Luôn có đường sang người thật (`gặp nhân viên`, `gap nhan vien`, `nhân viên`, `người thật`, `human`, `agent`); tự đề nghị sau 2 lần thất bại liên tiếp | Gate ghi `HUMAN_REQUESTED`, báo khách, badge trên dashboard; bot dừng tự đặt món tới khi khách nói "tiếp tục với bot" | `C-WA-6a`, `C-WA-6b`, `C-WA-6c` | **Đạt** | 6a: từ khoá, `HUMAN_REQUESTED`, badge "Khách gọi nhân viên", bot chờ tới "tiếp tục với bot" hoặc "Trả lại AI" (`scripts/test-compliance.cjs`: `C-WA-6a`). 6b: 2 lượt liên tiếp agent lỗi/không trả lời được (`unresolved`) → `HUMAN_OFFER` (`scripts/test-compliance.cjs`: `C-WA-6b`). 6c: nhân viên giữ hội thoại mà im lặng 10 phút thì khách nhắn tới được báo một lần, kèm nút quay lại bot (`scripts/test-compliance.cjs`: `C-WA-6c`; `scripts/test-staff-takeover.cjs` 08). `HUMAN_WAITING`, `HUMAN_OFFER`, `STAFF_SILENT` ngoài mục 6.6, chờ duyệt |
@@ -78,7 +78,7 @@ Bot chính thức của đợt thử chạy trên stack AWS bằng webhook; bot 
 |---|---|---|
 | C-WA-1, C-WA-9 | Như WhatsApp: chỉ trả lời người đã nhắn trước, mọi tin qua Outbound Guard, tối đa 5 tin mỗi lượt; ESLint chặn import sender Telegram ở nơi khác. Sửa nội dung một tin cũ cũng qua Guard và tính là một tin. Hai tín hiệu không có chữ ("đang nhập…", gỡ nút của tin cũ) không qua bộ đếm, chỉ gửi trong lượt đã qua mọi cổng | Guard dùng chung, test chung ở mục 6.1; `eslint.config.mjs` |
 | C-WA-2, C-WA-10 | `TELEGRAM_ALLOWLIST` (chat id hoặc mã `tg_…`) rỗng thì không xử lý ai; người ngoài danh sách không được lưu, không gọi AI, không được trả lời. `TELEGRAM_INBOUND_OPEN=1` mở cho mọi người, cần người dùng duyệt | `scripts/test-telegram-checkout.cjs`: `not on the allowlist` |
-| C-WA-3 | Như WhatsApp. Lệnh `/start` cũng mở lại như "bắt đầu"; nút trên tin cũ thì không | `scripts/test-telegram-checkout.cjs`: `C-WA-3 on Telegram`; `scripts/test-telegram-ordering.cjs`: test 15 |
+| C-WA-3 | Như WhatsApp. Lệnh `/start` cũng mở lại như "bắt đầu"; nút trên tin cũ thì không | `scripts/test-telegram-checkout.cjs`: `C-WA-3 on Telegram`, các ca `dung:`; `scripts/test-telegram-ordering.cjs`: test 15 |
 | C-WA-4 | Không áp dụng: Telegram không có cửa sổ 24 giờ | — |
 | C-WA-5 | Luôn chặn template: Telegram không có template | `scripts/test-telegram-channel.cjs`: test 07 |
 | C-WA-6 | Như WhatsApp | `scripts/test-telegram-checkout.cjs`: `C-WA-6 on Telegram` (hai test) |
@@ -204,6 +204,9 @@ Vui lòng không gửi số thẻ, số tài khoản, CCCD hay mã OTP.
 [OPT_OUT_CONFIRM] — tin cuối cùng sau khi khách gõ "dừng"
 Bạn sẽ không nhận thêm tin nhắn nào. Gõ "bắt đầu" nếu muốn dùng lại.
 
+[NAME_OR_STOP] — khách chỉ nhắn "Dung" khi bot đang hỏi tên; thêm ngày 01/01/2027, chờ nhóm duyệt câu chữ. Nút: Tên là Dung, Ngừng nhận tin, Tiếp tục chốt đơn
+“Dung” là tên người nhận hay bạn muốn ngừng nhận tin? Bạn bấm chọn giúp mình nhé.
+
 [OFF_TOPIC] — từ chối ngoài phạm vi
 Mình chỉ hỗ trợ đặt món thôi nhé. Bạn muốn xem thực đơn hay gọi món gì?
 
@@ -227,6 +230,7 @@ Bạn vừa gửi thông tin có vẻ nhạy cảm, mình đã che lại và kh�
 7. Từ khóa "gặp nhân viên"?           → handoff, dừng              (C-WA-6)    [đã có]
 8. mode = HUMAN?                      → chuyển cho dashboard, dừng (im lặng 10 phút: báo khách một lần, C-WA-6c)  [đã có]
 9. Chưa gửi notice?                   → gửi thông báo của kênh     (C-DP-1, C-BR-3, C-WA-7)  [đã có]
+9b. Chỉ có "dung" không dấu?          → hỏi lại bằng nút, dừng     (C-WA-3c)   [đã có]
 10. Agent (phạm vi C-AI) → policy → confirmation → Outbound Guard
 ```
 
