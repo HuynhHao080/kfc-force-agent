@@ -82,7 +82,10 @@ function fakeModel() {
   };
 }
 
-/** Whether a WhatsApp text turn reaches the agent (and costs model calls) rather than ending in the Compliance Gate. */
+/**
+ * Whether a WhatsApp text turn reaches the agent (and costs model calls) rather than ending in the Compliance Gate.
+ * `optedOut` is the state before the turn: "bắt đầu" then opts in again with a fixed answer (worker.ts); otherwise it is an ordinary message.
+ */
 const reachesAgent = (keyword, optedOut) => !optedOut && (!keyword || keyword === "start");
 
 const sha256 = (value) => crypto.createHash("sha256").update(value).digest("hex");
@@ -146,9 +149,8 @@ async function main() {
     for (const t of c.turns) {
       if (t.confirm || t.press) { confirms++; if (t.press === "stop") optedOut = true; continue; }
       const keyword = c.channel === "whatsapp" ? gateKeyword(t.user) : null;
-      if (keyword === "start") optedOut = false;
-      // "bắt đầu" records OPT_IN_AGAIN and then still goes to the agent (worker.ts).
       if (reachesAgent(keyword, optedOut)) agentTurns++; else gateTurns++;
+      if (keyword === "start") optedOut = false;
       if (keyword === "stop") optedOut = true;
     }
   }
@@ -196,8 +198,8 @@ async function main() {
     const turnResults = [];
     for (const [index, turn] of c.turns.entries()) {
       const keyword = turn.user && c.channel === "whatsapp" ? gateKeyword(turn.user) : null;
-      if (keyword === "start") optedOut = false;
       const needsModel = !!turn.user && reachesAgent(keyword, optedOut);
+      if (keyword === "start") optedOut = false;
       const remaining = args.real ? args.approve - budgetUsed() : Infinity;
       if (stopped || (needsModel && remaining < MAX_CALLS_PER_TURN)) {
         stopped = true;

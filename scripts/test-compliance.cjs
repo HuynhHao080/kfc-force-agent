@@ -146,8 +146,41 @@ test("C-WA-3b: \"bắt đầu\" / \"start\" mở lại sau khi opt-out", async (
   assert.equal((await h.state(waId)).optedOutAt, undefined);
   const types = await h.events(waId);
   assert.ok(types.includes("OPT_IN_AGAIN"));
-  assert.equal(h.asked.at(-1).message, "bắt đầu", "the agent answers again");
+  assert.deepEqual(h.texts(), [notices.OPT_OUT_CONFIRM, notices.GREETING_NOTICE, notices.CHANNEL_CONTINUE], "a fixed answer, after the notice for a new customer");
+  assert.equal(h.asked.length, 0, "opting in again does not call the agent");
+  assert.equal((await h.state(waId)).agentUsage, undefined, "and does not count as an agent turn");
+  await h.turn(waId, "cho mình 2 gà");
+  assert.equal(h.asked.at(-1).message, "cho mình 2 gà", "the agent answers the next message");
   assert.equal(gateKeyword("Start"), "start");
+});
+
+test("C-WA-3b: mở lại khi giỏ có món thì kèm nút chốt đơn; \"bắt đầu\" lúc không ngừng nhận tin vẫn tới agent", async () => {
+  const { BUTTON } = require("../src/lib/channels/messages.ts");
+  const h = harness();
+  const waId = "84900000014";
+  h.deps.commerce.cart = async () => ({ items: [{ id: "line_1" }] });
+  await h.turn(waId, "bắt đầu");
+  assert.equal(h.asked.length, 1, "an ordinary message while messages are on");
+  for (const word of ["bắt đầu", "Start", "start ạ"]) {
+    assert.equal(await h.turn(waId, "dừng"), "opted_out");
+    h.sent.length = 0;
+    assert.equal(await h.turn(waId, word), "replied", word);
+    assert.deepEqual(h.texts(), [notices.CHANNEL_CONTINUE], word);
+    assert.deepEqual(h.sent[0].out.buttons.map((button) => button.id), [BUTTON.checkout], word);
+  }
+  assert.equal(h.asked.length, 1, "the agent is not asked again");
+});
+
+test("C-WA-3b: đang chờ nhân viên mà ngừng rồi mở lại thì vẫn chờ nhân viên, không có lời mời đặt món", async () => {
+  const h = harness();
+  const waId = "84900000015";
+  await h.turn(waId, "gặp nhân viên");
+  await h.turn(waId, "dừng");
+  h.sent.length = 0;
+  assert.equal(await h.turn(waId, "bắt đầu"), "human_requested");
+  assert.equal(h.texts().at(-1), notices.HUMAN_WAITING);
+  assert.ok(!h.texts().includes(notices.CHANNEL_CONTINUE));
+  assert.equal(h.asked.length, 0);
 });
 
 test("C-WA-3c: \"dung\" gõ không dấu được hỏi lại bằng nút, không tự ngừng nhận tin và không gọi agent", async () => {

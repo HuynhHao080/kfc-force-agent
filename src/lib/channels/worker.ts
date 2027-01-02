@@ -350,6 +350,7 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
           return delivered ? "erased" : "send_failed";
         }
         // 5. Đang opt-out: chỉ nhận "bắt đầu", còn lại im lặng, không xử lý, không lưu.
+        const startAgain = !!state.optedOutAt && keyword === "start";
         if (state.optedOutAt) {
           if (keyword !== "start" && !startCommand) return "opted_out";
           await change(() => ({ optedOutAt: undefined }));
@@ -434,8 +435,18 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
           return decision!;
         };
 
+        const continueOrdering = async (): Promise<OutboundMessage> =>
+          (await deps.commerce.cart(userId)) ? withCheckoutButton(CHANNEL_CONTINUE, channel) : { kind: "text", text: CHANNEL_CONTINUE };
+
         try {
-          const text = typed === "maybe_stop" ? "" : turnText; // tới đây nghĩa là có nút đi kèm: làm theo nút
+          if (startAgain) {
+            // "bắt đầu" chỉ để nhận tin lại: trả lời cố định, không gọi agent. Telegram trả lời như lệnh /start.
+            const port = channel === "telegram" ? deps.commerce.browse : undefined;
+            replies.push(...(port ? await browse({ userId, channel, commerce: { ...deps.commerce, browse: port } }, { kind: "nav", to: "home" }) : [await continueOrdering()]));
+            outcome = "replied";
+          }
+          // "maybe_stop" tới đây nghĩa là có nút đi kèm: làm theo nút.
+          const text = startAgain || typed === "maybe_stop" ? "" : turnText;
           if (text) {
             const draft = activeCheckout(state, now());
             const consumed = await checkoutText(context(), text);
@@ -482,7 +493,7 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
               outcome = outcome === "ignored" ? "unsupported" : outcome;
             } else if (action.kind === "channel") {
               // "Ngừng nhận tin" và "Gặp nhân viên" đã xử lý ở Compliance Gate phía trên; tới đây là "Tiếp tục đặt món".
-              replies.push((await deps.commerce.cart(userId)) ? withCheckoutButton(CHANNEL_CONTINUE, channel) : { kind: "text", text: CHANNEL_CONTINUE });
+              replies.push(await continueOrdering());
               outcome = "replied";
             } else if (action.kind === "confirm") {
               // Đúng luồng xác nhận của web: kiểm id, hạn, chữ ký giỏ và giá trước khi thực thi.

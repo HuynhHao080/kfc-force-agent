@@ -81,6 +81,7 @@ Khách nhắn như nói chuyện (AI xử lý) hoặc chỉ bấm nút; hai các
 | Khách làm | Bot trả | Gọi AI |
 |---|---|---|
 | `/start`, `/trogiup` | Lời mời hoặc hướng dẫn, nút *Xem thực đơn*, *Giỏ hàng*; đã có đơn thì thêm *Đơn của tôi*, *Đặt lại đơn gần nhất* | Không |
+| "bắt đầu" hoặc "start" khi đang ngừng nhận tin | Nhận tin lại và lời mời như `/start` | Không |
 | *Xem thực đơn* → nhóm món → món | Danh sách 8 món mỗi trang, rồi thẻ món với số lượng 1–5 | Không |
 | *Xác nhận thao tác* | Máy chủ kiểm lại rồi mới đổi giỏ | Không |
 | *Giỏ hàng* hoặc *Bỏ món* → *Bỏ …* | Thẻ bớt món. Món có nhiều phần thì chọn *Bỏ hết* hoặc giữ lại mấy phần | Không |

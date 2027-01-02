@@ -129,7 +129,7 @@ Quy tắc đầy đủ và hiện trạng từng mã ở [tuân thủ](complianc
 **Compliance Gate** (`compliance-gate.ts`, gọi trong `worker.ts`). Chạy cho mỗi lượt tin, trước agent, theo thứ tự:
 1. Che dữ liệu nhạy cảm (số thẻ/CCCD 12–19 chữ số; giá trị sau "STK", "OTP", "mật khẩu", "CCCD"…) thành `[đã che]`, trước khi lưu, ghi lịch sử hay gửi cho LLM. Khách nhận lời nhắc; ghi `SENSITIVE_DATA_REDACTED` (C-DP-4).
 2. "dừng"/"stop"/"hủy nhận tin"/"unsubscribe": ghi `optedOutAt`, gửi đúng một tin xác nhận cuối, ghi `OPT_OUT` (C-WA-3). Riêng "dung" gõ không dấu thì bot hỏi lại trước, xem dưới.
-3. Đang opt-out: chỉ nhận "bắt đầu"/"start" (ghi `OPT_IN_AGAIN`); tin khác bị bỏ qua, không lưu.
+3. Đang opt-out: chỉ nhận "bắt đầu"/"start" (ghi `OPT_IN_AGAIN`, trả lời bằng câu cố định, không gọi agent); tin khác bị bỏ qua, không lưu.
 4. "gặp nhân viên"/"nhân viên"/"người thật"/"human"/"agent": ghi `humanRequestedAt` và `HUMAN_REQUESTED`, báo khách, hiện badge trên tab Hội thoại. Bot không tự đặt món cho tới khi khách gõ "tiếp tục với bot" hoặc nhân viên bấm "Trả lại AI". Trong lúc chờ, khách được nhắc cách quay lại bot (C-WA-6).
 5. Mode HUMAN: như giai đoạn 6, gồm tin báo khi nhân viên im lặng quá 10 phút (C-WA-6c).
 6. Khách mới: gửi `GREETING_NOTICE` (danh tính "Force Agent Demo", không phải kênh chính thức của KFC Việt Nam, dữ liệu đi qua Meta và AWS, lưu 90 ngày, cách gặp nhân viên, cách dừng, cách xoá dữ liệu) trước phản hồi đầu tiên; ghi `NOTICE_SHOWN` (C-DP-1, C-BR-3, C-WA-7).
