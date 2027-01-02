@@ -94,20 +94,53 @@ mới ghi đến lần 14. Chỉ dùng gói lần 14 khi cần quay lại bản 
 | S3 VersionId | `EVx4E1Qv3_JGhg9TXnNCtPiRtLyzHuJR` |
 | Đích | `kfc-graduation-pilot`, tài khoản đuôi `0407`, vùng `ap-southeast-1` |
 
-1. Vĩ kiểm tra hồ sơ của lần phát hành gần nhất. Nếu có bản mới, dùng **commit, SHA-256 đầy đủ và S3 VersionId của cùng lần phát hành**.
-   Có thể xem lại kết quả phát hành qua [SSM GetCommandInvocation](https://docs.aws.amazon.com/cli/latest/reference/ssm/get-command-invocation.html).
-2. Trong phiên quản trị host đã được phép, Vĩ thay `SHA256_DAY_DU_TU_HO_SO` bằng SHA-256 đầy đủ từ hồ sơ
-   rồi chạy cả khối lệnh. Lệnh chỉ đọc file đánh dấu bản phát hành, gói, trạng thái Docker và năm biến cấu hình
-   cần đối chiếu. Chỉ ghi kết quả khi thấy `verification=PASS`. Nếu báo lỗi, ghi bước bị lệch.
+**Lần 15 còn thiếu Image ID trong hồ sơ trên.** [Script phát hành](https://github.com/HuynhHao080/kfc-force-agent/blob/8ea9b230ce9efd33bb16ffa4fa804fd490987fce/infra/aws/release.sh#L45)
+tạo image từ mã nguồn. Tệp `/etc/kfc/release-sha` chỉ ghi SHA-256 của gói. Tag Docker có thể được gắn lại,
+nên dù tag và container cùng trỏ tới một image, nhóm vẫn phải kiểm tra kết quả lúc tạo image.
+
+### Tìm đúng bản ghi phát hành
+
+1. Vĩ lấy `SHA256_DAY_DU_TU_HO_SO` từ bảng trên. Nếu có bản mới, lấy cả commit, SHA-256 và S3 VersionId của bản đó.
+2. Mở [kết quả JSON của lệnh `release`](https://github.com/HuynhHao080/kfc-force-agent/blob/8ea9b230ce9efd33bb16ffa4fa804fd490987fce/scripts/aws-deploy.cjs#L177-L183)
+   đã lưu. Đối chiếu `artifactVersion` với S3 VersionId và `sha256` với SHA-256 đầy đủ trong hồ sơ.
+   Dùng `commandId` **đầy đủ** từ chính kết quả này. [Mã `aa5fb49b…` của lần 15](https://github.com/HuynhHao080/kfc-force-agent/blob/28a5d8d47a4236cbac5f4ded716f6b684fc06b2b/docs/graduation/aws-readiness.md?plain=1#L63)
+   chỉ là phần đầu để nhận diện.
+3. Tra [lệnh SSM](https://docs.aws.amazon.com/cli/latest/reference/ssm/list-commands.html) theo mã đó trong đúng tài khoản và vùng.
+   Với lần 15, mục `Comment` phải là `KFC source release 492f063970d3`. Bỏ qua các lệnh `runtime refresh`
+   của Telegram và WhatsApp vì chúng dùng lại image, kể cả khi cùng SHA và VersionId.
+4. Mở [kết quả thực thi](https://docs.aws.amazon.com/cli/latest/reference/ssm/get-command-invocation.html) bằng `commandId`
+   và `HostId` của stack lúc phát hành. Kiểm tra `Status=Success`, `ResponseCode=0` và xem cả `StandardOutputContent`
+   lẫn `StandardErrorContent` trong phiên quản trị. Tìm dòng `/opt/kfc/artifacts/<SHA>.tar.gz: OK` từ
+   [bước kiểm tra gói](https://github.com/HuynhHao080/kfc-force-agent/blob/8ea9b230ce9efd33bb16ffa4fa804fd490987fce/scripts/aws-deploy.cjs#L50-L62).
+   Lấy `SHA256_GOI_TU_BUILD` từ tên gói ở dòng này và `IMAGE_ID_TU_BUILD` từ kết quả tạo image ứng dụng của **cùng lần chạy**.
+   Lưu cặp này cùng mã lệnh trong hồ sơ nhóm.
+
+Image ID phải có dạng `sha256:` kèm 64 ký tự hex. Không lấy ID của image nền, digest manifest, ID container
+hay kết quả `docker inspect` hiện tại điền thay. Nếu log bị cắt, tìm bản ghi đầy đủ đã lưu của lần chạy đó.
+Nếu vẫn thiếu bằng chứng, ghi **chờ xác minh** vào #125 và dừng. Không chạy lại lệnh phát hành để lấy log.
+
+### Đối chiếu trên máy chủ
+
+Trong phiên quản trị host đã được phép, thay ba giá trị ở dòng đầu rồi chạy cả khối. Lệnh chỉ đọc thông tin
+gói, image, container và năm biến cấu hình. Hai giá trị SHA phải lấy riêng từ hai nguồn ở trên.
 
 ```bash
-sudo bash -s -- 'SHA256_DAY_DU_TU_HO_SO' <<'BASH'
+sudo bash -s -- 'SHA256_DAY_DU_TU_HO_SO' 'SHA256_GOI_TU_BUILD' 'IMAGE_ID_TU_BUILD' <<'BASH'
 set -euo pipefail
 
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 
 sha=${1:-}
+build_sha=${2:-}
+build_image=${3:-}
 [[ $sha =~ ^[0-9a-f]{64}$ ]] || fail 'Cần SHA-256 gồm 64 ký tự hex viết thường.'
+if [[ -z $build_sha || $build_sha == SHA256_GOI_TU_BUILD || -z $build_image || $build_image == IMAGE_ID_TU_BUILD ]]; then
+  printf '%s\n' 'verification=PENDING' 'Thiếu SHA gói hoặc Image ID từ bản ghi build.'
+  exit 2
+fi
+[[ $build_sha == "$sha" ]] || fail 'Bản ghi build thuộc gói khác.'
+[[ $build_image =~ ^sha256:[0-9a-f]{64}$ ]] || fail 'Cần Image ID đầy đủ từ bản ghi build.'
+
 marker=$(cat /etc/kfc/release-sha) || fail 'Không đọc được release marker.'
 [[ $marker == "$sha" ]] || fail 'Release marker lệch SHA trong hồ sơ.'
 
@@ -115,16 +148,17 @@ archive="/opt/kfc/artifacts/$sha.tar.gz"
 printf '%s  %s\n' "$sha" "$archive" | sha256sum --check --status \
   || fail 'Không đọc được gói hoặc checksum lệch.'
 
-image_id=$(docker image inspect --format '{{.Id}}' "kfc-force-agent:$sha") \
+tag_image=$(docker image inspect --format '{{.Id}}' "kfc-force-agent:$sha") \
   || fail 'Không tìm thấy image được gắn tag theo SHA của gói.'
-[[ $image_id =~ ^sha256:[0-9a-f]{64}$ ]] || fail 'Image ID không hợp lệ.'
+[[ $tag_image == "$build_image" ]] || fail 'Tag phát hành trỏ tới image khác bản build.'
 
 format='{{.Id}} {{.Image}} {{.State.Running}} {{.State.StartedAt}}'
 before=$(docker container inspect --format "$format" kfc-app) \
   || fail 'Không đọc được trạng thái kfc-app.'
 read -r container_id running_image running started_at <<<"$before"
-[[ $container_id =~ ^[0-9a-f]{64}$ && $running_image == "$image_id" && $running == true && -n $started_at ]] \
-  || fail 'kfc-app chưa chạy hoặc đang dùng image khác.'
+[[ $container_id =~ ^[0-9a-f]{64}$ && $running == true && -n $started_at ]] \
+  || fail 'kfc-app chưa chạy hoặc thiếu thông tin container.'
+[[ $running_image == "$build_image" ]] || fail 'kfc-app chạy image khác bản build.'
 
 docker exec "$container_id" node -e '
   const expected = {
@@ -145,19 +179,23 @@ docker exec "$container_id" node -e '
 after=$(docker container inspect --format "$format" kfc-app) \
   || fail 'Không đọc lại được trạng thái kfc-app.'
 marker_after=$(cat /etc/kfc/release-sha) || fail 'Không đọc lại được release marker.'
-[[ $before == "$after" && $marker_after == "$sha" ]] \
+tag_after=$(docker image inspect --format '{{.Id}}' "kfc-force-agent:$sha") \
+  || fail 'Không đọc lại được image theo tag phát hành.'
+[[ $before == "$after" && $marker_after == "$sha" && $tag_after == "$build_image" ]] \
   || fail 'Bản chạy thay đổi trong lúc kiểm tra.'
 
 printf 'checked_at_utc=%s\n' "$(date -u +%FT%TZ)"
-printf 'release_sha=%s\nimage_id=%s\ncontainer_started_at=%s\n' "$sha" "$image_id" "$started_at"
+printf 'release_sha=%s\nimage_id=%s\ncontainer_started_at=%s\n' "$sha" "$running_image" "$started_at"
 printf '%s\n' 'provider=bedrock' 'region=ap-southeast-1' \
   'model=global.anthropic.claude-haiku-4-5-20251001-v1:0' 'agent_mode=tools' 'daily_limit=40' 'verification=PASS'
 BASH
 ```
 
-Khi có `verification=PASS`, ghi vào #125 thời điểm kiểm tra, `release_sha`, `image_id`, `container_started_at`
-và năm giá trị cấu hình do lệnh in ra. Ghi riêng commit Git và S3 VersionId lấy từ **cùng hồ sơ phát hành**.
-Nếu chưa có kết quả trên host hoặc có mục không khớp, dừng trước bước gửi tin.
+- `verification=PASS` chỉ có giá trị khi cặp SHA và Image ID đến từ bản ghi độc lập ở bước 4.
+  Ghi vào #125 thời điểm kiểm tra, `release_sha`, `image_id`, `container_started_at`, năm giá trị cấu hình,
+  commit Git, S3 VersionId và tham chiếu đến bản ghi build. Không đăng toàn bộ log hay biến môi trường.
+- Nếu thiếu bằng chứng (`verification=PENDING`), có lỗi hoặc không thấy `verification=PASS`, ghi lý do vào #125
+  và dừng trước bước gửi tin.
 
 ## Chốt lượt Haiku trước khi gửi tin
 
