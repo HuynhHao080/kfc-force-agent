@@ -1776,6 +1776,64 @@ test("dung: Telegram keeps a waiting proposal and takes “em Dung” with a pho
   assert.equal((await unclear.state()).optedOutAt, undefined);
 });
 
+test("dung: Telegram takes the “Tên là Dung” button only while its own name question is open", async () => {
+  const chat = await contactBatch(180);
+  const press = (entry) => {
+    const update = rawTap(chat.id, entry.callback_data, entry.text);
+    update.callback_query.message.message_id = update.update_id;
+    return deliver(update);
+  };
+  const choice = (out, end) => buttonsOf(out).find((entry) => entry.callback_data.endsWith(end));
+  const old = button(await chat.send("Dung"), BUTTON.nameDung);
+  await chat.send("Lan");
+  await chat.send("0900000441");
+  const review = await chat.send("12 Đường Thử Nghiệm, Phường 4");
+  const menu = await press(button(review, "review-edit:"));
+  await press(choice(menu, ":name"));
+  const before = (await chat.state()).checkout;
+  assert.equal(before.step, "name");
+  assert.ok(button(await press(old), BUTTON.checkout));
+  assert.deepEqual((await chat.state()).checkout, before);
+  // Câu hỏi tên mới có nút riêng.
+  await press(button(await chat.send("Dung"), BUTTON.nameDung));
+  const after = (await chat.state()).checkout;
+  assert.deepEqual([after.step, after.customerName], ["review", "Dung"]);
+  // Tài khoản không có tên dùng được thì vẫn có nút này.
+  const unnamed = await promptSession(14);
+  const asked = await unnamed.press(await unnamed.ask("fulfillment"), "🙂");
+  assert.equal(button(asked, BUTTON.profileName), undefined);
+  await unnamed.press(button(await unnamed.send("Dung"), BUTTON.nameDung));
+  assert.equal((await unnamed.state()).customerName, "Dung");
+});
+
+test("dung: Telegram does not save a request such as “dung ngay” as the name when a phone number comes with it", async () => {
+  for (const [index, words] of ["dung ngay", "dung di", "vui lòng dung", "cho mình dung", "em dung"].entries()) {
+    const { send, state } = await contactBatch(181 + index, BUTTON.pickup);
+    const before = await state();
+    await send(words + ", 0900000442");
+    const after = await state();
+    assert.deepEqual(after.checkout, before.checkout, words);
+    assert.equal(after.optedOutAt, undefined, words);
+  }
+});
+
+test("dung: Telegram reads messages sent together as one turn", async () => {
+  // Chữ trước, nút ngay sau: "dung" có thể là "dùng [tên này]", nên làm theo nút.
+  const chosen = await promptSession(15);
+  const offer = await chosen.ask("name");
+  await deliver([textUpdate(chosen.id, "dung", "An"), rawTap(chosen.id, offer.callback_data, offer.text, "An")]);
+  assert.equal((await chosen.state()).customerName, "An");
+  // "dừng" nói rõ thì vẫn ngừng, không bị lưu thành tên.
+  const sure = await promptSession(16);
+  const current = await sure.ask("name");
+  assert.equal(textOf(await deliver([textUpdate(sure.id, "dừng", "An"), rawTap(sure.id, current.callback_data, current.text, "An")])), notices.OPT_OUT_CONFIRM);
+  assert.equal(await sure.state(), null);
+  // Gửi lặp lại cùng một ý.
+  const twice = await contactBatch(186);
+  assert.equal(textOf(await twice.send("dung", "Dung ạ")), notices.NAME_OR_STOP);
+  assert.equal(textOf(await twice.send("dừng", "dừng")), notices.OPT_OUT_CONFIRM);
+});
+
 test("address guard: Telegram retires the old order button and repeats the address when a review message goes to the agent", async () => {
   const { send, press, state, orders } = await contactBatch(80);
   const address = "12 Đường Thử Nghiệm, Phường 4";

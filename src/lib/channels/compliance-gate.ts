@@ -49,8 +49,23 @@ export function gateKeyword(text: string): GateKeyword | null {
   return null;
 }
 
-/** Cả tin chỉ có "dung" không dấu, kể cả "em Dung ạ": ở chỗ hỏi tên thì đây cũng có thể là tên khách. */
-export const isPlainDung = (text: string) => foldedPhrase(text) === "dung" && readDung(text) === "maybe_stop";
+/**
+ * Từ khoá của cả lượt. Các tin gửi sát nhau được gộp thành một lượt, nên "dừng" gửi hai lần vẫn phải là "dừng" (C-WA-3).
+ * Đã có tin nói rõ "dừng" thì không hỏi lại vì một tin "dung" khác.
+ */
+export function turnKeyword(texts: string[]): GateKeyword | null {
+  const whole = gateKeyword(texts.join("\n"));
+  if (whole || texts.length < 2) return whole;
+  const kinds = new Set(texts.map(gateKeyword));
+  if (kinds.has("stop")) kinds.delete("maybe_stop");
+  return kinds.size === 1 ? [...kinds][0] : null;
+}
+
+/** Cả lượt chỉ có "dung" không dấu, kể cả "em Dung ạ": ở chỗ hỏi tên thì đây cũng có thể là tên khách. */
+export function isPlainDung(texts: string[]): boolean {
+  const plain = (text: string) => foldedPhrase(text) === "dung" && readDung(text) === "maybe_stop";
+  return plain(texts.join("\n")) || (texts.length > 1 && texts.every(plain));
+}
 
 /**
  * Che dữ liệu nhạy cảm trong tin chữ của khách trước khi lưu, ghi lịch sử hay gửi cho LLM (C-DP-4b).

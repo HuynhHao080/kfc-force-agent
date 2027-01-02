@@ -33,7 +33,7 @@ export const BUTTON = {
   pickup: "fulfillment:pickup",
   delivery: "fulfillment:delivery",
   profileName: "name:profile",
-  /** "Tên là Dung", kèm mã của lần chốt đơn đang hỏi (C-WA-3c). */
+  /** "Tên là Dung", kèm mã của câu hỏi tên hiện tại (C-WA-3c). */
   nameDung: "name:dung",
   order: (token: string) => `order:${token}`,
   /** Quyền xoá dữ liệu (C-DP-3): xác nhận xoá theo mã của lần yêu cầu, hoặc giữ lại. */

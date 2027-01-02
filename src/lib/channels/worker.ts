@@ -7,7 +7,7 @@ import type { TranscriptPort } from "./transcript";
 import { bindCheckoutCancel, cancelCheckoutFromButton, checkoutText, chooseCheckoutPrompt, chooseStorePrompt, chooseSavedContact, guardReviewAddress, placeOrder, saveContact, shareContact, shareLocation, startCheckout, type FlowContext, type FlowResult } from "./checkout-flow";
 import { AGENT_ERROR_WITH_BUTTONS, browse } from "./browse-flow";
 import { BUTTON, CANCEL_CHECKOUT_BUTTON, isBrowseAction, parseButton, proposalMessage, withCheckoutButton } from "./messages";
-import { gateKeyword, isPlainDung, redactTurn } from "./compliance-gate";
+import { isPlainDung, redactTurn, turnKeyword } from "./compliance-gate";
 import {
   CHANNEL_CHOICE, CHANNEL_CHOICE_BUTTONS, CHANNEL_CONTINUE, ERASURE_BLOCKED_ACTIVE, ERASURE_CONFIRM, ERASURE_DONE, ERASURE_EXPIRED, ERASURE_KEPT,
   greetingNotice, HUMAN_HANDOFF, HUMAN_OFFER, HUMAN_WAITING, NAME_IS_DUNG, NAME_OR_STOP, OPT_OUT_CONFIRM, RATE_LIMITED_DAY_NOTICE, RATE_LIMITED_NOTICE,
@@ -276,7 +276,11 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
         const turnText = mergeTurnText(turnMessages);
         // Lệnh /start (không phải nút trên tin cũ) có hiệu lực như "bắt đầu" khi khách đang ngừng nhận tin.
         const startCommand = turnMessages.some((message) => message.kind === "button_reply" && message.replyId === BUTTON.nav("home") && !message.sourceMessageId);
-        const keyword = turnText && turnMessages.every((message) => message.kind === "text") ? gateKeyword(turnText) : null;
+        const texts = turnMessages.flatMap((message) => message.kind === "text" && message.text?.trim() ? [message.text.trim()] : []);
+        const typed = turnKeyword(texts);
+        // Nút bấm ngay sau tin chữ là ý rõ hơn "dung" không dấu, nhưng không thay được "dừng" nói rõ (C-WA-3). Ảnh, nhãn dán không phải là nút.
+        const pressedToo = turnMessages.some((message) => message.kind !== "text" && message.kind !== "unsupported");
+        const keyword = typed === "stop" || (typed === "maybe_stop" && !pressedToo) || turnMessages.every((message) => message.kind === "text") ? typed : null;
         // Nút chọn sau khi agent hiểu khách muốn ngừng nhận tin/gặp nhân viên: bấm nút có hiệu lực như gõ từ khoá.
         const pressedChoice = [...turnMessages].reverse().map((message) => message.kind === "button_reply" ? parseButton(message.replyId) : null)
           .find((action) => action?.kind === "channel");
@@ -312,8 +316,8 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
           const draft = activeCheckout(state, now());
           const resume = draft ? { id: BUTTON.checkout, title: "Tiếp tục chốt đơn" } : goOn;
           // Đang hỏi tên người nhận thì "Dung" cũng là tên người.
-          const ask: OutboundMessage = draft?.step === "name" && draft.cancelToken && isPlainDung(turnText)
-            ? { kind: "buttons", text: NAME_OR_STOP, buttons: [{ id: `${BUTTON.nameDung}:${draft.cancelToken}`, title: NAME_IS_DUNG }, stop, resume] }
+          const ask: OutboundMessage = draft?.step === "name" && draft.profileOffer && isPlainDung(texts)
+            ? { kind: "buttons", text: NAME_OR_STOP, buttons: [{ id: `${BUTTON.nameDung}:${draft.profileOffer.token}`, title: NAME_IS_DUNG }, stop, resume] }
             : { kind: "buttons", text: CHANNEL_CHOICE, buttons: [stop, human, resume] };
           return (await deliver([...notices, ask])) ? "replied" : "send_failed";
         };
@@ -431,7 +435,7 @@ export function createChannelWorker(deps: ChannelWorkerDeps) {
         };
 
         try {
-          const text = turnText;
+          const text = typed === "maybe_stop" ? "" : turnText; // tới đây nghĩa là có nút đi kèm: làm theo nút
           if (text) {
             const draft = activeCheckout(state, now());
             const consumed = await checkoutText(context(), text);
