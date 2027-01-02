@@ -258,17 +258,18 @@ export function Storefront() {
     setTab("chat");
     setReady(false);
   }, []);
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (signal?: AbortSignal) => {
     const version = ++refreshVersion.current;
     const detailId = selectedId.current;
     const snapshot = await api<StorefrontSnapshot>(
       "/api/storefront" +
         (detailId ? "?orderId=" + encodeURIComponent(detailId) : ""),
+      { signal },
     );
     const { session, menu, history, detail } = snapshot;
     const updated = snapshot.basket ?? { cart: null, items: [] };
     // An older response must not restore private state after switching identity.
-    if (version !== refreshVersion.current) return;
+    if (signal?.aborted || version !== refreshVersion.current) return;
     if (owner.current && owner.current !== snapshot.ownerId)
       clearIdentityView();
     owner.current = snapshot.ownerId;
@@ -294,19 +295,12 @@ export function Storefront() {
     }
     setReady(true);
   }, [clearIdentityView, applyShop]);
+  const pauseBackgroundRefresh = checkoutOpen || Boolean(
+    reorder || feedbackDraft || accountOpen || settingsOpen || addressesOpen || cancelId,
+  );
   useEffect(() => {
     const sync = () => {
-      if (
-        working.current ||
-        !ready ||
-        checkoutOpen ||
-        reorder ||
-        feedbackDraft ||
-        accountOpen ||
-        settingsOpen ||
-        addressesOpen
-      )
-        return;
+      if (working.current || !ready || pauseBackgroundRefresh) return;
       refresh().catch(() =>
         setError(
           "Không thể đồng bộ dữ liệu mới. Vui lòng kiểm tra kết nối rồi tải lại trang.",
@@ -330,16 +324,7 @@ export function Storefront() {
       channel?.close();
       if (changes.current === channel) changes.current = null;
     };
-  }, [
-    refresh,
-    ready,
-    checkoutOpen,
-    reorder,
-    feedbackDraft,
-    accountOpen,
-    settingsOpen,
-    addressesOpen,
-  ]);
+  }, [refresh, ready, pauseBackgroundRefresh]);
   useEffect(() => {
     if (!notice || noticeHovered) return;
     const leaveTimer = window.setTimeout(() => setNoticeLeaving(true), 4_500);
@@ -388,16 +373,26 @@ export function Storefront() {
     return () => { active = false; controller?.abort(); window.clearInterval(timer); channel?.close();
       window.removeEventListener("focus", wake); document.removeEventListener("visibilitychange", wake); };
   }, [purchaseMode]);
-  // #25: while an order is with the kitchen, the conversation shows its status; refresh it while visible.
   const hasActiveOrder = activeOrders(orders).length > 0;
+  const showsOrderStatus = purchaseMode === "internal" && (tab === "chat" || tab === "orders");
   useEffect(() => {
-    if (!ready || tab !== "chat" || !hasActiveOrder) return;
+    if (!ready || !showsOrderStatus || !hasActiveOrder || pauseBackgroundRefresh) return;
+    let inFlight: AbortController | undefined;
     const timer = window.setInterval(() => {
-      if (document.hidden || working.current || checkoutOpen || reorder || feedbackDraft || accountOpen || settingsOpen || addressesOpen) return;
-      refresh().catch(() => {});
-    }, 20000);
-    return () => window.clearInterval(timer);
-  }, [ready, tab, hasActiveOrder, refresh, checkoutOpen, reorder, feedbackDraft, accountOpen, settingsOpen, addressesOpen]);
+      if (document.hidden || working.current || inFlight) return;
+      const controller = new AbortController();
+      inFlight = controller;
+      const timeout = window.setTimeout(() => controller.abort(), 20_000);
+      refresh(controller.signal).catch(() => {}).finally(() => {
+        window.clearTimeout(timeout);
+        inFlight = undefined;
+      });
+    }, 20_000);
+    return () => {
+      window.clearInterval(timer);
+      inFlight?.abort();
+    };
+  }, [ready, showsOrderStatus, hasActiveOrder, pauseBackgroundRefresh, refresh]);
   const customerRequest = <T,>(url: string, options?: RequestInit) => {
     const headers = new Headers(options?.headers);
     if (owner.current) headers.set("X-KFC-Owner", owner.current);

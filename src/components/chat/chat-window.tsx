@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChatInput } from "./chat-input";
 import { ChatMessage } from "./chat-message";
 import type { ChatTurn } from "@/lib/storefront-types";
@@ -31,14 +31,23 @@ export function ChatWindow({
   beforeInput,
 }: ChatWindowProps) {
   const [input, setInput] = useState("");
+  const [taskVersion, setTaskVersion] = useState(0);
+  const [followingLatest, setFollowingLatest] = useState(true);
   const fillTask = (message: string) => {
+    // Picking even the same suggestion replaces the draft and its voice session.
+    setTaskVersion(previous => previous + 1);
     setInput(message);
     requestAnimationFrame(() => document.getElementById(inputId ?? "assistant-message")?.focus());
   };
   const log = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [messages, isLoading, children]);
+  const wasLoading = useRef(false);
+  useLayoutEffect(() => {
+    const startedRequest = isLoading && !wasLoading.current;
+    wasLoading.current = isLoading;
+    if (log.current && (followingLatest || startedRequest)) {
+      log.current.scrollTop = log.current.scrollHeight;
+    }
+  }, [messages, isLoading, children, followingLatest]);
   return (
     <div className="chat-window">
       <div
@@ -48,6 +57,11 @@ export function ChatWindow({
         aria-label="Hội thoại với trợ lý"
         aria-live="polite"
         aria-busy={isLoading}
+        tabIndex={0}
+        onScroll={({ currentTarget }) => {
+          const { scrollHeight, scrollTop, clientHeight } = currentTarget;
+          setFollowingLatest(scrollHeight - scrollTop - clientHeight <= 24);
+        }}
       >
         {messages.length === 1 && messages[0].role === "assistant" && !messages[0].products?.length && !messages[0].steps?.length ? (
           <div className="agent-welcome">
@@ -73,8 +87,24 @@ export function ChatWindow({
         {children}
         {isLoading && <AgentProgress/>}
       </div>
+      {!followingLatest && (
+        <button
+          type="button"
+          className="text-button"
+          onClick={() => {
+            const conversation = log.current;
+            if (!conversation) return;
+            conversation.scrollTop = conversation.scrollHeight;
+            conversation.focus({ preventScroll: true });
+            setFollowingLatest(true);
+          }}
+        >
+          Về tin mới nhất
+        </button>
+      )}
       {beforeInput}
       <ChatInput
+        key={taskVersion}
         id={inputId}
         value={input}
         onChange={setInput}
@@ -82,6 +112,7 @@ export function ChatWindow({
         onSend={async () => {
           if (input.trim() && !isLoading) {
             const draft = input.trim();
+            setFollowingLatest(true);
             setInput("");
             try {
               const accepted = await onSendMessage(draft);
@@ -92,9 +123,7 @@ export function ChatWindow({
           }
         }}
       />
-      <details className="chat-help" onToggle={() => {
-        if (log.current) log.current.scrollTop = log.current.scrollHeight;
-      }}>
+      <details className="chat-help">
         <summary>Cách nói với trợ lý</summary>
         {readOnlyLlm ? (
           <p>
