@@ -1186,19 +1186,29 @@ test("clear request: WhatsApp hands a cart request to the agent unless it carrie
   assert.deepEqual(await orders(), []);
 });
 
+function assertReviewRetired(before, after, line) {
+  assert.notEqual(after.checkout.review.token, before.checkout.review.token, line);
+  assert.deepEqual(after.checkout, {
+    ...before.checkout, review: { ...before.checkout.review, token: after.checkout.review.token },
+  }, line);
+  assert.deepEqual(after.agentUsage, before.agentUsage, line);
+}
+
 test("clear request: WhatsApp asks which order to cancel instead of asking for an address", async () => {
-  const { send, state, orders } = await contactBatch(114);
-  await send("Minh Anh, 0900000414, 12 Đường Thử Nghiệm");
-  const before = await state();
+  const { send, press, state, orders } = await contactBatch(114);
+  let review = await send("Minh Anh, 0900000414, 12 Đường Thử Nghiệm");
   for (const line of ["đừng giao nữa, hủy đơn giúp mình", "không giao nữa nha, hủy chốt đơn", "nhầm địa chỉ rồi, hủy chốt đơn giúp mình"]) {
+    const before = await state();
     assert.match(textOf(await send(line)), /dừng chốt đơn này hay huỷ một đơn đã đặt/, line);
-    const current = await state();
-    assert.deepEqual(current.checkout, before.checkout, line);
-    assert.deepEqual(current.agentUsage, before.agentUsage, line);
+    assertReviewRetired(before, await state(), line);
+    review = await press(button(review, "order:"));
+    assert.deepEqual(await orders(), [], line);
   }
   // Có nơi giao mới đi kèm: khoá nút cũ rồi hỏi lại, không chỉ trả lời phần hủy.
+  const before = await state();
   await send("hủy đơn, giao tới 24 Lê Lợi");
   assert.notEqual((await state()).checkout.review.token, before.checkout.review.token);
+  await press(button(review, "order:"));
   assert.deepEqual(await orders(), []);
 });
 
@@ -1942,12 +1952,7 @@ test("review pause: WhatsApp keeps the draft but requires a fresh confirmation a
       assert.ok(old);
       const before = await state();
       const reply = await send(line);
-      const after = await state();
-      assert.notEqual(after.checkout.review.token, before.checkout.review.token, line);
-      assert.deepEqual(after.checkout, {
-        ...before.checkout, review: { ...before.checkout.review, token: after.checkout.review.token },
-      }, line);
-      assert.deepEqual(after.agentUsage, before.agentUsage, line);
+      assertReviewRetired(before, await state(), line);
       assert.ok(button(reply, BUTTON.cancelCheckout), line);
       assert.equal(button(reply, "order:"), undefined, line);
       await press(old);
@@ -1972,9 +1977,7 @@ test("review pause: WhatsApp handles a pause and an old order tap in one turn", 
     const cart = await cartOf(id);
     const reply = await say(id, [line, old]);
     assert.deepEqual(await orders(), [], line);
-    const after = await state();
-    assert.notEqual(after.checkout.review.token, before.checkout.review.token, line);
-    assert.deepEqual(after.agentUsage, before.agentUsage, line);
+    assertReviewRetired(before, await state(), line);
     await press(button(reply, BUTTON.cancelCheckout));
     assert.equal((await state()).checkout, null);
     assert.deepEqual(await cartOf(id), cart);
