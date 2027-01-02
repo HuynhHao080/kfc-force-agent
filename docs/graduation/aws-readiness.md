@@ -58,7 +58,7 @@ Bản AWS luôn chạy `AI_PROVIDER=bedrock`, không có chế độ mock; phầ
 - **Ở lần 11,** lệnh SSM `553a15c3…` chạy 70 giây. 17/17 phép kiểm HTTPS đạt; CloudWatch không ghi lượt gọi Haiku nào từ lúc phát hành tới 16:02. Gói chỉ khác lần 10 ở tám file mã, không file nào thuộc giao diện, nên các phép kiểm HTTPS không chạm tới phần vừa sửa. **Chưa thử tay trên AWS:** nút khi AI hết lượt, món đã hết và câu nói sai về món đang bán; mới qua test trên máy và CI.
 - **Ở lần 12,** lệnh SSM `d9b20c72…` chạy 70 giây. 17/17 phép kiểm HTTPS đạt; CloudWatch không ghi lượt gọi Haiku nào từ lúc phát hành tới 16:28. Gói chỉ khác lần 11 ở hai file chốt đơn chạy trên máy chủ, nên các phép kiểm HTTPS không chạm tới phần vừa sửa. Ngày 01/01/2027 đã thử tay trên bot AWS câu đổi nơi giao, món viết chung với địa chỉ và lệnh đổi địa chỉ, đều đạt, xem [bảng dưới](#thử-bằng-telegram-thật). **Chưa thử tay:** tin chỉ có tên món ở bước nhập địa chỉ.
 - **Ở lần 13,** lệnh SSM `d5339fde…` chạy 72 giây. 17/17 phép kiểm HTTPS đạt; CloudWatch không ghi lượt gọi Haiku nào từ lúc phát hành tới 13:54. Gói chỉ khác lần 12 ở ba file mã của phần chốt đơn và Compliance Gate, chạy trên máy chủ, nên các phép kiểm HTTPS không chạm tới phần vừa sửa. Cùng ngày đã thử tay trên bot AWS một câu hỏi ở bước nhập tên, tin "đúng" và tên "Dũng", đều đạt, xem [bảng dưới](#thử-bằng-telegram-thật). **Chưa thử tay:** món viết liền với nơi giao; mới qua test trên máy và CI. **Hạn chế đã biết:** tin chỉ có chữ "Dung" không dấu vẫn ngừng nhận tin (đã sửa ở lần 14); địa chỉ có tên nơi trùng nguyên tên món, như "Công ty Pepsi, 24 Lê Lợi", bị hỏi lại.
-- **Ở lần 14,** lệnh SSM `01e523d2…` chạy 70 giây. 17/17 phép kiểm HTTPS đạt; CloudWatch không ghi lượt gọi Haiku nào từ lúc phát hành tới 11:45. Gói chỉ khác lần 13 ở bảy file mã của phần kênh nhắn tin, chạy trên máy chủ, nên các phép kiểm HTTPS không chạm tới phần vừa sửa. **Chưa thử tay trên AWS:** mọi thay đổi của lần 14; mới qua test trên máy và CI. **Hạn chế đã biết:** ở bước xem lại, khách nhắn "hủy đơn" rồi bấm nút **Đặt đơn** cũ thì đơn vẫn được đặt (issue #289); câu hỏi phí gõ tắt như "tiền ship" vẫn có thể bị lưu làm tên người nhận.
+- **Ở lần 14,** lệnh SSM `01e523d2…` chạy 70 giây. 17/17 phép kiểm HTTPS đạt; CloudWatch không ghi lượt gọi Haiku nào từ lúc phát hành tới 11:45. Gói chỉ khác lần 13 ở bảy file mã của phần kênh nhắn tin, chạy trên máy chủ, nên các phép kiểm HTTPS không chạm tới phần vừa sửa. Cùng ngày đã thử tay trên bot AWS câu hỏi phí giao hàng ở bước nhập tên, tin "dung" ở hai bước chốt đơn, nút "Tên là Dung" cũ và mới, "dung" rồi "dừng" gửi sát nhau, đều đạt, xem [bảng dưới](#thử-bằng-telegram-thật). **Hạn chế đã biết:** ở bước xem lại, khách nhắn "hủy đơn" rồi bấm nút **Đặt đơn** cũ thì đơn vẫn được đặt (issue #289); câu hỏi phí gõ tắt như "tiền ship" vẫn có thể bị lưu làm tên người nhận.
 - **Từ lần 8, chat web ngừng gọi AI khi cả hệ thống đã dùng 24 trong 40 lượt của ngày** (#215); 16 lượt còn lại dành cho Telegram và WhatsApp.
 - **Chọn quán chưa hiện trên bot AWS:** trên đó chưa nhập quán nào, nên bot bỏ qua bước này.
 - **`whatsapp-refresh` và `telegram-refresh` từ nay dùng gói lần 14,** SHA256 `4e1619bd38ece0d475a6e7a47998985c01301ea4bd7283faca45a9a9da98143b`.
@@ -66,7 +66,7 @@ Bản AWS luôn chạy `AI_PROVIDER=bedrock`, không có chế độ mock; phầ
 
 ### Thử bằng Telegram thật
 
-Tin gửi từ tài khoản Telegram của người dùng tới bot trên AWS; riêng tin lúc 11:23 ngày 24/12, các tin ngày 30/12 và ngày 01/01/2027 do agent gửi qua Telegram Web khi người dùng duyệt. Giá đối chiếu với thực đơn trên máy chủ.
+Tin gửi từ tài khoản Telegram của người dùng tới bot trên AWS; riêng tin lúc 11:23 ngày 24/12, các tin ngày 30/12, 01/01/2027 và 02/01/2027 do agent gửi qua Telegram Web khi người dùng duyệt. Giá đối chiếu với thực đơn trên máy chủ.
 
 | Giờ | Khách nhắn hoặc bấm | Kết quả |
 | --- | --- | --- |
@@ -102,10 +102,17 @@ Tin gửi từ tài khoản Telegram của người dùng tới bot trên AWS; r
 | 13:58 | Chốt đơn nhận tại quán, đang nhập tên: "quán mở cửa mấy giờ vậy bạn" (bản lần 13) | Đạt: bot không lưu câu này, hỏi lại tên người nhận. Bot không trả lời câu hỏi về giờ mở cửa |
 | 13:58 | Cũng ở bước nhập tên: "đúng" | Đạt: bot hỏi lại tên, không ngừng nhắn tin, đơn đang chốt còn nguyên |
 | 13:59 | "Dũng", rồi **Huỷ chốt đơn** | Đạt: bot nhận tên và hỏi số điện thoại; không tạo đơn |
+| 02/01/2027 11:52 | Chốt đơn nhận tại quán, đang nhập tên: "Phí Ship Bao Nhiêu" (bản lần 14) | Đạt: bot không lưu làm tên, hỏi lại tên người nhận |
+| 11:52 | Cũng ở bước nhập tên: "dung" | Đạt: bot hỏi "Dung" là tên hay muốn ngừng nhận tin, kèm ba nút; không ngừng nhắn tin |
+| 11:53 | Nhập tên "Lan", tới bước số điện thoại: "dung" | Đạt: bot hỏi lại bằng nút, đơn đang chốt còn nguyên |
+| 11:53–11:54 | Ở bước xem lại chọn **Đổi tên người nhận**, rồi bấm nút **Tên là Dung** của câu hỏi trước đó | Đạt: bot báo nút đã cũ, không đổi thông tin |
+| 11:54 | "Dung", rồi nút **Tên là Dung** mới | Đạt: người nhận đổi thành Dung, giá giữ nguyên |
+| 11:54 | Ở bước xem lại: "dung" rồi "dừng" gửi sát nhau | Đạt: bot trả lời một tin và ngừng nhận tin; không tạo đơn |
+| 11:55 | "bắt đầu" | Mở lại đúng, giỏ còn nguyên. Câu trả lời do AI viết, chưa tự nhiên: "Mình đã nhận dữ liệu giỏ hàng của bạn…" (issue #295) |
 
 Mỗi câu chạy một lần, nên bảng này cho thấy lỗi đã gặp chứ không phải tỉ lệ đúng. Không có câu nào làm giỏ đổi trước khi khách bấm xác nhận.
 
-CloudWatch ghi 25 lượt gọi Haiku từ lúc phát hành lần 1 tới hết ngày 23/12, và 2 lượt lúc 11:23 ngày 24/12 (17.923 token vào, 225 token ra); lượt đặt trọn đơn sau đó không gọi model. Ngày 25/12, tính tới 13:26, hai lần phát hành và các lượt thử trong bảng không gọi model. Cả ngày 23/12 có 29 lượt (255.994 token vào, 3.998 token ra, khoảng 0,28 USD); 4 lượt lúc 11:28 là trước khi có bot trên AWS. Ngày 30/12, ba phép thử trên bot AWS gọi model 1 lượt (7.998 token vào, 68 token ra, khoảng 0,01 USD), ở câu "mình đang ở chỗ khác rồi bạn ơi". Cả hai lần chốt đơn đều được huỷ, không tạo đơn. Ngày 01/01/2027, các câu thử bản lần 12 và 13 không gọi model: CloudWatch không ghi lượt nào trong ngày, tính tới 14:06.
+CloudWatch ghi 25 lượt gọi Haiku từ lúc phát hành lần 1 tới hết ngày 23/12, và 2 lượt lúc 11:23 ngày 24/12 (17.923 token vào, 225 token ra); lượt đặt trọn đơn sau đó không gọi model. Ngày 25/12, tính tới 13:26, hai lần phát hành và các lượt thử trong bảng không gọi model. Cả ngày 23/12 có 29 lượt (255.994 token vào, 3.998 token ra, khoảng 0,28 USD); 4 lượt lúc 11:28 là trước khi có bot trên AWS. Ngày 30/12, ba phép thử trên bot AWS gọi model 1 lượt (7.998 token vào, 68 token ra, khoảng 0,01 USD), ở câu "mình đang ở chỗ khác rồi bạn ơi". Cả hai lần chốt đơn đều được huỷ, không tạo đơn. Ngày 01/01/2027, các câu thử bản lần 12 và 13 không gọi model: CloudWatch không ghi lượt nào trong ngày, tính tới 14:06. Ngày 02/01/2027, các câu thử bản lần 14 gọi model 1 lượt (8.075 token vào, 53 token ra, khoảng 0,01 USD), ở tin "bắt đầu" sau khi ngừng nhận tin.
 
 **Chưa thử trên AWS:** bước chọn quán (chưa nhập quán), lưu và dùng lại thông tin nhận hàng, và chuyển trạng thái đơn trong lúc khách đang "dừng". Phần đã thử với bot trên máy: [kênh Telegram](../telegram-channel.md#đã-thử-với-bot-thật).
 
