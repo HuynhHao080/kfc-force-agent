@@ -1403,6 +1403,60 @@ test("dish name: WhatsApp still accepts people and places that share words with 
   }
 });
 
+test("name step: WhatsApp keeps mixed-accent questions out of delivery orders", async () => {
+  const { id, send, press, state, orders } = await contactBatch(151);
+  const before = await state();
+  const cart = await cartOf(id);
+  for (const lines of [
+    ["phí ship bao nhieu"], ["phí ship bao nhieu ạ"], ["phí ship bao nhieu".normalize("NFD")],
+    ["PHÍ SHIP BAO NHIEU, 0900000451"], ["0900000451", "phí ship bao nhieu"],
+    ["Phí Ship Bao Nhieu"], ["phí ship bao nhiu ạ"], ["phí giao hàng nhiêu"],
+    ["phí ship bnhiu", "0900000451"], ["0900000451, phí ship bnh"], ["bao nhiu tiền ship"],
+    ["Ship Het Bao Nhieu"], ["Phí Vận Chuyển Bao Nhiêu".normalize("NFD")], ["Giao Hàng Bao Lâu"],
+    ["đợi bao lau"], ["quán mấy gio"], ["quán giao khi nao"],
+  ]) {
+    const reply = await send(...lines);
+    const current = await state();
+    assert.deepEqual(current.checkout, before.checkout, lines[0]);
+    assert.deepEqual(current.agentUsage, before.agentUsage);
+    assert.equal(button(reply, "order:"), undefined);
+  }
+  const old = button(await send("nguyễn thị bảo nhi, 0900000451, 12 Đường Thử Nghiệm"), "order:");
+  assert.ok(old);
+  const review = (await state()).checkout;
+  const reply = await send("Đổi tên người nhận thành phí ship bao nhieu");
+  const current = await state();
+  assert.equal(current.checkout.customerName, "nguyễn thị bảo nhi");
+  assert.equal(current.checkout.step, "review");
+  assert.notEqual(current.checkout.review.token, review.review.token);
+  assert.equal(button(reply, "order:"), undefined);
+  assert.deepEqual(current.agentUsage, before.agentUsage);
+  await press(old);
+  assert.deepEqual(await orders(), []);
+  assert.deepEqual(await cartOf(id), cart);
+});
+
+test("name step: WhatsApp rejects a shipping question during review and accepts the corrected name", async () => {
+  const { send, press, state, orders } = await contactBatch(152);
+  const old = button(await send("Phí Bảo Nhi, 0900000452, 12 Đường Thử Nghiệm"), "order:");
+  assert.ok(old);
+  const before = await state();
+  const reply = await send("Đổi tên người nhận thành Phí Ship Bao Tiền");
+  const after = await state();
+  assert.equal(after.checkout.customerName, "Phí Bảo Nhi");
+  assert.notEqual(after.checkout.review.token, before.checkout.review.token);
+  assert.deepEqual(after.agentUsage, before.agentUsage);
+  assert.equal(button(reply, "order:"), undefined);
+  await press(old);
+  assert.deepEqual(await orders(), []);
+
+  const current = button(await send("Đổi tên người nhận thành Phí Hải Đăng"), "order:");
+  assert.ok(current);
+  assert.deepEqual(await orders(), []);
+  await press(current);
+  assert.deepEqual((await orders()).map((order) => order.customerName), ["Phí Hải Đăng"]);
+});
+
 test("name step: WhatsApp asks for the name again instead of saving a question or a message", async () => {
   const { send, state, orders } = await contactBatch(123);
   const before = await state();
