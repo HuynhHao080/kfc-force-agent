@@ -23,8 +23,8 @@ const ENDS_WITH_NO = /\p{L}\s+(?:không|khong|ko|hok|khum)(?:\s+(?:vậy|vay|ạ
 // Xét từng cụm trước khi tách câu có dấu và không dấu (“phí ship bao nhieu”).
 // Giữ nguyên dấu của tên người, tránh coi “Bảo” là “bao” hay “Mây” là “may”.
 const AMOUNT_OR_TIME = /(?<![\p{L}\p{M}])(?:bao\s+(?:nhi[eê]u|l[aâ]u|gi[oơờ])|(?:may|mấy)\s+(?:gi[oơờ]|h|ph[uú]t|m[oó]n)|khi\s+n[aà]o)(?![\p{L}\p{M}])/iu;
-// “Phí” cũng là họ. Chỉ xét cách hỏi tắt như “bnh” khi câu có từ chỉ việc giao hàng.
-const SHIPPING = /(?<![\p{L}\p{M}])(?:ship|giao\s+h[aà]ng|v[aậ]n\s+chuy[eể]n)(?![\p{L}\p{M}])/iu;
+// “Phí” cũng là họ. Chỉ coi cụm ngắn là phí khi từ chỉ giá đứng liền trước dịch vụ giao hàng.
+const SHIPPING = /(?<![\p{L}\p{M}])(?:(ph[ií]|ti[eề]n|gi[aá]|cước|cuoc)\s+)?(?:ship|giao\s+h[aà]ng|v[aậ]n\s+chuy[eể]n)(?![\p{L}\p{M}])/iu;
 const SHIPPING_AMOUNT = /(?<![\p{L}\p{M}])(?:nhi[eê]?u|bao\s+ti[eề]n|bn|bnh|bnhi[eê]?u)(?![\p{L}\p{M}])/iu;
 // Gõ không dấu thì “dau”, “may”, “thi”, “ha”, “dang”, “dat” còn là Đậu, Mây, Thị, Hà, Đăng, Đạt, nên chỉ xét cụm đủ rõ.
 const SPOKEN_PLAIN = new RegExp("\\b(?:" + [
@@ -39,7 +39,8 @@ const CAPITALISED_NAME = /^\p{Lu}[\p{L}\p{M}'’.-]*(?:\s+\p{Lu}[\p{L}\p{M}'’.
 export function notAName(value: string): boolean {
   if (/[?？]/u.test(value)) return true;
   const asksAmountOrTime = AMOUNT_OR_TIME.test(value);
-  if (SHIPPING.test(value) && (asksAmountOrTime || SHIPPING_AMOUNT.test(value))) return true;
+  const shipping = SHIPPING.exec(value);
+  if (shipping && (shipping[1] || asksAmountOrTime || SHIPPING_AMOUNT.test(value))) return true;
   if (CAPITALISED_NAME.test(value) && /\p{Ll}/u.test(value)) return false;
   if (ENDS_WITH_NO.test(value) || AGREES.test(value) || asksAmountOrTime) return true;
   if (!/[^ -~]/.test(value)) return SPOKEN_PLAIN.test(value.toLowerCase());

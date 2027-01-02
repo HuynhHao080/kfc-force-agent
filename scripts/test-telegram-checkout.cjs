@@ -1517,6 +1517,8 @@ test("name step: Telegram keeps mixed-accent questions out of delivery orders", 
     ["PHÍ SHIP BAO NHIEU, 0900000451"], ["0900000451", "phí ship bao nhieu"],
     ["Phí Ship Bao Nhieu"], ["phí ship bao nhiu ạ"], ["phí giao hàng nhiêu"],
     ["phí ship bnhiu", "0900000451"], ["0900000451, phí ship bnh"], ["bao nhiu tiền ship"],
+    ["tiền ship"], ["phí giao hàng"], ["PHI SHIP", "0900000451", "12 Đường Thử Nghiệm"],
+    ["0900000451", "Tiền Ship"], ["phi van chuyen, 0900000451, 12 Đường Thử Nghiệm"],
     ["Ship Het Bao Nhieu"], ["Phí Vận Chuyển Bao Nhiêu".normalize("NFD")], ["Giao Hàng Bao Lâu"],
     ["đợi bao lau"], ["quán mấy gio"], ["quán giao khi nao"],
   ]) {
@@ -1539,6 +1541,34 @@ test("name step: Telegram keeps mixed-accent questions out of delivery orders", 
   await press(old);
   assert.deepEqual(await orders(), []);
   assert.deepEqual(await cartOf(id), cart);
+});
+
+test("name step: Telegram keeps short shipping fees out of pickup and retires the old review button", async () => {
+  const { id, send, press, state, orders } = await contactBatch(153, BUTTON.pickup);
+  const before = await state();
+  const cart = await cartOf(id);
+  for (const line of ["tiền ship", "Phi Ship", "tiền   giao hang ạ", "giá ship", "Cước Vận Chuyển".normalize("NFD")]) {
+    const reply = await send(line);
+    assert.match(textOf(reply), /tên người nhận/);
+    assert.equal(button(reply, "order:"), undefined);
+    assert.deepEqual((await state()).checkout, before.checkout, line);
+  }
+
+  const old = button(await send("Phí Minh Anh, 0900000453"), "order:");
+  assert.ok(old);
+  const reply = await send("Đổi tên người nhận thành tiền ship");
+  assert.equal((await state()).checkout.customerName, "Phí Minh Anh");
+  assert.equal(button(reply, "order:"), undefined);
+  await press(old);
+  assert.deepEqual(await orders(), []);
+  assert.deepEqual(await cartOf(id), cart);
+  assert.deepEqual((await state()).agentUsage, before.agentUsage);
+
+  const current = button(await send("Đổi tên người nhận thành Nguyễn Tiến"), "order:");
+  assert.ok(current);
+  assert.deepEqual(await orders(), []);
+  await press(current);
+  assert.deepEqual((await orders()).map((order) => order.customerName), ["Nguyễn Tiến"]);
 });
 
 test("name step: Telegram rejects a shipping question during review and accepts the corrected name", async () => {
@@ -1597,6 +1627,7 @@ test("name step: Telegram still accepts real names that share words with a quest
   for (const name of [
     "Nguyễn Văn Được", "nguyễn văn được", "nguyen van duoc", "Sao Mai", "nguyễn thị sao", "Khổng Tú Quỳnh", "khổng đạt", "khong tu quynh",
     "Đậu Thị Lan", "dau thi lan", "nguyen thi may", "Lại Văn Nam", "Nguyễn Văn Hay", "nguyễn văn thế", "Trần Văn Không", "Nguyễn Hữu Đang",
+    "Phí Giao", "Phí Văn Chuyển", "Nguyễn Thị Tiền", "Gia Bảo",
     "Huy", "Dũng", "dũng", "chị Dung", "dung anh", "tên Như", "Mình Tên Lan", "mình tên Lan", "em Hoa ạ", "Lan nha", "ghi tên Lan giúp mình", "Tony Ko", "anh K",
   ]) assert.equal(await rename(name), name);
   // Tên ghi sau nhãn luôn được nhận, kể cả khi trùng với một câu nhắn.
