@@ -507,6 +507,28 @@ test("15 dừng silences old buttons; /start opts in again", async () => {
   assert.ok(vy.find("Xem thực đơn"));
 });
 
+test("15b typing bắt đầu after dừng gives the /start invitation without the AI and keeps the cart", async () => {
+  const vy = customer(700000915);
+  await addPepsi(vy);
+  await vy.say("/start");
+  const invitation = vy.last().text, labels = vy.labels();
+  const cart = await vy.cart();
+  assert.equal(cart.length, 1);
+  agentCalls = 0;
+  for (const word of ["bắt đầu", "start"]) {
+    await vy.say("dừng");
+    const before = vy.screen().messages.length, usage = (await vy.state()).agentUsage;
+    await vy.say(word);
+    assert.equal((await vy.state()).optedOutAt, undefined, word);
+    assert.equal(vy.last().text, invitation, word);
+    assert.deepEqual(vy.labels(), labels, word);
+    assert.equal(vy.screen().messages.length, before + 1, "one answer");
+    assert.deepEqual((await vy.state()).agentUsage, usage, word);
+  }
+  assert.equal(agentCalls, 0);
+  assert.deepEqual(await vy.cart(), cart);
+});
+
 test("16 typing shows only while the AI is asked", async () => {
   const vy = customer(700000017);
   await vy.say("/menu");
