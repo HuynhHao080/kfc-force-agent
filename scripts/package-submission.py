@@ -5,6 +5,8 @@ from pathlib import Path
 import json
 import zipfile
 
+from submission_sources import source_files
+
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "output" / "submission"
 OUTPUT.resolve().relative_to(ROOT)
@@ -13,37 +15,7 @@ version = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["versi
 created = datetime.now(timezone.utc)
 archive = OUTPUT / f"kfc-force-agent-{version}-{created:%Y%m%dT%H%M%SZ}-source.zip"
 
-# Explicit source roots: never recurse through .local, .git, .next or node_modules.
-roots = ["src", "public", "docs", "scripts", "tests", ".github"]
-root_files = [
-    "README.md", "NOTICE.md", "AGENTS.md", "CLAUDE.md", "package.json", "package-lock.json",
-    "next.config.ts", "tsconfig.json", "eslint.config.mjs", "postcss.config.mjs",
-    ".gitignore", ".env.example", "Dockerfile", ".dockerignore", "CONTRIBUTING.md",
-    ".agents/skills/kfc-team-development/SKILL.md",
-    ".agents/skills/kfc-team-development/agents/openai.yaml",
-]
-root_files += [f"infra/aws/{name}" for name in ["bootstrap.sh", "build-template.py", "release.sh", "runtime-config.py", "stack.json", "target.example.json"]]
-# Include the standalone stopwatch only. Its neighbouring files may be participant data.
-g11_name = "tools/g11-order-timing.html"
-g11_tool = ROOT / g11_name
-if not g11_tool.is_file() or g11_tool.resolve() != g11_tool:
-    raise RuntimeError(f"Missing or linked G11 tool: {g11_name}")
-
-entries = {g11_name: g11_tool}
-for directory in roots:
-    for path in (ROOT / directory).rglob("*"):
-        # Also exclude G11 downloads saved under a source root, including browser copies.
-        if path.name.lower().startswith("g11-") and path.suffix.lower() in {".json", ".csv"}:
-            continue
-        if (path.is_file() and not path.is_symlink() and "__pycache__" not in path.parts
-                and path.suffix != ".kfcbackup"
-                and not any(part.startswith(".kfc-restore-") for part in path.parts)
-                and path.name not in {"store.json", "session-secret", "admin-credentials.json", "admin-bootstrap.txt"}):
-            entries[path.relative_to(ROOT).as_posix()] = path
-for name in root_files:
-    path = ROOT / name
-    if path.is_file():
-        entries[name] = path
+entries = source_files(ROOT)
 
 for name in ["intent-report.json", "intent-report.md", "language-safety-report.json"]:
     path = ROOT / "output" / "evaluation" / name
