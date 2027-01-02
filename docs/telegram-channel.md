@@ -182,7 +182,7 @@ Chỉ `outbound-guard.ts` được import sender Telegram (ESLint, C-WA-9).
 
 ## Chạy trên AWS
 
-**Trạng thái 01/01/2027: đang chạy.** Phát hành lần đầu ngày 23/12, bản hiện tại từ `bbfc8f7` ([các lần phát hành](graduation/aws-readiness.md#bot-telegram-trên-aws)). Dùng stack EC2 đang có, không thêm tài nguyên. WhatsApp giữ nguyên: hai trường Telegram nằm cạnh các trường WhatsApp trong cùng một secret.
+**Trạng thái 02/01/2027: đang chạy.** Phát hành lần đầu ngày 23/12, bản hiện tại từ `b10fe5b` ([các lần phát hành](graduation/aws-readiness.md#bot-telegram-trên-aws)). Dùng stack EC2 đang có, không thêm tài nguyên. WhatsApp giữ nguyên: hai trường Telegram nằm cạnh các trường WhatsApp trong cùng một secret.
 
 ### Người dùng chuẩn bị
 
