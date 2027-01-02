@@ -8,8 +8,8 @@ Buổi bảo vệ dùng Telegram trên AWS làm kênh chính theo [dàn ý bảo
 mở bảng bếp và chốt số lượt Haiku 4.5 cho nhóm.
 
 - **Phát hành lần 14, mã ứng dụng `b10fe5b`.** Theo [PR #293 của Vĩ](https://github.com/HuynhHao080/kfc-force-agent/pull/293), lệnh SSM thành công sau 70 giây
-  và 17/17 phép kiểm HTTPS đạt. Các phép kiểm này chưa thử cách bot xử lý “dung”, lệnh dừng gửi cùng lượt và câu hỏi phí giao hàng.
-  **Nhóm vẫn cần thử tay trên bot AWS** sau các thay đổi ở #286, #288 và #292.
+  và 17/17 phép kiểm HTTPS đạt. Sau đó, Vĩ ghi nhận [bảy ca thử trên Telegram](#bảy-ca-thử-trên-telegram)
+  ngày 02/01/2027. Bot hỏi lại khi khách nhắn “Phí Ship Bao Nhiêu”. Nhóm chưa thử câu ngắn “tiền ship” trong lượt này.
 - **Hai lỗi đã biết trên bot ở bản 14.** Theo [ghi chú phát hành](https://github.com/HuynhHao080/kfc-force-agent/blob/b28e0ce87d69251c2a9eb79539d63cd2b3b3026d/docs/graduation/aws-readiness.md?plain=1#L61),
   câu “tiền ship” có thể bị lưu làm tên người nhận. Sau khi nhắn “hủy đơn” ở bước xem lại, nút **Đặt đơn** cũ vẫn có thể tạo đơn
   ([#289](https://github.com/HuynhHao080/kfc-force-agent/issues/289)). Nếu muốn dừng, bấm **Huỷ chốt đơn** và kiểm tra lại trước khi tiếp tục.
@@ -193,3 +193,22 @@ dừng lượt quay trước khi quyết định gửi lại.
 ảnh thẻ đề xuất, giỏ trước và sau xác nhận, mã đơn khách và thẻ bếp. Che thông tin liên hệ và tài khoản trên ảnh.
 Nếu mạng gián đoạn, dùng đoạn quay đã lưu. Ảnh từ [diễn tập local](https://github.com/HuynhHao080/kfc-force-agent/pull/159) có thể minh họa luồng giao diện với chú thích
 model giả và dữ liệu thử.
+
+## Bảy ca thử trên Telegram
+
+Theo [biên bản của Vĩ trong #296](https://github.com/HuynhHao080/kfc-force-agent/blob/cd90fcc16e7f6ea3564e659aef2805ab3202fe8a/docs/graduation/aws-readiness.md?plain=1#L105-L115), nhóm thử từng ca một lần trên Telegram Web
+với bot AWS bản 14 (`b10fe5b`) ngày 02/01/2027. Nhóm chọn nhận tại quán và không tạo đơn.
+
+| Giờ Việt Nam | Thao tác | Kết quả quan sát |
+| --- | --- | --- |
+| 11:52 | Nhắn “Phí Ship Bao Nhiêu” khi bot hỏi tên | Bot hỏi lại tên người nhận và không lưu câu hỏi. |
+| 11:52 | Nhắn “dung” ở bước nhập tên | Bot hiện ba nút để hỏi khách tên Dung hay muốn ngừng nhận tin. Khách vẫn nhận tin. |
+| 11:53 | Nhập tên “Lan”, rồi nhắn “dung” khi bot hỏi số điện thoại | Bot hỏi lại bằng nút và giữ nguyên đơn nháp. |
+| 11:53–11:54 | Khi xem lại đơn, chọn **Đổi tên người nhận** rồi bấm **Tên là Dung** từ tin cũ | Bot báo nút đã cũ và giữ nguyên thông tin người nhận. |
+| 11:54 | Nhắn “Dung” rồi bấm **Tên là Dung** trong tin mới | Tên người nhận đổi thành Dung, giá giữ nguyên. |
+| 11:54 | Nhắn “dung” rồi “dừng” liên tiếp khi xem lại đơn | Bot trả lời một lần rồi ngừng gửi tin. |
+| 11:55 | Nhắn “bắt đầu” | Bot mở lại hội thoại và giữ nguyên giỏ. Câu trả lời do AI viết còn thiếu tự nhiên. |
+
+CloudWatch ghi nhận **một lượt gọi Haiku** cho tin “bắt đầu” (8.075 token vào, 53 token ra).
+Sau buổi thử, nhóm đã gộp [bản sửa #298](https://github.com/HuynhHao080/kfc-force-agent/pull/298) vào `main`
+để bot dùng lời mời có sẵn khi khách mở lại hội thoại. Nhóm vẫn cần kiểm tra thay đổi này trên AWS sau khi phát hành.
